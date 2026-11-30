@@ -37,7 +37,8 @@ the route that builds: it applies when a new page or screen is about to be built
 on whatever route builds it. That means a page built from the applied bundles'
 skills. A page a template writes while it is applied - by `frontx seed` or `frontx
 add` - is that template's shipped content and gets no proposal and no offer; tell
-a person who asked to see it first that it comes ready from the template. When no
+a person who asked to see it first that it comes ready from the template, when
+the plan is presented, before any command that writes files is run. When no
 applied bundle offers the step, build without it; tell a person who asked to see
 the page first that this project offers no drawn proposal, then build. That line
 answers the person and is not an error: do not report the absence as a missing
