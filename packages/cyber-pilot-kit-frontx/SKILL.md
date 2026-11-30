@@ -51,11 +51,12 @@ options first gets the step with no further ask. Otherwise, for new pages or
 screens whose look the person has neither seen nor described, offer it once, in
 one short line covering them all, in the person's own language - every text the
 step shows them is in that language too; never offer again for a screen already
-offered or declined. The offer ends your turn: build nothing in it. A reply that
-accepts takes the step. Any other reply (a refusal, a wish to build at once, or
-one that ignores the offer) means build now, with no second ask. Make no offer
-when the person already gave a design, a mockup or an exact description, or when
-the change is small - a fix, one more field, a text change. Only the person
+offered or declined. The offer ends your turn: build no page or unit after it. A
+reply that accepts takes the step. Any other reply (a refusal, a wish to build
+at once, or one that ignores the offer) means build now, with no second ask. Make
+no offer when the person already gave a design, a mockup or an exact
+description, or when the change is small - a fix, one more field, a text
+change. Only the person
 chooses an option; never pick one for them. Build that page from what they chose.
 
 <!-- frontx:routing:end -->
