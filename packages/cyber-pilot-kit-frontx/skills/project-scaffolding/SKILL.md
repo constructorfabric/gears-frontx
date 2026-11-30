@@ -194,6 +194,8 @@ Show the developer, and do not proceed past a refusal:
 - each identity dropped as already applied;
 - the units to be realized inside the applied ground, and which template owns
   the ground each falls in;
+- each page the person asked to see first that a template writes on apply: it
+  comes ready from that template and gets no drawn proposal;
 - the residual intent nothing covers.
 
 ## Step 5 - Apply, through the executable only
@@ -278,9 +280,11 @@ a type that sat in `node_modules/@gears-frontx/api/dist/` the whole time.
 **Before the first unit is built, apply the page proposal rule of the Request
 Routing section in the kit's top-level document** to each new page or screen
 among these units, then take or offer the step once for the pages it applies to.
-If you offer it, end your turn here and build nothing; the flow may stop at this
-point. On the person's reply, take the step or not as that rule says, then
-resume here with the first unit; what the person chose in the step is part of
+If you offer it, or once you take it, end your turn here and build nothing -
+the step draws the page and waits for the person's choice, so the turn ends
+with nothing built whether the step was offered or taken. Resume here with the
+first unit only when the person has answered the offer without accepting it, or
+has chosen in the step; what the person chose in the step is part of
 the stated intent for that page.
 
 For each unit from step 3.11, in plan order:
