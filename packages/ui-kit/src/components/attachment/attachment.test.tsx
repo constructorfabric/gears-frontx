@@ -173,13 +173,21 @@ describe('Attachment parts', () => {
     );
 
     it('shows every AttachmentAction with its glyph in the icon slot and no children', () => {
+      /*
+       * Brace expressions are collapsed first, so the `/>` of a glyph inside
+       * `icon={<XIcon />}` is not read as the end of the action's own tag.
+       */
+      const collapseBraces = (source: string): string => {
+        const next = source.replace(/\{[^{}]*\}/g, '_');
+        return next === source ? source : collapseBraces(next);
+      };
       const uses = doc
         .split('```')
         .filter((_, index) => index % 2 === 1)
-        .flatMap((fence) => fence.match(/<AttachmentAction\b[\s\S]*?(?:\/>|<\/AttachmentAction>)/g) ?? []);
+        .flatMap((fence) => collapseBraces(fence).match(/<AttachmentAction\b[^>]*>/g) ?? []);
       expect(uses.length).toBeGreaterThan(0);
       for (const use of uses) {
-        expect(use, 'the glyph belongs in the icon slot').toMatch(/\bicon=\{/);
+        expect(use, 'the glyph belongs in the icon slot').toMatch(/\bicon=_/);
         expect(use, 'an example passes content as children').toMatch(/\/>$/);
       }
     });
