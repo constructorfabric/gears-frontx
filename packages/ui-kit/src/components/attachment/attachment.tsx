@@ -168,12 +168,15 @@ export type AttachmentActionProps = ButtonProps;
  * An action button. Renders the kit `Button` and accepts all of its props.
  *
  * DRIFT from upstream: shadcn's `AttachmentAction` defaults to
- * `size="icon-xs"` — a dedicated micro icon-only step this kit's `Button`
+ * `size="icon-xs"` - a dedicated micro icon-only step this kit's `Button`
  * does not have.
- * `size="sm"` is the smallest step available; icon-only squaring already
- * works at any size via Button's own `[data-icon-only]` rule
- * (button.module.css), so the visual result is a slightly larger action
- * button (32px) than upstream's (24px), not a broken one.
+ * `size="sm"` is the smallest step available; passing the glyph through
+ * the `icon` slot is what squares the button and sizes the glyph: Button sets
+ * its `[data-icon-only]` attribute and sizes the slot's svg for its
+ * `icon` prop alone (button.tsx, button.module.css), while a glyph passed
+ * as children renders as the label and the button stays a wide pill, so
+ * the visual result is a slightly larger action button (32px) than
+ * upstream's (24px), not a broken one.
  */
 export function AttachmentAction({ className, variant, size = 'sm', ...props }: AttachmentActionProps) {
   return (

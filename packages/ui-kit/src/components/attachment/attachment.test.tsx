@@ -1,7 +1,12 @@
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import { createRef } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { declaredIn } from '../../__test-utils__/css-rules';
 import {
   Attachment,
   AttachmentAction,
@@ -154,6 +159,54 @@ describe('Attachment parts', () => {
     );
     const link = screen.getByRole('link', { name: 'Open report.pdf' });
     expect(link.className).toContain(styles.attachmentTrigger);
+  });
+
+  /*
+   * The usage doc must show the icon arriving through the `icon` slot, the
+   * form that actually squares the button - the children form the doc used
+   * to show renders a wide, unsquared button.
+   */
+  describe('AttachmentAction usage doc', () => {
+    const doc = readFileSync(
+      join(dirname(fileURLToPath(import.meta.url)), 'attachment.md'),
+      'utf8',
+    );
+
+    it('shows every AttachmentAction with its glyph in the icon slot and no children', () => {
+      const uses = doc
+        .split('```')
+        .filter((_, index) => index % 2 === 1)
+        .flatMap((fence) => fence.match(/<AttachmentAction\b[\s\S]*?(?:\/>|<\/AttachmentAction>)/g) ?? []);
+      expect(uses.length).toBeGreaterThan(0);
+      for (const use of uses) {
+        expect(use, 'the glyph belongs in the icon slot').toMatch(/\bicon=\{/);
+        expect(use, 'an example passes content as children').toMatch(/\/>$/);
+      }
+    });
+  });
+
+  describe('AttachmentTrigger button reset', () => {
+    const rule = declaredIn(import.meta.url, 'attachment.module.css');
+    const declared = (prop: string) => rule('.attachmentTrigger', prop);
+
+    it('erases the paint a bare button carries by default', () => {
+      expect(declared('appearance')).toBe('none');
+      expect(declared('background-color')).toBe('transparent');
+      expect(declared('border')).toBe('0');
+      expect(declared('padding')).toBe('0');
+      expect(declared('font')).toBe('inherit');
+      expect(declared('color')).toBe('inherit');
+    });
+
+    it('keeps the pointer cursor the kit buttons draw and the focus handoff to the card', () => {
+      expect(declared('cursor')).toBe('pointer');
+      // `outline: none` stays: the card's own :focus-within ring (see
+      // .attachment above in the module) is the trigger's keyboard focus
+      // indicator, exactly as attachment.contract.yaml's
+      // focus-shows-on-the-card invariant states it.
+      expect(declared('outline')).toBe('none');
+      expect(rule('.attachmentTrigger:disabled', 'cursor')).toBe('default');
+    });
   });
 });
 
