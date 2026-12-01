@@ -4,7 +4,7 @@
   "metamodel": "2.0.0",
   "component": "chart-legend-content",
   "forwards_to": "gts.frontx.uikit.element.dom_div.v1~",
-  "intent": "Render a legend's items in a centered row - one per series, each a config icon or a color swatch followed by the config label.",
+  "intent": "Render a legend's items in centered rows that wrap - one per series, each a config icon or a color swatch followed by the config label.",
   "typical_uses": [
     "The content of a ChartLegend"
   ],

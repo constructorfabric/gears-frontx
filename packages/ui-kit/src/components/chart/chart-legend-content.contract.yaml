@@ -5,7 +5,7 @@
 # keeps the legend's settings off its root div.
 component: chart-legend-content
 
-intent: Render a legend's items in a centered row - one per series, each a config icon or a color swatch followed by the config label.
+intent: Render a legend's items in centered rows that wrap - one per series, each a config icon or a color swatch followed by the config label.
 
 typical_uses:
   - The content of a ChartLegend

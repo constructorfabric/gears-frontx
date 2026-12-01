@@ -412,3 +412,14 @@ describe('ChartContainer sizing', () => {
     expect(declared('.container', 'aspect-ratio')).toBe('var(--chart-aspect-ratio, 16 / 9)');
   });
 });
+
+// jsdom lays nothing out, so the wrap behavior is read from the module
+// source: a legend longer than its container must wrap onto further rows
+// instead of overflowing the chart card.
+describe('ChartLegendContent wrapping', () => {
+  it('wraps its items onto further rows a tight gap apart', () => {
+    const declared = declaredIn(import.meta.url, 'chart.module.css');
+    expect(declared('.legendContent', 'flex-wrap')).toBe('wrap');
+    expect(declared('.legendContent', 'row-gap')).toBe('var(--space-2)');
+  });
+});

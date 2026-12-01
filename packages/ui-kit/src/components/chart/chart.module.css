@@ -201,6 +201,11 @@
   align-items: center;
   justify-content: center;
   gap: var(--space-4);
+  /* A legend longer than the chart card wraps onto further rows instead of
+   * overflowing it; the rows sit a --space-2 apart (the tight vertical gap
+   * the module's stacked groups use), half the column gap above. */
+  flex-wrap: wrap;
+  row-gap: var(--space-2);
 }
 
 .legendTop {
