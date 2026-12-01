@@ -271,7 +271,26 @@
   position: absolute;
   inset: 0;
   z-index: 10;
+  /*
+   * The trigger renders a bare <button> (see attachment.tsx), so the
+   * browser's own button box (fill, border, padding, font) would paint
+   * through the overlay; erase it. The cursor is the pointer the kit's
+   * Button draws. `outline` stays none: the card's :focus-within ring above is the trigger's
+   * keyboard focus indicator (see attachment.contract.yaml's
+   * focus-shows-on-the-card invariant).
+   */
+  appearance: none;
+  background-color: transparent;
+  border: 0;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
   outline: none;
+}
+
+.attachmentTrigger:disabled {
+  cursor: default;
 }
 
 .attachmentGroup {

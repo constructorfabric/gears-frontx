@@ -120,15 +120,18 @@ ancestor's upload state.
 | Prop       | Type                                   | Default  | Description                             |
 | ---------- | --------------------------------------- | -------- | ------------------------------------------ |
 | `size`     | Kit `Button`'s `size` (`'default' \| 'sm' \| 'lg'`) | `'sm'`   | The button size — see the drift note below. |
+| `icon`     | Kit `Button`'s `icon` slot (`ReactNode`) | -        | The leading glyph; the slot sizes it. With no children and no `end` the button also turns square (`data-icon-only`). Pass the glyph here, not as children. |
 | `...props` | `ComponentProps<typeof Button>`        | —        | Props spread to the underlying kit `Button`. |
 
 **Drift from upstream:** shadcn's `AttachmentAction` defaults to
-`size="icon-xs"` — a dedicated micro icon-only step this kit's `Button`
+`size="icon-xs"` - a dedicated micro icon-only step this kit's `Button`
 does not have.
-`size="sm"` is the smallest step available; icon-only squaring already
-works at any size via `Button`'s own `[data-icon-only]` rule, so the
-visual result is a slightly larger action button (32px) than upstream's
-(24px), not a broken one.
+`size="sm"` is the smallest step available; passing the glyph through the
+`icon` slot is what squares the button and sizes the glyph (Button sets
+its `data-icon-only` attribute and sizes the svg for its `icon` prop
+alone - a glyph passed as children renders as the label and the button
+stays a wide pill), so the visual result is a slightly larger action
+button (32px) than upstream's (24px), not a broken one.
 
 ### AttachmentTrigger
 
@@ -173,9 +176,7 @@ import {
     <AttachmentDescription>PDF · 2.4 MB</AttachmentDescription>
   </AttachmentContent>
   <AttachmentActions>
-    <AttachmentAction aria-label="Remove sales-dashboard.pdf">
-      <XIcon />
-    </AttachmentAction>
+    <AttachmentAction icon={<XIcon />} aria-label="Remove sales-dashboard.pdf" />
   </AttachmentActions>
 </Attachment>;
 ```
