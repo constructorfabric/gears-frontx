@@ -184,10 +184,14 @@ const parity = (schemas: JSONSchema[] = loadSchemas(), edits: SourceEdit = {}): 
 describe('manifest and MFE entry types equal the runtime contract types', () => {
   it('reads a non-trivial field tree from the runtime types', () => {
     const { manifest, entry } = typeScriptTrees();
-    expect(manifest.kind === 'object' && Object.keys(manifest.fields).sort()).toEqual(['id', 'lists', 'metaData', 'name', 'remoteEntry', 'shared', 'units']);
-    expect(entry.kind === 'object' && Object.keys(entry.fields)).toEqual(
-      expect.arrayContaining(['id', 'requiredProperties', 'optionalProperties', 'actions', 'domainActions', 'manifest', 'exposedModule', 'exposeAssets'])
-    );
+    expect(manifest.kind === 'object' && Object.keys(manifest.fields).sort()).toEqual(['exposes', 'id', 'lists', 'metaData', 'units']);
+    expect(entry.kind === 'object' && Object.keys(entry.fields).sort()).toEqual([
+      'actions',
+      'domainActions',
+      'id',
+      'optionalProperties',
+      'requiredProperties',
+    ]);
   });
 
   it('passes: same fields, same required flags, at every level', () => {
@@ -200,20 +204,18 @@ describe('manifest and MFE entry types equal the runtime contract types', () => 
   });
 
   it('fails when a runtime type gains a nested field', () => {
-    const edits: SourceEdit = { [MANIFEST_FILE]: (t) => t.replace('  chunkPath: string;', '  chunkPath: string;\n  extra: string;') };
-    expect(parity(loadSchemas(), edits).join('\n')).toContain('manifest.shared[].extra: only in types');
+    const edits: SourceEdit = { [MANIFEST_FILE]: (t) => t.replace('publicPath: string;', 'publicPath: string;\n  extra: string;') };
+    expect(parity(loadSchemas(), edits).join('\n')).toContain('manifest.metaData.extra: only in types');
   });
 
   it('fails when the runtime entry gains a field', () => {
-    const edits: SourceEdit = { [ENTRY_MF_FILE]: (t) => t.replace('exposedModule: string;', 'exposedModule: string;\n  extra?: string;') };
+    const edits: SourceEdit = { [ENTRY_MF_FILE]: (t) => t.replace(/(interface MfeEntryMF extends MfeEntry \{)/, '$1\n  extra?: string;') };
     expect(parity(loadSchemas(), edits).join('\n')).toContain('entry.extra: only in types');
   });
 
-  it('compares the older-producer fields like any other: dropping one from the types fails', () => {
-    const edits: SourceEdit = { [MANIFEST_FILE]: (t) => t.replace('  remoteEntry?: string;', '') };
-    expect(parity(loadSchemas(), edits).join('\n')).toContain('manifest.remoteEntry: only in schema');
-    const entryEdit: SourceEdit = { [MANIFEST_FILE]: (t) => t.replace('    async?: string[];', '') };
-    expect(parity(loadSchemas(), entryEdit).join('\n')).toContain('only in schema');
+  it('compares every field with no exclusion list: dropping one from the types fails', () => {
+    const edits: SourceEdit = { [MANIFEST_FILE]: (t) => t.replace('sharedBase?: string;', '') };
+    expect(parity(loadSchemas(), edits).join('\n')).toContain('manifest.metaData.sharedBase: only in schema');
   });
 
   it('fails when a schema loses a required flag or gains a field', () => {

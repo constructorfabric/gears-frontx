@@ -7,13 +7,43 @@
     "id": {
       "x-gts-instance-ref": "/$id"
     },
-    "name": {
-      "type": "string",
-      "description": "Written by older producers; accepted and never read."
-    },
-    "remoteEntry": {
-      "type": "string",
-      "description": "Absolute location of the remote entry file. Written by older producers; accepted and never read."
+    "exposes": {
+      "type": "object",
+      "minProperties": 1,
+      "description": "The modules the microfrontend exposes, keyed by exposed module name (e.g. './lifecycle').",
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "entries": {
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "description": "Instance references to the entry_mf.v1 entries this exposed module serves.",
+            "items": {
+              "type": "string",
+              "x-gts-instance-ref": "gts.frontx.mfes.mfe.entry.v1~frontx.mfes.mfe.entry_mf.v1~*"
+            }
+          },
+          "module": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Location of the exposed module's file, relative to metaData.publicPath or an absolute http(s) URL."
+          },
+          "css": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "description": "Stylesheets of the exposed module."
+          }
+        },
+        "required": [
+          "entries",
+          "module"
+        ]
+      }
     },
     "metaData": {
       "type": "object",
@@ -21,91 +51,16 @@
       "properties": {
         "publicPath": {
           "type": "string",
-          "description": "Public URL base path for all chunk assets: the entry module, its stylesheets, the own chunks and each shared[].chunkPath resolve against it (e.g. 'http://localhost:3001/' or '/'). A relative value resolves against the host document's base URL. Shared-unit locations also resolve against it when metaData.sharedBase is absent."
+          "description": "Public URL base path for all chunk assets: the entry module, its stylesheets, the own chunks resolve against it (e.g. 'http://localhost:3001/' or '/'). A relative value resolves against the host document's base URL. Shared-unit locations also resolve against it when metaData.sharedBase is absent."
         },
         "sharedBase": {
           "type": "string",
-          "description": "Optional shared-file base location for resolving unit locations, separate from the asset base location (publicPath). When present, those locations resolve against this value by the same rules as shared[].chunkPath resolves against publicPath; when absent, they resolve against publicPath. See cpt-frontx-adr-shared-dep-reuse."
-        },
-        "name": {
-          "type": "string",
-          "description": "Written by older producers; accepted and never read."
-        },
-        "type": {
-          "type": "string",
-          "description": "Written by older producers; accepted and never read."
-        },
-        "globalName": {
-          "type": "string",
-          "description": "Written by older producers; accepted and never read."
-        },
-        "buildInfo": {
-          "type": "object",
-          "additionalProperties": false,
-          "description": "Written by older producers; accepted and never read.",
-          "properties": {
-            "buildVersion": {
-              "type": "string"
-            },
-            "buildName": {
-              "type": "string"
-            }
-          }
-        },
-        "remoteEntry": {
-          "type": "object",
-          "additionalProperties": false,
-          "description": "Written by older producers; accepted and never read.",
-          "properties": {
-            "name": {
-              "type": "string"
-            },
-            "path": {
-              "type": "string"
-            },
-            "type": {
-              "type": "string",
-              "enum": ["module", "global"]
-            }
-          }
+          "description": "Optional shared-file base location for resolving unit locations, separate from the asset base location (publicPath). When present, those locations resolve against this value by the same rules as publicPath resolves; when absent, they resolve against publicPath. See cpt-frontx-adr-shared-dep-reuse."
         }
       },
-      "required": ["publicPath"]
-    },
-    "shared": {
-      "type": "array",
-      "items": {
-        "type": "object",
-        "additionalProperties": false,
-        "properties": {
-          "name": {
-            "type": "string",
-            "pattern": "^[^:]+$",
-            "description": "npm package name (e.g. 'react', '@gears-frontx/mfes'). Contains no ':'."
-          },
-          "version": {
-            "type": "string",
-            "pattern": "^[^:@]+$",
-            "description": "Concrete version resolved from node_modules (e.g. '19.2.4'). Contains neither ':' nor '@'. Identifies the package input only; it does not imply identical source text across MFEs."
-          },
-          "chunkPath": {
-            "type": "string",
-            "minLength": 1,
-            "description": "The standalone ESM file for this dependency: an http(s) URL, or a path relative to metaData.publicPath that stays under it (e.g. 'shared/react.js'). The location rules, including the values that fail the load, are defined by cpt-frontx-adr-mfe-asset-discovery and the mfe-loading FEATURE (cpt-frontx-algo-mfe-loading-manifest-discovery, inst-md-resolve-chunk-path)."
-          },
-          "contentHash": {
-            "type": "string",
-            "pattern": "^[0-9a-f]{64}$",
-            "description": "Optional sha256 hex digest (64 lowercase hex characters) of this entry's file, declared by the producing build. It is the key under which the entry's text is shared across loads. See cpt-frontx-adr-mfe-asset-discovery."
-          },
-          "unwrapKey": {
-            "type": ["string", "null"],
-            "description": "Written by older producers; accepted and never read."
-          }
-        },
-        "required": ["name", "version", "chunkPath"]
-      },
-      "description": "Whole-package entries written by older producers; a current producer writes none. An absent shared is valid."
+      "required": [
+        "publicPath"
+      ]
     },
     "units": {
       "type": "array",
@@ -149,18 +104,25 @@
                       "description": "sha256 hex digest (64 lowercase hex characters) declared by the producing build; the key under which a unit's text is shared."
                     }
                   },
-                  "required": ["unit"]
+                  "required": [
+                    "unit"
+                  ]
                 }
               ]
             }
           }
         },
-        "required": ["location", "contentHash", "answers", "imports"]
+        "required": [
+          "location",
+          "contentHash",
+          "answers",
+          "imports"
+        ]
       }
     },
     "lists": {
       "type": "object",
-      "description": "Every fetch list, held once: keyed by the exposed module name (e.g. './lifecycle', matching the exposedModule of the MFE entry that references this manifest) for a module's list, by the target's chunk location for a lazy target's or pattern-import matching file's list, or, for a lazy target reached by a bare dynamic import of a shared package, by that target's bare specifier. See cpt-frontx-adr-shared-dep-reuse.",
+      "description": "Every fetch list, held once: keyed by the exposed module name (e.g. './lifecycle', a key of exposes), by the target's chunk location for a lazy target's or pattern-import matching file's list, or, for a lazy target reached by a bare dynamic import of a shared package, by that target's bare specifier. See cpt-frontx-adr-shared-dep-reuse.",
       "additionalProperties": {
         "type": "object",
         "additionalProperties": false,
@@ -200,9 +162,18 @@
             }
           }
         },
-        "required": ["units", "ownChunks"]
+        "required": [
+          "units",
+          "ownChunks"
+        ]
       }
     }
   },
-  "required": ["id", "metaData"]
+  "required": [
+    "id",
+    "exposes",
+    "metaData",
+    "units",
+    "lists"
+  ]
 }

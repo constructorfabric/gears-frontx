@@ -74,8 +74,8 @@ export function loadSchemas(): JSONSchema[] {
     unmountExtActionSchema as JSONSchema,
     // @cpt-begin:cpt-frontx-algo-gts-type-provider-manifest-entry-types:p1:inst-me-final
     // The closed manifest and MFE entry contracts, as final types.
-    // The older-producer fields are optional properties of both schemas.
-    // @cpt-begin:cpt-frontx-algo-gts-type-provider-manifest-entry-types:p1:inst-me-older-producer-fields
+    // Both schemas are closed, with no compatibility shim.
+    // @cpt-begin:cpt-frontx-algo-gts-type-provider-manifest-entry-types:p1:inst-me-closed-no-legacy
     // @cpt-begin:cpt-frontx-algo-gts-type-provider-manifest-entry-types:p1:inst-me-manifest-fields
     // @cpt-begin:cpt-frontx-algo-gts-type-provider-manifest-entry-types:p1:inst-me-formats
     // @cpt-begin:cpt-frontx-algo-unit-format-contract-fetch-list-schema:p1:inst-validate-manifest-units-lists
@@ -86,11 +86,11 @@ export function loadSchemas(): JSONSchema[] {
     // @cpt-end:cpt-frontx-algo-gts-type-provider-manifest-entry-types:p1:inst-me-formats
     // @cpt-end:cpt-frontx-algo-gts-type-provider-manifest-entry-types:p1:inst-me-manifest-fields
     // @cpt-begin:cpt-frontx-algo-gts-type-provider-manifest-entry-types:p1:inst-me-entry-fields
-    // @cpt-begin:cpt-frontx-algo-gts-type-provider-manifest-entry-types:p1:inst-me-manifest-ref
+    // @cpt-begin:cpt-frontx-algo-gts-type-provider-manifest-entry-types:p1:inst-me-entries-ref
     entryMfSchema as JSONSchema,
-    // @cpt-end:cpt-frontx-algo-gts-type-provider-manifest-entry-types:p1:inst-me-manifest-ref
+    // @cpt-end:cpt-frontx-algo-gts-type-provider-manifest-entry-types:p1:inst-me-entries-ref
     // @cpt-end:cpt-frontx-algo-gts-type-provider-manifest-entry-types:p1:inst-me-entry-fields
-    // @cpt-end:cpt-frontx-algo-gts-type-provider-manifest-entry-types:p1:inst-me-older-producer-fields
+    // @cpt-end:cpt-frontx-algo-gts-type-provider-manifest-entry-types:p1:inst-me-closed-no-legacy
     // @cpt-end:cpt-frontx-algo-gts-type-provider-manifest-entry-types:p1:inst-me-final
     // @cpt-end:cpt-frontx-algo-gts-type-provider-type-closure:p1:inst-tc-nested-closed
     // @cpt-end:cpt-frontx-algo-gts-type-provider-type-closure:p1:inst-tc-final-closed

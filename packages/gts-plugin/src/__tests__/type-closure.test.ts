@@ -28,7 +28,7 @@ const HASH = 'a'.repeat(64);
 const DOMAIN_ID = `${DOMAIN_TYPE}test.closure.fixture.domain.v1`;
 const OTHER_DOMAIN_ID = `${DOMAIN_TYPE}test.closure.fixture.other.v1`;
 const EXT_ID = `${EXT_TYPE}test.closure.fixture.ext.v1`;
-const MANIFEST_ID = `${MANIFEST_TYPE}test.closure.fixture.manifest.v1`;
+const ENTRY_MF_ID = `${ENTRY_MF_TYPE}test.closure.fixture.entrymf.v1`;
 const ENTRY0_ID = `${ENTRY_TYPE}test.closure.fixture.entry0.v1`;
 const BASE_ENTRY_ID = `${ENTRY_TYPE}test.closure.fixture.baseentry.v1`;
 
@@ -57,21 +57,18 @@ const mountAction = (extra: Obj = {}): Obj => ({
 
 const manifest = (over: Obj = {}): Obj => ({
   id: `${MANIFEST_TYPE}test.closure.fixture.m${seq++}.v1`,
+  exposes: { './lifecycle': { entries: [ENTRY_MF_ID], module: 'assets/lifecycle.js' } },
   metaData: { publicPath: 'https://cdn.example.com/mfe/' },
-  shared: [{ name: 'react', version: '19.2.4', chunkPath: 'shared/react.js' }],
+  units: [],
+  lists: {},
   ...over,
 });
-
-const assets = (): Obj => ({ js: { sync: ['a.js'] }, css: { sync: [], async: [] } });
 
 const entry = (over: Obj = {}): Obj => ({
   id: `${ENTRY_MF_TYPE}test.closure.fixture.e${seq++}.v1`,
   requiredProperties: [],
   actions: [],
   domainActions: [],
-  manifest: MANIFEST_ID,
-  exposedModule: './lifecycle',
-  exposeAssets: assets(),
   ...over,
 });
 
@@ -86,7 +83,7 @@ beforeEach(() => {
   plugin.register(domain({ id: DOMAIN_ID }));
   plugin.register(domain({ id: OTHER_DOMAIN_ID }));
   plugin.register({ id: EXT_ID, domain: DOMAIN_ID, entry: ENTRY0_ID });
-  plugin.register({ id: MANIFEST_ID, metaData: { publicPath: '/' }, shared: [] });
+  plugin.register({ id: ENTRY_MF_ID, requiredProperties: [], actions: [], domainActions: [] });
 });
 
 describe('final types reject an unknown top-level property', () => {
@@ -121,8 +118,10 @@ describe('final types reject an unknown property in each inline object', () => {
     rejects(manifest({ metaData: { publicPath: '/', unknown: 1 } }));
   });
 
-  it('each manifest shared element', () => {
-    rejects(manifest({ shared: [{ name: 'a', version: '1', chunkPath: 'a.js', unknown: 1 }] }));
+  it('each manifest exposes record', () => {
+    const expose = (extra: Obj = {}): Obj => ({ entries: [ENTRY_MF_ID], module: 'a.js', ...extra });
+    accepts(manifest({ exposes: { './a': expose({ css: ['a.css'] }) } }));
+    rejects(manifest({ exposes: { './a': expose({ unknown: 1 }) } }));
   });
 
   it('each manifest units element and unit import edge', () => {
@@ -139,11 +138,9 @@ describe('final types reject an unknown property in each inline object', () => {
     rejects(manifest({ lists: { 'assets/lazy.js': list({ unknown: 1 }) } }));
   });
 
-  it.each(['exposeAssets', 'js', 'css'])('entry exposeAssets %s', (where) => {
-    const a = assets() as Record<string, Obj>;
-    if (where === 'exposeAssets') (a as Obj).unknown = 1;
-    else a[where].unknown = 1;
-    rejects(entry({ exposeAssets: a }));
+  it('MFE entry carries no own property', () => {
+    rejects(entry({ exposeAssets: { js: { sync: ['a.js'] }, css: { sync: [], async: [] } } }));
+    rejects(entry({ manifest: 'x', exposedModule: './lifecycle' }));
   });
 
   it.each([MOUNT_EXT, UNMOUNT_EXT, LOAD_EXT])('payload of action %s', (type) => {
