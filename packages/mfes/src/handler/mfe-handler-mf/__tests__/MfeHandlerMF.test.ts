@@ -2605,6 +2605,45 @@ describe('MfeHandlerMF - stylesheet wrapper keeps the mount contract', () => {
     }
   });
 
+  it('reveals the host when a later mount from another handler instance loads its stylesheet into the same container', async () => {
+    // Two handler instances are exactly what a host that registers handlers
+    // of its own can hold (`MfeHandler.ts`: a handler is constructed by the
+    // host application long before any registry exists), and a container can
+    // host extensions of different entry types over time, so a later mount
+    // into one container can come from another instance.
+    const first = await loadStyledLifecycle(
+      'ext-styled-gate-cross-handler-first',
+      [],
+      PUBLIC_PATH,
+      () => {},
+      ['assets/style-a.css']
+    );
+    const second = await loadStyledLifecycle(
+      'ext-styled-gate-cross-handler-second',
+      [],
+      PUBLIC_PATH,
+      () => {},
+      ['assets/style-a.css']
+    );
+    const shadowRoot = document
+      .createElement('div')
+      .attachShadow({ mode: 'open' });
+
+    await first.mount(shadowRoot, new InertBridge());
+    expect(shadowRoot.querySelector('style')).not.toBeNull();
+
+    // The second instance mounts into the same container while the first
+    // stylesheet is still pending. Its gate attempt replaces the pending
+    // link of the first mount, so the first attempt can never settle on its
+    // own and its gate must not hold the host hidden once the second
+    // stylesheet has loaded.
+    await second.mount(shadowRoot, new InertBridge());
+    const secondLinks = Array.from(shadowRoot.querySelectorAll('link'));
+    secondLinks[0]!.dispatchEvent(new Event('load'));
+
+    expect(shadowRoot.querySelector('style')).toBeNull();
+  });
+
   it('does not settle a kept link whose sheet still loads an import on a later mount', async () => {
     const lifecycle = await loadStyledLifecycle(
       'ext-styled-gate-import-kept',
