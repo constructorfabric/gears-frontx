@@ -118,7 +118,7 @@ export abstract class MfeHandler<TEntry extends MfeEntry = MfeEntry, TBridge ext
    * belongs to no registry.
    *
    * Registration is the only channel: a handler is constructed by the host
-   * application (`new MfeHandlerMF(entryBaseTypeId)`) long before any registry
+   * application (`new MfeHandlerMF(entryBaseTypeId, manifestTypeId)`) long before any registry
    * exists, so it cannot be a constructor argument. A handler that is never
    * registered resolves references from its own state alone and refuses the
    * ones it cannot.

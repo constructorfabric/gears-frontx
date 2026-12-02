@@ -31,7 +31,7 @@ describe('acceptance: dedup and race nits', () => {
     newHandler(ENTRY_BASE_ID, {
       retries: 0,
       sharedDepTextCacheMaxBytes: 64,
-    } as ConstructorParameters<typeof MfeHandlerMF>[1]);
+    } as ConstructorParameters<typeof MfeHandlerMF>[2]);
     const cache = realmSharedDepTextCache();
     let resolveInFlight!: (v: string) => void;
     const inFlight = new Promise<string>((r) => {

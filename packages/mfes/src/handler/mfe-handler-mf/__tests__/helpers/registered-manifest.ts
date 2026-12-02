@@ -14,6 +14,9 @@ import { MfeHandlerMF } from '../../MfeHandlerMF';
 import type { MfManifest } from '../../../../manifest/mf-manifest';
 import type { TypeSystemPlugin } from '../../../../type-substrate';
 
+/** The manifest type the fixture handlers resolve entries against. */
+export const MANIFEST_TYPE_ID = 'mock.mfe.mf_manifest.v1~';
+
 /** A type system whose schema store is `registered`, keyed by opaque id. */
 export function createFakeTypeSystem(
   registered: Map<string, unknown>,
@@ -75,9 +78,10 @@ export function registerManifest(manifest: MfManifest): string {
 
 /** A handler registered into the fixture registry. */
 export function newHandler(
-  ...args: ConstructorParameters<typeof MfeHandlerMF>
+  entryBaseTypeId: string,
+  config?: ConstructorParameters<typeof MfeHandlerMF>[2]
 ): MfeHandlerMF {
-  const handler = new MfeHandlerMF(...args);
+  const handler = new MfeHandlerMF(entryBaseTypeId, MANIFEST_TYPE_ID, config);
   handler.attachTypeSystem(registryTypeSystem);
   return handler;
 }

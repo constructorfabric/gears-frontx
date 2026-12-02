@@ -154,17 +154,17 @@ Internal system functions and procedures that do not interact with actors direct
 
 ### Instance Query by Pattern
 
-- [ ] `p2` - **ID**: `cpt-frontx-algo-type-substrate-port-query`
+- [x] `p2` - **ID**: `cpt-frontx-algo-type-substrate-port-query`
 
 **Input**: A pattern string, opaque to the runtime
 
 **Output**: The identifiers of the registered entities that match the pattern, as an array of strings (possibly empty)
 
 **Steps**:
-1. [ ] - `p1` - Receive the pattern as an opaque string; the runtime holds no pattern grammar, and a caller composes the pattern from identifiers the port supplies - `inst-query-recv-pattern`
-2. [ ] - `p1` - Delegate the match to the port's `query` method, which takes the pattern and returns the matching identifiers - `inst-query-delegate`
-3. [ ] - `p1` - In the GTS provider, `query` delegates to `GtsStore.query` of gts-ts 0.11.2 on the provider's store pair and returns the identifiers it yields, without interpreting the pattern - `inst-query-gts-delegation`
-4. [ ] - `p1` - **RETURN** the identifier array unchanged; the caller reads each entity through the port's lookup methods - `inst-query-return`
+1. [x] - `p1` - Receive the pattern as an opaque string; the runtime holds no pattern grammar, and a caller composes the pattern from identifiers the port supplies - `inst-query-recv-pattern`
+2. [x] - `p1` - Delegate the match to the port's `query` method, which takes the pattern and returns the matching identifiers - `inst-query-delegate`
+3. [x] - `p1` - In the GTS provider, `query` delegates to `GtsStore.query` of gts-ts 0.11.2 on the provider's store pair and returns the identifiers it yields, without interpreting the pattern - `inst-query-gts-delegation`
+4. [x] - `p1` - **RETURN** the identifier array unchanged; the caller reads each entity through the port's lookup methods - `inst-query-return`
 
 ## 4. States (CDSL)
 

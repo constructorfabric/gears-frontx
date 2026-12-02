@@ -11,6 +11,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { MfeHandlerMF } from '../../MfeHandlerMF';
 import { ENTRY_BASE_ID } from '../helpers/manifest-builder';
+import { MANIFEST_TYPE_ID } from '../helpers/registered-manifest';
 import type { SharedDepTextCache } from '../../RealmSharedDepTextCacheProvider';
 import { realmSharedDepTextCache, resetRealmSharedDepTextCache } from '../helpers/realm-cache';
 
@@ -23,10 +24,10 @@ const cacheAfter = (maxBytes?: number): SharedDepTextCache => {
   return realmSharedDepTextCache();
 };
 const handlerWith = (maxBytes?: number): MfeHandlerMF =>
-  new MfeHandlerMF(ENTRY_BASE_ID, {
+  new MfeHandlerMF(ENTRY_BASE_ID, MANIFEST_TYPE_ID, {
     retries: 0,
     ...(maxBytes !== undefined ? { sharedDepTextCacheMaxBytes: maxBytes } : {}),
-  } as ConstructorParameters<typeof MfeHandlerMF>[1]);
+  } as ConstructorParameters<typeof MfeHandlerMF>[2]);
 const settle = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
 
 describe('acceptance: the realm cache byte budget', () => {

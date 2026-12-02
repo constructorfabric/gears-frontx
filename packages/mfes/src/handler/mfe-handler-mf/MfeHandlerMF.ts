@@ -351,15 +351,6 @@ interface MfeLoaderConfig {
   provideManifest?: (entryId: string) => Promise<MfManifest>;
 }
 
-/**
- * The pattern matching every registered manifest type instance
- * (`cpt-frontx-algo-mfe-loading-manifest-discovery`, `inst-md-find-manifest`).
- * The type port supplies no manifest pattern yet, so the handler names it
- * itself, against MFES-1; see the phase 9 follow-up on moving it to the port.
- */
-// eslint-disable-next-line no-restricted-syntax -- FEATURE-mandated query pattern; port-supplied pattern pending
-const MANIFEST_QUERY_PATTERN = 'gts.frontx.mfes.mfe.mf_manifest.v1~*';
-
 /** The manifest serving an entry and the exposed module (`exposes` key) naming it. */
 interface ServingManifest {
   manifest: MfManifest;
@@ -468,8 +459,16 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
    */
   private readonly loadDiagnostics: LoadDiagnosticsAccumulator;
 
+  /**
+   * @param handledBaseTypeId - the entry base type this handler serves.
+   * @param manifestTypeId - the manifest type this handler resolves entries
+   *   against (a type id ending with `~`); `resolveManifest` queries
+   *   `${manifestTypeId}*` for the registered manifests.
+   * @param config - loader tuning and the optional `provideManifest` hook.
+   */
   constructor(
     handledBaseTypeId: string,
+    private readonly manifestTypeId: string,
     config: MfeLoaderConfig = {}
   ) {
     super(handledBaseTypeId, 0);
@@ -1123,11 +1122,14 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
       }
     }
 
+    // @cpt-begin:cpt-frontx-flow-mfe-isolation-load:p1:inst-manifest-by-id
     // @cpt-begin:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-find-manifest
     let serving = this.findServingManifests(entry.id);
     // @cpt-end:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-find-manifest
+    // @cpt-end:cpt-frontx-flow-mfe-isolation-load:p1:inst-manifest-by-id
 
     if (serving.length === 0) {
+      // @cpt-begin:cpt-frontx-flow-mfe-isolation-load:p1:inst-manifest-unresolved-raise
       // @cpt-begin:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-no-provider-fail
       if (this.provideManifest === undefined || this.typeSystem === undefined) {
         throw MfeHandlerMF.manifestDataRejection(
@@ -1136,6 +1138,7 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
         );
       }
       // @cpt-end:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-no-provider-fail
+      // @cpt-end:cpt-frontx-flow-mfe-isolation-load:p1:inst-manifest-unresolved-raise
       await this.obtainManifest(entry.id, this.provideManifest, this.typeSystem);
       serving = this.findServingManifests(entry.id);
       // @cpt-begin:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-provide-serves-entry
@@ -1167,7 +1170,7 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
 
   /** The registered manifests whose `exposes[*].entries` hold `entryId`. */
   private findServingManifests(entryId: string): MfManifest[] {
-    const ids = this.typeSystem?.query(MANIFEST_QUERY_PATTERN) ?? [];
+    const ids = this.typeSystem?.query(`${this.manifestTypeId}*`) ?? [];
     const found: MfManifest[] = [];
     for (const id of ids) {
       const schema = this.typeSystem?.getSchema(id);
@@ -1228,6 +1231,7 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
    * records of the manifest is manifest data the handler refuses.
    */
   private static readExposeRecord(manifest: MfManifest, entryId: string): ServingManifest {
+    // @cpt-begin:cpt-frontx-flow-mfe-isolation-load:p1:inst-read-expose-record
     // @cpt-begin:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-read-expose-record
     const names = Object.entries(manifest.exposes)
       .filter(([, expose]) => expose.entries.includes(entryId))
@@ -1240,6 +1244,7 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
     }
     return { manifest, exposeKey: names[0], expose: manifest.exposes[names[0]] };
     // @cpt-end:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-read-expose-record
+    // @cpt-end:cpt-frontx-flow-mfe-isolation-load:p1:inst-read-expose-record
   }
 
   // ---- Shared dep blob URL construction ----

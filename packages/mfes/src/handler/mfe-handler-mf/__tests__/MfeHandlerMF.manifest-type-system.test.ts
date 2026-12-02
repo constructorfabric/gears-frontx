@@ -17,6 +17,7 @@ import type { MfeEntryMF } from '../../../types/mfe-entry-mf';
 import { createFakeTypeSystem } from './helpers/registered-manifest';
 
 const ENTRY_BASE_ID = 'mock.mfe.entry.v1~';
+const MANIFEST_TYPE_ID = 'mock.mfe.mf_manifest.v1~';
 const ENTRY_ID = `${ENTRY_BASE_ID}test.entry.v1`;
 const PUBLIC_PATH = 'http://localhost:3099/';
 const RIVAL_PUBLIC_PATH = 'http://localhost:4099/';
@@ -49,10 +50,10 @@ const entry: MfeEntryMF = {
 /** A handler on a plugin whose query answers every registered id. */
 function handlerOn(
   registered: Map<string, unknown>,
-  config: ConstructorParameters<typeof MfeHandlerMF>[1] = {}
+  config: ConstructorParameters<typeof MfeHandlerMF>[2] = {}
 ) {
   const plugin = createFakeTypeSystem(registered);
-  const handler = new MfeHandlerMF(ENTRY_BASE_ID, { retries: 0, ...config });
+  const handler = new MfeHandlerMF(ENTRY_BASE_ID, MANIFEST_TYPE_ID, { retries: 0, ...config });
   handler.attachTypeSystem(plugin);
   return { handler, plugin };
 }
@@ -130,7 +131,7 @@ describe('MfeHandlerMF — manifest lookup by entry', () => {
   });
 
   it('fails the same way when no type system was ever attached', async () => {
-    const handler = new MfeHandlerMF(ENTRY_BASE_ID, { retries: 0 });
+    const handler = new MfeHandlerMF(ENTRY_BASE_ID, MANIFEST_TYPE_ID, { retries: 0 });
     await expect(handler.load(entry, 'ext-no-plugin')).rejects.toThrow(/no manifest registered/);
   });
 
@@ -152,7 +153,7 @@ describe('MfeHandlerMF — manifest lookup by entry', () => {
         registered.set((m as MfManifest).id, m);
       };
       const registerSpy = vi.spyOn(plugin, 'register');
-      const handler = new MfeHandlerMF(ENTRY_BASE_ID, { retries: 0, provideManifest: provide });
+      const handler = new MfeHandlerMF(ENTRY_BASE_ID, MANIFEST_TYPE_ID, { retries: 0, provideManifest: provide });
       handler.attachTypeSystem(plugin);
       return { handler, registerSpy, registered };
     }

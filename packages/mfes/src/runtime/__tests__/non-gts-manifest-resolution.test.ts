@@ -3,7 +3,7 @@
  *
  * The handler finds the manifest serving an entry by querying the plugin. The
  * handler that loads it holds no plugin of its own — the host application
- * constructs it (`new MfeHandlerMF(entryBaseTypeId)`) before any registry
+ * constructs it (`new MfeHandlerMF(entryBaseTypeId, manifestTypeId)`) before any registry
  * exists — so the manifest is only found if the registry hands the handler its type
  * system at registration. This drives the whole path: a real `MfeHandlerMF`
  * passed through `mfeHandlers`, an entry and a manifest that live only in a
@@ -39,6 +39,7 @@ const FAKE_ACTION_UNMOUNT_EXT = 'cti.example.action~unmount_ext.v1~';
 
 const DOMAIN_ID = 'cti.example.domain.widgets.v1';
 const ENTRY_BASE_ID = 'cti.example.entry~';
+const MANIFEST_TYPE_ID = 'cti.example.mf_manifest~';
 const ENTRY_ID = `${ENTRY_BASE_ID}widget.v1`;
 const MANIFEST_ID = 'cti.example.mf_manifest~widget.v1';
 const PUBLIC_PATH = 'http://localhost:3099/';
@@ -184,7 +185,7 @@ describe('non-GTS consumer: an entry naming its manifest by id loads through the
     // Construction mirrors the templates exactly: an entry base type id and
     // nothing else. Everything the handler needs beyond that arrives when the
     // registry registers it.
-    const handler = new MfeHandlerMF(ENTRY_BASE_ID, { retries: 0 });
+    const handler = new MfeHandlerMF(ENTRY_BASE_ID, MANIFEST_TYPE_ID, { retries: 0 });
     const registry = new DefaultMfeRegistry({ typeSystem: plugin, mfeHandlers: [handler] });
 
     const fetchSpy = vi
@@ -208,7 +209,7 @@ describe('non-GTS consumer: an entry naming its manifest by id loads through the
     vi.spyOn(plugin, 'getSchema').mockImplementation((typeId: string) =>
       typeId === MANIFEST_ID ? undefined : originalGetSchema(typeId)
     );
-    const handler = new MfeHandlerMF(ENTRY_BASE_ID, { retries: 0 });
+    const handler = new MfeHandlerMF(ENTRY_BASE_ID, MANIFEST_TYPE_ID, { retries: 0 });
     const registry = new DefaultMfeRegistry({ typeSystem: plugin, mfeHandlers: [handler] });
 
     const fetchSpy = vi.spyOn(globalThis, 'fetch');
