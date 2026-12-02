@@ -17,6 +17,7 @@ description: Specifies the MFE runtime's opaque type-substrate port, which deleg
 - [3. Processes / Business Logic (CDSL)](#3-processes--business-logic-cdsl)
   - [Schema Validation Port Delegation](#schema-validation-port-delegation)
   - [Type-Of Resolution](#type-of-resolution)
+  - [Instance Query by Pattern](#instance-query-by-pattern)
 - [4. States (CDSL)](#4-states-cdsl)
   - [Schema Registration Lifecycle](#schema-registration-lifecycle)
 - [5. Definitions of Done](#5-definitions-of-done)
@@ -151,6 +152,20 @@ Internal system functions and procedures that do not interact with actors direct
 10. [x] - `p1` - For the framework's well-known `deactivated` lifecycle stage, delegate resolution of its type identifier to the injected port's dedicated method, rather than the runtime holding any concrete type-format literal for this concept - `inst-resolve-lifecycle-stage-deactivated`
 11. [x] - `p1` - For the framework's well-known `destroyed` lifecycle stage, delegate resolution of its type identifier to the injected port's dedicated method, rather than the runtime holding any concrete type-format literal for this concept - `inst-resolve-lifecycle-stage-destroyed`
 
+### Instance Query by Pattern
+
+- [ ] `p2` - **ID**: `cpt-frontx-algo-type-substrate-port-query`
+
+**Input**: A pattern string, opaque to the runtime
+
+**Output**: The identifiers of the registered entities that match the pattern, as an array of strings (possibly empty)
+
+**Steps**:
+1. [ ] - `p1` - Receive the pattern as an opaque string; the runtime holds no pattern grammar, and a caller composes the pattern from identifiers the port supplies - `inst-query-recv-pattern`
+2. [ ] - `p1` - Delegate the match to the port's `query` method, which takes the pattern and returns the matching identifiers - `inst-query-delegate`
+3. [ ] - `p1` - In the GTS provider, `query` delegates to `GtsStore.query` of gts-ts 0.11.2 on the provider's store pair and returns the identifiers it yields, without interpreting the pattern - `inst-query-gts-delegation`
+4. [ ] - `p1` - **RETURN** the identifier array unchanged; the caller reads each entity through the port's lookup methods - `inst-query-return`
+
 ## 4. States (CDSL)
 
 Include when entities have explicit lifecycle states.
@@ -205,11 +220,14 @@ The system **MUST** ensure the MFE Runtime holds the type-substrate port exclusi
 
 The system **MUST** delegate every schema validation and type-hierarchy-resolution operation to the injected port and **MUST NOT** perform any local schema interpretation, format parsing, or direct schema field inspection inside the runtime.
 
+The port **MUST** offer `query(pattern: string): string[]`, which returns the identifiers of the registered entities matching a pattern. The GTS provider **MUST** delegate it to `GtsStore.query` of gts-ts 0.11.2 and **MUST NOT** interpret the pattern itself. The runtime **MUST** treat the pattern and the returned identifiers as opaque strings.
+
 When the runtime registers a domain or an extension through `register`, the provider **MUST** also validate each action in the declaration's lifecycle hooks against the action's own registered type, through every `next` and `fallback` in each chain. The check covers each action's type and shape, including what kind of entity each reference names. An action's target **MUST** be registered or be the declaration itself. The provider **MUST NOT** require the entities an action's payload names to be registered: a hook action may name, for example as a `mount_ext` subject, an extension of the domain being registered, which registers after the domain. The mediator checks that they are registered when it dispatches the action. When any action fails, `register` **MUST** throw and **MUST** persist nothing. The runtime relies on this to refuse, at registration, a hook that would otherwise fail only when the mediator dispatches it (`inst-algo-ra-domain-hook-actions`, `inst-algo-ra-extension-hook-actions`).
 
 **Implements**:
 - `cpt-frontx-algo-type-substrate-port-schema-validation-delegation`
 - `cpt-frontx-algo-type-substrate-port-type-of-resolution`
+- `cpt-frontx-algo-type-substrate-port-query`
 
 **Constraints**: `cpt-frontx-constraint-mfes-opaque-schema-surface`
 
@@ -223,4 +241,5 @@ When the runtime registers a domain or an extension through `register`, the prov
 - [x] A conforming `TypeSystemPlugin` implementation can be injected into the runtime without any runtime modification
 - [x] The runtime correctly rejects a microfrontend whose declared type identifier fails port validation, surfacing port-supplied error details to the caller
 - [x] The runtime rejects a domain or extension registration when the port refuses an action in one of its lifecycle hooks, and leaves nothing of the declaration registered
+- [ ] `TypeSystemPlugin.query(pattern: string): string[]` returns the identifiers of the registered entities matching the pattern; the GTS provider delegates it to `GtsStore.query` of gts-ts 0.11.2
 - [x] The runtime correctly resolves type hierarchy through the port for handler-selection decisions, without local identifier parsing
