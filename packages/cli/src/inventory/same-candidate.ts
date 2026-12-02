@@ -3,6 +3,7 @@ import type { InventoryEntry } from './types';
 import { candidateHash } from '../commands/upgrade-transition';
 import { payloadFromStoredContent } from '../upgrade/payload';
 
+// @cpt-begin:cpt-frontx-algo-cli-scaffolding-uniform-apply:p1:inst-ua-if-not-installed
 /**
  * Whether two stored contents of one origin carry the same candidate: the same
  * payload and AI bytes, whatever their spelling (the store re-encodes every file
@@ -28,3 +29,4 @@ export function slotHoldsIndexedContent(inventory: { readInstalled?(name: string
   const stored = inventory.readInstalled(entry.name);
   return stored !== undefined && sameStoredCandidate(stored, entry.content, entry.source);
 }
+// @cpt-end:cpt-frontx-algo-cli-scaffolding-uniform-apply:p1:inst-ua-if-not-installed
