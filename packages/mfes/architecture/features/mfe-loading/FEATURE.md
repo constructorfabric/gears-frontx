@@ -1,5 +1,5 @@
 ---
-version: 6
+version: 5
 description: Specifies microfrontend loading from the registered MFE entry and the one registered manifest whose `exposes` records name it — found by querying the registered manifests and, when none serves the entry, obtained from the host's `provideManifest` — the entry module read from `exposes[K].module`, its stylesheets from `exposes[K].css` injected at mount, the entry module, the missing shared units and the list's `ownChunks` requested together in one round from the manifest-held fetch list (a list that omits an own chunk fails the load), admission of shared text under its declared content identity, per-load serialised minting, a per-attempt timeout with bounded retries — and lazy dynamic-import resolution through a per-load runtime ABI that binds every literal and pattern import to its parent load's per-load map.
 ---
 

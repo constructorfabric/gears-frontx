@@ -1,7 +1,5 @@
 ---
-version: 5
-changelog:
-  - "v5: manifest delivery replaces the blob-url chain budget and fallback mechanics. The manifest is registered by the host or supplied by the handler's `provideManifest`, found by entry and read through `exposes`. Retired: inst-assert-unique-names, inst-if-duplicate-name, inst-raise-duplicate-name, inst-fanout-bounded (now inst-fanout-siblings), the shared-entry algorithm cpt-frontx-algo-mfe-isolation-build-shared-dep-blob-urls with all its steps, and the shared-entry statements and acceptance criteria."
+version: 4
 description: Specifies isolation of each loaded microfrontend in its own module graph behind an audited trust kernel that concentrates all dynamic-code primitives.
 ---
 

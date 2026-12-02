@@ -1,9 +1,6 @@
 ---
 type: DESIGN
 system: frontx-mfes
-version: 2
-changelog:
-  - "v2: manifest delivery replaces the blob-url chain budget and fallback mechanics. The manifest is registered by the host or supplied by MfeHandlerMF's provideManifest, found by entry, and read through exposes. Removed the fallback path, shared-entry text in the realm cache and the fixed-concurrency chain walk."
 status: draft
 description: Technical design of the MFE runtime (@gears-frontx/mfes) — registry, manifest-driven loading, governed extension domains, host communication, and isolation of microfrontends.
 ---
