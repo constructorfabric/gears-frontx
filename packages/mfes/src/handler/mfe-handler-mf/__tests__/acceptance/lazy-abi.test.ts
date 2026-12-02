@@ -466,6 +466,43 @@ describe('acceptance: the calling chunk\'s base and the load\'s retained state',
     expect(net.count(sharedOwn)).toBe(1);
   });
 
+  it('does not flag a lazy target\'s own static chunk its list names, and names the lazy list when one is omitted', async () => {
+    const list = baseList({
+      lazy: { 'assets/a.js': listOf([], { ownChunks: ['assets/a-dep.js'] }) },
+    });
+    const net = controlledFetch();
+    const register = vi.spyOn(LazyLoaderRegistry.prototype, 'register');
+    await loadFetchListMfe(net, [REACT], list, entrySource('./a.js'));
+    const [resolve] = registeredResolvers(register);
+    const listed = resolve!('./a.js');
+    await issuedAll(net, [url('assets/a.js'), url('assets/a-dep.js')]);
+    net.ok(url('assets/a-dep.js'), OWN_TEXT);
+    net.ok(url('assets/a.js'), 'import "./a-dep.js";\nexport const x = 1;\n');
+    expect(await listed).toMatch(/^blob:/);
+    expect(net.count(url('assets/a-dep.js'))).toBe(1);
+  });
+
+  it('names the lazy list key, not the root expose key, when a lazy target reaches an unlisted own chunk', async () => {
+    const list = baseList({ lazy: { 'assets/b.js': listOf([]) } });
+    const net = controlledFetch();
+    const register = vi.spyOn(LazyLoaderRegistry.prototype, 'register');
+    await loadFetchListMfe(net, [REACT], list, entrySource('./b.js'));
+    const [resolve] = registeredResolvers(register);
+    const failing = resolve!('./b.js');
+    const outcome = failing.then(
+      () => undefined,
+      (e: unknown) => e,
+    );
+    await issuedAll(net, [url('assets/b.js')]);
+    net.ok(url('assets/b.js'), 'import "./unlisted.js";\nexport const x = 1;\n');
+    const error = await outcome;
+    expect(error).toBeInstanceOf(MfeLoadError);
+    expect(String((error as Error).message)).toMatch(
+      /list 'assets\/b\.js' of manifest '[^']+' omits own chunk assets\/unlisted\.js, reached from assets\/b\.js/,
+    );
+    expect(net.count(url('assets/unlisted.js'))).toBe(0);
+  });
+
   it('mints each target\'s units contiguously: no mint of one batch waits on another', async () => {
     const mk = (tag: string): { text: string; it: SharedDepUnit }[] =>
       [1, 2].map((n) => {

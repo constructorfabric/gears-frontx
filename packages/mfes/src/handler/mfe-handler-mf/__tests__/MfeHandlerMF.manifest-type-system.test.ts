@@ -222,6 +222,17 @@ describe('MfeHandlerMF — manifest lookup by entry', () => {
       expect(provide).toHaveBeenCalledTimes(2);
     });
 
+    it('calls a provider that throws synchronously again on a later load', async () => {
+      const provide = vi.fn((): Promise<MfManifest> => {
+        throw new Error('sync boom');
+      });
+      const { handler } = registeringHandler(provide);
+
+      await expect(handler.load(entry, 'ext-s1')).rejects.toThrow(/sync boom/);
+      await expect(handler.load(entry, 'ext-s2')).rejects.toThrow(/sync boom/);
+      expect(provide).toHaveBeenCalledTimes(2);
+    });
+
     it('fails when registration of the provided manifest throws', async () => {
       const { handler, registerSpy } = registeringHandler(vi.fn().mockResolvedValue(serving('dup')));
       registerSpy.mockImplementation(() => {
