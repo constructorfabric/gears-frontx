@@ -21,10 +21,25 @@ import { isProjectStateDocument, type ProjectStateDocument } from '../project-st
 
 /** Injectable filesystem access for the AI-extension bundle scan. */
 export interface BundleFsReader {
-  /** Reads a file's UTF-8 content; `undefined` if missing/unreadable. */
-  readFile(path: string): string | undefined;
-  /** Lists immediate child names of a directory; `undefined` if missing/not a directory. */
-  listDir(path: string): string[] | undefined;
+  /**
+   * Reads a file's UTF-8 content; `undefined` if missing/unreadable.
+   *
+   * `within`, when given, is the directory the read must stay inside. A reader that can
+   * resolve links MUST then answer `undefined` unless the REAL path of `path` (every link
+   * resolved) lies inside the real path of `within`, deciding that BEFORE it opens the
+   * file; a dangling link answers `undefined`, never a raw error. Discovery passes it on
+   * every read that can reach a bundle (the anchor, entries, skills, bundle listings); it
+   * does not pass it for the project state document, which lives outside the bundles.
+   * A purely virtual reader has no links to resolve and may ignore it. A host's own reader
+   * that ignores it is NOT protected against links leaving the bundle: containment is that
+   * reader's responsibility, and the argument is a statement of the contract, not a proof.
+   */
+  readFile(path: string, within?: string): string | undefined;
+  /**
+   * Lists immediate child names that are directories; `undefined` if missing/not a
+   * directory. Honors `within` exactly as `readFile` does.
+   */
+  listDir(path: string, within?: string): string[] | undefined;
 }
 
 /** Maps each closed-set category to its on-disk slot subdirectory name. */
@@ -58,6 +73,23 @@ function joinPath(...parts: string[]): string {
     .filter((part) => part.length > 0)
     .join('/')
     .replace(/\/+/g, '/');
+}
+
+/**
+ * Why a declared entry `path` cannot name something inside its bundle, or `undefined` when it can.
+ * Purely lexical, so it holds for every reader; links are the reader's `within` contract.
+ * Mirrors the CLI's safe-relative-path rule (this package may not import the CLI).
+ */
+function entryPathProblem(entryPath: string): string | undefined {
+  // eslint-disable-next-line no-control-regex
+  if (/[\u0000-\u001f\u007f]/.test(entryPath)) return 'contains a control character';
+  if (entryPath.includes('\\')) return 'contains a backslash';
+  if (entryPath.startsWith('/')) return 'is absolute';
+  if (/^[A-Za-z]:/.test(entryPath)) return 'names a drive';
+  if (entryPath.split('/').some((segment) => segment === '' || segment === '.' || segment === '..')) {
+    return 'has an empty, "." or ".." segment';
+  }
+  return undefined;
 }
 
 function isSlotCategory(value: unknown): value is ExtensionCategory {
@@ -100,17 +132,27 @@ function validateOnDiskShape(
     return { ok: false, error: { slot: category, entryId: id, message: `entry "${id}" is missing a required "path"` } };
   }
 
+  // Lexical first, before any read: only a relative path inside the bundle is ever joined.
+  const problem = entryPathProblem(path);
+  if (problem !== undefined) {
+    return {
+      ok: false,
+      error: { slot: category, entryId: id, message: `entry "${id}" path ${JSON.stringify(path)} ${problem}; it must be a relative path inside the bundle` },
+    };
+  }
+
+  // Links are the reader's job: every read below states the bundle as its containment root.
   if (category === 'skills') {
     const skillFile = joinPath(bundleRoot, path, 'SKILL.md');
-    if (reader.readFile(skillFile) === undefined) {
-      return { ok: false, error: { slot: category, entryId: id, message: `skill "${id}" is missing SKILL.md at "${skillFile}"` } };
+    if (reader.readFile(skillFile, bundleRoot) === undefined) {
+      return { ok: false, error: { slot: category, entryId: id, message: `skill "${id}" is missing SKILL.md, or it lies outside the bundle, at "${skillFile}"` } };
     }
     return { ok: true };
   }
 
   const filePath = joinPath(bundleRoot, path);
-  if (reader.readFile(filePath) === undefined) {
-    return { ok: false, error: { slot: category, entryId: id, message: `${category} entry "${id}" content not found at "${filePath}"` } };
+  if (reader.readFile(filePath, bundleRoot) === undefined) {
+    return { ok: false, error: { slot: category, entryId: id, message: `${category} entry "${id}" content not found, or it lies outside the bundle, at "${filePath}"` } };
   }
   return { ok: true };
 }
@@ -150,6 +192,7 @@ export function readProjectStateDocument(contentRoot: string, reader: BundleFsRe
 function discoverSingleBundle(
   identity: string,
   bundleRoot: string,
+  aiRoot: string,
   reader: BundleFsReader,
   projectState: ProjectStateDocument | null,
 ): DiscoveredBundle {
@@ -161,7 +204,9 @@ function discoverSingleBundle(
   const anchorPath = joinPath(bundleRoot, 'extension.json');
 
   // @cpt-begin:cpt-frontx-algo-template-ai-extensions-contract-scan-activate:p1:inst-load-bundle
-  const anchorRaw = reader.readFile(anchorPath);
+  // The anchor must lie inside the real `.frontx/ai` namespace (so a bundle root aliased
+  // elsewhere is refused) AND inside its own bundle (so it cannot be another bundle's file).
+  const anchorRaw = reader.readFile(anchorPath, aiRoot) !== undefined ? reader.readFile(anchorPath, bundleRoot) : undefined;
   if (anchorRaw === undefined) {
     return {
       identity,
@@ -203,7 +248,7 @@ function discoverSingleBundle(
 
   const structuralErrors: StructuralError[] = [];
 
-  const bundleRootDirs = reader.listDir(bundleRoot) ?? [];
+  const bundleRootDirs = reader.listDir(bundleRoot, aiRoot) ?? [];
   for (const name of bundleRootDirs) {
     if (!KNOWN_SLOT_DIRS.has(name)) {
       structuralErrors.push({
@@ -239,13 +284,14 @@ function discoverSingleBundle(
  * it is treated as the bundle root itself so a missing/malformed bundle
  * still surfaces its structural error rather than being silently dropped.
  */
-function resolveBundleRoots(aiRoot: string, reader: BundleFsReader): { identity: string; root: string }[] {
-  const topNames = (reader.listDir(aiRoot) ?? []).slice().sort();
+function resolveBundleRoots(aiRoot: string, contentRoot: string, reader: BundleFsReader): { identity: string; root: string }[] {
+  // `.frontx/ai` itself must stay inside the project; a scope directory inside `.frontx/ai`.
+  const topNames = (reader.listDir(aiRoot, contentRoot) ?? []).slice().sort();
   const roots: { identity: string; root: string }[] = [];
   for (const name of topNames) {
     if (name.startsWith('@')) {
       const scopeDir = joinPath(aiRoot, name);
-      const childNames = (reader.listDir(scopeDir) ?? []).slice().sort();
+      const childNames = (reader.listDir(scopeDir, aiRoot) ?? []).slice().sort();
       if (childNames.length === 0) {
         roots.push({ identity: name, root: scopeDir });
       } else {
@@ -285,7 +331,7 @@ export function discoverExtensionBundlesFromFs(contentRoot: string, reader: Bund
   // (`@scope/name`) to their two-segment bundle root as well as bare
   // one-segment identities; a bundle-root name that is not a real directory
   // simply is not returned by `listDir` and contributes nothing.
-  const bundleRoots = resolveBundleRoots(aiRoot, reader).sort((a, b) => a.identity.localeCompare(b.identity));
-  return bundleRoots.map(({ identity, root }) => discoverSingleBundle(identity, root, reader, projectState));
+  const bundleRoots = resolveBundleRoots(aiRoot, contentRoot, reader).sort((a, b) => a.identity.localeCompare(b.identity));
+  return bundleRoots.map(({ identity, root }) => discoverSingleBundle(identity, root, aiRoot, reader, projectState));
   // @cpt-end:cpt-frontx-flow-template-ai-extensions-bundle-publish-discover-activate:p1:inst-initiate-discovery
 }
