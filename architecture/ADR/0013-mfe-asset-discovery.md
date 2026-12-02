@@ -99,7 +99,7 @@ Chosen options: **enriched-manifest-driven discovery**, with **manifest-held fet
 3. It mints the shared units leaves-first and builds the microfrontend's own chunk graph over them, evaluating the entry module last. Minting is serialised per load.
 4. A lazy target does the same on first use, as `cpt-frontx-adr-lazy-import-resolution` decides: its own chunk, the units its list names that the load's map and the realm cache lack, and the own chunks its list names, requested together in one round. For a lazy target that is a shared unit there is no own chunk: its unit joins that round. Distinct lazy targets of one load download in parallel.
 
-A load costs one round, and a lazy target costs one round on first use. Round counts cover only the requests the runtime issues. The fixed concurrency limit applies only to own chunks the runtime finds by walking the chunk graph rather than from a fetch list, as `cpt-frontx-adr-shared-dep-reuse` decides.
+A load costs one round, and a lazy target costs one round on first use. Round counts cover only the requests the runtime issues. Every fetch list names every own chunk it needs, so the runtime requests them all in that one round with no concurrency limit, as `cpt-frontx-adr-shared-dep-reuse` decides.
 
 Which cache holds shared text, under which key, and which cache holds the microfrontend's own code, is decided in `cpt-frontx-adr-shared-dep-cache-reach`, together with the reach and byte budget of the realm cache.
 
