@@ -96,6 +96,17 @@ export class DefaultMountManager extends MountManager {
   private readonly inFlightLoadsByExtension = new Map<string, Promise<void>>();
 
   /**
+   * The error of a failed preparation (`preloadExtension`) for an extension,
+   * keyed by extension id. The mount path of the same turn reads it in
+   * `loadExtension`: that call consumes the record and fails with the
+   * remembered error instead of starting the load again. The mount-ext
+   * prologue drops the record when its turn ends
+   * (`forgetPreparationFailure`), so a failure is remembered only inside the
+   * turn whose preparation failed.
+   */
+  private readonly failedPreparationsByExtension = new Map<string, unknown>();
+
+  /**
    * The in-flight `mountExtension` promise for an extension currently in
    * `mountState === 'mounting'`, keyed by extension id. A second concurrent
    * `mountExtension` call for the same extension awaits this promise instead
@@ -151,6 +162,15 @@ export class DefaultMountManager extends MountManager {
 
     if (extensionState.loadState === 'loaded') {
       return;
+    }
+
+    // The mount path of a turn whose preparation failed receives the
+    // remembered error here at once and starts no load; the record is
+    // consumed, so exactly one load call sees it.
+    if (this.failedPreparationsByExtension.has(extensionId)) {
+      const preparationError = this.failedPreparationsByExtension.get(extensionId);
+      this.failedPreparationsByExtension.delete(extensionId);
+      throw preparationError;
     }
     if (extensionState.loadState === 'loading') {
       const inFlight = this.inFlightLoadsByExtension.get(extensionId);
@@ -214,7 +234,18 @@ export class DefaultMountManager extends MountManager {
   }
 
   async preloadExtension(extensionId: string): Promise<void> {
-    return this.loadExtension(extensionId);
+    try {
+      return await this.loadExtension(extensionId);
+    } catch (error) {
+      // Remembered for the mount path of the same turn: its `loadExtension`
+      // call fails with this error instead of starting the load again.
+      this.failedPreparationsByExtension.set(extensionId, error);
+      throw error;
+    }
+  }
+
+  forgetPreparationFailure(extensionId: string): void {
+    this.failedPreparationsByExtension.delete(extensionId);
   }
 
   // @cpt-begin:cpt-frontx-state-extension-domain-governance-admission:p1:inst-adm-t5
