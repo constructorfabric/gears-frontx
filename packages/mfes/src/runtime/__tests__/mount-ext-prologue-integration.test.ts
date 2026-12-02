@@ -30,6 +30,7 @@ import { ExclusiveMountStrategy } from '../ExclusiveMountStrategy';
 import type { ContainerHooks, MountStrategy } from '../MountStrategy';
 import { ActionHandler } from '../../mediator/ActionHandler';
 import type { DefaultActionsChainsMediator } from '../../mediator/DefaultActionsChainsMediator';
+import { createReflectRouter } from './helpers/reflect-harness';
 
 // ─── Mock type-system plugin (hierarchy-agnostic, own notation) ─────────────
 
@@ -178,6 +179,76 @@ class GatedUnmountHandler extends MfeHandler {
         this.onUnmountStarted();
         await this.gate;
       },
+    };
+  }
+}
+
+/**
+ * A handler whose code download (`load`) and whose lifecycle mount can each
+ * be held open per extension with an externally-controlled gate, whose code
+ * download can be made to fail, and whose code download counts its own calls
+ * per extension - makes a preparation genuinely in flight for as long as the
+ * test keeps the gate open, deterministically, and records `load:<id>`
+ * markers into a shared event list the test asserts order over.
+ */
+class GatedLoadHandler extends MfeHandler {
+  readonly bridgeFactory = new MfeBridgeFactoryDefault();
+  private readonly loadGates = new Map<string, Promise<void>>();
+  private readonly loadStartedResolvers = new Map<string, () => void>();
+  private readonly failingLoads = new Set<string>();
+  private readonly mountGates = new Map<string, Promise<void>>();
+  private readonly mountEnteredResolvers = new Map<string, () => void>();
+  private readonly loadCallCounts = new Map<string, number>();
+
+  constructor(
+    entryId: string,
+    private readonly events: string[] = []
+  ) {
+    super(entryId);
+  }
+
+  /** How many times the extension's code download has run. */
+  loadCalls(extensionId: string): number { return this.loadCallCounts.get(extensionId) ?? 0; }
+
+  /** Holds the extension's code download until the returned release runs. */
+  holdLoad(extensionId: string): { started: Promise<void>; release: () => void } {
+    const gate = createDeferred();
+    const started = createDeferred();
+    this.loadGates.set(extensionId, gate.promise);
+    this.loadStartedResolvers.set(extensionId, started.resolve);
+    return { started: started.promise, release: () => gate.resolve() };
+  }
+
+  /** Makes the extension's code download fail once it runs. */
+  failLoad(extensionId: string): void { this.failingLoads.add(extensionId); }
+
+  /** Holds the extension's lifecycle mount until the returned release runs. */
+  holdMount(extensionId: string): { entered: Promise<void>; release: () => void } {
+    const gate = createDeferred();
+    const entered = createDeferred();
+    this.mountGates.set(extensionId, gate.promise);
+    this.mountEnteredResolvers.set(extensionId, entered.resolve);
+    return { entered: entered.promise, release: () => gate.resolve() };
+  }
+
+  async load(_entry: MfeEntry, extensionId: string): Promise<MfeEntryLifecycle<ChildMfeBridge>> {
+    this.loadCallCounts.set(extensionId, this.loadCalls(extensionId) + 1);
+    this.events.push(`load:${extensionId}`);
+    this.loadStartedResolvers.get(extensionId)?.();
+    this.loadStartedResolvers.delete(extensionId);
+    await this.loadGates.get(extensionId);
+    this.loadGates.delete(extensionId);
+    if (this.failingLoads.has(extensionId)) {
+      throw new Error(`load of '${extensionId}' failed`);
+    }
+    return {
+      mount: async () => {
+        this.mountEnteredResolvers.get(extensionId)?.();
+        this.mountEnteredResolvers.delete(extensionId);
+        await this.mountGates.get(extensionId);
+        this.mountGates.delete(extensionId);
+      },
+      unmount: () => {},
     };
   }
 }
@@ -2396,6 +2467,187 @@ describe('domain occupancy queue — two-slot semantics (Optional/Exclusive)', (
 
     expect(outcome).toBe('next');
     expect(mountedIn(registry, domainId)).toContain('ext-b');
+
+    await registry.dispose();
+  });
+});
+
+/**
+ * The running entry's preparation (`inst-me-queue-prepare-at-turn`), end to
+ * end: at a fresh mount entry's turn the incoming extension's code loads
+ * before the domain's own `mount_ext` handler runs, so the extension the
+ * domain holds stays mounted during the download.
+ */
+describe('preparation at turn - the incoming extension loads before the domain\'s own handler', () => {
+  it('[exclusive] keeps the mounted extension mounted until the incoming extension\'s load settles, and evicts only after it (load, release, create, mount)', async () => {
+    const plugin = createPlugin();
+    const domainId = 'domain-prepare-at-turn';
+    const events: string[] = [];
+    const handler = new GatedLoadHandler(ENTRY_ID, events);
+    const registry = freshRegistry(plugin, handler);
+    const factory = new ExclusiveDomainFactory();
+    registry.registerDomain(makeDomain(domainId, 'exclusive'), factory);
+    await registry.registerExtension(makeExtension('ext-a', domainId));
+    await registry.registerExtension(makeExtension('ext-b', domainId));
+    const root = document.createElement('div');
+    registry.getMounter(domainId).attach(root);
+
+    const containers = new Map<string, Element>();
+    const originalCreate = factory.hooks.create.bind(factory.hooks);
+    factory.hooks.create = (extensionId: string): Element => {
+      const container = originalCreate(extensionId);
+      containers.set(extensionId, container);
+      events.push(`create:${extensionId}`);
+      return container;
+    };
+    const originalDestroy = factory.hooks.destroy.bind(factory.hooks);
+    factory.hooks.destroy = (extensionId: string): void => {
+      events.push(`destroy:${extensionId}`);
+      originalDestroy(extensionId);
+    };
+    const realMount = factory.strategy.mount.bind(factory.strategy);
+    vi.spyOn(factory.strategy, 'mount').mockImplementation(async (payload: { subject: string }) => {
+      const result = await realMount(payload);
+      events.push(`mount:${payload.subject}`);
+      return result;
+    });
+
+    // The domain's occupant, mounted through the strategy itself so its own
+    // destroy hook is registered for the eviction under test.
+    await factory.strategy.mount({ subject: 'ext-a' });
+    expect(mountedIn(registry, domainId)).toEqual(['ext-a']);
+    events.length = 0;
+
+    const bLoad = handler.holdLoad('ext-b');
+    const bFired = wireProbe(registry, domainId, 'prepare-b-next');
+    registry.executeActionsChain({
+      action: { type: ACTION_MOUNT_EXT, target: domainId, payload: { subject: 'ext-b' } },
+      next: { action: { type: 'prepare-b-next', target: domainId, payload: {} } },
+    });
+    await bLoad.started;
+
+    // While the incoming extension's code is still downloading, the mounted
+    // extension is untouched: still in the mount set, its container still in
+    // the document, nothing released or created.
+    expect(mountedIn(registry, domainId)).toEqual(['ext-a']);
+    expect(root.contains(containers.get('ext-a')!)).toBe(true);
+    expect(events).toEqual(['load:ext-b']);
+
+    bLoad.release();
+    await bFired;
+
+    expect(events).toEqual(['load:ext-b', 'destroy:ext-a', 'create:ext-b', 'mount:ext-b']);
+    expect(mountedIn(registry, domainId)).toEqual(['ext-b']);
+    expect(root.contains(containers.get('ext-a')!)).toBe(false);
+
+    await registry.dispose();
+  });
+
+  it('[exclusive] a failed preparation is not the request\'s outcome: the domain\'s own handler repeats the load and the request fails with the load\'s error, exactly as without a preparation', async () => {
+    const plugin = createPlugin();
+    const domainId = 'domain-prepare-failure';
+    const events: string[] = [];
+    const handler = new GatedLoadHandler(ENTRY_ID, events);
+    handler.failLoad('ext-b');
+    const rr = createReflectRouter();
+    registerEntrySchema(plugin);
+    const registry = new DefaultMfeRegistry({ typeSystem: plugin, mfeHandlers: [handler], router: rr.router });
+    const factory = new ExclusiveDomainFactory();
+    registry.registerDomain(makeDomain(domainId, 'exclusive'), factory);
+    await registry.registerExtension(makeExtension('ext-a', domainId));
+    await registry.registerExtension(makeExtension('ext-b', domainId));
+    registry.getMounter(domainId).attach(document.createElement('div'));
+
+    const mountSpy = vi.spyOn(factory.strategy, 'mount');
+
+    // The domain's occupant, mounted through the strategy itself.
+    await factory.strategy.mount({ subject: 'ext-a' });
+    expect(mountedIn(registry, domainId)).toEqual(['ext-a']);
+    mountSpy.mockClear();
+
+    const bLoad = handler.holdLoad('ext-b');
+    const bFallback = wireProbe(registry, domainId, 'prepare-fail-b-fallback');
+    registry.executeActionsChain({
+      action: { type: ACTION_MOUNT_EXT, target: domainId, payload: { subject: 'ext-b' } },
+      fallback: { action: { type: 'prepare-fail-b-fallback', target: domainId, payload: {} } },
+    });
+    await bLoad.started;
+
+    // The mounted extension is still in place while the first load attempt
+    // runs; the failed preparation has not reached the caller.
+    expect(mountedIn(registry, domainId)).toEqual(['ext-a']);
+    bLoad.release();
+
+    await bFallback;
+
+    // The domain's own handler ran exactly once and owned the failure: it
+    // evicted the occupant, repeated the load, and the request failed with
+    // the load's own error. The acceptance command named B, and the settle
+    // command names nothing - the same commands a request without a
+    // preparation issues.
+    expect(mountSpy).toHaveBeenCalledTimes(1);
+    expect(handler.loadCalls('ext-b')).toBe(2);
+    expect(mountedIn(registry, domainId)).toEqual([]);
+    await rr.whenCalls(2);
+    expect(rr.calls).toEqual([
+      [domainId, ['ext-b'], 'push'],
+      [domainId, [], 'replace'],
+    ]);
+
+    await registry.dispose();
+  });
+
+  it('[optional] a replaced pending request never starts a load, and the replacing request loads before the domain\'s own handler evicts the occupant', async () => {
+    const plugin = createPlugin();
+    const domainId = 'domain-prepare-replacement';
+    const events: string[] = [];
+    const handler = new GatedLoadHandler(ENTRY_ID, events);
+    const registry = freshRegistry(plugin, handler);
+    const factory = new OptionalDomainFactory();
+    registry.registerDomain(makeDomain(domainId, 'optional'), factory);
+    await registry.registerExtension(makeExtension('ext-x', domainId));
+    await registry.registerExtension(makeExtension('ext-b', domainId));
+    await registry.registerExtension(makeExtension('ext-c', domainId));
+    registry.getMounter(domainId).attach(document.createElement('div'));
+
+    const originalDestroy = factory.hooks.destroy.bind(factory.hooks);
+    factory.hooks.destroy = (extensionId: string): void => {
+      events.push(`destroy:${extensionId}`);
+      originalDestroy(extensionId);
+    };
+
+    // Running: mount(X), its lifecycle mount held in flight.
+    const xMount = handler.holdMount('ext-x');
+    const xFired = wireProbe(registry, domainId, 'prep-repl-x-next');
+    registry.executeActionsChain({
+      action: { type: ACTION_MOUNT_EXT, target: domainId, payload: { subject: 'ext-x' } },
+      next: { action: { type: 'prep-repl-x-next', target: domainId, payload: {} } },
+    });
+    await xMount.entered;
+
+    // Pending: mount(B).
+    const bFallback = wireProbe(registry, domainId, 'prep-repl-b-fallback');
+    registry.executeActionsChain({
+      action: { type: ACTION_MOUNT_EXT, target: domainId, payload: { subject: 'ext-b' } },
+      fallback: { action: { type: 'prep-repl-b-fallback', target: domainId, payload: {} } },
+    });
+
+    // mount(C) replaces the pending mount(B); B never starts.
+    const cFired = wireProbe(registry, domainId, 'prep-repl-c-next');
+    registry.executeActionsChain({
+      action: { type: ACTION_MOUNT_EXT, target: domainId, payload: { subject: 'ext-c' } },
+      next: { action: { type: 'prep-repl-c-next', target: domainId, payload: {} } },
+    });
+    await bFallback;
+    expect(handler.loadCalls('ext-b')).toBe(0);
+
+    xMount.release();
+    await Promise.all([xFired, cFired]);
+
+    expect(handler.loadCalls('ext-b')).toBe(0);
+    // C's turn: the code loads before the domain's own handler evicts X.
+    expect(events.indexOf('load:ext-c')).toBeLessThan(events.indexOf('destroy:ext-x'));
+    expect(mountedIn(registry, domainId)).toEqual(['ext-c']);
 
     await registry.dispose();
   });
