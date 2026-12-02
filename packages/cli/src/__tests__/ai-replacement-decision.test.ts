@@ -200,6 +200,34 @@ describe('AI replacement decision before any apply/seed effect (plan-ai-recovery
     expect(fs.readFileSync(path.join(root, '.frontx/ai/demo/guide.md'), 'utf8')).toBe('guide A');
   });
 
+  // The inventory is shared between projects: its one slot for `demo` may hold
+  // another ref than this project's pinned origin. That slot is not this
+  // project's candidate, so the candidate is acquired in memory instead.
+  it('acquires the pinned candidate in memory when the slot holds another source, never reading the slot', async () => {
+    const root = project();
+    const h = harness(root);
+    const foreignSlot = JSON.stringify({ [BUNDLE_MARKER]: { 'frontx-template.json': manifest, '.frontx/ai/demo/guide.md': 'guide from another ref' } });
+    const deps = {
+      inventory: { lookup: () => ({ name: 'demo', source: 'github:acme/demo@v1.0.0', ref: 'v1.0.0', status: 'INSTALLED', content: foreignSlot }) },
+      resolveInstalledContentPathFn: () => { throw new Error('the slot of another source must never be read'); },
+      confirmAiReplacement: h.confirm,
+      listFolderFilesFn: createFsListDiskFilesFn(),
+      readFolderFileBinaryFn: createFsReadFolderFileBinaryFn(),
+    } as unknown as Parameters<typeof decideAiReplacements>[0]['deps'];
+    const review = await decideAiReplacements({
+      command: 'apply', names: ['demo'], projectRoot: root,
+      document: { formatVersion: 1, templates: { demo: { origin: 'github:acme/demo@v2.0.0', version: '2.0.0', targets: [] } }, projectOwnedRoots: [] },
+      originOf: () => 'github:acme/demo@v2.0.0', jsonMode: true, yes: false, expectedPlanDigest: undefined,
+      deps, fetchFn: h.fetchFn, canonicalizeFn: (raw) => raw, scope: {},
+    });
+    if (review.ok) throw new Error('expected a review');
+    expect(h.fetchFn).toHaveBeenCalledTimes(1);
+    expect(envelope(review.outcome).error.details.aiReplacements).toEqual([
+      expect.objectContaining({ name: 'demo', changes: [{ path: 'extra.md', kind: 'add' }, { path: 'guide.md', kind: 'replace' }] }),
+    ]);
+    expect(fs.readFileSync(path.join(root, '.frontx/ai/demo/guide.md'), 'utf8')).toBe('my local edit');
+  });
+
   it.each([
     ['refuses', 'a different manifest', JSON.stringify({ name: 'demo', version: '9.9.9', excludedSubtrees: [], description: 'Index says otherwise.' })],
     ['reviews', 'the same manifest', manifest],
