@@ -37,6 +37,7 @@ const SCRIPT_EXTENSIONS = new Set(['.js', '.cjs', '.mjs']);
 const SHIM_ENTRY = /"%~?dp0%?[\\/]+([^"\r\n]+?\.[cm]?js)"/gi;
 const JS_ENTRY_HINT = 'pass frontxBin as the path of the CLI package\'s JavaScript entry (for example <package>\\dist\\cli.js)';
 
+// @cpt-begin:cpt-frontx-dod-ai-upgrade-orchestration-single-engine:p1:inst-spawn-command-surface
 function locate(shim: string, env: LauncherEnv): string | undefined {
   const win = path.win32;
   if (win.dirname(shim) !== '.') return env.exists(win.resolve(shim)) ? win.resolve(shim) : undefined;
@@ -46,7 +47,9 @@ function locate(shim: string, env: LauncherEnv): string | undefined {
   }
   return undefined;
 }
+// @cpt-end:cpt-frontx-dod-ai-upgrade-orchestration-single-engine:p1:inst-spawn-command-surface
 
+// @cpt-begin:cpt-frontx-dod-ai-upgrade-orchestration-single-engine:p1:inst-spawn-command-surface
 export function resolveLauncher(command: string, args: string[], env: LauncherEnv = processLauncherEnv()): ResolvedLauncher {
   if (env.platform !== 'win32') return { command, args };
   const win = path.win32;
@@ -66,3 +69,4 @@ export function resolveLauncher(command: string, args: string[], env: LauncherEn
   }
   throw new Error(`"${shim}" does not name a JavaScript entry this kit can run without a shell; ${JS_ENTRY_HINT}.`);
 }
+// @cpt-end:cpt-frontx-dod-ai-upgrade-orchestration-single-engine:p1:inst-spawn-command-surface
