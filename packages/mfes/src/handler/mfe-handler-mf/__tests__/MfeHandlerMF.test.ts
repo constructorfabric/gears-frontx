@@ -1681,7 +1681,8 @@ describe('MfeHandlerMF - stylesheet wrapper keeps the mount contract', () => {
     observations: MountObservation[],
     publicPath: string = PUBLIC_PATH,
     unmount: () => void | Promise<void> = () => {},
-    cssPaths: string[] = ['assets/style.css']
+    cssPaths: string[] = ['assets/style.css'],
+    mountOverride?: () => void
   ) {
     const entry = buildEntry(buildManifest(publicPath), undefined, cssPaths);
     const { fetchImpl } = createFetchRouter({
@@ -1690,29 +1691,30 @@ describe('MfeHandlerMF - stylesheet wrapper keeps the mount contract', () => {
     const fetchSpy = vi
       .spyOn(globalThis, 'fetch')
       .mockImplementation(fetchImpl as typeof fetch);
+    const observeMount = (
+      container: Element | ShadowRoot,
+      _bridge: ChildMfeBridge,
+      mountContext?: MfeMountContext
+    ): void => {
+      observations.push({
+        mountContext,
+        // What a `DefaultMfeRegistry` constructed inside this mount reads.
+        adoptedLink: adoptAmbientInboundBridgeLink(() => {}),
+        stylesheetHrefs: Array.from(
+          container.querySelectorAll('link'),
+          (link) => link.href
+        ),
+        // What the container hides or shows at the moment the MFE's
+        // own mount body runs.
+        styleRules: Array.from(
+          container.querySelectorAll('style'),
+          (style) => style.textContent ?? ''
+        ),
+      });
+    };
     blobModuleStub.current = {
       default: {
-        mount: (
-          container: Element | ShadowRoot,
-          _bridge: ChildMfeBridge,
-          mountContext?: MfeMountContext
-        ): void => {
-          observations.push({
-            mountContext,
-            // What a `DefaultMfeRegistry` constructed inside this mount reads.
-            adoptedLink: adoptAmbientInboundBridgeLink(() => {}),
-            stylesheetHrefs: Array.from(
-              container.querySelectorAll('link'),
-              (link) => link.href
-            ),
-            // What the container hides or shows at the moment the MFE's
-            // own mount body runs.
-            styleRules: Array.from(
-              container.querySelectorAll('style'),
-              (style) => style.textContent ?? ''
-            ),
-          });
-        },
+        mount: mountOverride ?? observeMount,
         unmount,
       },
     };
@@ -2014,6 +2016,92 @@ describe('MfeHandlerMF - stylesheet wrapper keeps the mount contract', () => {
     }
   });
 
+  it('cancels the pending gate attempt when the wrapper mount throws and rethrows the error', async () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const frames = stubAnimationFrames();
+    try {
+      const mountFailure = new Error('mount failed');
+      const lifecycle = await loadStyledLifecycle(
+        'ext-styled-gate-mount-throws',
+        [],
+        PUBLIC_PATH,
+        () => {},
+        ['assets/style-a.css'],
+        () => {
+          throw mountFailure;
+        }
+      );
+      const shadowRoot = document
+        .createElement('div')
+        .attachShadow({ mode: 'open' });
+      vi.useFakeTimers();
+
+      // The gate attempt exists by now: the gate element is in the shadow
+      // root, the frame loop is scheduled and the 10 s bound is running.
+      let thrown: unknown;
+      try {
+        lifecycle.mount(shadowRoot, new InertBridge());
+      } catch (error) {
+        thrown = error;
+      }
+
+      expect(thrown).toBe(mountFailure);
+      expect(shadowRoot.querySelector('style')).toBeNull();
+      expect(shadowRoot.querySelectorAll('link')).toHaveLength(0);
+      // Nothing of the attempt is left waiting: no frame callback, no timer
+      // warning at the bound.
+      expect(frames.pendingFrameCount()).toBe(0);
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(warnSpy).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+      warnSpy.mockRestore();
+    }
+  });
+
+  it('replaces a kept link with a sheet whose href changed on a later mount so the new gate watches the new load', async () => {
+    const lifecycle = await loadStyledLifecycle(
+      'ext-styled-gate-reused-link-old-href',
+      [],
+      PUBLIC_PATH,
+      () => {},
+      ['assets/style-a.css']
+    );
+    const shadowRoot = document
+      .createElement('div')
+      .attachShadow({ mode: 'open' });
+    await lifecycle.mount(shadowRoot, new InertBridge());
+    const firstLinks = Array.from(shadowRoot.querySelectorAll('link'));
+    applyStylesheet(firstLinks[0]!);
+    // The first attempt settles before the remount: the sheet is applied
+    // and its load event reveals that attempt's gate, so the only gate the
+    // rest of the test can see is the remount's own.
+    firstLinks[0]!.dispatchEvent(new Event('load'));
+    expect(shadowRoot.querySelector('style')).toBeNull();
+
+    // A later mount into the same container wants a different stylesheet in
+    // the same slot: the kept link has a sheet, but it serves the old URL.
+    const remounted = await loadStyledLifecycle(
+      'ext-styled-gate-reused-link-new-href',
+      [],
+      PUBLIC_PATH,
+      () => {},
+      ['assets/style-b.css']
+    );
+    await remounted.mount(shadowRoot, new InertBridge());
+
+    const secondLinks = Array.from(shadowRoot.querySelectorAll('link'));
+    expect(secondLinks).toHaveLength(1);
+    expect(secondLinks[0]).not.toBe(firstLinks[0]);
+    expect(secondLinks[0]!.href).toBe(`${PUBLIC_PATH}assets/style-b.css`);
+    // The gate waits for the new link: the kept one's sheet must not settle
+    // the new attempt.
+    expect(shadowRoot.querySelector('style')).not.toBeNull();
+    secondLinks[0]!.dispatchEvent(new Event('load'));
+    expect(shadowRoot.querySelector('style')).toBeNull();
+  });
+
   it('removes the gate on unmount while links are pending and leaves no timer behind', async () => {
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
     try {
@@ -2184,6 +2272,65 @@ describe('MfeHandlerMF - stylesheet wrapper keeps the mount contract', () => {
     expect(preloads[0]!.href).toBe(`${PUBLIC_PATH}assets/style.css`);
   });
 
+  it('does not let a preload that cannot serve a stylesheet suppress the style preload of the same URL', async () => {
+    const asScript = document.createElement('link');
+    asScript.setAttribute('rel', 'preload');
+    // jsdom does not reflect the `as` property; the tests go through
+    // `setAttribute`, which the selectors read.
+    asScript.setAttribute('as', 'script');
+    asScript.setAttribute('href', `${PUBLIC_PATH}assets/style.css`);
+    document.head.appendChild(asScript);
+
+    await loadStyledLifecycle('ext-styled-preload-as-script', []);
+
+    const stylePreloads = Array.from(
+      document.head.querySelectorAll<HTMLLinkElement>(
+        'link[rel="preload"][as="style"]'
+      )
+    );
+    expect(stylePreloads).toHaveLength(1);
+    expect(stylePreloads[0]!.href).toBe(`${PUBLIC_PATH}assets/style.css`);
+  });
+
+  it('does not let a crossorigin preload of the same URL suppress the style preload', async () => {
+    const crossOrigin = document.createElement('link');
+    crossOrigin.setAttribute('rel', 'preload');
+    crossOrigin.setAttribute('as', 'style');
+    crossOrigin.setAttribute('crossorigin', 'anonymous');
+    crossOrigin.setAttribute('href', `${PUBLIC_PATH}assets/style.css`);
+    document.head.appendChild(crossOrigin);
+
+    await loadStyledLifecycle('ext-styled-preload-crossorigin', []);
+
+    const stylePreloads = Array.from(
+      document.head.querySelectorAll<HTMLLinkElement>(
+        'link[rel="preload"][as="style"]'
+      )
+    );
+    expect(stylePreloads).toHaveLength(2);
+    // The injected link sets no `crossorigin`: only a preload with the same
+    // credentials mode can be the response it reuses.
+    expect(stylePreloads.filter((link) => !link.hasAttribute('crossorigin')))
+      .toHaveLength(1);
+  });
+
+  it('still dedupes against a compatible preload of the same URL', async () => {
+    const compatible = document.createElement('link');
+    compatible.setAttribute('rel', 'preload');
+    compatible.setAttribute('as', 'style');
+    compatible.setAttribute('href', `${PUBLIC_PATH}assets/style.css`);
+    document.head.appendChild(compatible);
+
+    await loadStyledLifecycle('ext-styled-preload-compatible', []);
+
+    const stylePreloads = Array.from(
+      document.head.querySelectorAll<HTMLLinkElement>(
+        'link[rel="preload"][as="style"]'
+      )
+    );
+    expect(stylePreloads).toHaveLength(1);
+  });
+
   it('adds no preload link when the entry declares no stylesheets', async () => {
     const observations: MountObservation[] = [];
     await loadStyledLifecycle(
@@ -2197,7 +2344,7 @@ describe('MfeHandlerMF - stylesheet wrapper keeps the mount contract', () => {
     expect(document.head.querySelectorAll('link[rel="preload"]')).toHaveLength(0);
   });
 
-  it('marks each preload link with rel=preload, as=style, the preload marker and no crossorigin', async () => {
+  it('marks each preload link with rel=preload, as=style and no crossorigin', async () => {
     await loadStyledLifecycle('ext-styled-preload-attrs', [], PUBLIC_PATH);
 
     const links = Array.from(
@@ -2208,7 +2355,6 @@ describe('MfeHandlerMF - stylesheet wrapper keeps the mount contract', () => {
     expect(link.getAttribute('rel')).toBe('preload');
     expect(link.getAttribute('as')).toBe('style');
     expect(link.hasAttribute('crossorigin')).toBe(false);
-    expect(link.hasAttribute('data-frontx-mfe-style-preload')).toBe(true);
   });
 
   /**

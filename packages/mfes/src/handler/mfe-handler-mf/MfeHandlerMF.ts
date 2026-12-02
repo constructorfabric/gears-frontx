@@ -77,10 +77,6 @@ const RUNTIME_STYLE_ID_PREFIX = '__frontx-mfe-runtime-style-';
 // unmount cleanup.
 const STYLESHEET_GATE_STYLE_ID = '__frontx-mfe-style-gate';
 
-// Marks the preload links this handler adds to the document head, so they
-// can be found without depending on the URL set.
-const STYLESHEET_PRELOAD_ATTRIBUTE = 'data-frontx-mfe-style-preload';
-
 // A site-side guard with a 3000 ms bound was measured to give up while a
 // slow stylesheet was still on its way (a stylesheet held 6 s left the
 // screen unstyled for 2.4 to 3.2 s), and on a 1.6 Mbit/s link a screen's
@@ -1311,20 +1307,29 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
         // @cpt-begin:cpt-frontx-flow-mfe-isolation-load:p1:inst-wrap-mount-gate
         const gateLinks: HTMLLinkElement[] = [];
         const gate = this.beginStylesheetGate(container, gateLinks);
-        this.injectRemoteStylesheets(
-          container,
-          stylesheetPaths,
-          baseUrl,
-          gate
-            ? (link) => {
-                gateLinks.push(link);
-                gate.trackLink(link);
-              }
-            : undefined
-        );
-        gate?.seal();
+        try {
+          this.injectRemoteStylesheets(
+            container,
+            stylesheetPaths,
+            baseUrl,
+            gate
+              ? (link) => {
+                  gateLinks.push(link);
+                  gate.trackLink(link);
+                }
+              : undefined
+          );
+          gate?.seal();
+          return lifecycle.mount(container, bridge, mountContext);
+        } catch (error) {
+          // A mount that throws leaves nothing of its gate attempt behind:
+          // the same cancellation the unmount runs removes the listeners,
+          // the frame check, the timer and the injected elements, so they
+          // do not live on until the bound.
+          this.removeInjectedStylesheets(container);
+          throw error;
+        }
         // @cpt-end:cpt-frontx-flow-mfe-isolation-load:p1:inst-wrap-mount-gate
-        return lifecycle.mount(container, bridge, mountContext);
       },
       // @cpt-end:cpt-frontx-flow-mfe-isolation-load:p1:inst-actor-mount
       // @cpt-end:cpt-frontx-flow-mfe-isolation-load:p1:inst-wrap-mount-synchronous
@@ -1393,15 +1398,22 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
    * they are bounded by the number of distinct stylesheets of the
    * registered microfrontends, and removing one could cancel a transfer in
    * flight. One link per URL per document: a URL already preloaded by a
-   * link in the head is not requested again.
+   * link in the head that can serve the injected stylesheet link is not
+   * requested again.
    */
   private preloadStylesheets(stylesheetPaths: string[], baseUrl: string): void {
     if (typeof document === 'undefined' || !document || !document.head) {
       return;
     }
+    // Only a preload whose request would be the one the stylesheet link
+    // reuses counts as done: the injected link sets no `crossorigin` and is
+    // a style, so a preload with another `as` or with a `crossorigin` of the
+    // same URL is a different request and must not suppress ours.
     const preloaded = new Set(
       Array.from(
-        document.head.querySelectorAll<HTMLLinkElement>('link[rel="preload"]'),
+        document.head.querySelectorAll<HTMLLinkElement>(
+          'link[rel="preload"][as="style"]:not([crossorigin])'
+        ),
         (link) => link.href
       )
     );
@@ -1418,7 +1430,6 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
       link.setAttribute('rel', 'preload');
       link.setAttribute('as', 'style');
       link.setAttribute('href', href);
-      link.setAttribute(STYLESHEET_PRELOAD_ATTRIBUTE, '');
       document.head.appendChild(link);
     });
   }
@@ -1467,7 +1478,14 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
     if (stylesheet.href) {
       const existingLink =
         styleElement?.tagName === 'LINK' ? (styleElement as HTMLLinkElement) : undefined;
-      if (!existingLink?.sheet) {
+      // A link kept from an earlier mount is reused only when it still
+      // serves the wanted URL: one that has a sheet but points elsewhere
+      // would be reported to the gate as settled and then start a new load
+      // the gate does not watch, so it is replaced like a link without a
+      // sheet.
+      const reuseExisting =
+        !!existingLink?.sheet && existingLink.href === stylesheet.href;
+      if (!reuseExisting) {
         styleElement?.remove();
         const linkElement = document.createElement('link');
         // The gate listens before the link carries an href or is appended,
@@ -1478,13 +1496,10 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
         linkElement.id = id;
         linkElement.rel = 'stylesheet';
         container.appendChild(linkElement);
-        styleElement = linkElement;
-      } else {
-        onLink?.(existingLink);
+        linkElement.href = stylesheet.href;
+        return;
       }
-
-      const linkElement = styleElement as HTMLLinkElement;
-      linkElement.href = stylesheet.href;
+      onLink?.(existingLink);
       return;
     }
 
