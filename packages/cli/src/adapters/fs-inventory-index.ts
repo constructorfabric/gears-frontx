@@ -221,9 +221,32 @@ export class FsInventoryIndex implements InventoryIndexPort {
     // real document it names.
     fs.mkdirSync(path.dirname(resolvedIndex), { recursive: true });
     const tempPath = path.join(path.dirname(resolvedIndex), `.${INDEX_FILENAME}.${crypto.randomUUID()}.tmp`);
-    fs.writeFileSync(tempPath, JSON.stringify(entries, null, 2), 'utf-8');
-    fs.renameSync(tempPath, resolvedIndex);
+    // Exclusive create: a file already standing at the name is not ours, so it is neither
+    // overwritten nor, on failure, removed. Once created, the temp is this call's own and
+    // goes again if the write or the rename fails; the original error is the one thrown and
+    // the authoritative index is untouched until the rename succeeds.
+    try {
+      fs.writeFileSync(tempPath, JSON.stringify(entries, null, 2), { encoding: 'utf-8', flag: 'wx' });
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') removeOwnTemp(tempPath);
+      throw error;
+    }
+    try {
+      fs.renameSync(tempPath, resolvedIndex);
+    } catch (error) {
+      removeOwnTemp(tempPath);
+      throw error;
+    }
     // @cpt-end:cpt-frontx-algo-template-resolution-bounded-update:p1:inst-bupd-index-resolve-write-destination
+  }
+}
+
+/** Best effort: a cleanup failure must never replace the error that is being reported. */
+function removeOwnTemp(tempPath: string): void {
+  try {
+    fs.rmSync(tempPath, { force: true });
+  } catch {
+    /* the original error is the one reported; a leftover temp is never read as state */
   }
 }
 

@@ -6,7 +6,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { afterEach, beforeEach, describe, it, expect } from 'vitest';
+import crypto from 'node:crypto';
+import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
 import { joinWithinRoot } from '@gears-frontx/test-support/path-guard';
 import { FsInventoryIndex, InvalidInventoryIndexError } from '../fs-inventory-index';
 import { InventoryState } from '../../inventory/types';
@@ -20,6 +21,7 @@ describe('FsInventoryIndex', () => {
   });
 
   afterEach(() => {
+    vi.restoreAllMocks();
     fs.rmSync(root, { recursive: true, force: true });
   });
 
@@ -290,5 +292,70 @@ describe('FsInventoryIndex', () => {
 
     const reopened = new FsInventoryIndex(root);
     expect(reopened.lookup('my-template')?.ref).toBe('v1.0.0');
+  });
+
+  // Writing the index goes through a temp file beside it. A failed write or rename must
+  // remove that temp file (this call's own, and nothing else), keep the original error,
+  // and leave the authoritative index exactly as it was.
+  describe('a failed index write', () => {
+    const entry = (name: string) => ({ name, source: `github:acme/${name}@v1`, ref: 'v1', status: InventoryState.INSTALLED, content: name });
+    const temps = () => fs.readdirSync(root).filter((name) => name.endsWith('.tmp'));
+    const indexBytes = () => fs.readFileSync(path.join(root, 'index.json'), 'utf-8');
+
+    it('removes its own temp file when the rename fails, keeps the original error and the old index', () => {
+      const index = new FsInventoryIndex(root);
+      index.record(entry('first'));
+      const before = indexBytes();
+      vi.spyOn(fs, 'renameSync').mockImplementation(() => { throw Object.assign(new Error('EXDEV: cross-device link'), { code: 'EXDEV' }); });
+      expect(() => index.record(entry('second'))).toThrow('EXDEV: cross-device link');
+      expect(temps()).toEqual([]);
+      expect(indexBytes()).toBe(before);
+    });
+
+    it('removes its own partly written temp file when the write fails midway', () => {
+      const index = new FsInventoryIndex(root);
+      index.record(entry('first'));
+      const before = indexBytes();
+      const realWrite = fs.writeFileSync;
+      vi.spyOn(fs, 'writeFileSync').mockImplementation(((file: fs.PathOrFileDescriptor, data: unknown, options?: unknown) => {
+        if (typeof file === 'string' && file.endsWith('.tmp')) {
+          realWrite(file, 'trunc', options as fs.WriteFileOptions);
+          throw Object.assign(new Error('ENOSPC: no space left on device'), { code: 'ENOSPC' });
+        }
+        return realWrite(file, data as string, options as fs.WriteFileOptions);
+      }) as typeof fs.writeFileSync);
+      expect(() => index.record(entry('second'))).toThrow('ENOSPC: no space left on device');
+      expect(temps()).toEqual([]);
+      expect(indexBytes()).toBe(before);
+    });
+
+    it('still throws the original error when removing its own temp also fails', () => {
+      const index = new FsInventoryIndex(root);
+      index.record(entry('first'));
+      vi.spyOn(fs, 'renameSync').mockImplementation(() => { throw new Error('rename failed first'); });
+      vi.spyOn(fs, 'rmSync').mockImplementation(() => { throw new Error('cleanup failed second'); });
+      expect(() => index.record(entry('second'))).toThrow('rename failed first');
+    });
+
+    it('never deletes a foreign file that already stands at the temp name', () => {
+      const index = new FsInventoryIndex(root);
+      index.record(entry('first'));
+      const before = indexBytes();
+      const id = '00000000-0000-4000-8000-00000000000a';
+      const foreign = path.join(root, `.index.json.${id}.tmp`);
+      fs.writeFileSync(foreign, 'FOREIGN BYTES');
+      vi.spyOn(crypto, 'randomUUID').mockReturnValue(id);
+      expect(() => index.record(entry('second'))).toThrow(/EEXIST/);
+      expect(fs.readFileSync(foreign, 'utf-8')).toBe('FOREIGN BYTES');
+      expect(indexBytes()).toBe(before);
+    });
+
+    it('leaves no temp file after a successful write', () => {
+      const index = new FsInventoryIndex(root);
+      index.record(entry('first'));
+      index.record(entry('second'));
+      expect(temps()).toEqual([]);
+      expect(Object.keys(JSON.parse(indexBytes()))).toEqual(['first', 'second']);
+    });
   });
 });
