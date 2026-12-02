@@ -105,17 +105,23 @@ export class ControlledHandler extends MfeHandler {
   readonly bridgeFactory = new MfeBridgeFactoryDefault();
   private readonly mountGates = new Map<string, Deferred>();
   private readonly unmountGates = new Map<string, Deferred>();
+  private readonly loadGates = new Map<string, Deferred>();
+  private readonly loadSignals = new Map<string, Signal>();
   private readonly mountSignals = new Map<string, Signal>();
   private readonly unmountSignals = new Map<string, Signal>();
   private readonly mountCompletions = new Map<string, Deferred>();
   private readonly failing = new Set<string>();
   private readonly failingUnmount = new Set<string>();
   private readonly mountEntryCounts = new Map<string, number>();
-  /** Lifecycle events in the order they happened: `mount-entered:<id>`, `mount-completed:<id>`, `unmount-entered:<id>`. */
+  private readonly loadEntryCounts = new Map<string, number>();
+  /** Lifecycle events in the order they happened: `load-entered:<id>`, `mount-entered:<id>`, `mount-completed:<id>`, `unmount-entered:<id>`. */
   readonly events: string[] = [];
 
   /** How many times the extension's lifecycle mount has been entered. */
   mountEntries(id: string): number { return this.mountEntryCounts.get(id) ?? 0; }
+
+  /** How many times the extension's code download has been entered. */
+  loadEntries(id: string): number { return this.loadEntryCounts.get(id) ?? 0; }
 
   /** Close a gate: the extension's next lifecycle mount waits until `releaseMount`. */
   holdMount(id: string): void {
@@ -127,7 +133,15 @@ export class ControlledHandler extends MfeHandler {
   releaseAll(): void {
     for (const gate of this.mountGates.values()) gate.resolve();
     for (const gate of this.unmountGates.values()) gate.resolve();
+    for (const gate of this.loadGates.values()) gate.resolve();
   }
+  /** Close a gate: the extension's code download waits until `releaseLoad`. */
+  holdLoad(id: string): void {
+    this.loadGates.set(id, createDeferred());
+    this.loadSignals.set(id, new Signal());
+  }
+  releaseLoad(id: string): void { this.loadGates.get(id)?.resolve(); }
+  loadStarted(id: string): Promise<void> { return this.signal(this.loadSignals, id).deferred.promise; }
   /** Close a gate: the extension's next lifecycle unmount waits until `releaseUnmount`. */
   holdUnmount(id: string): void {
     this.unmountGates.set(id, createDeferred());
@@ -161,6 +175,10 @@ export class ControlledHandler extends MfeHandler {
   }
 
   async load(_entry: MfeEntry, extensionId: string): Promise<MfeEntryLifecycle<ChildMfeBridge>> {
+    this.loadEntryCounts.set(extensionId, this.loadEntries(extensionId) + 1);
+    this.events.push(`load-entered:${extensionId}`);
+    this.enter(this.loadSignals, extensionId);
+    await this.loadGates.get(extensionId)?.promise;
     return {
       mount: async () => {
         this.mountEntryCounts.set(extensionId, this.mountEntries(extensionId) + 1);
