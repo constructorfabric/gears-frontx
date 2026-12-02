@@ -132,7 +132,12 @@ function physicalPath(target: string): string {
 }
 // @cpt-end:cpt-frontx-algo-upgrade-changeset-mutation-boundary:p1:inst-mb-collect-records
 
-/** Every existing component from `directory` up to (excluding) `root` must be a plain directory. */
+/**
+ * Every existing component from `directory` up to (excluding) `root` must be a plain directory.
+ * A component below a non-directory (ENOTDIR) does not exist either: the walk reaches that
+ * non-directory itself, or stops at `root` without inspecting anything beneath it, so the
+ * caller's own checks (a `seed` path that is a file) still run and nothing is written.
+ */
 // @cpt-begin:cpt-frontx-algo-upgrade-changeset-mutation-boundary:p1:inst-mb-collect-records
 function assertPlainChain(directory: string, root: string): void {
   for (let current = directory; current !== root && current !== path.dirname(current); current = path.dirname(current)) {
@@ -140,11 +145,17 @@ function assertPlainChain(directory: string, root: string): void {
     try {
       stat = fs.lstatSync(current);
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT') continue;
+      const code = (error as NodeJS.ErrnoException).code;
+      if (code === 'ENOENT' || code === 'ENOTDIR') continue;
       throw error;
     }
     if (!stat.isDirectory()) {
-      throw new CoordinationError('RECOVERY_REQUIRED', `Coordination path is not a plain directory: ${current}`, { path: current });
+      const what = stat.isSymbolicLink() ? 'a symbolic link; links are not accepted there' : stat.isFile() ? 'a file, not a directory' : 'not a directory';
+      throw new CoordinationError(
+        'RECOVERY_REQUIRED',
+        `Coordination path ${current} is ${what}. The CLI keeps its state and operation records in a real directory there: move it aside or replace it with one, then retry.`,
+        { path: current },
+      );
     }
   }
 }
@@ -157,7 +168,8 @@ function listRecords(directory: string, root: string): string[] {
   try {
     return fs.readdirSync(directory).sort();
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === 'ENOENT' || code === 'ENOTDIR') return [];
     throw error;
   }
 }

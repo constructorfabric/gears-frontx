@@ -269,4 +269,54 @@ describe('mutation scope', () => {
     fs.symlinkSync(path.join(root, 'b'), path.join(a, '.frontx'), 'dir');
     expect((await refusal(scopeFor('inv1')(a, 'normal', async () => 'ran'))).code).toBe('RECOVERY_REQUIRED');
   });
+
+  // The scope is built before the command looks at its own arguments, so a path that
+  // is not a directory must neither escape as a raw filesystem error nor be written through.
+  describe('a project path with a non-directory component', () => {
+    /** Every entry below `dir`, with kind and (for files) content, so "unchanged" is exact. */
+    // The per-user lock lives under the world's `home`, which is not project or inventory ground.
+    const snapshot = (root: string): string[] =>
+      ['a', 'b', 'inv1', 'inv2'].flatMap((name) => {
+        const dir = path.join(root, name);
+        return fs.readdirSync(dir, { recursive: true, withFileTypes: true }).map((entry) => {
+          const file = path.join(entry.parentPath, entry.name);
+          const stat = fs.lstatSync(file);
+          return `${path.relative(root, file)}:${stat.isSymbolicLink() ? 'link' : stat.isDirectory() ? 'dir' : fs.readFileSync(file, 'utf8')}`;
+        });
+      }).sort();
+
+    it('lets the command run, and write nothing, when the project root is itself a file (seed <file>)', async () => {
+      const { root, scopeFor } = world();
+      const file = path.join(root, 'a', 'not-a-directory');
+      fs.writeFileSync(file, 'user bytes');
+      const before = snapshot(root);
+      let ran = false;
+      await scopeFor('inv1')(file, 'normal', async () => { ran = true; });
+      expect(ran).toBe(true);
+      expect(snapshot(root)).toEqual(before);
+    });
+
+    it('refuses with the remedy, and writes nothing, when .frontx is a regular file', async () => {
+      const { root, scopeFor } = world();
+      const a = path.join(root, 'a');
+      fs.writeFileSync(path.join(a, '.frontx'), 'user bytes');
+      const before = snapshot(root);
+      const error = await refusal(scopeFor('inv1')(a, 'normal', async () => 'ran'));
+      expect(error.code).toBe('RECOVERY_REQUIRED');
+      expect(error.message).toContain(path.join(a, '.frontx'));
+      expect(error.message).toMatch(/is a file.*move it aside/s);
+      expect(snapshot(root)).toEqual(before);
+    });
+
+    it('keeps refusing a symbolic .frontx, now saying links are not accepted there', async () => {
+      const { root, scopeFor } = world();
+      const a = path.join(root, 'a');
+      fs.symlinkSync(path.join(root, 'b'), path.join(a, '.frontx'), 'dir');
+      const before = snapshot(root);
+      const error = await refusal(scopeFor('inv1')(a, 'normal', async () => 'ran'));
+      expect(error.code).toBe('RECOVERY_REQUIRED');
+      expect(error.message).toMatch(/symbolic link.*not accepted.*move it aside/s);
+      expect(snapshot(root)).toEqual(before);
+    });
+  });
 });
