@@ -2041,4 +2041,134 @@ describe('MfeHandlerMF - stylesheet wrapper keeps the mount contract', () => {
     expect(host.getAttributeNames()).toEqual([]);
     expect(host.getAttribute('style')).toBeNull();
   });
+
+  // The preloads live in the document head, outside any shadow root: left
+  // behind, one test's links would surface in a later test as duplicates.
+  afterEach(() => {
+    document.head
+      .querySelectorAll('link[rel="preload"]')
+      .forEach((link) => link.remove());
+  });
+
+  const headPreloadHrefs = (): string[] =>
+    Array.from(
+      document.head.querySelectorAll<HTMLLinkElement>('link[rel="preload"]'),
+      (link) => link.href
+    );
+
+  it('puts a preload link for every stylesheet in the document head while the load still waits for its JavaScript', async () => {
+    const entry = buildEntry(buildManifest(PUBLIC_PATH), undefined, ['assets/style.css']);
+    let releaseEntry: () => void = () => {};
+    const entryRequested = new Promise<void>((resolve) => {
+      releaseEntry = resolve;
+    });
+    const fetchStub = (input: string | URL | Request): Promise<Response> => {
+      const url = String(input);
+      if (url.endsWith('assets/lifecycle.js')) {
+        return entryRequested.then(() => jsResponse('export default {};'));
+      }
+      return Promise.reject(new TypeError(`unmocked fetch: ${url}`));
+    };
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockImplementation(fetchStub as typeof fetch);
+    try {
+      const loading = newHandler(ENTRY_BASE_ID, { retries: 0 }).load(
+        entry,
+        'ext-styled-preload-pending'
+      );
+
+      // The entry chunk request is the first fetch of the load and it is
+      // held unresolved; the preloads must already be in the head.
+      await vi.waitFor(() => expect(fetchSpy).toHaveBeenCalled());
+      expect(headPreloadHrefs()).toEqual([`${PUBLIC_PATH}assets/style.css`]);
+
+      blobModuleStub.current = {
+        default: { mount: (): void => {}, unmount: (): void => {} },
+      };
+      releaseEntry();
+      await expect(loading).resolves.toBeDefined();
+    } finally {
+      blobModuleStub.current = undefined;
+      fetchSpy.mockRestore();
+    }
+  });
+
+  it('preloads exactly the stylesheet URLs the mount later injects as stylesheet links', async () => {
+    const observations: MountObservation[] = [];
+    const lifecycle = await loadStyledLifecycle(
+      'ext-styled-preload-hrefs',
+      observations,
+      PUBLIC_PATH,
+      () => {},
+      ['assets/style-a.css', 'assets/style-b.css']
+    );
+    const preloaded = headPreloadHrefs();
+
+    const shadowRoot = document.createElement('div').attachShadow({ mode: 'open' });
+    await lifecycle.mount(shadowRoot, new InertBridge());
+
+    expect(preloaded).toEqual([
+      `${PUBLIC_PATH}assets/style-a.css`,
+      `${PUBLIC_PATH}assets/style-b.css`,
+    ]);
+    expect(preloaded).toEqual(observations[0]!.stylesheetHrefs);
+  });
+
+  it('resolves the preload of a root-relative publicPath against the host document like the stylesheet link', async () => {
+    const observations: MountObservation[] = [];
+    const lifecycle = await loadStyledLifecycle(
+      'ext-styled-preload-root-relative',
+      observations,
+      '/'
+    );
+    const preloaded = headPreloadHrefs();
+
+    const shadowRoot = document.createElement('div').attachShadow({ mode: 'open' });
+    await lifecycle.mount(shadowRoot, new InertBridge());
+
+    expect(preloaded).toEqual([`${window.location.origin}/assets/style.css`]);
+    expect(preloaded).toEqual(observations[0]!.stylesheetHrefs);
+  });
+
+  it('adds one preload link per URL when the same entry loads twice and two entries name the same stylesheet', async () => {
+    await loadStyledLifecycle('ext-styled-preload-dedupe-same', [], PUBLIC_PATH);
+    await loadStyledLifecycle('ext-styled-preload-dedupe-again', [], PUBLIC_PATH);
+    // A publicPath without the trailing slash normalises to the same
+    // directory, so the stylesheet URL is the same one.
+    await loadStyledLifecycle('ext-styled-preload-dedupe-absolute', [], 'http://localhost:3099');
+
+    const preloads = Array.from(
+      document.head.querySelectorAll<HTMLLinkElement>('link[rel="preload"]')
+    );
+    expect(preloads).toHaveLength(1);
+    expect(preloads[0]!.href).toBe(`${PUBLIC_PATH}assets/style.css`);
+  });
+
+  it('adds no preload link when the entry declares no stylesheets', async () => {
+    const observations: MountObservation[] = [];
+    await loadStyledLifecycle(
+      'ext-styled-preload-none',
+      observations,
+      PUBLIC_PATH,
+      () => {},
+      []
+    );
+
+    expect(document.head.querySelectorAll('link[rel="preload"]')).toHaveLength(0);
+  });
+
+  it('marks each preload link with rel=preload, as=style, the preload marker and no crossorigin', async () => {
+    await loadStyledLifecycle('ext-styled-preload-attrs', [], PUBLIC_PATH);
+
+    const links = Array.from(
+      document.head.querySelectorAll<HTMLLinkElement>('link[rel="preload"]')
+    );
+    expect(links).toHaveLength(1);
+    const link = links[0]!;
+    expect(link.getAttribute('rel')).toBe('preload');
+    expect(link.getAttribute('as')).toBe('style');
+    expect(link.hasAttribute('crossorigin')).toBe(false);
+    expect(link.hasAttribute('data-frontx-mfe-style-preload')).toBe(true);
+  });
 });

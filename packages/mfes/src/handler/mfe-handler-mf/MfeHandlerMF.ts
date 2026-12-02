@@ -77,6 +77,10 @@ const RUNTIME_STYLE_ID_PREFIX = '__frontx-mfe-runtime-style-';
 // unmount cleanup.
 const STYLESHEET_GATE_STYLE_ID = '__frontx-mfe-style-gate';
 
+// Marks the preload links this handler adds to the document head, so they
+// can be found without depending on the URL set.
+const STYLESHEET_PRELOAD_ATTRIBUTE = 'data-frontx-mfe-style-preload';
+
 // A site-side guard with a 3000 ms bound was measured to give up while a
 // slow stylesheet was still on its way (a stylesheet held 6 s left the
 // screen unstyled for 2.4 to 3.2 s), and on a 1.6 Mbit/s link a screen's
@@ -952,7 +956,15 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
     // base. Refused before any fetch, so no stylesheet that names no URL
     // reaches mount.
     MfeHandlerMF.assertStylesheetsResolve(expose.css, exposeKey, baseUrl, entryId);
+    // @cpt-begin:cpt-frontx-flow-mfe-loading-on-demand-load:p1:inst-collect-css
+    // Stylesheets of the exposed module, injected at mount; absent means none.
+    const stylesheetPaths = expose.css ?? [];
+    // @cpt-end:cpt-frontx-flow-mfe-loading-on-demand-load:p1:inst-collect-css
     // @cpt-end:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-read-css
+
+    // @cpt-begin:cpt-frontx-flow-mfe-loading-on-demand-load:p1:inst-preload-css
+    this.preloadStylesheets(stylesheetPaths, baseUrl);
+    // @cpt-end:cpt-frontx-flow-mfe-loading-on-demand-load:p1:inst-preload-css
 
     // The entry module's identity is its resolved URL, as for every chunk of
     // the load, however `exposes` spells it.
@@ -1002,13 +1014,6 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
     // `ChainBuildState`) — scoped to this one expose-chunk build, not to
     // `loadState`, which lives for the whole page-lifetime load.
     const build = createChainBuildState(ledger);
-
-    // @cpt-begin:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-read-css
-    // @cpt-begin:cpt-frontx-flow-mfe-loading-on-demand-load:p1:inst-collect-css
-    // Stylesheets of the exposed module, injected at mount; absent means none.
-    const stylesheetPaths = expose.css ?? [];
-    // @cpt-end:cpt-frontx-flow-mfe-loading-on-demand-load:p1:inst-collect-css
-    // @cpt-end:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-read-css
 
     // Build blob URL chain for the expose chunk and all its static deps.
     // Bare specifiers within those chunks are rewritten to shared dep blob URLs.
@@ -1313,22 +1318,69 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
   }
   // @cpt-end:cpt-frontx-flow-mfe-isolation-load:p1:inst-wrap-gate-attempt
 
+  /**
+   * The absolute URL the wrapper gives a stylesheet link: the path resolved
+   * against the asset base URL, itself resolved against the host document's
+   * base URL. The preload request names exactly this URL, so the browser
+   * reuses the preloaded response for the stylesheet link instead of
+   * fetching the file twice; both call sites go through this one helper.
+   */
+  private stylesheetHref(baseUrl: string, path: string): string {
+    return new URL(path, new URL(baseUrl, document.baseURI)).href;
+  }
+
+  /**
+   * Request every stylesheet of the expose as a preload as soon as the
+   * asset base URL and the stylesheet list are known, before any JavaScript
+   * of the load is fetched, so the stylesheet transfer overlaps the script
+   * transfer instead of starting after the last script has arrived. A
+   * preload is a hint only: nothing is awaited on it and no event of it is
+   * observed, and readiness stays with the load events of the links the
+   * mount injects into the shadow root. The links stay in the document:
+   * they are bounded by the number of distinct stylesheets of the
+   * registered microfrontends, and removing one could cancel a transfer in
+   * flight. One link per URL per document: a URL already preloaded by a
+   * link in the head is not requested again.
+   */
+  private preloadStylesheets(stylesheetPaths: string[], baseUrl: string): void {
+    if (typeof document === 'undefined' || !document || !document.head) {
+      return;
+    }
+    const preloaded = new Set(
+      Array.from(
+        document.head.querySelectorAll<HTMLLinkElement>('link[rel="preload"]'),
+        (link) => link.href
+      )
+    );
+    stylesheetPaths.forEach((path) => {
+      const href = this.stylesheetHref(baseUrl, path);
+      if (preloaded.has(href)) {
+        return;
+      }
+      preloaded.add(href);
+      const link = document.createElement('link');
+      // Plain attributes, no `crossorigin`: the request mode and the
+      // credentials must match the stylesheet link so the preloaded
+      // response is the one the stylesheet link reuses.
+      link.setAttribute('rel', 'preload');
+      link.setAttribute('as', 'style');
+      link.setAttribute('href', href);
+      link.setAttribute(STYLESHEET_PRELOAD_ATTRIBUTE, '');
+      document.head.appendChild(link);
+    });
+  }
+
   private injectRemoteStylesheets(
     container: Element | ShadowRoot,
     stylesheetPaths: string[],
     baseUrl: string,
     onLink?: (link: HTMLLinkElement) => void
   ): void {
-    // `baseUrl` is already absolute: `resolvePublicPath` resolved a relative
-    // publicPath against `document.baseURI` once, at load time, so the
-    // stylesheets name the same directory as the chunk fetches. Resolving it
-    // against `document.baseURI` again returns it unchanged.
-    const base = new URL(baseUrl, document.baseURI);
     stylesheetPaths.forEach((path, index) => {
       const targetId = `${RUNTIME_STYLE_ID_PREFIX}${index}`;
       this.upsertStyleElement(
         container,
-        { href: new URL(path, base).href },
+        { href: this.stylesheetHref(baseUrl, path) },
         targetId,
         onLink
       );
