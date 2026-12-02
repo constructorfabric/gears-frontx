@@ -275,8 +275,9 @@ orchestration through the npm package's [TypeScript APIs](packages/cyber-pilot-k
 ## Contributor reference
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for repository setup and validation.
-The root `type-check` aggregate omits the AI kit; `build:packages` builds it
-last. To check that package, run its scripts explicitly:
+The root `build:packages` and `type-check` aggregates include the AI kit
+(`build:packages` builds it last). To build or check that package on its own,
+run its scripts explicitly:
 
 ```sh
 npm run build --workspace=@gears-frontx/cyber-pilot-kit-frontx
