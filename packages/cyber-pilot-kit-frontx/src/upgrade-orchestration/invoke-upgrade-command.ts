@@ -3,9 +3,8 @@
 // @cpt-dod:cpt-frontx-dod-ai-upgrade-orchestration-gate-enforced:p1
 // Review the complete CLI plan, then bind explicit approval to its digest on the confirming call.
 import { spawn as nodeSpawn } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
-import { basename, dirname, join } from 'node:path';
 import type { ChildProcessWithoutNullStreams } from 'node:child_process';
+import { resolveLauncher } from './windows-launcher.js';
 import type { ChangeSet, CleanEntry, InvokeUpgradeCommandFn, ReviewDecision, ReviewablePlan, UpgradeCommandJsonResult } from './types.js';
 
 /** Options this adapter passes to a spawned child process. */
@@ -135,17 +134,10 @@ function mapConfirmationDetailsToChangeSet(details: Record<string, unknown> | un
  */
 export function createInvokeUpgradeCommand(options: InvokeUpgradeCommandOptions = {}): InvokeUpgradeCommandFn {
   const frontxBin = options.frontxBin ?? 'frontx';
+  // Without a shell on every platform: a Windows `.cmd` shim is resolved to `node <entry.js>`.
   const spawnFn: SpawnFn = options.spawnFn ?? ((command, args, spawnOptions) => {
-    if (process.platform === 'win32' && !options.frontxBin) {
-      // npm puts local shims in node_modules/.bin and global shims next to node_modules.
-      const binDir = process.env.PATH?.split(';').find(dir => dir && existsSync(join(dir, 'frontx.cmd')));
-      if (!binDir) throw new Error('Cannot locate the npm frontx.cmd shim on PATH');
-      const modules = basename(binDir) === '.bin' ? dirname(binDir) : join(binDir, 'node_modules');
-      const pkg = join(modules, '@gears-frontx', 'cli');
-      const manifest = JSON.parse(readFileSync(join(pkg, 'package.json'), 'utf8'));
-      return nodeSpawn(process.execPath, [join(pkg, manifest.bin.frontx), ...args], spawnOptions);
-    }
-    return nodeSpawn(command, args, spawnOptions);
+    const launcher = resolveLauncher(command, args);
+    return nodeSpawn(launcher.command, launcher.args, spawnOptions);
   });
 
   // Runs ONE `frontx upgrade ... --json[, --yes]` invocation to completion
