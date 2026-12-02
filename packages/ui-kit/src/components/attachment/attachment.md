@@ -137,7 +137,7 @@ button (32px) than upstream's (24px), not a broken one.
 
 | Prop       | Type                              | Default | Description                                    |
 | ---------- | ---------------------------------- | ------- | ------------------------------------------------- |
-| `render`   | `ReactElement` — replaces the root `button` | -       | Render as a different element, such as a link. |
+| `render`   | `ReactElement` - replaces the root `button` | -       | Render as a different element, such as a link. |
 | `...props` | native `<button>` props            | -       | Forwarded as-is.                                |
 
 ### AttachmentGroup
