@@ -195,12 +195,27 @@ describe('orchestrateAiDrivenUpgrade (F17 — drives the SINGLE F14 engine throu
     expect(presentSpy).not.toHaveBeenCalled();
   });
 
-  it('refuses a noop whose manifest version disagrees with the requested tag', async () => {
+  it('returns VERSION_MISMATCH, not an exception, for a noop whose manifest version disagrees with the requested tag', async () => {
     const { invoke } = makeCommandInvoker({ noop: true });
     const deps = baseDeps({ invokeUpgradeCommand: invoke });
-    await expect(orchestrateAiDrivenUpgrade(PROJ_ROOT, 'my-template', 'v2.0.0', deps))
-      .rejects.toThrow('Requested ref v2.0.0 resolves to manifest version 1.0.0');
+    const result = await orchestrateAiDrivenUpgrade(PROJ_ROOT, 'my-template', 'v2.0.0', deps);
+    expect(result).toEqual({
+      status: 'resolution-failed',
+      code: 'VERSION_MISMATCH',
+      message: 'Requested ref v2.0.0 resolves to manifest version 1.0.0',
+    });
     expect(deps.presentEnrichedReview).not.toHaveBeenCalled();
+  });
+
+  // The mismatch is found while the engine waits for the review decision, so
+  // the review must be declined (nothing is applied) and the presenter never asked.
+  it('returns VERSION_MISMATCH before approval, never presents the review and never lets the engine apply', async () => {
+    const { invoke, appliedSpy } = makeCommandInvoker({});
+    const deps = baseDeps({ invokeUpgradeCommand: invoke, presentEnrichedReview: vi.fn().mockResolvedValue('approved') });
+    const result = await orchestrateAiDrivenUpgrade(PROJ_ROOT, 'my-template', 'v9.9.9', deps);
+    expect(result).toMatchObject({ status: 'resolution-failed', code: 'VERSION_MISMATCH', message: expect.stringContaining('v9.9.9') });
+    expect(deps.presentEnrichedReview).not.toHaveBeenCalled();
+    expect(appliedSpy).not.toHaveBeenCalled();
   });
 
   // inst-invoke-enrichment / inst-check-changeset — a genuine CLI refusal
@@ -340,7 +355,9 @@ describe('orchestrateAiDrivenUpgrade (F17 — drives the SINGLE F14 engine throu
   });
   it('refuses a version-tag mismatch before presenting the plan', async () => {
     const deps = baseDeps({});
-    await expect(orchestrateAiDrivenUpgrade(PROJ_ROOT, 'my-template', 'v2.1.0', deps)).rejects.toThrow('manifest version 2.0.0');
+    await expect(orchestrateAiDrivenUpgrade(PROJ_ROOT, 'my-template', 'v2.1.0', deps)).resolves.toMatchObject({
+      status: 'resolution-failed', code: 'VERSION_MISMATCH', message: expect.stringContaining('manifest version 2.0.0'),
+    });
     expect(deps.presentEnrichedReview).not.toHaveBeenCalled();
   });
 

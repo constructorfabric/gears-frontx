@@ -117,8 +117,13 @@ export interface SelectedTemplate {
 export interface EnrichedReviewPackage {
   selectedTemplate: SelectedTemplate;
   changeSet: ChangeSet;
-  /** Complete CLI plan and its consequence notes, formatted for the approval prompt. */
-  reviewText?: string;
+  /**
+   * The complete CLI plan and its consequence notes (or, without a plan, every clean and
+   * conflicting path), formatted for the approval prompt. The approval digest binds to the
+   * whole plan, so a presenter must show this text in full; the kit can deliver it, not
+   * verify that it was displayed.
+   */
+  reviewText: string;
   impactAnalysis: ChangeImpactAnalysis;
   downstreamAssessment: DownstreamEffectAssessment;
 }
@@ -130,6 +135,11 @@ export type EnrichmentResult = { status: 'enriched'; package: EnrichedReviewPack
 // The review gate is presented by this injected function; the caller (AI agent /
 // developer-facing surface) decides approve/decline. No apply happens until it
 // returns 'approved' (cpt-frontx-dod-ai-upgrade-orchestration-gate-enforced).
+// Presenter contract: show `reviewPackage.reviewText` in full (it is everything the
+// approval digest covers, AI bundle effects included) together with the impact
+// analysis and downstream assessment, whose `requiresAttention` entries and
+// incompatibilities call out files that will be overwritten or deleted. The kit
+// guarantees the package carries them; it cannot see what the presenter displays.
 export type PresentEnrichedReviewFn = (reviewPackage: EnrichedReviewPackage) => Promise<ReviewDecision>;
 // @cpt-end:cpt-frontx-dod-ai-upgrade-orchestration-gate-enforced:p1:inst-present-review-fn-type
 

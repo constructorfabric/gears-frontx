@@ -61,10 +61,11 @@ export type OrchestrationResult =
   | { status: 'empty-changeset' }
   | { status: 'apply-failed'; code?: string; transitionCommitted?: boolean; message: string; lifecycleHistory: readonly OrchestrationLifecycleStateValue[] };
 
-function checkRequestedVersion(targetRef: string, manifestVersion: string | undefined): void {
-  if (/^v?\d+\.\d+\.\d+(?:[-+].*)?$/.test(targetRef) && targetRef.replace(/^v/, '') !== manifestVersion) {
-    throw new Error(`Requested ref ${targetRef} resolves to manifest version ${manifestVersion ?? '(missing)'}`);
-  }
+/** The mismatch message, or `undefined` when the ref does not claim a version or it agrees. */
+function versionMismatch(targetRef: string, manifestVersion: string | undefined): string | undefined {
+  return /^v?\d+\.\d+\.\d+(?:[-+].*)?$/.test(targetRef) && targetRef.replace(/^v/, '') !== manifestVersion
+    ? `Requested ref ${targetRef} resolves to manifest version ${manifestVersion ?? '(missing)'}`
+    : undefined;
 }
 
 // @cpt-begin:cpt-frontx-flow-ai-upgrade-orchestration-upgrade:p1:inst-request-upgrade
@@ -157,6 +158,7 @@ export async function orchestrateAiDrivenUpgrade(
   let reviewPackage: EnrichedReviewPackage | undefined;
   let approved = false;
   let sawEmptyChangeSet = false;
+  let mismatch: string | undefined;
 
   // Resolve the exact Git ref against the registered repository and subtree.
   const resolvedTarget = resolveTargetOrigin(selectedEntry.origin, targetRef);
@@ -189,7 +191,9 @@ export async function orchestrateAiDrivenUpgrade(
         return 'declined' satisfies ReviewDecision;
       }
 
-      checkRequestedVersion(targetRef, changeSet.targetVersion);
+      // Found before the presenter runs: decline, so the engine applies nothing, and report below.
+      mismatch = versionMismatch(targetRef, changeSet.targetVersion);
+      if (mismatch !== undefined) return 'declined' satisfies ReviewDecision;
       reviewPackage = enrichment.package;
 
       // @cpt-begin:cpt-frontx-state-ai-upgrade-orchestration-lifecycle:p1:inst-to-analyzed
@@ -230,7 +234,8 @@ export async function orchestrateAiDrivenUpgrade(
     };
   }
 
-  if (commandResult.status === 'noop') checkRequestedVersion(targetRef, commandResult.targetVersion);
+  if (commandResult.status === 'noop') mismatch = versionMismatch(targetRef, commandResult.targetVersion);
+  if (mismatch !== undefined) return { status: 'resolution-failed', code: 'VERSION_MISMATCH', message: mismatch };
 
   if (sawEmptyChangeSet || !reviewPackage) {
     // @cpt-begin:cpt-frontx-flow-ai-upgrade-orchestration-upgrade:p1:inst-empty-changeset

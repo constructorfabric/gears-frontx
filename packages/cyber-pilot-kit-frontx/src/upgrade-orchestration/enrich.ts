@@ -11,6 +11,7 @@
 // enrichment step (inst-receive-changeset onward) — a plain function with no
 // engine dependency of its own.
 import type {
+  ChangeKind,
   ChangeSet,
   ChangeImpactAnalysis,
   ChangeImpactEntry,
@@ -18,6 +19,37 @@ import type {
   EnrichmentResult,
   SelectedTemplate,
 } from './types.js';
+
+// The AI bundle (`plan.ai`) is replaced as a whole when the upgrade applies: a file
+// whose bytes differ from the candidate is overwritten and a file only the project
+// has is deleted, so those need attention; additions and unchanged files do not.
+const AI_EFFECT_KINDS = {
+  add: { kind: 'add', requiresAttention: false, action: undefined },
+  'add-directory': { kind: 'add', requiresAttention: false, action: undefined },
+  replace: { kind: 'modify', requiresAttention: true, action: 'overwritten (it differs from the template\'s version, so it may hold local edits)' },
+  'local-only': { kind: 'remove', requiresAttention: true, action: 'deleted (only the project has it)' },
+  'local-only-directory': { kind: 'remove', requiresAttention: true, action: 'deleted (only the project has it)' },
+} as const;
+
+function aiEffects(changeSet: ChangeSet): { path: string; kind: ChangeKind; requiresAttention: boolean; action: string | undefined }[] {
+  const ai = changeSet.plan?.ai;
+  if (!ai) return [];
+  const destination = ai.destination.replace(/[\\/]+$/, '');
+  return ai.changes.flatMap((change) => {
+    const effect = AI_EFFECT_KINDS[change.kind as keyof typeof AI_EFFECT_KINDS];
+    return effect === undefined ? [] : [{ path: `${destination}/${change.path}`, ...effect }];
+  });
+}
+
+/** What the presenter must show: the complete CLI plan when there is one, else every clean and conflicting path. */
+function reviewTextOf(changeSet: ChangeSet): string {
+  return changeSet.plan
+    ? JSON.stringify({ plan: changeSet.plan, notes: changeSet.notes }, null, 2)
+    : JSON.stringify({
+        clean: changeSet.clean.map(({ kind, path }) => ({ kind, path })),
+        conflicts: changeSet.conflicts.map(({ templateKind, path }) => ({ kind: templateKind, path })),
+      }, null, 2);
+}
 
 // @cpt-begin:cpt-frontx-algo-ai-upgrade-orchestration-enrich:p1:inst-impact-analysis
 /**
@@ -27,6 +59,7 @@ import type {
  */
 export function computeChangeImpact(changeSet: ChangeSet): ChangeImpactAnalysis {
   const entries: ChangeImpactEntry[] = [
+    ...aiEffects(changeSet).map(({ path, kind, requiresAttention }) => ({ path, kind, requiresAttention })),
     ...changeSet.clean.map((entry) => ({
       path: entry.path,
       kind: entry.kind,
@@ -49,10 +82,13 @@ export function computeChangeImpact(changeSet: ChangeSet): ChangeImpactAnalysis 
  * developer can decline at the review gate rather than discover them post-apply.
  */
 export function computeDownstreamEffects(changeSet: ChangeSet): DownstreamEffectAssessment {
-  const incompatibilities = changeSet.conflicts.map(
-    (conflict) =>
-      `Local modification at "${conflict.path}" conflicts with the template's ${conflict.templateKind} change — manual reconciliation is required.`,
-  );
+  const incompatibilities = [
+    ...changeSet.conflicts.map(
+      (conflict) =>
+        `Local modification at "${conflict.path}" conflicts with the template's ${conflict.templateKind} change — manual reconciliation is required.`,
+    ),
+    ...aiEffects(changeSet).flatMap(({ path, action }) => (action ? [`AI bundle file "${path}" will be ${action}.`] : [])),
+  ];
   return { incompatibilities };
 }
 // @cpt-end:cpt-frontx-algo-ai-upgrade-orchestration-enrich:p1:inst-downstream-assess
@@ -89,7 +125,7 @@ export function enrichUpgradeChangeSet(changeSet: ChangeSet, selectedTemplate: S
   // @cpt-begin:cpt-frontx-algo-ai-upgrade-orchestration-enrich:p1:inst-combine-results
   const enriched = {
     selectedTemplate, changeSet, impactAnalysis, downstreamAssessment,
-    ...(changeSet.plan && { reviewText: JSON.stringify({ plan: changeSet.plan, notes: changeSet.notes }, null, 2) }),
+    reviewText: reviewTextOf(changeSet),
   };
   // @cpt-end:cpt-frontx-algo-ai-upgrade-orchestration-enrich:p1:inst-combine-results
 
