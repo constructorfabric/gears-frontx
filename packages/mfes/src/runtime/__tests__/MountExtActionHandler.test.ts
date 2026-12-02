@@ -574,6 +574,70 @@ describe('MountExtActionHandler preparation at turn (queue)', () => {
     expect(innerCalls).toBe(1);
   });
 
+  it('the turn conditions are re-read after a pending preparation: an extension that lost admission while the load was pending fails without running the domain\'s own handler', async () => {
+    let innerCalls = 0;
+    const inner = ActionHandler.fromFunction(async () => { innerCalls += 1; });
+    const prepareGate = createDeferred<void>();
+    let admitted = true;
+    const readers = makeReaders({
+      domainOf: () => (admitted ? DOMAIN_ID : 'some-other-domain'),
+      isMounted: () => false,
+      inFlight: () => undefined,
+    });
+    const wrapped = makeQueueHandler(
+      inner, readers, new DomainOccupancyCoordinator(DOMAIN_ID), () => prepareGate.promise
+    );
+
+    const request = wrapped.handleAction('mount_ext', { subject: 'ext-b' });
+    admitted = false;
+    prepareGate.resolve();
+
+    await expect(request).rejects.toThrow(/no longer admitted/);
+    expect(innerCalls).toBe(0);
+  });
+
+  it('the turn conditions are re-read after a pending preparation: a slot-detach unmount that starts while the load is pending is awaited before the domain\'s own handler, and its failure fails the entry', async () => {
+    let innerCalls = 0;
+    const inner = ActionHandler.fromFunction(async () => { innerCalls += 1; });
+    const prepareGate = createDeferred<void>();
+    const unmountGate = createDeferred<void>();
+    const reconsulted = createDeferred<void>();
+    let prepareStarted = false;
+    let unmountPending = false;
+    const readers = makeReaders({
+      domainOf: () => DOMAIN_ID,
+      isMounted: () => false,
+      inFlight: () => {
+        if (prepareStarted && unmountPending) {
+          reconsulted.resolve();
+        }
+        return unmountPending ? unmountGate.promise : undefined;
+      },
+    });
+    const wrapped = makeQueueHandler(
+      inner, readers, new DomainOccupancyCoordinator(DOMAIN_ID), async () => {
+        prepareStarted = true;
+        return prepareGate.promise;
+      }
+    );
+
+    const request = wrapped.handleAction('mount_ext', { subject: 'ext-b' });
+    unmountPending = true;
+    prepareGate.resolve();
+
+    const signal = await Promise.race([
+      reconsulted.promise.then(() => 'reconsulted-after-prepare'),
+      request.then(() => 'settled', () => 'settled'),
+    ]);
+    expect(signal).toBe('reconsulted-after-prepare');
+    expect(innerCalls).toBe(0);
+
+    unmountGate.reject(new Error('slot-detach unmount failed'));
+
+    await expect(request).rejects.toThrow(/in-progress unmount/);
+    expect(innerCalls).toBe(0);
+  });
+
   it('a replaced pending entry never starts a preparation, and the replacing entry prepares before its own handler runs', async () => {
     const events: string[] = [];
     const gate = createDeferred<void>();
