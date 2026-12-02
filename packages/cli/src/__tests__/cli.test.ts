@@ -2294,6 +2294,17 @@ describe('mutation boundary and upgrade --recover', () => {
     expect(modes).toEqual(['normal', 'recover']);
   });
 
+  // The inventory slot checks rely on every reader of slot bytes running inside the same
+  // per-user scope as every slot writer, so `assemble` and `install` must be among the
+  // commands that enter it.
+  it('enters the boundary for assemble and install, which read or replace inventory slots', async () => {
+    const modes: string[] = [];
+    const { deps } = makeDeps({ withMutationScope: scopeWith([], [], modes) });
+    await run(['assemble', '--input', JSON.stringify({ templates: {} }), '--json'], deps);
+    await run(['install', 'github:acme/foo@v1.0.0', '--json'], deps);
+    expect(modes).toEqual(['normal', 'normal']);
+  });
+
   it('maps a boundary refusal to its own envelope code with the user-error exit', async () => {
     const { CoordinationError } = await import('../operations/coordination');
     const { deps } = makeDeps({

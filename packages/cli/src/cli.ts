@@ -47,6 +47,7 @@ import { candidateHash, changedFootprint, createCandidateAcquisition, createPend
 import { captureFsAiReview, reviewFsAiCandidate } from './adapters/fs-ai-review-capture';
 import { hashCandidateTree, reviewApplyAiReplacements } from './commands/apply-ai-review';
 import { createStagedInventory } from './commands/staged-inventory';
+import { slotHoldsIndexedContent } from './inventory/same-candidate';
 import { parseSourceSpec } from './spec-parser/parse';
 import { resolveToInventory } from './resolver/resolve';
 import { officialDefaultOrigin } from './commands/official-defaults';
@@ -1169,6 +1170,10 @@ export async function decideAiReplacements(input: {
     const prefix = `.frontx/ai/${name}/`;
     return new Map([...files].filter(([file]) => file.startsWith(prefix)).map(([file, bytes]) => [file.slice(prefix.length), bytes]));
   };
+  const installedSlotFor = (name: string, origin: string) => {
+    const entry = deps.inventory.lookup(name);
+    return entry !== undefined && entry.source === origin && slotHoldsIndexedContent(deps.inventory, entry) ? entry : undefined;
+  };
   const review = await reviewApplyAiReplacements({
     projectRoot,
     names: input.names,
@@ -1185,9 +1190,10 @@ export async function decideAiReplacements(input: {
         const canonical = input.canonicalizeFn(origin.slice('path:'.length));
         if (canonical === null) return { kind: 'unknown' };
         root = path.join(projectRoot, canonical);
-      } else if (deps.inventory.lookup(name)?.source === origin) {
-        // A slot holding another source is not this project's candidate
-        // (`commands/staged-inventory.ts`): it is acquired in memory below.
+      } else if (installedSlotFor(name, origin) !== undefined) {
+        // A slot holding another source, or the pinned source with damaged files (an interrupted
+        // replace), is not this project's candidate (`inventory/same-candidate.ts`): the
+        // candidate is acquired in memory below.
         root = deps.resolveInstalledContentPathFn(name);
       }
       if (root !== undefined) {

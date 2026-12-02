@@ -13,8 +13,7 @@ import type { ReadInstalledContentFn } from '../scaffold/existing-content';
 import type { UniformApplyInventoryPort } from '../scaffold/assembler';
 import { parseSourceSpec } from '../spec-parser/parse';
 import type { ErrorCode } from '../envelope';
-import { payloadFromStoredContent } from '../upgrade/payload';
-import { candidateHash } from './upgrade-transition';
+import { sameStoredCandidate } from '../inventory/same-candidate';
 
 /**
  * Batch auto-install without an early effect (plan-ai-recovery r9 §4/§203): an
@@ -39,12 +38,14 @@ function pathOccupied(p: string): boolean {
 export function createStagedInventory(real: TemplateInventory, resolveInstalledContentPathFn: (name: string) => string) {
   const staged = new Map<string, { spec: string; fetchFn: FetchFn; entry: InventoryEntry }>();
   // The inventory is shared between projects and holds one slot per name, so a
-  // slot may hold another ref than this project's pinned origin. A staged
-  // candidate is pending until the real slot holds ITS source; a slot from
-  // any other source is foreign to this batch and never served in its place.
-  const isPending = (name: string, entry: InventoryEntry): boolean => real.lookup(name)?.source !== entry.source;
+  // slot may hold another ref than this project's pinned origin, and an interrupted
+  // replace can leave a slot that names the pinned source while its files are
+  // damaged. A staged candidate is pending until the real slot holds ITS source
+  // AND its bytes: only then is the slot the candidate, and nothing is reinstalled.
+  const isPending = (name: string, entry: InventoryEntry, slot: InventoryEntry | undefined): boolean =>
+    slot?.source !== entry.source || !sameStoredCandidate(real.readInstalled(name) ?? '', entry.content, entry.source);
 
-  const inventory: UniformApplyInventoryPort = {
+  const inventory = {
     // @cpt-begin:cpt-frontx-flow-cli-scaffolding-add-template:p1:inst-add-resolve
     lookup: (name) => staged.get(name)?.entry ?? real.lookup(name),
     // @cpt-end:cpt-frontx-flow-cli-scaffolding-add-template:p1:inst-add-resolve
@@ -63,7 +64,9 @@ export function createStagedInventory(real: TemplateInventory, resolveInstalledC
       return { ok: true, value: { name: record.name, ref: record.ref } };
     },
     // @cpt-end:cpt-frontx-flow-cli-scaffolding-add-template:p1:inst-add-resolve
-  };
+    // A staged candidate is the candidate; a name with no staged candidate was accepted as it stands.
+    readInstalled: (name) => staged.get(name)?.entry.content ?? real.readInstalled(name),
+  } satisfies Required<UniformApplyInventoryPort>;
 
   /** The files a staged slot will hold, exactly as the fs reader reports an installed slot. */
   // @cpt-begin:cpt-frontx-flow-cli-scaffolding-add-template:p1:inst-add-resolve
@@ -83,19 +86,13 @@ export function createStagedInventory(real: TemplateInventory, resolveInstalledC
 
   // @cpt-begin:cpt-frontx-flow-cli-scaffolding-add-template:p1:inst-add-resolve
   const readInstalledContent = (base: ReadInstalledContentFn): ReadInstalledContentFn => async (installedContentPath) => {
+    // Whenever a name is staged its candidate is served, never the slot: the slot is
+    // either absent, another ref, or (after an interrupted replace) damaged even when
+    // its source already equals the pin.
     for (const [name, { entry }] of staged) {
-      if (!isPending(name, entry)) continue;
       if (path.resolve(installedContentPath) === path.resolve(resolveInstalledContentPathFn(name))) return itemsOf(entry.content);
     }
     return base(installedContentPath);
-  };
-  // @cpt-end:cpt-frontx-flow-cli-scaffolding-add-template:p1:inst-add-resolve
-
-  // @cpt-begin:cpt-frontx-flow-cli-scaffolding-add-template:p1:inst-add-resolve
-  const sameCandidate = (a: string, b: string, origin: string): boolean => {
-    const left = payloadFromStoredContent(a, origin);
-    const right = payloadFromStoredContent(b, origin);
-    return left.ok && right.ok && candidateHash(left.payload) === candidateHash(right.payload);
   };
   // @cpt-end:cpt-frontx-flow-cli-scaffolding-add-template:p1:inst-add-resolve
 
@@ -122,7 +119,7 @@ export function createStagedInventory(real: TemplateInventory, resolveInstalledC
   > => {
     const pending = [...staged].flatMap(([name, candidate]) => {
       const slot = real.lookup(name);
-      return slot?.source === candidate.entry.source ? [] : [{ name, ...candidate, indexed: slot !== undefined }];
+      return isPending(name, candidate.entry, slot) ? [{ name, ...candidate, indexed: slot !== undefined }] : [];
     });
     for (const { name, indexed } of pending) {
       const contentPath = resolveInstalledContentPathFn(name);
@@ -188,7 +185,7 @@ export function createStagedInventory(real: TemplateInventory, resolveInstalledC
       try {
         const now = real.lookup(name);
         const stored = real.readInstalled(name);
-        verified = now?.source === entry.source && stored !== undefined && sameCandidate(stored, entry.content, entry.source);
+        verified = now?.source === entry.source && stored !== undefined && sameStoredCandidate(stored, entry.content, entry.source);
       } catch (error) {
         verified = false;
         cause = `its slot could not be read back: ${error instanceof Error ? error.message : String(error)}`;

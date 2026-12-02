@@ -14,6 +14,15 @@ refactoring is not.
 
 ### Changed
 
+- `apply`, `seed` and `assemble` no longer reuse an inventory slot just because
+  its index entry names the pinned source. If an interrupted replace left the
+  slot's files different from the content the index records, the slot is
+  treated as not available for that pin and is re-acquired from the pinned
+  origin, so the project receives the pinned bytes and the slot is repaired.
+  With no way to acquire the origin the command answers `ORIGIN_UNAVAILABLE`
+  and changes nothing in the project. An unreadable or non-regular slot keeps
+  its own refusal. This does not make a slot replace crash-atomic.
+
 - Under `--json`, an unexpected internal failure of any command now answers
   with one `INTERNAL` envelope on stdout (exit 2). Only `delete` did; every
   other command exited 2 with empty stdout.

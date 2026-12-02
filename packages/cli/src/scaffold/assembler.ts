@@ -19,6 +19,7 @@ import path from 'node:path';
 import { computeExclusionRoots } from './effective-ownership';
 import type { CanonicalizeTargetFn } from './conflict-check';
 import type { InventoryEntry, InventoryResult } from '../inventory/types';
+import { slotHoldsIndexedContent } from '../inventory/same-candidate';
 import { readManifestFromContent } from '../manifest/validate-contract';
 import type { ReadFileFn } from '../manifest/types';
 import type { ProjectStateDocument } from '../project-state/types';
@@ -46,6 +47,13 @@ export interface UniformApplyBatch {
 export interface UniformApplyInventoryPort {
   lookup(name: string): InventoryEntry | undefined;
   install(spec: string, fetchFn: FetchFn): Promise<InventoryResult<{ name: string; ref: string }>>;
+  /**
+   * The slot's bytes as the store holds them, `undefined` when the slot is absent. Every
+   * production port (the real inventory and the staged view) provides it, so an indexed
+   * slot is only reused while it still holds what the index records
+   * (`inventory/same-candidate.ts`); a port with no on-disk slot may omit it.
+   */
+  readInstalled?(name: string): string | undefined;
 }
 
 // Resolves a name already INSTALLED in the local inventory (`lookup`
@@ -243,7 +251,10 @@ async function resolveRegisteredTemplate(
 
   // @cpt-begin:cpt-frontx-algo-cli-scaffolding-uniform-apply:p1:inst-ua-if-not-installed
   const existing = deps.inventory.lookup(name);
-  if (existing !== undefined && existing.source === origin) {
+  // Same source is not enough: an interrupted replace can leave the index naming the pin
+  // while the slot's files are damaged. Such a slot is not available for this pin, and the
+  // install below re-acquires it from the pinned origin.
+  if (existing !== undefined && existing.source === origin && slotHoldsIndexedContent(deps.inventory, existing)) {
     return {
       ok: true,
       value: {

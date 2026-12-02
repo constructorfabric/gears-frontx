@@ -284,7 +284,7 @@ A template's AI-extension bundle at `.frontx/ai/<manifest-name>/` is delivered b
 2. [x] - `p1` - **FOR EACH** template name in the batch - `inst-ua-foreach-name`
    1. [x] - `p1` - **IF** the name has no entry in the project state store's `templates` map - `inst-ua-if-not-registered`
       1. [x] - `p1` - **RETURN** `TEMPLATE_NOT_REGISTERED` naming the unregistered name; no further resolution - `inst-ua-return-not-registered`
-   2. [x] - `p1` - **IF** the registered origin's content is not already available in the local inventory - `inst-ua-if-not-installed`
+   2. [x] - `p1` - **IF** the registered origin's content is not already available in the local inventory — indexed under that exact source AND still held by the slot as the entry's own recorded content (an interrupted replace can leave the index naming the pin over damaged files; such a slot is not available for the pin) - `inst-ua-if-not-installed`
       1. [x] - `p1` - Auto-install it through the shared resolver (`cpt-frontx-feature-template-resolution`) using the registered, pinned origin - `inst-ua-auto-install`
       2. [x] - `p1` - **IF** installation fails - `inst-ua-if-install-fail`
          1. [x] - `p1` - **RETURN** `ORIGIN_UNAVAILABLE` naming the name and its origin - `inst-ua-return-unavailable`

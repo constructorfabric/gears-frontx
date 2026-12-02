@@ -175,6 +175,49 @@ describe('uniformApply — staging an explicit batch (cpt-frontx-algo-cli-scaffo
     expect(install).toHaveBeenCalledWith('github:acme/template-a@v1', deps.fetchFn);
   });
 
+  // Same source is not "available": an interrupted replace can leave the index naming the pin
+  // while the slot holds other bytes. The slot is then re-acquired from the pinned origin.
+  describe('an indexed slot of the pinned source', () => {
+    const origin = 'github:acme/template-a@v1';
+    const document = makeDocument({ 'template-a': { origin, version: '1.0.0', targets: [] } });
+    const indexed = makeInventoryEntry('template-a', JSON.stringify({ [BUNDLE_MARKER]: { 'frontx-template.json': manifestContent('template-a'), 'a.txt': 'pinned' } }));
+    const slotWith = (file: string) => JSON.stringify({ [BUNDLE_MARKER]: { 'frontx-template.json': manifestContent('template-a'), 'a.txt': file } });
+    const batch: UniformApplyBatch = { templates: { 'template-a': ['apps/foo'] } };
+
+    it('is reused when the slot holds its indexed content, whatever the spelling of the stored copy', async () => {
+      const install = vi.fn();
+      const inventory: UniformApplyInventoryPort = { lookup: () => indexed, install, readInstalled: () => slotWith('pinned') };
+      expect((await uniformApply(batch, document, makeDeps({ inventory }))).ok).toBe(true);
+      expect(install).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['holds other bytes (a damaged or half-replaced slot)', () => slotWith('half-written')],
+      ['is missing', () => undefined],
+    ])('is re-acquired through install when the slot %s', async (_label, stored) => {
+      let healed = false;
+      const install = vi.fn(async () => { healed = true; return { ok: true as const, value: { name: 'template-a', ref: 'v1' } }; });
+      const inventory: UniformApplyInventoryPort = { lookup: () => indexed, install, readInstalled: () => (healed ? slotWith('pinned') : stored()) };
+      const result = await uniformApply(batch, document, makeDeps({ inventory }));
+      expect(result.ok).toBe(true);
+      expect(install).toHaveBeenCalledWith(origin, expect.any(Function));
+    });
+
+    it('lets a read error of the slot propagate with its own type instead of re-acquiring over it', async () => {
+      const install = vi.fn();
+      const unreadable = Object.assign(new Error('EACCES: permission denied'), { code: 'EACCES' });
+      const inventory: UniformApplyInventoryPort = { lookup: () => indexed, install, readInstalled: () => { throw unreadable; } };
+      await expect(uniformApply(batch, document, makeDeps({ inventory }))).rejects.toBe(unreadable);
+      expect(install).not.toHaveBeenCalled();
+    });
+
+    it('is trusted as before by a port with no on-disk slot to verify', async () => {
+      const install = vi.fn();
+      expect((await uniformApply(batch, document, makeDeps({ inventory: { lookup: () => indexed, install } }))).ok).toBe(true);
+      expect(install).not.toHaveBeenCalled();
+    });
+  });
+
   // inst-ua-if-not-installed's own condition: content already available skips install entirely.
   it('does not call install when the registered origin is already available locally', async () => {
     const document = makeDocument({

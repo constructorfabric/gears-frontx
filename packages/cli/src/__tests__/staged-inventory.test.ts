@@ -1,6 +1,7 @@
 import os from 'node:os';
 import { describe, expect, it, vi } from 'vitest';
 import { createStagedInventory } from '../commands/staged-inventory';
+import type { UniformApplyInventoryPort } from '../scaffold/assembler';
 import { UnindexedSlotResidueError } from '../adapters/fs-content-store';
 import { TemplateInventory } from '../inventory/TemplateInventory';
 import { BUNDLE_MARKER } from '../bundle/envelope';
@@ -9,6 +10,11 @@ import type { FetchFn } from '../resolver/types';
 // In-memory inventory only: no filesystem, nothing to clean up.
 const manifest = JSON.stringify({ name: 'demo', version: '1.0.0', excludedSubtrees: [], description: 'Fixture.' });
 const content = JSON.stringify({ [BUNDLE_MARKER]: { 'frontx-template.json': manifest, 'src/a.ts': 'export const a = 1;' } });
+
+// Both production ports must provide the slot read the acceptance check relies on; a port
+// without it is silently trusted, so the compiler is made to insist for the real ones.
+const _realInventoryProvidesSlotRead: Required<UniformApplyInventoryPort> = new TemplateInventory();
+void _realInventoryProvidesSlotRead;
 
 describe('staged batch auto-install (plan-ai-recovery r9 §4/§203)', () => {
   it('serves a staged candidate to the checks without installing it, then installs exactly it on commit', async () => {
@@ -51,6 +57,42 @@ describe('staged batch auto-install (plan-ai-recovery r9 §4/§203)', () => {
     expect(await staged.commit()).toEqual({ ok: true });
     expect(real.lookup('demo')?.source).toBe('github:acme/demo@v1.0.0');
     expect(real.readInstalled('demo')).toBe(content);
+  });
+
+  // An interrupted replace can leave the index naming the pinned source while the slot's
+  // files are damaged (or another version). A staged candidate is the candidate regardless.
+  describe('a slot whose source equals the pin but whose files do not hold the indexed content', () => {
+    const damaged = JSON.stringify({ [BUNDLE_MARKER]: { 'frontx-template.json': manifest, 'src/a.ts': 'half-written other bytes' } });
+    const makeReal = () => {
+      let slot = damaged;
+      const real = {
+        lookup: () => ({ name: 'demo', source: 'github:acme/demo@v1.0.0', ref: 'v1.0.0', status: 'INSTALLED', content }),
+        readInstalled: () => slot,
+        install: vi.fn(async () => { slot = content; return { ok: true as const, value: { name: 'demo', ref: 'v1.0.0' } }; }),
+      } as unknown as TemplateInventory;
+      return { real, install: real.install as ReturnType<typeof vi.fn> };
+    };
+
+    it('serves the staged candidate, never the damaged disk, and reinstalls it at commit', async () => {
+      const { real, install } = makeReal();
+      const staged = createStagedInventory(real, (name) => `/inv/${name}`);
+      await staged.inventory.install('github:acme/demo@v1.0.0', (async () => content) as FetchFn);
+      const base = vi.fn(async () => []);
+      const items = await staged.readInstalledContent(base)('/inv/demo');
+      expect(items.find((i) => i.path === 'src/a.ts')?.content.toString()).toBe('export const a = 1;');
+      expect(base).not.toHaveBeenCalled();
+      expect(await staged.commit()).toEqual({ ok: true });
+      expect(install).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not reinstall a slot that already holds the indexed content', async () => {
+      const { real, install } = makeReal();
+      (real as unknown as { readInstalled: () => string }).readInstalled = () => content;
+      const staged = createStagedInventory(real, (name) => `/inv/${name}`);
+      await staged.inventory.install('github:acme/demo@v1.0.0', (async () => content) as FetchFn);
+      expect(await staged.commit()).toEqual({ ok: true });
+      expect(install).not.toHaveBeenCalled();
+    });
   });
 
   it('keeps a file named node_modules and skips files beneath node_modules directories', async () => {
