@@ -298,9 +298,18 @@ function hookActionFailure(scratch: StoreLike, entity: JsonEntity): string | und
  * is only validated. A domain or an extension is written only when every
  * action in its lifecycle hooks also validates against the action's own type.
  *
- * @throws Error when validation fails; the store is then exactly as it was
+ * With `options.replace === false` an identifier that is already held is not
+ * replaced: the same content is a no-op and different content throws.
+ *
+ * @throws Error when validation fails or a no-replace write meets different
+ * content; the store is then exactly as it was
  */
-export function writeInstance(pair: StorePair, token: WriterToken, entity: JsonEntity): void {
+export function writeInstance(
+  pair: StorePair,
+  token: WriterToken,
+  entity: JsonEntity,
+  options?: { replace?: boolean }
+): void {
   // @cpt-begin:cpt-frontx-algo-gts-type-provider-instance-write:p1:inst-iw-read
   const { store, scratch } = pair;
   // @cpt-end:cpt-frontx-algo-gts-type-provider-instance-write:p1:inst-iw-read
@@ -319,6 +328,19 @@ export function writeInstance(pair: StorePair, token: WriterToken, entity: JsonE
     );
   }
   // @cpt-end:cpt-frontx-algo-gts-type-provider-instance-write:p1:inst-iw-refuse-type
+
+  // @cpt-begin:cpt-frontx-algo-gts-type-provider-instance-write:p1:inst-iw-no-replace
+  // With `replace: false` an identifier already held is never written over:
+  // the same content is a no-op, different content is refused. Nothing has been
+  // touched yet, so the store stays as it was.
+  if (options?.replace === false && held) {
+    if (sameContent(held.content, entity.content)) return;
+    throw new Error(
+      `GTS instance '${id}' refused: it is already registered with different content and this registration does not replace.\n` +
+        `Store: ${keyName(pair)}`
+    );
+  }
+  // @cpt-end:cpt-frontx-algo-gts-type-provider-instance-write:p1:inst-iw-no-replace
 
   // @cpt-begin:cpt-frontx-algo-gts-type-provider-instance-write:p1:inst-iw-anonymous
   if (id === '') {

@@ -271,10 +271,16 @@ export class GtsPlugin implements TypeSystemPlugin<JSONSchema> {
    * Instances keep the last write: a valid instance replaces what the store
    * held under its identifier.
    *
+   * With `{ replace: false }` an instance whose identifier is already held is
+   * not replaced: the same content is a no-op and different content throws an
+   * error naming the identifier, leaving the stored instance unchanged. An
+   * identifier not held is registered as usual.
+   *
    * @param entity - The GTS instance to register and validate
-   * @throws Error if schema validation fails
+   * @param options - `replace: false` refuses to overwrite a held instance
+   * @throws Error if schema validation fails or a no-replace write meets different content
    */
-  register(entity: unknown): void {
+  register(entity: unknown, options?: { replace?: boolean }): void {
     // @cpt-begin:cpt-frontx-algo-gts-type-provider-runtime-registration-v2:p1:inst-rrv2-synchronous
     // Every store read and write below happens in this call with no await or
     // callback between them, so calls on one pair never interleave.
@@ -298,7 +304,7 @@ export class GtsPlugin implements TypeSystemPlugin<JSONSchema> {
     // @cpt-begin:cpt-frontx-flow-gts-type-provider-register-application-type:p1:inst-ras-reject
     // @cpt-begin:cpt-frontx-flow-gts-type-provider-register-application-type:p1:inst-ras-return
     // The schema or instance is on the store pair every compatible provider instance reads.
-    writeInstance(this.pair, this.token, jsonEntity);
+    writeInstance(this.pair, this.token, jsonEntity, options);
     // @cpt-end:cpt-frontx-flow-gts-type-provider-register-application-type:p1:inst-ras-return
     // @cpt-end:cpt-frontx-flow-gts-type-provider-register-application-type:p1:inst-ras-reject
     // @cpt-end:cpt-frontx-flow-gts-type-provider-register-application-type:p1:inst-ras-register

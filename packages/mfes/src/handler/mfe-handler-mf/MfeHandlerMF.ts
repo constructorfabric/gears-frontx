@@ -1214,7 +1214,7 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
           Promise.resolve().then(() => provide(entryId))
         );
         // @cpt-begin:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-provide-register
-        typeSystem.register(provided);
+        typeSystem.register(provided, { replace: false });
         // @cpt-end:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-provide-register
         return provided;
       } catch (error) {
