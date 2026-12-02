@@ -71,6 +71,153 @@ import { LoadDiagnosticsAccumulator } from './LoadDiagnosticsAccumulator';
 
 const RUNTIME_STYLE_ID_PREFIX = '__frontx-mfe-runtime-style-';
 
+// Distinct from `RUNTIME_STYLE_ID_PREFIX` on purpose: the prefix-based
+// cleanup selects injected links and styles by index, and the gate must not
+// match that selection. The gate is removed through its own id and by the
+// unmount cleanup.
+const STYLESHEET_GATE_STYLE_ID = '__frontx-mfe-style-gate';
+
+// A site-side guard with a 3000 ms bound was measured to give up while a
+// slow stylesheet was still on its way (a stylesheet held 6 s left the
+// screen unstyled for 2.4 to 3.2 s), and on a 1.6 Mbit/s link a screen's
+// stylesheet took up to about 350 ms. 10000 ms sits well above any measured
+// load and still bounds the wait. The gate always reveals on the bound: a
+// screen shown without one stylesheet is better than a screen left hidden.
+const STYLESHEET_GATE_TIMEOUT_MS = 10000;
+
+const STYLESHEET_GATE_CSS =
+  ':host { visibility: hidden !important; opacity: 0 !important; }';
+
+/**
+ * One presentation gate attempt for one mount into a shadow root.
+ *
+ * The gate is a single `<style>` element the wrapper inserts before it calls
+ * the microfrontend's own `mount`; it hides the host until every stylesheet
+ * link the wrapper injected has settled (loaded or failed) or the bound
+ * passes, so the microfrontend never paints without its styles. `visibility`
+ * keeps the layout, hides the content from assistive technology and blocks
+ * focus and pointer input; `opacity` covers a descendant that opts back into
+ * `visibility: visible`. The gate element alone carries the hiding: the host
+ * element gets no attribute and no inline style, so after the reveal nothing
+ * of the gate is left.
+ *
+ * Each mount is its own attempt. A later mount into the same container or
+ * the unmount cancels the pending attempt: its listeners are removed, its
+ * timer is cleared and a late `load` or `error` from it can never remove the
+ * gate of a newer attempt.
+ */
+// @cpt-begin:cpt-frontx-flow-mfe-isolation-load:p1:inst-wrap-gate-reveal
+class StylesheetGateAttempt {
+  private readonly settled = new Set<HTMLLinkElement>();
+  private readonly listeners = new AbortController();
+  private readonly gate: HTMLStyleElement;
+  private cancelled = false;
+  private sealed = false;
+  private timer: ReturnType<typeof setTimeout> | undefined;
+
+  constructor(shadowRoot: ShadowRoot, private readonly links: HTMLLinkElement[]) {
+    const gate = shadowRoot.ownerDocument.createElement('style');
+    gate.id = STYLESHEET_GATE_STYLE_ID;
+    gate.textContent = STYLESHEET_GATE_CSS;
+    shadowRoot.appendChild(gate);
+    this.gate = gate;
+    this.timer = setTimeout(() => {
+      this.timer = undefined;
+      if (this.cancelled || this.settled.size >= this.links.length) {
+        return;
+      }
+      const pending = this.links
+        .filter((link) => !this.settled.has(link))
+        .map((link) => link.href);
+      console.warn(
+        'a stylesheet injected for a microfrontend did not settle within ' +
+          `${STYLESHEET_GATE_TIMEOUT_MS} ms; showing the screen without it. ` +
+          `Stylesheets still pending: ${pending.join(', ')}`
+      );
+      this.reveal();
+    }, STYLESHEET_GATE_TIMEOUT_MS);
+  }
+
+  /**
+   * Register one injected link. Called before the link carries an `href` or
+   * is appended, so no `load` or `error` event can be missed. A link whose
+   * sheet is already attached counts as settled.
+   */
+  trackLink(link: HTMLLinkElement): void {
+    if (this.cancelled || this.settled.has(link)) {
+      return;
+    }
+    if (link.sheet) {
+      this.markSettled(link);
+      return;
+    }
+    link.addEventListener(
+      'load',
+      () => this.markSettled(link),
+      { signal: this.listeners.signal }
+    );
+    link.addEventListener(
+      'error',
+      () => {
+        if (this.cancelled || this.settled.has(link)) {
+          return;
+        }
+        console.warn(
+          'a stylesheet injected for a microfrontend failed to load; ' +
+            `showing the screen without it: ${link.href}`
+        );
+        this.markSettled(link);
+      },
+      { signal: this.listeners.signal }
+    );
+  }
+
+  /** Close the injection; every link is registered, so the gate can reveal. */
+  seal(): void {
+    if (this.cancelled) {
+      return;
+    }
+    this.sealed = true;
+    if (this.settled.size >= this.links.length) {
+      this.reveal();
+    }
+  }
+
+  /** Cancel the attempt: no listener, no timer, no gate of its own left. */
+  cancel(): void {
+    if (this.cancelled) {
+      return;
+    }
+    this.cancelled = true;
+    this.teardown();
+  }
+
+  private markSettled(link: HTMLLinkElement): void {
+    this.settled.add(link);
+    if (this.sealed && this.settled.size >= this.links.length) {
+      this.reveal();
+    }
+  }
+
+  private reveal(): void {
+    if (this.cancelled) {
+      return;
+    }
+    this.cancelled = true;
+    this.teardown();
+  }
+
+  private teardown(): void {
+    if (this.timer !== undefined) {
+      clearTimeout(this.timer);
+      this.timer = undefined;
+    }
+    this.listeners.abort();
+    this.gate.remove();
+  }
+}
+// @cpt-end:cpt-frontx-flow-mfe-isolation-load:p1:inst-wrap-gate-reveal
+
 /**
  * An in-progress {@link MfeHandlerMF.createBlobUrlChain} construction.
  *
@@ -429,6 +576,12 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
   private readonly provideManifest?: (entryId: string) => Promise<MfManifest>;
   /** In-flight `provideManifest` calls, one per entry. */
   private readonly providing = new Map<string, Promise<MfManifest>>();
+  // The pending gate attempt per container; a container holds at most one,
+  // and an unmount or a later mount cancels and replaces it.
+  private readonly stylesheetGateAttempts = new WeakMap<
+    Element | ShadowRoot,
+    StylesheetGateAttempt
+  >();
   private readonly config: Required<Omit<MfeLoaderConfig, 'provideManifest'>>;
   private readonly retryHandler: RetryHandler;
   // LRU-bounded so a long-running host that loads many distinct MFEs cannot
@@ -1097,7 +1250,22 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
       // their loading is not awaited, so first paint does not wait on it.
       // @cpt-begin:cpt-frontx-flow-mfe-isolation-load:p1:inst-actor-mount
       mount: (container, bridge, mountContext) => {
-        this.injectRemoteStylesheets(container, stylesheetPaths, baseUrl);
+        // @cpt-begin:cpt-frontx-flow-mfe-isolation-load:p1:inst-wrap-mount-gate
+        const gateLinks: HTMLLinkElement[] = [];
+        const gate = this.beginStylesheetGate(container, gateLinks);
+        this.injectRemoteStylesheets(
+          container,
+          stylesheetPaths,
+          baseUrl,
+          gate
+            ? (link) => {
+                gateLinks.push(link);
+                gate.trackLink(link);
+              }
+            : undefined
+        );
+        gate?.seal();
+        // @cpt-end:cpt-frontx-flow-mfe-isolation-load:p1:inst-wrap-mount-gate
         return lifecycle.mount(container, bridge, mountContext);
       },
       // @cpt-end:cpt-frontx-flow-mfe-isolation-load:p1:inst-actor-mount
@@ -1122,10 +1290,34 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
   }
   // @cpt-end:cpt-frontx-flow-mfe-isolation-load:p1:inst-cache-promise
 
+  // @cpt-begin:cpt-frontx-flow-mfe-isolation-load:p1:inst-wrap-gate-attempt
+  /**
+   * Open a gate attempt for this mount. A mount that is still pending in the
+   * same container is cancelled first, so exactly one gate per container
+   * survives and late events of the cancelled attempt reach nothing. A
+   * container that is not a shadow root gets no gate: the `:host` rule would
+   * mean nothing there.
+   */
+  private beginStylesheetGate(
+    container: Element | ShadowRoot,
+    links: HTMLLinkElement[]
+  ): StylesheetGateAttempt | undefined {
+    this.stylesheetGateAttempts.get(container)?.cancel();
+    this.stylesheetGateAttempts.delete(container);
+    if (!(container instanceof ShadowRoot)) {
+      return undefined;
+    }
+    const attempt = new StylesheetGateAttempt(container, links);
+    this.stylesheetGateAttempts.set(container, attempt);
+    return attempt;
+  }
+  // @cpt-end:cpt-frontx-flow-mfe-isolation-load:p1:inst-wrap-gate-attempt
+
   private injectRemoteStylesheets(
     container: Element | ShadowRoot,
     stylesheetPaths: string[],
-    baseUrl: string
+    baseUrl: string,
+    onLink?: (link: HTMLLinkElement) => void
   ): void {
     // `baseUrl` is already absolute: `resolvePublicPath` resolved a relative
     // publicPath against `document.baseURI` once, at load time, so the
@@ -1137,14 +1329,19 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
       this.upsertStyleElement(
         container,
         { href: new URL(path, base).href },
-        targetId
+        targetId,
+        onLink
       );
     });
   }
 
   private removeInjectedStylesheets(container: Element | ShadowRoot): void {
+    this.stylesheetGateAttempts.get(container)?.cancel();
+    this.stylesheetGateAttempts.delete(container);
     const injectedStyles = container.querySelectorAll<HTMLLinkElement | HTMLStyleElement>(
-      `link[id^="${RUNTIME_STYLE_ID_PREFIX}"], style[id^="${RUNTIME_STYLE_ID_PREFIX}"]`
+      `link[id^="${RUNTIME_STYLE_ID_PREFIX}"], ` +
+        `style[id^="${RUNTIME_STYLE_ID_PREFIX}"], ` +
+        `style[id="${STYLESHEET_GATE_STYLE_ID}"]`
     );
     injectedStyles.forEach((styleElement) => styleElement.remove());
   }
@@ -1152,7 +1349,8 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
   private upsertStyleElement(
     container: Element | ShadowRoot,
     stylesheet: { css?: string; href?: string },
-    id: string
+    id: string,
+    onLink?: (link: HTMLLinkElement) => void
   ): void {
     let styleElement: HTMLLinkElement | HTMLStyleElement | null = null;
     if ('getElementById' in container && typeof container.getElementById === 'function') {
@@ -1165,10 +1363,15 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
       if (!styleElement || styleElement.tagName !== 'LINK') {
         styleElement?.remove();
         const linkElement = document.createElement('link');
+        // The gate listens before the link carries an href or is appended,
+        // so no load or error event can be missed.
+        onLink?.(linkElement);
         linkElement.id = id;
         linkElement.rel = 'stylesheet';
         container.appendChild(linkElement);
         styleElement = linkElement;
+      } else {
+        onLink?.(styleElement as HTMLLinkElement);
       }
 
       const linkElement = styleElement as HTMLLinkElement;
