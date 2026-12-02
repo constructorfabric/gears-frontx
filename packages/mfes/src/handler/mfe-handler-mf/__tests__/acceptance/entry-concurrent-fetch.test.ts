@@ -182,14 +182,8 @@ function listManifest(
   });
 }
 
-function entryWith(manifest: MfManifest, jsSync: string[]): MfeEntryMF {
-  return {
-    ...buildEntry(manifest),
-    exposeAssets: {
-      js: { sync: jsSync },
-      css: { sync: [], async: [] },
-    },
-  };
+function entryWith(manifest: MfManifest, module: string): MfeEntryMF {
+  return buildEntry(manifest, './lifecycle', { module });
 }
 
 /** Narrow a settled load's error to `MfeLoadError`, failing the test otherwise. */
@@ -403,7 +397,7 @@ describe('acceptance: concurrent entry module request', () => {
     const absolute = 'https://cdn.example.test/assets/lifecycle.js';
     const net = controlledFetch();
     const loading = newHandler(ENTRY_BASE_ID, { retries: 0 }).load(
-      entryWith(listManifest(), [absolute]),
+      entryWith(listManifest(), absolute),
       'ext-abs',
     );
     await issuedUrl(net, ITEM_URL);
@@ -414,7 +408,7 @@ describe('acceptance: concurrent entry module request', () => {
     expect(net.issued).not.toContain(`${PUBLIC_PATH}${absolute}`);
   });
 
-  it('refuses an empty exposeAssets.js.sync before any fetch, without a retry', async () => {
+  it('refuses an empty exposes module before any fetch, without a retry', async () => {
     // Faked timers that are never advanced: a retry's backoff or an attempt
     // timer would leave the load pending, so the refusal settling at all
     // proves it was neither retried nor raced.
@@ -422,10 +416,10 @@ describe('acceptance: concurrent entry module request', () => {
     const net = controlledFetch();
     const handler = newHandler(ENTRY_BASE_ID, { retries: 2 });
     const error = await settle(
-      handler.load(entryWith(listManifest(), []), 'ext-empty'),
+      handler.load(entryWith(listManifest(), ''), 'ext-empty'),
     );
     expect(error).toBeInstanceOf(MfeLoadError);
-    expect(asLoadError(error).message).toContain('exposeAssets.js.sync is empty');
+    expect(asLoadError(error).message).toContain('exposes.module is empty');
     expect(asLoadError(error).entryTypeId).toBe(ENTRY_ID);
     expect(net.issued).toEqual([]);
   });

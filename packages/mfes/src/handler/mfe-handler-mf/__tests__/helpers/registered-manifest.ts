@@ -19,7 +19,7 @@ export function createFakeTypeSystem(
   registered: Map<string, unknown>,
 ): TypeSystemPlugin {
   return {
-    query: () => [],
+    query: () => [...registered.keys()],
     name: 'FakePlugin',
     version: '1.0.0',
     registerSchema(): void {},
@@ -47,6 +47,20 @@ const registeredManifests = new Map<string, unknown>();
 const registryTypeSystem = createFakeTypeSystem(registeredManifests);
 // Registered manifests never leak from one test into the next.
 afterEach(resetRegisteredManifests);
+
+/**
+ * Forget every registered manifest that serves `entryId`: a fixture that
+ * registers a manifest for an entry replaces the one registered before it,
+ * the way a test's later manifest stands in for its earlier one.
+ */
+export function unregisterServing(entryId: string): void {
+  for (const [id, value] of registeredManifests) {
+    const exposes = (value as Partial<MfManifest>).exposes ?? {};
+    if (Object.values(exposes).some((e) => e.entries.includes(entryId))) {
+      registeredManifests.delete(id);
+    }
+  }
+}
 
 /** Forget every registered manifest. */
 function resetRegisteredManifests(): void {

@@ -1,10 +1,10 @@
 /**
  * Non-GTS consumer: manifest references resolved through the registry's plugin.
  *
- * An entry names its manifest by id. The
+ * The handler finds the manifest serving an entry by querying the plugin. The
  * handler that loads it holds no plugin of its own — the host application
  * constructs it (`new MfeHandlerMF(entryBaseTypeId)`) before any registry
- * exists — so the id only resolves if the registry hands the handler its type
+ * exists — so the manifest is only found if the registry hands the handler its type
  * system at registration. This drives the whole path: a real `MfeHandlerMF`
  * passed through `mfeHandlers`, an entry and a manifest that live only in a
  * deliberately non-GTS plugin, and a mount through the domain's mounter.
@@ -49,23 +49,19 @@ function buildManifest(): MfManifest {
     metaData: {
       publicPath: PUBLIC_PATH,
     },
-    shared: [],
+    exposes: { './lifecycle': { entries: [ENTRY_ID], module: 'assets/lifecycle.js' } },
+    units: [],
+    lists: { './lifecycle': { units: [], ownChunks: [] } },
   };
 }
 
-/** Entry naming its manifest by id — the document itself is not carried here. */
+/** Entry served by the registered manifest — the entry carries no manifest reference. */
 function buildEntry(): MfeEntryMF {
   return {
     id: ENTRY_ID,
     requiredProperties: [],
     actions: [],
     domainActions: [],
-    manifest: MANIFEST_ID,
-    exposedModule: './lifecycle',
-    exposeAssets: {
-      js: { sync: ['assets/lifecycle.js'] },
-      css: { sync: [], async: [] },
-    },
   };
 }
 
@@ -81,7 +77,7 @@ function createNonGtsPlugin(): TypeSystemPlugin {
   ]);
 
   return {
-    query: () => [],
+    query: () => [MANIFEST_ID],
     name: 'NonGtsPlugin',
     version: '1.0.0',
     registerSchema(): void {},
@@ -200,7 +196,7 @@ describe('non-GTS consumer: an entry naming its manifest by id loads through the
     ).rejects.toThrow();
 
     expect(getSchemaSpy).toHaveBeenCalledWith(MANIFEST_ID);
-    expect(fetchSpy).toHaveBeenCalledWith(`${PUBLIC_PATH}assets/lifecycle.js`);
+    expect(fetchSpy.mock.calls.map((c) => String(c[0]))).toContain(`${PUBLIC_PATH}assets/lifecycle.js`);
   });
 
   // inst-manifest-unresolved-raise
@@ -219,7 +215,7 @@ describe('non-GTS consumer: an entry naming its manifest by id loads through the
 
     await expect(
       mountThroughRegistry(registry, 'cti.example.extension~manifest-missing.v1')
-    ).rejects.toThrow(MANIFEST_ID);
+    ).rejects.toThrow(`no manifest registered for entry ${ENTRY_ID}`);
 
     // Refusal precedes every network access the manifest would have addressed.
     expect(fetchSpy).not.toHaveBeenCalled();

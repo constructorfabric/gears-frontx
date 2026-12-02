@@ -1,16 +1,16 @@
-import type { MfManifest } from '../../manifest/mf-manifest';
-
 /**
- * Internal cache for Module Federation manifests.
+ * Internal cache of which registered manifest serves an entry, held by
+ * manifest id so a lookup reads the manifest itself from the type system.
  */
 export class ManifestCache {
-  private readonly manifests = new Map<string, MfManifest>();
+  private readonly servingIds = new Map<string, string>();
 
-  cacheManifest(manifest: MfManifest): void {
-    this.manifests.set(manifest.id, manifest);
+  /** Remember the id of the manifest found to serve an entry. */
+  cacheServing(entryId: string, manifestId: string): void {
+    this.servingIds.set(entryId, manifestId);
   }
 
-  getManifest(manifestId: string): MfManifest | undefined {
-    return this.manifests.get(manifestId);
+  getServingId(entryId: string): string | undefined {
+    return this.servingIds.get(entryId);
   }
 }

@@ -145,29 +145,28 @@ function buildManifest(
     metaData: {
       publicPath,
     },
+    // `shared` rides along as an older producer wrote it, for the
+    // whole-package path that still reads it.
     shared,
-  };
+  } as unknown as MfManifest;
 }
 
-// The registry the handlers under test are registered into: an entry names its
-// manifest by id, and the handler reads the manifest from this type system.
+// The registry the handlers under test are registered into: the handler finds the
+// manifest serving an entry by querying this type system.
 const registeredManifests = new Map<string, unknown>();
 const registryTypeSystem: TypeSystemPlugin =
   createFakeTypeSystem(registeredManifests);
 
 function buildEntry(manifest: MfManifest, id: string): MfeEntryMF {
+  manifest.exposes = {
+    './lifecycle': { entries: [id], module: 'assets/lifecycle.js' },
+  };
   registeredManifests.set(manifest.id, manifest);
   return {
     id,
     requiredProperties: [],
     actions: [],
     domainActions: [],
-    manifest: manifest.id,
-    exposedModule: './lifecycle',
-    exposeAssets: {
-      js: { sync: ['assets/lifecycle.js'] },
-      css: { sync: [], async: [] },
-    },
   };
 }
 

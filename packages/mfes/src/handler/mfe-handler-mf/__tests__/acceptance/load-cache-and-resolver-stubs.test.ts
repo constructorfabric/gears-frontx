@@ -21,14 +21,13 @@ vi.mock('../../mf-dynamic-module-ops', async (importOriginal) => {
   };
 });
 
-import { newHandler, registerManifest } from '../helpers/registered-manifest';
+import { newHandler } from '../helpers/registered-manifest';
 import { LazyLoaderRegistry } from '../../../../lazy-loader/LazyLoaderRegistry';
 import type { MfManifest } from '../../../../manifest/mf-manifest';
 import {
   buildEntry,
   buildManifest,
   ENTRY_BASE_ID,
-  jsonManifest,
   listOf,
   unitOf,
 } from '../helpers/manifest-builder';
@@ -159,23 +158,5 @@ describe('acceptance: a manifest without fetch lists', () => {
     expect(router.calls.sort()).toEqual(
       [`${base}assets/lifecycle.js`, `${base}assets/dep-a.js`, `${base}assets/dep-b.js`].sort()
     );
-  });
-});
-
-describe('acceptance: the manifest the registry answers', () => {
-  it('accepts an object with a string id and an object metaData and no shared, and caches it under its id', async () => {
-    const base = 'http://cached-manifest.test/';
-    const router = createFetchRouter({
-      [`${base}assets/lifecycle.js`]: { body: 'export default { mount() {}, unmount() {} };\n' },
-    });
-    vi.spyOn(globalThis, 'fetch').mockImplementation(router as typeof fetch);
-    const manifest = { id: 'mock.mfe.mf_manifest.v1~cached.v1', metaData: { publicPath: base } } as MfManifest;
-    const handler = newHandler(ENTRY_BASE_ID, { retries: 0 });
-    const entry = buildEntry(manifest);
-    await handler.load(entry, 'ext-cached-1');
-    // The registry no longer answers for the id: a second extension of the same manifest
-    // is served from the handler's cache under that id.
-    registerManifest(jsonManifest({ id: manifest.id }));
-    await expect(handler.load(entry, 'ext-cached-2')).resolves.toBeDefined();
   });
 });
