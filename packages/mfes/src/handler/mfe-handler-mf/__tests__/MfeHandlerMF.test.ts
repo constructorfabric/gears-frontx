@@ -1977,6 +1977,43 @@ describe('MfeHandlerMF - stylesheet wrapper keeps the mount contract', () => {
     }
   });
 
+  it('replaces a reused link without a sheet on a later mount so its load can settle the new gate', async () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const lifecycle = await loadStyledLifecycle(
+        'ext-styled-gate-remount-failed',
+        [],
+        PUBLIC_PATH,
+        () => {},
+        ['assets/style-a.css']
+      );
+      const shadowRoot = document
+        .createElement('div')
+        .attachShadow({ mode: 'open' });
+
+      await lifecycle.mount(shadowRoot, new InertBridge());
+      const firstLinks = Array.from(shadowRoot.querySelectorAll('link'));
+      firstLinks[0]!.dispatchEvent(new Event('error'));
+      expect(shadowRoot.querySelector('style')).toBeNull();
+
+      // A later mount into the same container without an unmount: a link
+      // whose load already failed never fires again, so it must not be kept.
+      await lifecycle.mount(shadowRoot, new InertBridge());
+
+      const secondLinks = Array.from(shadowRoot.querySelectorAll('link'));
+      expect(secondLinks).toHaveLength(1);
+      expect(secondLinks[0]).not.toBe(firstLinks[0]);
+      expect(secondLinks[0].href).toBe(firstLinks[0].href);
+      expect(shadowRoot.querySelector('style')).not.toBeNull();
+
+      secondLinks[0]!.dispatchEvent(new Event('load'));
+      expect(shadowRoot.querySelector('style')).toBeNull();
+      expect(warnSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      warnSpy.mockRestore();
+    }
+  });
+
   it('removes the gate on unmount while links are pending and leaves no timer behind', async () => {
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
     try {
