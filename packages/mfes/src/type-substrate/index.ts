@@ -123,10 +123,20 @@ export interface TypeSystemPlugin<TSchema = unknown> {
    * relies on this to refuse a hook at registration that would otherwise fail
    * only when the mediator dispatches it.
    *
+   * By default an instance replaces what the type system holds under its
+   * identifier. With `{ replace: false }` an identifier already held is never
+   * replaced: an entity with the same content is a no-op, and one with
+   * different content is refused by throwing an error that names the
+   * identifier, leaving the stored instance unchanged. An identifier not held
+   * is registered as usual. Content identity is the plugin's responsibility.
+   *
    * @param entity - The instance to register
-   * @throws Error if schema validation fails
+   * @param options - `replace: false` refuses to overwrite a held instance
+   * @throws Error if schema validation fails, or a no-replace registration meets different content
    */
-  register(entity: unknown): void;
+  // @cpt-begin:cpt-frontx-flow-type-substrate-port-register-validate:p1:inst-port-no-replace
+  register(entity: unknown, options?: { replace?: boolean }): void;
+  // @cpt-end:cpt-frontx-flow-type-substrate-port-register-validate:p1:inst-port-no-replace
 
   /**
    * Validate a previously registered instance by its instance ID.

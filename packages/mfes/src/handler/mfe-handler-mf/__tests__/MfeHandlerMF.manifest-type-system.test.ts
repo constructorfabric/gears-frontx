@@ -180,7 +180,7 @@ describe('MfeHandlerMF — manifest lookup by entry', () => {
       await expect(handler.load(entry, 'ext-provide')).rejects.toThrow(MfeLoadError);
 
       expect(provide).toHaveBeenCalledWith(ENTRY_ID);
-      expect(registerSpy).toHaveBeenCalledWith(expect.objectContaining({ id: 'provided' }));
+      expect(registerSpy).toHaveBeenCalledWith(expect.objectContaining({ id: 'provided' }), { replace: false });
       expect(fetchedUrls(fetchSpy)).toContain(`${PUBLIC_PATH}assets/lifecycle.js`);
       fetchSpy.mockRestore();
     });
@@ -269,6 +269,15 @@ describe('MfeHandlerMF — manifest lookup by entry', () => {
 
       await expect(handler.load(entry, 'ext-hang-2')).rejects.toThrow(MfeLoadError);
       expect(provide).toHaveBeenCalledTimes(2);
+    });
+
+    it('registers the provided manifest without replacing a registered one', async () => {
+      const manifest = serving('fresh');
+      const { handler, registerSpy } = registeringHandler(vi.fn().mockResolvedValue(manifest));
+
+      await handler.load(entry, 'ext-fresh').catch(() => undefined);
+
+      expect(registerSpy).toHaveBeenCalledWith(manifest, { replace: false });
     });
 
     it('fails when registration of the provided manifest throws', async () => {
