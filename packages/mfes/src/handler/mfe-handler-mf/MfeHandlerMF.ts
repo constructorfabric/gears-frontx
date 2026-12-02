@@ -1465,18 +1465,22 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
     }
 
     if (stylesheet.href) {
-      if (!styleElement || styleElement.tagName !== 'LINK') {
+      const existingLink =
+        styleElement?.tagName === 'LINK' ? (styleElement as HTMLLinkElement) : undefined;
+      if (!existingLink?.sheet) {
         styleElement?.remove();
         const linkElement = document.createElement('link');
         // The gate listens before the link carries an href or is appended,
-        // so no load or error event can be missed.
+        // so no load or error event can be missed. A link kept from an
+        // earlier mount without its sheet fires no load or error again for
+        // an unchanged href, so it is replaced rather than kept.
         onLink?.(linkElement);
         linkElement.id = id;
         linkElement.rel = 'stylesheet';
         container.appendChild(linkElement);
         styleElement = linkElement;
       } else {
-        onLink?.(styleElement as HTMLLinkElement);
+        onLink?.(existingLink);
       }
 
       const linkElement = styleElement as HTMLLinkElement;
