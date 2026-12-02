@@ -97,6 +97,7 @@ User-facing interactions that start with an actor (human or external system) and
 4. [ ] - `p1` - Developer registers a microfrontend with the runtime, providing its declared type identifier - `inst-register-mfe`
 5. [ ] - `p1` - Runtime extracts the declared type identifier from the microfrontend entry as an opaque string (no schema structure accessed) - `inst-extract-type-id`
 6. [x] - `p1` - Runtime delegates entity validation to the port, passing only the opaque type identifier - `inst-delegate-validate`
+   1. [x] - `p1` - A caller that must not overwrite an entity the port already holds registers it with the port's no-replace option (`register(entity, { replace: false })`): an entity whose id is not held is registered and validated as usual, one held with the same content is left as it is, and one held with different content is refused by an error that names the id, the stored entity staying unchanged. Whether content is the same is the plugin's decision, never the runtime's. Without the option, or with `replace: true`, a registration replaces what the port holds under the id - `inst-port-no-replace`
 7. [ ] - `p1` - **IF** validation fails: - `inst-check-valid`
    1. [ ] - `p1` - Runtime collects structured error details from the port result - `inst-collect-errors`
    2. [ ] - `p1` - Runtime rejects the microfrontend and surfaces error details to the developer - `inst-reject-mfe`

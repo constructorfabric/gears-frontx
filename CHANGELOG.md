@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - `provideManifest` handler option: the handler obtains a manifest for an entry from the host, registers it through the registry's type system, and requires that it serve the entry. A call that does not settle within the loader `timeout` fails, and a later load calls the provider again.
+- `TypeSystemPlugin.register(entity, { replace: false })`: an optional second argument. An entity whose id is held with the same content is a no-op, and one held with different content is refused by an error naming the id, leaving the stored entity unchanged; omitted or `replace: true` replaces as before. The GTS plugin implements it, and the handler registers a provided manifest this way, so a provided manifest never replaces a registered one.
 - `TypeSystemPlugin.query(pattern)`: matches registered type ids against a pattern. The runtime sends a type id followed by `*` (prefix match), which every provider must support; the GTS plugin delegates to the GTS store.
 
 ### Notes
