@@ -2,7 +2,7 @@
  * Schema tests for the closed manifest and MFE entry contracts
  * (`cpt-frontx-adr-mfe-asset-discovery`, `cpt-frontx-algo-gts-type-provider-manifest-entry-types`):
  * the manifest fields, their value formats, `units`, `lists`, `metaData.sharedBase`,
- * the entry's `exposeAssets` and its `manifest` instance reference, and the
+ * `exposes` and its entry instance references, the entry with no own fields, and the
  * removal of every field outside the contract.
  *
  * Every case registers a candidate instance against the schema the plugin
@@ -25,25 +25,29 @@ let plugin: GtsPlugin;
 
 type Obj = Record<string, unknown>;
 
-const manifest = (over: Obj = {}): Obj => ({
-  id: `${MANIFEST_TYPE}test.mfe.app.m${seq++}.v1`,
-  metaData: { publicPath: 'https://cdn.example.com/mfe/' },
-  shared: [{ name: 'react', version: '19.2.4', chunkPath: 'shared/react.js' }],
-  ...over,
-});
-
-const sharedEntry = (extra: Obj = {}): Obj => ({ name: 'react', version: '19.2.4', chunkPath: 'shared/react.js', ...extra });
-
-const entry = (manifestId: string, over: Obj = {}): Obj => ({
+const entry = (over: Obj = {}): Obj => ({
   id: `${ENTRY_MF_TYPE}test.mfe.app.e${seq++}.v1`,
   requiredProperties: [],
   actions: [],
   domainActions: [],
-  manifest: manifestId,
-  exposedModule: './lifecycle',
-  exposeAssets: { js: { sync: ['a.js'] }, css: { sync: [], async: [] } },
   ...over,
 });
+
+const exposeOf = (entries: string[], over: Obj = {}): Obj => ({ entries, module: 'assets/lifecycle.js', ...over });
+
+/** Registers an entry and returns a valid manifest exposing it. */
+const manifest = (over: Obj = {}): Obj => {
+  const e = entry();
+  plugin.register(e);
+  return {
+    id: `${MANIFEST_TYPE}test.mfe.app.m${seq++}.v1`,
+    exposes: { './lifecycle': exposeOf([e.id as string]) },
+    metaData: { publicPath: 'https://cdn.example.com/mfe/' },
+    units: [],
+    lists: {},
+    ...over,
+  };
+};
 
 const accepts = (entity: unknown) => {
   expect(() => plugin.register(entity)).not.toThrow();
@@ -74,7 +78,7 @@ describe('manifest fields', () => {
     expect(plugin.validateInstance(entity.id as string).valid).toBe(true);
   });
 
-  it.each(['id', 'metaData'])('rejects a manifest without %s', (field) => {
+  it.each(['id', 'exposes', 'metaData', 'units', 'lists'])('rejects a manifest without %s', (field) => {
     const entity = manifest();
     delete entity[field];
     rejects(entity, field === 'id' ? ANONYMOUS : REQUIRED);
@@ -88,27 +92,49 @@ describe('manifest fields', () => {
     accepts(manifest({ metaData: { publicPath: '/', sharedBase: 'https://cdn.example.com/shared/' } }));
     rejects(manifest({ metaData: { publicPath: '/', sharedBase: 42 } }), TYPE);
   });
+});
 
-  it('accepts a manifest without shared, units, lists or sharedBase', () => {
-    const entity = manifest();
-    delete entity.shared;
-    accepts(entity);
+describe('exposes', () => {
+  it('accepts a manifest with exposes holding entries, module and css', () => {
+    const e1 = entry();
+    const e2 = entry();
+    plugin.register(e1);
+    plugin.register(e2);
+    accepts(
+      manifest({
+        exposes: {
+          './lifecycle': exposeOf([e1.id as string, e2.id as string], { css: ['assets/a.css'] }),
+          './other': exposeOf([e1.id as string]),
+        },
+      })
+    );
   });
 
-  it.each([
-    ['entryRoots', { './lifecycle': ['react'] }],
-    ['lazyChunkRoots', { 'chunks/a.js': ['react'] }],
-  ])('rejects the removed field %s', (field, value) => {
-    rejects(manifest({ [field as string]: value }), CLOSED);
+  it('rejects an entry reference that does not resolve', () => {
+    rejects(
+      manifest({ exposes: { './a': exposeOf([`${ENTRY_MF_TYPE}test.mfe.app.absent.v1`]) } }),
+      NOT_FOUND
+    );
   });
 
-  it.each(['graphFile', 'requires', 'sharedChunkRule'])('rejects the removed shared[] field %s', (field) => {
-    rejects(manifest({ shared: [sharedEntry({ [field]: 'x' })] }), CLOSED);
+  it('rejects empty exposes, an exposes record without entries or module, and empty or duplicate entries', () => {
+    const e = entry();
+    plugin.register(e);
+    const id = e.id as string;
+    rejects(manifest({ exposes: {} }), /Reason: [^\n]*(minimum|Too few|fewer)/i);
+    rejects(manifest({ exposes: { './a': { module: 'a.js' } } }), REQUIRED);
+    rejects(manifest({ exposes: { './a': { entries: [id] } } }), REQUIRED);
+    rejects(manifest({ exposes: { './a': exposeOf([id], { module: '' }) } }), MIN_LENGTH);
+    rejects(manifest({ exposes: { './a': exposeOf([]) } }), TOO_FEW);
+    rejects(manifest({ exposes: { './a': exposeOf([id, id]) } }), /Reason: [^\n]*(unique|duplicate)/i);
+    rejects(manifest({ exposes: { './a': exposeOf([id], { other: 1 }) } }), CLOSED);
+    rejects(manifest({ exposes: { './a': exposeOf([id], { css: [''] }) } }), MIN_LENGTH);
   });
 });
 
 describe('fields older producers write', () => {
   it.each([
+    ['shared', [{ name: 'react', version: '19.2.4', chunkPath: 'shared/react.js' }]],
     ['name', 'blankMfe'],
     ['remoteEntry', 'http://localhost:3099/assets/remoteEntry.js'],
     ['metaData', { publicPath: 'auto', name: 'x' }],
@@ -116,101 +142,30 @@ describe('fields older producers write', () => {
     ['metaData', { publicPath: 'auto', globalName: 'g' }],
     ['metaData', { publicPath: 'auto', buildInfo: { buildVersion: '1', buildName: 'x' } }],
     ['metaData', { publicPath: 'auto', remoteEntry: { name: 'r.js', path: '', type: 'module' } }],
-    ['metaData', { publicPath: 'auto', remoteEntry: { name: 'r.js', path: '', type: 'global' } }],
-  ])('accepts the field %s', (field, value) => {
-    accepts(manifest({ [field as string]: value }));
-  });
-
-  it.each([null, 'key'])('accepts shared[].unwrapKey %s', (unwrapKey) => {
-    accepts(manifest({ shared: [sharedEntry({ unwrapKey })] }));
-  });
-
-  it.each([
-    ['name', 1, TYPE],
-    ['remoteEntry', {}, TYPE],
-    ['metaData', { publicPath: '/', buildInfo: { buildVersion: '1', extra: 'x' } }, CLOSED],
-    ['metaData', { publicPath: '/', remoteEntry: { name: 'r.js', path: '', type: 'umd' } }, /Reason: [^\n]*(enum|one of|allowed)/i],
-    ['metaData', { publicPath: '/', remoteEntry: { name: 'r.js', other: 1 } }, CLOSED],
-    ['metaData', { publicPath: '/', other: 'x' }, CLOSED],
-  ])('rejects a malformed or undeclared shape under %s', (field, value, reason) => {
-    rejects(manifest({ [field as string]: value }), reason as RegExp);
-  });
-
-  it('rejects an undeclared top-level property next to the older-producer fields and leaves the store unchanged', () => {
-    const kept = manifest({ name: 'x' });
+    ['entryRoots', { './lifecycle': ['react'] }],
+  ])('rejects an older-producer manifest carrying %s', (field, value) => {
+    const kept = manifest();
     accepts(kept);
-    const bad = manifest({ name: 'x', remoteEntry: 'http://h/r.js', extra: 1 });
+    const bad = manifest({ [field as string]: value });
     rejects(bad, CLOSED);
     expect(plugin.validateInstance(bad.id as string).valid).toBe(false);
     expect(plugin.validateInstance(kept.id as string).valid).toBe(true);
   });
+});
+
+describe('MFE entry', () => {
+  it('accepts an entry with no own fields', () => {
+    const e = entry();
+    accepts(e);
+    expect(plugin.validateInstance(e.id as string).valid).toBe(true);
+  });
 
   it.each([
-    ['a name carrying a colon', sharedEntry({ name: 'scope:react', unwrapKey: null })],
-    ['a version carrying an at sign', sharedEntry({ version: '19.2.4@x', unwrapKey: null })],
-    ['a version carrying a colon', sharedEntry({ version: 'npm:19.2.4', unwrapKey: null })],
-  ])('rejects an older-producer manifest whose shared entry has %s, and leaves every other manifest valid', (_label, shared) => {
-    const kept = manifest({ name: 'kept', shared: [sharedEntry({ unwrapKey: null })] });
-    accepts(kept);
-    const bad = manifest({ name: 'bad', remoteEntry: 'http://h/r.js', shared: [shared] });
-    rejects(bad, PATTERN);
-    // Only the manifest that breaks the formats is unregistered: an entry that
-    // references it has no manifest to load, while another microfrontend's
-    // manifest and entry stay registered.
-    expect(plugin.validateInstance(bad.id as string).valid).toBe(false);
-    expect(plugin.validateInstance(kept.id as string).valid).toBe(true);
-    accepts(entry(kept.id as string));
-    rejects(entry(bad.id as string), NOT_FOUND);
-  });
-
-  it('accepts an entry carrying exposeAssets.js.async and rejects any other undeclared exposeAssets property', () => {
-    const m = manifest();
-    accepts(m);
-    accepts(entry(m.id as string, { exposeAssets: { js: { sync: ['a.js'], async: ['b.js'] }, css: { sync: [], async: [] } } }));
-    rejects(
-      entry(m.id as string, { exposeAssets: { js: { sync: ['a.js'], other: [] }, css: { sync: [], async: [] } } }),
-      CLOSED
-    );
-    rejects(
-      entry(m.id as string, { exposeAssets: { js: { sync: ['a.js'], async: [1] }, css: { sync: [], async: [] } } }),
-      TYPE
-    );
-  });
-});
-
-describe('shared[] closed fields', () => {
-  it('is closed against any other shared[] property', () => {
-    rejects(manifest({ shared: [sharedEntry({ other: 1 })] }), CLOSED);
-  });
-});
-
-describe('shared[] value formats', () => {
-  it('accepts a contentHash of 64 lowercase hex characters, and none', () => {
-    accepts(manifest({ shared: [sharedEntry({ contentHash: HASH })] }));
-    accepts(manifest({ shared: [sharedEntry()] }));
-  });
-
-  it('rejects a malformed contentHash', () => {
-    for (const bad of ['not-a-hash', 'A'.repeat(64), 'a'.repeat(63), 'a'.repeat(65), '']) {
-      rejects(manifest({ shared: [sharedEntry({ contentHash: bad })] }), PATTERN);
-    }
-  });
-
-  it('accepts a scoped name and rejects a name with a colon or an empty one', () => {
-    accepts(manifest({ shared: [sharedEntry({ name: '@gears-frontx/mfes' })] }));
-    rejects(manifest({ shared: [sharedEntry({ name: 'react:19' })] }), PATTERN);
-    rejects(manifest({ shared: [sharedEntry({ name: '' })] }), PATTERN);
-  });
-
-  it('accepts a prerelease version and rejects one with a colon or an at sign', () => {
-    accepts(manifest({ shared: [sharedEntry({ version: '1.0.0-beta.1' })] }));
-    rejects(manifest({ shared: [sharedEntry({ version: '1:0' })] }), PATTERN);
-    rejects(manifest({ shared: [sharedEntry({ version: 'react@1.0.0' })] }), PATTERN);
-    rejects(manifest({ shared: [sharedEntry({ version: '' })] }), PATTERN);
-  });
-
-  it('rejects an empty chunkPath', () => {
-    rejects(manifest({ shared: [sharedEntry({ chunkPath: '' })] }), MIN_LENGTH);
+    ['exposeAssets', { js: { sync: ['a.js'] }, css: { sync: [], async: [] } }],
+    ['manifest', `${MANIFEST_TYPE}test.mfe.app.m.v1`],
+    ['exposedModule', './lifecycle'],
+  ])('rejects an entry carrying %s', (field, value) => {
+    rejects(entry({ [field as string]: value }), CLOSED);
   });
 });
 
@@ -256,11 +211,10 @@ describe('units', () => {
 });
 
 describe('closed nested objects', () => {
-  it('rejects a property a units[] element, a lists value, metaData or a shared[] element does not list', () => {
+  it('rejects a property a units[] element, a lists value or metaData does not list', () => {
     rejects(manifest({ units: [unitOf({ extra: 1 })] }), CLOSED);
     rejects(manifest({ lists: { './a': listOf({ extra: 1 }) } }), CLOSED);
     rejects(manifest({ metaData: { publicPath: '/', extra: 1 } }), CLOSED);
-    rejects(manifest({ shared: [sharedEntry({ extra: 1 })] }), CLOSED);
   });
 });
 
@@ -357,7 +311,7 @@ describe('registration cost', () => {
 
   it('inlines the content-hash pattern wherever a hash is validated', () => {
     const positions = hashPositions(mfManifestSchema);
-    expect(positions.length).toBeGreaterThanOrEqual(4);
+    expect(positions.length).toBeGreaterThanOrEqual(3);
     for (const position of positions) {
       expect(isRecord(position) ? position.pattern : undefined).toBe(HASH_PATTERN);
     }
@@ -365,75 +319,16 @@ describe('registration cost', () => {
 });
 
 describe('every contract field together', () => {
-  it('accepts a manifest and an entry that carry every contract field, the optional ones and the older-producer fields included', () => {
-    const m = manifest({
-      name: 'demo',
-      remoteEntry: 'https://cdn.example.com/mfe/remoteEntry.js',
-      metaData: {
-        publicPath: 'https://cdn.example.com/mfe/',
-        sharedBase: 'https://cdn.example.com/shared/',
-        name: 'demo',
-        type: 'app',
-        globalName: 'demo',
-        buildInfo: { buildVersion: '1.0.0', buildName: 'demo' },
-        remoteEntry: { name: 'remoteEntry.js', path: '', type: 'module' },
-      },
-      shared: [sharedEntry({ contentHash: HASH, unwrapKey: null })],
-      units: [unitOf()],
-      lists: { './lifecycle': listOf({ lazy: ['assets/l.js'], patterns: ['locales/en.js'] }), 'assets/l.js': listOf(), 'locales/en.js': listOf() },
-    });
-    accepts(m);
+  it('accepts a manifest that carries every contract field, the optional ones included', () => {
+    const e = entry();
+    plugin.register(e);
     accepts(
-      entry(m.id as string, {
-        optionalProperties: [],
-        exposeAssets: { js: { sync: ['a.js', 'b.js'], async: ['c.js'] }, css: { sync: ['a.css'], async: ['b.css'] } },
+      manifest({
+        exposes: { './lifecycle': exposeOf([e.id as string], { css: ['assets/a.css'] }) },
+        metaData: { publicPath: 'https://cdn.example.com/mfe/', sharedBase: 'https://cdn.example.com/shared/' },
+        units: [unitOf()],
+        lists: { './lifecycle': listOf({ lazy: ['assets/l.js'], patterns: ['locales/en.js'] }), 'assets/l.js': listOf(), 'locales/en.js': listOf() },
       })
     );
-  });
-});
-
-describe('MFE entry', () => {
-  let manifestId: string;
-
-  beforeEach(() => {
-    const m = manifest();
-    manifestId = m.id as string;
-    plugin.register(m);
-  });
-
-  it('accepts an entry referencing a registered manifest', () => {
-    const e = entry(manifestId);
-    accepts(e);
-    expect(plugin.validateInstance(e.id as string).valid).toBe(true);
-  });
-
-  it('rejects an entry referencing a manifest that is not registered', () => {
-    rejects(entry(`${MANIFEST_TYPE}test.mfe.app.absent.v1`), NOT_FOUND);
-  });
-
-  it('rejects an inline manifest object', () => {
-    rejects(entry(manifestId, { manifest: manifest() }), TYPE);
-  });
-
-  it.each(['manifest', 'exposedModule', 'exposeAssets'])('rejects an entry without %s', (field) => {
-    const e = entry(manifestId);
-    delete e[field];
-    rejects(e, REQUIRED);
-  });
-
-  it('rejects an empty exposedModule', () => {
-    rejects(entry(manifestId, { exposedModule: '' }), MIN_LENGTH);
-  });
-
-  it('requires a non-empty exposeAssets.js.sync', () => {
-    rejects(entry(manifestId, { exposeAssets: { js: { sync: [] }, css: { sync: [], async: [] } } }), TOO_FEW);
-    rejects(entry(manifestId, { exposeAssets: { js: {}, css: { sync: [], async: [] } } }), REQUIRED);
-  });
-
-  it('requires both stylesheet lists', () => {
-    accepts(entry(manifestId, { exposeAssets: { js: { sync: ['a.js'] }, css: { sync: ['a.css'], async: ['b.css'] } } }));
-    rejects(entry(manifestId, { exposeAssets: { js: { sync: ['a.js'] }, css: { sync: [] } } }), REQUIRED);
-    rejects(entry(manifestId, { exposeAssets: { js: { sync: ['a.js'] }, css: { async: [] } } }), REQUIRED);
-    rejects(entry(manifestId, { exposeAssets: { js: { sync: ['a.js'] } } }), REQUIRED);
   });
 });
