@@ -222,6 +222,9 @@ class GatedLoadHandler extends MfeHandler {
   /** Makes the extension's code download fail once it runs. */
   failLoad(extensionId: string): void { this.failingLoads.add(extensionId); }
 
+  /** Makes the extension's code download healthy again after `failLoad`. */
+  allowLoad(extensionId: string): void { this.failingLoads.delete(extensionId); }
+
   /** Holds the extension's lifecycle mount until the returned release runs. */
   holdMount(extensionId: string): { entered: Promise<void>; release: () => void } {
     const gate = createDeferred();
@@ -2543,7 +2546,7 @@ describe('preparation at turn - the incoming extension loads before the domain\'
     await registry.dispose();
   });
 
-  it('[exclusive] a failed preparation is not the request\'s outcome: the domain\'s own handler repeats the load and the request fails with the load\'s error, exactly as without a preparation', async () => {
+  it('[exclusive] a failed preparation is not the request\'s outcome: the domain\'s own handler receives the same failure without a second load, and the request still fails with the load\'s error', async () => {
     const plugin = createPlugin();
     const domainId = 'domain-prepare-failure';
     const events: string[] = [];
@@ -2581,18 +2584,60 @@ describe('preparation at turn - the incoming extension loads before the domain\'
     await bFallback;
 
     // The domain's own handler ran exactly once and owned the failure: it
-    // evicted the occupant, repeated the load, and the request failed with
-    // the load's own error. The acceptance command named B, and the settle
-    // command names nothing - the same commands a request without a
-    // preparation issues.
+    // evicted the occupant, received the load's failure without a second
+    // load, and the request failed with the load's own error. The acceptance
+    // command named B, and the settle command names nothing - the same
+    // commands a request without a preparation issues.
     expect(mountSpy).toHaveBeenCalledTimes(1);
-    expect(handler.loadCalls('ext-b')).toBe(2);
+    expect(handler.loadCalls('ext-b')).toBe(1);
     expect(mountedIn(registry, domainId)).toEqual([]);
     await rr.whenCalls(2);
     expect(rr.calls).toEqual([
       [domainId, ['ext-b'], 'push'],
       [domainId, [], 'replace'],
     ]);
+
+    await registry.dispose();
+  });
+
+  it('[exclusive] retry after a failed turn: a new mount request for the same extension loads again and can succeed', async () => {
+    const plugin = createPlugin();
+    const domainId = 'domain-prepare-failure-retry';
+    const events: string[] = [];
+    const handler = new GatedLoadHandler(ENTRY_ID, events);
+    handler.failLoad('ext-b');
+    const registry = freshRegistry(plugin, handler);
+    const factory = new ExclusiveDomainFactory();
+    registry.registerDomain(makeDomain(domainId, 'exclusive'), factory);
+    await registry.registerExtension(makeExtension('ext-a', domainId));
+    await registry.registerExtension(makeExtension('ext-b', domainId));
+    registry.getMounter(domainId).attach(document.createElement('div'));
+
+    // First turn: the preparation fails, and the domain's own handler fails
+    // with that same failure, so the request fails. The download ran once.
+    const bFallback = wireProbe(registry, domainId, 'retry-b-fallback');
+    registry.executeActionsChain({
+      action: { type: ACTION_MOUNT_EXT, target: domainId, payload: { subject: 'ext-b' } },
+      fallback: { action: { type: 'retry-b-fallback', target: domainId, payload: {} } },
+    });
+    await bFallback;
+
+    expect(mountedIn(registry, domainId)).toEqual([]);
+    expect(handler.loadCalls('ext-b')).toBe(1);
+
+    // The turn has ended, so its remembered failure went with it: the next
+    // request for the same extension loads again, and with the download
+    // healthy it mounts.
+    handler.allowLoad('ext-b');
+    const bNext = wireProbe(registry, domainId, 'retry-b-next');
+    registry.executeActionsChain({
+      action: { type: ACTION_MOUNT_EXT, target: domainId, payload: { subject: 'ext-b' } },
+      next: { action: { type: 'retry-b-next', target: domainId, payload: {} } },
+    });
+    await bNext;
+
+    expect(handler.loadCalls('ext-b')).toBe(2);
+    expect(mountedIn(registry, domainId)).toEqual(['ext-b']);
 
     await registry.dispose();
   });

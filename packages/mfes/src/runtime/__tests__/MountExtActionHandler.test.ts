@@ -65,7 +65,8 @@ function makeConcurrentHandler(
   inner: ActionHandler,
   readers: [ExtensionAdmissionReader, MountedExtensionReader, UnmountInFlightReader],
   joiner: ConcurrentMountJoiner = new ConcurrentMountJoiner(),
-  prepare: (extensionId: string) => Promise<void> = async () => {}
+  prepare: (extensionId: string) => Promise<void> = async () => {},
+  forget: (extensionId: string) => void = () => {}
 ): MountExtActionHandler {
   const [admissionReader, mountedReader, unmountInFlightReader] = readers;
   return new MountExtActionHandler(
@@ -80,7 +81,8 @@ function makeConcurrentHandler(
     joiner,
     undefined,
     () => [],
-    prepare
+    prepare,
+    forget
   );
 }
 
@@ -89,7 +91,8 @@ function makeQueueHandler(
   inner: ActionHandler,
   readers: [ExtensionAdmissionReader, MountedExtensionReader, UnmountInFlightReader],
   queue: DomainOccupancyCoordinator = new DomainOccupancyCoordinator(DOMAIN_ID),
-  prepare: (extensionId: string) => Promise<void> = async () => {}
+  prepare: (extensionId: string) => Promise<void> = async () => {},
+  forget: (extensionId: string) => void = () => {}
 ): MountExtActionHandler {
   const [admissionReader, mountedReader, unmountInFlightReader] = readers;
   return new MountExtActionHandler(
@@ -104,7 +107,8 @@ function makeQueueHandler(
     undefined,
     undefined,
     () => [],
-    prepare
+    prepare,
+    forget
   );
 }
 
@@ -501,8 +505,9 @@ describe('UnmountExtActionHandler / MountExtActionHandler — same-domain occupa
  * The running entry's preparation (`inst-me-queue-prepare-at-turn`): the
  * incoming extension's code loads before the domain's own `mount_ext` handler
  * runs, so the extension the domain holds stays mounted during the download.
- * A failed preparation is ignored there: the domain's own handler repeats the
- * load and owns its failure.
+ * A failed preparation is ignored there: the domain's own handler receives
+ * the same failure without a second load and owns it, and the remembered
+ * failure is dropped when the turn ends.
  */
 describe('MountExtActionHandler preparation at turn (queue)', () => {
   /** A preparation that records its calls and completes at once. */
@@ -725,5 +730,62 @@ describe('MountExtActionHandler preparation at turn (queue)', () => {
     await wrapped.handleAction('mount_ext', { subject: 'ext-b' });
 
     expect(events).toEqual(['handler:ext-b']);
+  });
+
+  it('a turn cancelled by the re-read conditions after a failed preparation drops the remembered failure when the turn ends, and the next request for the same extension loads again', async () => {
+    const loadError = new Error('load of ext-b failed');
+    const prepareCalls: string[] = [];
+    const forgetCalls: string[] = [];
+    let innerCalls = 0;
+    const inner = ActionHandler.fromFunction(async () => { innerCalls += 1; });
+    const unmountGate = createDeferred<void>();
+    const reconsulted = createDeferred<void>();
+    let prepareStarted = false;
+    let unmountPending = false;
+    const readers = makeReaders({
+      domainOf: () => DOMAIN_ID,
+      isMounted: () => false,
+      inFlight: () => {
+        if (prepareStarted && unmountPending) {
+          reconsulted.resolve();
+        }
+        return unmountPending ? unmountGate.promise : undefined;
+      },
+    });
+    const wrapped = makeQueueHandler(
+      inner,
+      readers,
+      new DomainOccupancyCoordinator(DOMAIN_ID),
+      async (extensionId) => {
+        prepareStarted = true;
+        prepareCalls.push(extensionId);
+        throw loadError;
+      },
+      (extensionId) => { forgetCalls.push(extensionId); }
+    );
+
+    // The preparation fails, and the turn is then cancelled by the re-read
+    // conditions: a slot-detach unmount in flight fails, so the domain's own
+    // handler never runs.
+    const cancelled = wrapped.handleAction('mount_ext', { subject: 'ext-b' });
+    unmountPending = true;
+    const signal = await Promise.race([
+      reconsulted.promise.then(() => 'reconsulted-after-prepare'),
+      cancelled.then(() => 'settled', () => 'settled'),
+    ]);
+    expect(signal).toBe('reconsulted-after-prepare');
+    unmountGate.reject(new Error('slot-detach unmount failed'));
+    await expect(cancelled).rejects.toThrow(/in-progress unmount/);
+    expect(innerCalls).toBe(0);
+
+    // The turn has ended: the remembered failure is dropped with it, so the
+    // next request for the same extension loads again, and it can succeed.
+    expect(forgetCalls).toEqual(['ext-b']);
+    unmountPending = false;
+    await expect(
+      wrapped.handleAction('mount_ext', { subject: 'ext-b' })
+    ).resolves.toBeUndefined();
+    expect(prepareCalls).toEqual(['ext-b', 'ext-b']);
+    expect(innerCalls).toBe(1);
   });
 });
