@@ -105,9 +105,7 @@ Which cache holds shared text, under which key, and which cache holds the microf
 
 **Manifest delivery.** Entries, extensions and domains register eagerly, from whatever source the host uses; a manifest is registered any time before that microfrontend's first load. `MfeLoaderConfig.provideManifest?: (entryId: string) => Promise<MfManifest>` on the Module Federation handler is called only when the entry about to be loaded or mounted has no registered manifest serving it, with in-flight calls deduplicated per entry. The handler registers the result through its attached type system, which validates the schema and the instance references, and requires that the manifest serve the requested entry. A provider rejection, a validation error, a manifest that does not serve the entry or an already-registered manifest id fails only that microfrontend's load, and the load can be retried; without a provider the load fails with "no manifest registered for entry X". The runtime never fetches a manifest itself.
 
-**Exactly-one lookup.** The type-system port gains `query(pattern: string): string[]`, which delegates to the store's query. To load an entry the handler queries `<manifest type>*`, the manifest type it was constructed with (`new MfeHandlerMF(entryBaseTypeId, manifestTypeId, config)`), reads each result, keeps those whose `exposes` records name the entry, and caches the result. Exactly one manifest must serve the entry: none goes to `provideManifest` or fails, and more than one fails that load as ambiguous, naming the manifest ids. Registration of several manifests is not blocked, and replacing a registered manifest is outside this decision.
-
-**Compatibility scope.** The contract carries no field only an older producer writes: the legacy `shared` list, the whole-package path and the top-level and `metaData` fields of the earlier manifest are removed, and so are the entry's `manifest`, `exposeAssets` and `exposedModule`. The schemas stay closed with no compatibility shim, so a producer built to the earlier contract must upgrade; while the project is at major version 0 this takes no version bump (`cpt-frontx-nfr-evolvability`).
+**Exactly-one lookup.** The type-system port provides `query(pattern: string): string[]`, which delegates to the store's query. To load an entry the handler queries `<manifest type>*`, the manifest type it was constructed with (`new MfeHandlerMF(entryBaseTypeId, manifestTypeId, config)`), reads each result, keeps those whose `exposes` records name the entry, and caches the result. Exactly one manifest must serve the entry: none goes to `provideManifest` or fails, and more than one fails that load as ambiguous, naming the manifest ids. Registration of several manifests is not blocked, and replacing a registered manifest is outside this decision.
 
 **Failure scope.** A manifest or MFE entry that the type system rejects at registration, or that fails the load, disables only that microfrontend: the extension is not registered or its `loadState` becomes `error`, and the shell, the domains and every other microfrontend keep working.
 
@@ -127,7 +125,7 @@ A relative `sharedBase` resolves against the resolved `publicPath` directory; on
 
 **Trust.** The runtime treats a registered MFE entry and the manifest serving it as admitted input, whether the host registered them or the handler registered the manifest from `provideManifest`; authenticating them is outside the package. A manifest asserts the entries it serves, and binding a manifest to an entry is the host's decision. Type-system validation is structural, not authorization, and the contract adds no signature, allow-list or origin pinning. The manifest names the origin of a microfrontend's code. A microfrontend's own code — its entry module, its stylesheets, its further chunks, its lazy chunks and the own chunks a fetch list names — carries no content identity, because it is not shared. It is trusted by the locations the manifest names, with no origin or containment check, so absolute URLs are accepted.
 
-**Closed contract.** The type system's manifest and MFE entry types accept exactly the fields listed below; any other property is rejected, including every field of the earlier contract that the table no longer lists. A manifest that omits `units`, `lists` or `exposes` is rejected; `metaData.sharedBase` is optional.
+**Closed contract.** The type system's manifest and MFE entry types accept exactly the fields listed below; any other property is rejected. A manifest that omits `units`, `lists` or `exposes` is rejected; `metaData.sharedBase` is optional.
 
 | Contract | Field | Required | Read by the runtime to |
 |---|---|---|---|
@@ -181,8 +179,7 @@ Because producers and the runtime share the contract, compatibility of its shape
 * Bad, because the round has no concurrency limit, so a long fetch list relies on the platform's connection limits to pace its requests.
 * Good, because a manifest or MFE entry that fails registration or loading disables only its own microfrontend.
 * Good, because entries, extensions and domains register eagerly from any source and a manifest is supplied before its microfrontend's first load, by the host or on demand through `provideManifest`, so registering an entry never waits for its manifest.
-* Bad, because the entry no longer names its manifest, so a load fails when no manifest or more than one manifest serves the entry, and a manifest asserts the entries it serves, which binds a manifest to an entry as the host's decision.
-* Bad, because a producer built to the earlier contract must upgrade, as the contract keeps no field only an older producer writes.
+* Bad, because the entry does not name its manifest, so a load fails when no manifest or more than one manifest serves the entry, and a manifest asserts the entries it serves, which binds a manifest to an entry as the host's decision.
 
 ### Confirmation
 
@@ -195,13 +192,13 @@ The runtime package's own tests confirm runtime behaviour:
 * with `metaData.sharedBase` set and different from `metaData.publicPath`, the shared units are requested under `sharedBase`, while the own chunks, the entry module and stylesheets, are requested under `publicPath`;
 * `provideManifest` is called only when the entry about to be loaded or mounted has no registered manifest serving it, calls are deduplicated per entry, and the result is registered through the type system and must serve the requested entry; a provider rejection, a validation error, a manifest that does not serve the entry and an already-registered manifest id each fail only that microfrontend's load, retryably; with no provider the load fails with "no manifest registered for entry X";
 * the manifest serving an entry is found by querying the registered manifest type: zero serving manifests go to the provider or fail, more than one fails that load as ambiguous naming the ids, and exactly one loads; exactly one `exposes` record across the registered manifests names the entry, its `lists` key exists, and one entry under two exposes of the same manifest fails as manifest data;
-* a manifest that omits `units`, `lists` or `exposes`, or that carries a `shared` list or any other property outside the contract, is rejected at registration;
+* a manifest that omits `units`, `lists` or `exposes`, or that carries any property outside the contract, is rejected at registration;
 * a load that fails leaves the shell and every other microfrontend working;
 * the stylesheets an `exposes` record names in `css` are injected at mount into the container, and an absent `css` injects none;
 * a shared-unit location, absolute or relative, that carries a percent-encoded dot or a forbidden character, names another scheme or names a directory fails the load before any request, and so does a relative one that climbs out of its base; an absolute http(s) URL is accepted for every location kind; a `metaData.sharedBase` value that does not resolve to an http(s) URL fails the load before any request; and a relative `sharedBase` resolves against the resolved `publicPath` directory;
 * on the exposed module's load and on a lazy target's first use, for list items, own chunks alike, a declared shared name that survives rewriting fails the load naming the chunk, the specifier and the microfrontend, and an undeclared bare specifier that survives produces a warning naming the same three.
 
-The type system's tests confirm that its manifest and MFE entry types accept every field in the table above, the unit table, the lists, the exposed-module records and the inherited base entry fields included, together with the entry instance references, and reject a manifest or MFE entry that carries any other property (a legacy `shared` list or an `exposeAssets` record among them), lacks a required field, has an empty `exposes`, an empty `entries` or an empty `module`, or holds a `name`, `version` or `contentHash` outside its value format. A parity check confirms that the runtime's manifest and MFE entry types and the type system's types list the same fields with the same required flags. Absence of shared text from the handler's source-text cache, the per-load diagnostic and the retry behaviour are confirmed under `cpt-frontx-adr-shared-dep-cache-reach`. Conformance of the manifest's unit table and lists to the format contract is verified in each producer's own tests, as `cpt-frontx-adr-shared-dep-reuse` decides.
+The type system's tests confirm that its manifest and MFE entry types accept every field in the table above, the unit table, the lists, the exposed-module records and the inherited base entry fields included, together with the entry instance references, and reject a manifest or MFE entry that carries any other property, lacks a required field, has an empty `exposes`, an empty `entries` or an empty `module`, or holds a `name`, `version` or `contentHash` outside its value format. A parity check confirms that the runtime's manifest and MFE entry types and the type system's types list the same fields with the same required flags. Absence of shared text from the handler's source-text cache, the per-load diagnostic and the retry behaviour are confirmed under `cpt-frontx-adr-shared-dep-cache-reach`. Conformance of the manifest's unit table and lists to the format contract is verified in each producer's own tests, as `cpt-frontx-adr-shared-dep-reuse` decides.
 
 ## Pros and Cons of the Options
 
@@ -295,12 +292,12 @@ The manifest holds enforced instance references to the MFE entries it serves, un
 * Good, because entries, extensions and domains register eagerly and independently of where the manifest comes from, so a host can take entities from any source — bundled, fetched from a backend or built at run time.
 * Good, because the manifest is registered and validated once and every entry it serves reads that one description, and the closed entry contract carries no manifest field to keep in step with it.
 * Good, because a missing manifest costs only the microfrontend whose first load needs it, and `provideManifest` supplies it just before that load.
-* Bad, because the entry no longer shows which manifest serves it, so the handler must look the manifest up and fail the load when none or more than one serves the entry.
+* Bad, because the entry does not show which manifest serves it, so the handler must look the manifest up and fail the load when none or more than one serves the entry.
 * Bad, because a manifest asserts the entries it serves, so binding a manifest to an entry is the host's decision.
 
 ### Entry references its manifest by identifier
 
-The MFE entry names a registered manifest by its identifier, and the registry holds the manifest. This was the earlier decision of this record.
+The MFE entry names a registered manifest by its identifier, and the registry holds the manifest.
 
 * Good, because the entry states directly which manifest it reads.
 * Bad, because the manifest must be registered before an entry that references it, which ties entry registration to manifest availability.
