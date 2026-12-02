@@ -70,6 +70,7 @@ export interface ValidationResult {
 // @cpt-algo:cpt-frontx-algo-type-substrate-port-schema-validation-delegation:p2
 // @cpt-algo:cpt-frontx-algo-type-substrate-port-type-of-resolution:p2
 // @cpt-state:cpt-frontx-state-type-substrate-port-schema-lifecycle:p2
+// @cpt-algo:cpt-frontx-algo-type-substrate-port-query:p2
 export interface TypeSystemPlugin<TSchema = unknown> {
   /** Plugin identifier */
   readonly name: string;
@@ -154,6 +155,24 @@ export interface TypeSystemPlugin<TSchema = unknown> {
   // @cpt-end:cpt-frontx-algo-type-substrate-port-type-of-resolution:p2:inst-delegate-hierarchy
   // @cpt-end:cpt-frontx-algo-type-substrate-port-schema-validation-delegation:p2:inst-call-is-type-of
   // @cpt-end:cpt-frontx-flow-type-substrate-port-register-validate:p1:inst-delegate-is-type-of
+
+  // === Instance Query ===
+
+  /**
+   * Return the identifiers of the registered entities matching a pattern.
+   * The pattern and the returned identifiers are opaque strings to the runtime;
+   * the plugin owns the pattern grammar.
+   *
+   * @param pattern - Plugin-specific match pattern (opaque string)
+   * @returns Identifiers of the matching entities; empty when none match
+   */
+  // @cpt-begin:cpt-frontx-algo-type-substrate-port-query:p2:inst-query-recv-pattern
+  // @cpt-begin:cpt-frontx-algo-type-substrate-port-query:p2:inst-query-delegate
+  // @cpt-begin:cpt-frontx-algo-type-substrate-port-query:p2:inst-query-return
+  query(pattern: string): string[];
+  // @cpt-end:cpt-frontx-algo-type-substrate-port-query:p2:inst-query-return
+  // @cpt-end:cpt-frontx-algo-type-substrate-port-query:p2:inst-query-delegate
+  // @cpt-end:cpt-frontx-algo-type-substrate-port-query:p2:inst-query-recv-pattern
 
   // === Well-Known Lifecycle Actions ===
   //

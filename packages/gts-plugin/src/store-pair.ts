@@ -34,6 +34,7 @@ export interface StoreLike {
   unregister(id: string): void;
   get(id: string): JsonEntity | undefined;
   getAll(): JsonEntity[];
+  query(pattern: string, limit?: number): string[];
   validateInstance(id: string, refValidation?: GtsRefValidationMode): GtsValidationResult;
   validateTransientInstance(
     content: unknown,

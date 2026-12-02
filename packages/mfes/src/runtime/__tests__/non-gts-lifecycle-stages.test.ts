@@ -80,6 +80,7 @@ function createNonGtsPlugin(): TypeSystemPlugin {
   const registered = new Map<string, unknown>([[ENTRY_ID, makeEntry()]]);
 
   return {
+    query: () => [],
     name: 'NonGtsPlugin',
     version: '1.0.0',
     registerSchema(): void {},

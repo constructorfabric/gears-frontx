@@ -38,6 +38,7 @@ const D0 = 'domain.shell.v1';
 
 function createMockPlugin(): TypeSystemPlugin {
   return {
+    query: () => [],
     name: 'MockPlugin',
     version: '1.0.0',
     registerSchema(): void {},

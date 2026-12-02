@@ -81,6 +81,7 @@ function createNonGtsPlugin(): TypeSystemPlugin {
   ]);
 
   return {
+    query: () => [],
     name: 'NonGtsPlugin',
     version: '1.0.0',
     registerSchema(): void {},

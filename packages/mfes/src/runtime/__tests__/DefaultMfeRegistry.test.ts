@@ -44,6 +44,7 @@ function createMockPlugin(): TypeSystemPlugin<MockSchema> {
   const schemas = new Map<string, MockSchema>();
 
   return {
+    query: () => [],
     name: 'MockPlugin',
     version: '1.0.0',
     registerSchema(schema: MockSchema): void {

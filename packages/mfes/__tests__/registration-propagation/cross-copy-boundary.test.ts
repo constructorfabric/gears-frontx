@@ -49,6 +49,7 @@ const ACTION_UNRESOLVABLE = 'mock.action.v1~action_unresolvable.v1~';
 
 function createMockPlugin(entries: Map<string, MfeEntry>): TypeSystemPlugin {
   return {
+    query: () => [],
     name: 'MockPlugin',
     version: '1.0.0',
     registerSchema(): void {},

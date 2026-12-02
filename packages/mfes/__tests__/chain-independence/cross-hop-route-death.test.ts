@@ -36,6 +36,7 @@ const ACTION_NEXT = 'mock.action.v1~next.v1~';
 
 function createMockPlugin(): TypeSystemPlugin<unknown> {
   return {
+    query: () => [],
     name: 'MockPlugin',
     version: '1.0.0',
     registerSchema(): void {},

@@ -19,6 +19,7 @@ import type { RouterPort } from '../../router/RouterPort';
 
 function createFakePlugin(name: string): TypeSystemPlugin {
   return {
+    query: () => [],
     name,
     version: '1.0.0',
     registerSchema(): void {},
