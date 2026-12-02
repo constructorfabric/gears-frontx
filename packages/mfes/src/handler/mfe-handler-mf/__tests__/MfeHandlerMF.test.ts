@@ -623,7 +623,11 @@ describe('MfeHandlerMF — concurrent dependency fetch', () => {
     // which this test alone (dedup count only) would still pass against a
     // fully serial implementation. See the next test for an assertion that
     // actually requires concurrent dispatch to pass.
-    const manifest = buildManifest(PUBLIC_PATH, []);
+    const manifest = buildManifest(PUBLIC_PATH, [
+      'assets/sibling-a.js',
+      'assets/sibling-b.js',
+      'assets/common.js',
+    ]);
     const entry = buildEntry(manifest);
 
     const { fetchImpl, callCounts } = createFetchRouter({
@@ -669,7 +673,10 @@ describe('MfeHandlerMF — concurrent dependency fetch', () => {
     // assertion in the test above, but would dispatch sibling-b.js's fetch
     // only AFTER sibling-a.js's fetch has already resolved. Concurrent
     // fan-out dispatches both before either resolves.
-    const manifest = buildManifest(PUBLIC_PATH, []);
+    const manifest = buildManifest(PUBLIC_PATH, [
+      'assets/sibling-a.js',
+      'assets/sibling-b.js',
+    ]);
     const entry = buildEntry(manifest);
     const events: string[] = [];
 
@@ -1285,7 +1292,7 @@ describe('MfeHandlerMF — own-chunk dependencies come from real import statemen
       default: { mount: (): void => {}, unmount: (): void => {} },
     };
     const handler = newHandler(ENTRY_BASE_ID, { retries: 0 });
-    const entry = buildEntry(buildManifest(PUBLIC_PATH, []));
+    const entry = buildEntry(buildManifest(PUBLIC_PATH, ['assets/real.js']));
     try {
       await expect(handler.load(entry, 'ext-ghost-imports')).resolves.toBeDefined();
       const requested = fetchSpy.mock.calls.map(([input]) => String(input));
@@ -1458,7 +1465,9 @@ describe('MfeHandlerMF — deterministic failures are not retried', () => {
       .mockImplementation(fetchImpl as typeof fetch);
 
     const handler = newHandler(ENTRY_BASE_ID, { retries: 2 });
-    const entry = buildEntry(buildManifest(PUBLIC_PATH));
+    const entry = buildEntry(
+      buildManifest(PUBLIC_PATH, ['assets/a.js', 'assets/b.js'])
+    );
 
     const startedAt = Date.now();
     await expect(handler.load(entry, 'ext-no-retry-cycle')).rejects.toThrow(
