@@ -443,7 +443,7 @@ describe('preparation in flight inside the running entry', () => {
       // its own outcome, and teardown runs only after it settled.
       await f.handler.mountCompleted('B');
       await disposed;
-      void doneB;
+      expect(await doneB).toBe('next');
       expect(f.handler.mountEntries('B')).toBe(1);
       expectOrder(
         f.handler.events,

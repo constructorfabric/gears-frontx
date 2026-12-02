@@ -1486,7 +1486,6 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
       const reuseExisting =
         !!existingLink?.sheet && existingLink.href === stylesheet.href;
       if (!reuseExisting) {
-        styleElement?.remove();
         const linkElement = document.createElement('link');
         // The gate listens before the link carries an href or is appended,
         // so no load or error event can be missed. A link kept from an
@@ -1495,7 +1494,14 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
         onLink?.(linkElement);
         linkElement.id = id;
         linkElement.rel = 'stylesheet';
-        container.appendChild(linkElement);
+        // The replacement takes the old element's place: appending it at the
+        // end would flip the cascade order between the entry's own
+        // stylesheets on a remount.
+        if (styleElement) {
+          styleElement.replaceWith(linkElement);
+        } else {
+          container.appendChild(linkElement);
+        }
         linkElement.href = stylesheet.href;
         return;
       }
@@ -1504,10 +1510,16 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
     }
 
     if (!styleElement || styleElement.tagName !== 'STYLE') {
-      styleElement?.remove();
       const inlineStyleElement = document.createElement('style');
       inlineStyleElement.id = id;
-      container.appendChild(inlineStyleElement);
+      // Same rule as the link branch: the replacement takes the old
+      // element's place so the cascade order between the entry's own
+      // stylesheets does not move.
+      if (styleElement) {
+        styleElement.replaceWith(inlineStyleElement);
+      } else {
+        container.appendChild(inlineStyleElement);
+      }
       styleElement = inlineStyleElement;
     }
 

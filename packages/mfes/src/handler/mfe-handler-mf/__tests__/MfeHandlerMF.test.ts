@@ -2102,6 +2102,38 @@ describe('MfeHandlerMF - stylesheet wrapper keeps the mount contract', () => {
     expect(shadowRoot.querySelector('style')).toBeNull();
   });
 
+  it('puts a replaced link in the place of the old one so the kept stylesheets stay in manifest order', async () => {
+    const lifecycle = await loadStyledLifecycle(
+      'ext-styled-replaced-link-keeps-order',
+      [],
+      PUBLIC_PATH,
+      () => {},
+      ['assets/style-a.css', 'assets/style-b.css']
+    );
+    const shadowRoot = document
+      .createElement('div')
+      .attachShadow({ mode: 'open' });
+    await lifecycle.mount(shadowRoot, new InertBridge());
+    const firstLinks = Array.from(shadowRoot.querySelectorAll('link'));
+    expect(firstLinks.map((link) => link.href)).toEqual([
+      `${PUBLIC_PATH}assets/style-a.css`,
+      `${PUBLIC_PATH}assets/style-b.css`,
+    ]);
+    // The first kept link serves no sheet any more, the second still does:
+    // only the first one has to be replaced on the remount.
+    applyStylesheet(firstLinks[1]!);
+
+    await lifecycle.mount(shadowRoot, new InertBridge());
+
+    const secondLinks = Array.from(shadowRoot.querySelectorAll('link'));
+    expect(secondLinks.map((link) => link.href)).toEqual([
+      `${PUBLIC_PATH}assets/style-a.css`,
+      `${PUBLIC_PATH}assets/style-b.css`,
+    ]);
+    expect(secondLinks[0]).not.toBe(firstLinks[0]);
+    expect(secondLinks[1]).toBe(firstLinks[1]);
+  });
+
   it('removes the gate on unmount while links are pending and leaves no timer behind', async () => {
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
     try {
