@@ -1669,6 +1669,7 @@ describe('MfeHandlerMF - stylesheet wrapper keeps the mount contract', () => {
     mountContext: MfeMountContext | undefined;
     adoptedLink: InboundBridgeLink | undefined;
     stylesheetHrefs: string[];
+    styleRules: string[];
   }
 
   // `extensionId` keys the handler's class-wide load cache, so each test
@@ -1677,9 +1678,10 @@ describe('MfeHandlerMF - stylesheet wrapper keeps the mount contract', () => {
     extensionId: string,
     observations: MountObservation[],
     publicPath: string = PUBLIC_PATH,
-    unmount: () => void | Promise<void> = () => {}
+    unmount: () => void | Promise<void> = () => {},
+    cssPaths: string[] = ['assets/style.css']
   ) {
-    const entry = buildEntry(buildManifest(publicPath), undefined, ['assets/style.css']);
+    const entry = buildEntry(buildManifest(publicPath), undefined, cssPaths);
     const { fetchImpl } = createFetchRouter({
       'lifecycle.js': { body: 'export default {};' },
     });
@@ -1700,6 +1702,12 @@ describe('MfeHandlerMF - stylesheet wrapper keeps the mount contract', () => {
             stylesheetHrefs: Array.from(
               container.querySelectorAll('link'),
               (link) => link.href
+            ),
+            // What the container hides or shows at the moment the MFE's
+            // own mount body runs.
+            styleRules: Array.from(
+              container.querySelectorAll('style'),
+              (style) => style.textContent ?? ''
             ),
           });
         },
@@ -1766,6 +1774,11 @@ describe('MfeHandlerMF - stylesheet wrapper keeps the mount contract', () => {
     expect(observations[0].stylesheetHrefs).toEqual([
       `${PUBLIC_PATH}assets/style.css`,
     ]);
+    // The presentation gate is already in the shadow root when the MFE's
+    // own mount body runs, so nothing of the MFE paints before it.
+    expect(observations[0].styleRules).toHaveLength(1);
+    expect(observations[0].styleRules[0]).toContain(':host');
+    expect(observations[0].styleRules[0]).toContain('visibility: hidden');
   });
 
   it('resolves stylesheet hrefs against the host document when publicPath is root-relative', async () => {
@@ -1825,5 +1838,207 @@ describe('MfeHandlerMF - stylesheet wrapper keeps the mount contract', () => {
 
     await expect(unmounting).rejects.toBe(unmountFailure);
     expect(shadowRoot.querySelectorAll('link')).toHaveLength(0);
+  });
+
+  it('hides the host until every stylesheet settles and reveals it with nothing left behind', async () => {
+    const observations: MountObservation[] = [];
+    const lifecycle = await loadStyledLifecycle(
+      'ext-styled-gate-reveal',
+      observations,
+      PUBLIC_PATH,
+      () => {},
+      ['assets/style-a.css', 'assets/style-b.css']
+    );
+    const host = document.createElement('div');
+    const attributesBeforeMount = host.getAttributeNames();
+    const shadowRoot = host.attachShadow({ mode: 'open' });
+
+    await lifecycle.mount(shadowRoot, new InertBridge());
+
+    expect(observations).toHaveLength(1);
+    expect(observations[0].styleRules).toHaveLength(1);
+    expect(observations[0].styleRules[0]).toContain(':host');
+    expect(observations[0].styleRules[0]).toContain('visibility: hidden');
+    expect(observations[0].styleRules[0]).toContain('opacity: 0');
+
+    const links = Array.from(shadowRoot.querySelectorAll('link'));
+    expect(links).toHaveLength(2);
+    // One stylesheet down, one still on its way: the host stays hidden.
+    links[0].dispatchEvent(new Event('load'));
+    expect(shadowRoot.querySelector('style')).not.toBeNull();
+
+    links[1].dispatchEvent(new Event('load'));
+    expect(shadowRoot.querySelector('style')).toBeNull();
+    expect(host.getAttributeNames()).toEqual(attributesBeforeMount);
+    expect(host.getAttribute('style')).toBeNull();
+  });
+
+  it('reveals the gate and warns once naming the URL when a stylesheet errors', async () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const observations: MountObservation[] = [];
+      const lifecycle = await loadStyledLifecycle(
+        'ext-styled-gate-error',
+        observations,
+        PUBLIC_PATH,
+        () => {},
+        ['assets/style-a.css', 'assets/style-b.css']
+      );
+      const shadowRoot = document
+        .createElement('div')
+        .attachShadow({ mode: 'open' });
+
+      await lifecycle.mount(shadowRoot, new InertBridge());
+
+      const links = Array.from(shadowRoot.querySelectorAll('link'));
+      links[0].dispatchEvent(new Event('load'));
+      links[1].dispatchEvent(new Event('error'));
+
+      expect(shadowRoot.querySelector('style')).toBeNull();
+      expect(warnSpy).toHaveBeenCalledTimes(1);
+      expect(String(warnSpy.mock.calls[0][0])).toContain(
+        `${PUBLIC_PATH}assets/style-b.css`
+      );
+    } finally {
+      warnSpy.mockRestore();
+    }
+  });
+
+  it('reveals the gate and warns once naming the pending links when the bound passes', async () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const lifecycle = await loadStyledLifecycle(
+        'ext-styled-gate-bound',
+        [],
+        PUBLIC_PATH,
+        () => {},
+        ['assets/style-a.css', 'assets/style-b.css']
+      );
+      const shadowRoot = document
+        .createElement('div')
+        .attachShadow({ mode: 'open' });
+
+      vi.useFakeTimers();
+      await lifecycle.mount(shadowRoot, new InertBridge());
+
+      expect(shadowRoot.querySelector('style')).not.toBeNull();
+      await vi.advanceTimersByTimeAsync(10_000);
+
+      expect(shadowRoot.querySelector('style')).toBeNull();
+      expect(warnSpy).toHaveBeenCalledTimes(1);
+      const message = String(warnSpy.mock.calls[0][0]);
+      expect(message).toContain('assets/style-a.css');
+      expect(message).toContain('assets/style-b.css');
+    } finally {
+      vi.useRealTimers();
+      warnSpy.mockRestore();
+    }
+  });
+
+  it('ignores the stylesheet events of an attempt a later mount replaced', async () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const lifecycle = await loadStyledLifecycle(
+        'ext-styled-gate-attempt',
+        [],
+        PUBLIC_PATH,
+        () => {},
+        ['assets/style-a.css', 'assets/style-b.css']
+      );
+      const shadowRoot = document
+        .createElement('div')
+        .attachShadow({ mode: 'open' });
+
+      await lifecycle.mount(shadowRoot, new InertBridge());
+      const firstAttemptLinks = Array.from(shadowRoot.querySelectorAll('link'));
+
+      await lifecycle.unmount(shadowRoot);
+      await lifecycle.mount(shadowRoot, new InertBridge());
+
+      const secondGate = shadowRoot.querySelector('style');
+      expect(secondGate).not.toBeNull();
+
+      // The first attempt is cancelled: its late events remove nothing and
+      // warn about nothing.
+      firstAttemptLinks[0].dispatchEvent(new Event('load'));
+      firstAttemptLinks[1].dispatchEvent(new Event('error'));
+      expect(shadowRoot.querySelector('style')).toBe(secondGate);
+      expect(warnSpy).not.toHaveBeenCalled();
+
+      const secondAttemptLinks = Array.from(
+        shadowRoot.querySelectorAll('link')
+      );
+      secondAttemptLinks.forEach((link) => link.dispatchEvent(new Event('load')));
+      expect(shadowRoot.querySelector('style')).toBeNull();
+    } finally {
+      warnSpy.mockRestore();
+    }
+  });
+
+  it('removes the gate on unmount while links are pending and leaves no timer behind', async () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const lifecycle = await loadStyledLifecycle(
+        'ext-styled-gate-unmount',
+        [],
+        PUBLIC_PATH,
+        () => {},
+        ['assets/style-a.css']
+      );
+      const shadowRoot = document
+        .createElement('div')
+        .attachShadow({ mode: 'open' });
+
+      vi.useFakeTimers();
+      await lifecycle.mount(shadowRoot, new InertBridge());
+      expect(shadowRoot.querySelector('style')).not.toBeNull();
+
+      await lifecycle.unmount(shadowRoot);
+
+      expect(shadowRoot.querySelector('style')).toBeNull();
+      expect(shadowRoot.querySelectorAll('link')).toHaveLength(0);
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(warnSpy).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+      warnSpy.mockRestore();
+    }
+  });
+
+  it('injects no gate into a container that is not a shadow root', async () => {
+    const observations: MountObservation[] = [];
+    const lifecycle = await loadStyledLifecycle(
+      'ext-styled-gate-plain-container',
+      observations
+    );
+    const container = document.createElement('div');
+
+    await lifecycle.mount(container, new InertBridge());
+
+    expect(observations).toHaveLength(1);
+    expect(observations[0].styleRules).toEqual([]);
+    expect(container.querySelectorAll('style')).toHaveLength(0);
+    expect(container.querySelectorAll('link')).toHaveLength(1);
+  });
+
+  it('injects no gate and no stylesheet when the entry declares none', async () => {
+    const observations: MountObservation[] = [];
+    const lifecycle = await loadStyledLifecycle(
+      'ext-unstyled-no-gate',
+      observations,
+      PUBLIC_PATH,
+      () => {},
+      []
+    );
+    const host = document.createElement('div');
+    const shadowRoot = host.attachShadow({ mode: 'open' });
+
+    await lifecycle.mount(shadowRoot, new InertBridge());
+
+    expect(observations).toHaveLength(1);
+    expect(shadowRoot.querySelector('style')).toBeNull();
+    expect(shadowRoot.querySelectorAll('link')).toHaveLength(0);
+    expect(host.getAttributeNames()).toEqual([]);
+    expect(host.getAttribute('style')).toBeNull();
   });
 });
