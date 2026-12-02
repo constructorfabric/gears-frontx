@@ -1062,9 +1062,21 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
     // @cpt-end:cpt-frontx-flow-mfe-loading-on-demand-load:p1:inst-collect-css
     // @cpt-end:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-read-css
 
-    // @cpt-begin:cpt-frontx-flow-mfe-loading-on-demand-load:p1:inst-preload-css
-    this.preloadStylesheets(stylesheetPaths, baseUrl);
-    // @cpt-end:cpt-frontx-flow-mfe-loading-on-demand-load:p1:inst-preload-css
+    // An exposed module without a list is refused below, before any request
+    // of the load, so no stylesheet is requested for it.
+    if (SharedDepListLoader.listUnder(manifest.lists ?? {}, exposeKey) !== undefined) {
+      // @cpt-begin:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-resolve-shared-base
+      // `sharedBase` is a manifest field: a value the handler refuses must
+      // fail the load before any request of the load, the stylesheet preloads
+      // below included. The same validation resolves the base directory for
+      // the list's units later.
+      this.resolveSharedBaseDirectory(manifest, baseUrl, entryId);
+      // @cpt-end:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-resolve-shared-base
+
+      // @cpt-begin:cpt-frontx-flow-mfe-loading-on-demand-load:p1:inst-preload-css
+      this.preloadStylesheets(stylesheetPaths, baseUrl);
+      // @cpt-end:cpt-frontx-flow-mfe-loading-on-demand-load:p1:inst-preload-css
+    }
 
     // The entry module's identity is its resolved URL, as for every chunk of
     // the load, however `exposes` spells it.
@@ -1905,6 +1917,42 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
   }
 
   /**
+   * Resolve `metaData.sharedBase` against the resolved asset base directory,
+   * normalised to a directory, and require an http(s) URL. When the manifest
+   * declares no `sharedBase`, the shared base is the asset base. The
+   * refusal is pure parsing and issues no request, so a load runs it before
+   * any request of the load, the stylesheet preloads included.
+   */
+  private resolveSharedBaseDirectory(
+    manifest: MfManifest,
+    baseUrl: string,
+    entryId: string
+  ): string {
+    let assetBase = baseUrl;
+    const sharedBase = manifest.metaData.sharedBase;
+    // @cpt-begin:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-resolve-shared-base
+    if (sharedBase !== undefined) {
+      const resolvedBase =
+        typeof sharedBase === 'string' &&
+        !sharedBase.startsWith('//') &&
+        !AssetBaseUrl.hasUnsafeCharacter(sharedBase)
+          ? AssetBaseUrl.parse(sharedBase, baseUrl)
+          : undefined;
+      if (resolvedBase === undefined || !/^https?:$/i.test(resolvedBase.protocol)) {
+        throw MfeHandlerMF.manifestDataRejection(
+          `manifest.metaData.sharedBase "${String(sharedBase)}" does not ` +
+            'resolve to an http(s) URL: shared-file locations cannot be ' +
+            'resolved against it.',
+          entryId
+        );
+      }
+      assetBase = AssetBaseUrl.directory(resolvedBase);
+    }
+    // @cpt-end:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-resolve-shared-base
+    return assetBase;
+  }
+
+  /**
    * The fetch-list path: the exposed module's list is read from the
    * registered manifest, and in one round the entry chunk's source, every
    * list unit missing from the realm text cache and the list's own chunks
@@ -1925,27 +1973,7 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
     sharedDepLists: SharedDepListLoadContext;
     entrySource: Promise<string>;
   }> {
-    let assetBase = baseUrl;
-    const sharedBase = manifest.metaData.sharedBase;
-    // @cpt-begin:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-resolve-shared-base
-    if (sharedBase !== undefined) {
-      const resolvedBase =
-        typeof sharedBase === 'string' &&
-        !sharedBase.startsWith('//') &&
-        !AssetBaseUrl.hasUnsafeCharacter(sharedBase)
-          ? AssetBaseUrl.parse(sharedBase, baseUrl)
-          : undefined;
-      if (resolvedBase === undefined || !/^https?:$/i.test(resolvedBase.protocol)) {
-        throw MfeHandlerMF.manifestDataRejection(
-          `manifest.metaData.sharedBase "${String(sharedBase)}" does not ` +
-            'resolve to an http(s) URL — shared-file locations cannot be ' +
-            'resolved against it.',
-          entryId
-        );
-      }
-      assetBase = AssetBaseUrl.directory(resolvedBase);
-    }
-    // @cpt-end:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-resolve-shared-base
+    const assetBase = this.resolveSharedBaseDirectory(manifest, baseUrl, entryId);
     // @cpt-begin:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-resolve-location
     const resolveAssetUrl = (location: string): string =>
       SharedAssetUrlResolver.resolve(location, assetBase, entryId);

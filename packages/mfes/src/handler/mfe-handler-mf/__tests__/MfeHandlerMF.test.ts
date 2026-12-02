@@ -63,7 +63,7 @@ vi.mock('../mf-dynamic-module-ops', async (importOriginal) => {
 
 import { MfeHandlerMF } from '../MfeHandlerMF';
 import { newHandler } from './helpers/registered-manifest';
-import { buildEntry as sharedBuildEntry } from './helpers/manifest-builder';
+import { buildEntry as sharedBuildEntry, sha256Hex } from './helpers/manifest-builder';
 import { LruCache } from '../LruCache';
 import { MfeLoadError } from '../../../errors';
 import type { MfeEntryMF } from '../../../types/mfe-entry-mf';
@@ -2387,6 +2387,49 @@ describe('MfeHandlerMF - stylesheet wrapper keeps the mount contract', () => {
     expect(link.getAttribute('rel')).toBe('preload');
     expect(link.getAttribute('as')).toBe('style');
     expect(link.hasAttribute('crossorigin')).toBe(false);
+  });
+
+  it('rejects a protocol-relative sharedBase before any stylesheet preload reaches the document', async () => {
+    // The manifest carries a list with one unit for the exposed module.
+    const unit = {
+      location: 'shared/react/index.abc.js',
+      contentHash: sha256Hex('export const r = 1;\n'),
+      answers: ['react'],
+      imports: [],
+    };
+    const manifest = buildManifest(PUBLIC_PATH);
+    manifest.metaData.sharedBase = '//evil.example.com/shared/';
+    manifest.units = [unit];
+    manifest.lists = {
+      './lifecycle': { units: [unit.contentHash], ownChunks: [] },
+    };
+    const entry = buildEntry(manifest, undefined, ['assets/style.css']);
+
+    const appendSpy = vi.spyOn(document.head, 'appendChild');
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockRejectedValue(new TypeError('no fetch of the load is expected'));
+    try {
+      const outcome = await newHandler(ENTRY_BASE_ID, { retries: 0 })
+        .load(entry, 'ext-preload-sharedbase-invalid')
+        .then(() => null, (error: unknown) => error);
+
+      expect(outcome).toBeInstanceOf(MfeLoadError);
+      expect((outcome as MfeLoadError).message).toContain('sharedBase');
+      // The sharedBase is a manifest field the handler refuses: the refusal
+      // must come before any request of the load, and a preload link in the
+      // document head is one.
+      expect(
+        document.head.querySelectorAll('link[rel="preload"]')
+      ).toHaveLength(0);
+      const appendedLinks = appendSpy.mock.calls
+        .map((call) => call[0] as Element)
+        .filter((node) => node?.tagName === 'LINK');
+      expect(appendedLinks).toEqual([]);
+    } finally {
+      appendSpy.mockRestore();
+      fetchSpy.mockRestore();
+    }
   });
 
   /**
