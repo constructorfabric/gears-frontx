@@ -57,6 +57,7 @@ export const REJECTED_HISTORY = 'back';
 export function createPlugin(options: { rejectHistory?: boolean } = {}): TypeSystemPlugin<MockSchema> {
   const schemas = new Map<string, MockSchema>();
   return {
+    query: () => [],
     name: 'MockPlugin',
     version: '1.0.0',
     registerSchema(schema) { if (schema.$id) schemas.set(schema.$id, schema); },

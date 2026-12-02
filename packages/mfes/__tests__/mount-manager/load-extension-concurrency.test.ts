@@ -54,6 +54,7 @@ const ENTRY = 'entry.slow-load.v1';
 
 function createMockPlugin(entries: Map<string, MfeEntry>): TypeSystemPlugin {
   return {
+    query: () => [],
     name: 'MockPlugin',
     version: '1.0.0',
     registerSchema(): void {},

@@ -154,6 +154,7 @@ describe('mount-context rendezvous — diagnostics for a registry that adopts no
 
 function createPlugin(): TypeSystemPlugin {
   return {
+    query: () => [],
     name: 'MockPlugin',
     version: '1.0.0',
     registerSchema() {},

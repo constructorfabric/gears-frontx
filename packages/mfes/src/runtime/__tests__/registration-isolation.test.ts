@@ -43,6 +43,7 @@ interface MockSchema {
 function createPlugin(rejects: ReadonlySet<string>): TypeSystemPlugin<MockSchema> {
   const schemas = new Map<string, MockSchema>();
   return {
+    query: () => [],
     name: 'MockPlugin',
     version: '1.0.0',
     registerSchema(schema) { if (schema.$id) schemas.set(schema.$id, schema); },

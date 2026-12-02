@@ -45,6 +45,7 @@ const ACTION_FALLBACK = 'mock.action.v1~action_fallback.v1~';
 
 function createMockPlugin(entries: Map<string, MfeEntry> = new Map()): TypeSystemPlugin {
   return {
+    query: () => [],
     name: 'MockPlugin',
     version: '1.0.0',
     registerSchema(): void {},

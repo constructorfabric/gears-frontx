@@ -24,6 +24,7 @@ const DEFAULT_TIMEOUT = 5000;
 
 function createMockPlugin(register: (action: unknown) => void = () => {}): TypeSystemPlugin<unknown> {
   return {
+    query: () => [],
     name: 'MockPlugin',
     version: '1.0.0',
     registerSchema(): void {},

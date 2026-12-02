@@ -391,6 +391,16 @@ export class GtsPlugin implements TypeSystemPlugin<JSONSchema> {
     // @cpt-end:cpt-frontx-flow-gts-type-provider-validate-extension-type:p1:inst-vt-08
   }
 
+  // === Instance Query ===
+
+  // @cpt-algo:cpt-frontx-algo-type-substrate-port-query:p2
+  query(pattern: string): string[] {
+    // @cpt-begin:cpt-frontx-algo-type-substrate-port-query:p2:inst-query-gts-delegation
+    // The pattern is passed through uninterpreted; GtsStore owns the matching.
+    return this.pair.store.query(pattern);
+    // @cpt-end:cpt-frontx-algo-type-substrate-port-query:p2:inst-query-gts-delegation
+  }
+
   // === Type Hierarchy ===
 
   // @cpt-algo:cpt-frontx-algo-gts-type-provider-typof-resolution:p1

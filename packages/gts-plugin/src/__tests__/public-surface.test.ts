@@ -32,6 +32,7 @@ describe('public surface', () => {
         'constructor',
         'getSchema',
         'isTypeOf',
+        'query',
         'register',
         'registerSchema',
         'resolveLifecycleStageActivatedId',

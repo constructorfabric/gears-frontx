@@ -19,6 +19,7 @@ export function createFakeTypeSystem(
   registered: Map<string, unknown>,
 ): TypeSystemPlugin {
   return {
+    query: () => [],
     name: 'FakePlugin',
     version: '1.0.0',
     registerSchema(): void {},
