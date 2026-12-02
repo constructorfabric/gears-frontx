@@ -160,10 +160,12 @@ export interface TypeSystemPlugin<TSchema = unknown> {
 
   /**
    * Return the identifiers of the registered entities matching a pattern.
-   * The pattern and the returned identifiers are opaque strings to the runtime;
-   * the plugin owns the pattern grammar.
+   * The runtime sends one form: a type identifier the plugin supplies
+   * followed by `*`, matching every registered identifier that begins with
+   * that type identifier. Every conforming plugin must match that form; any
+   * further grammar is the plugin's own.
    *
-   * @param pattern - Plugin-specific match pattern (opaque string)
+   * @param pattern - A type identifier followed by `*`
    * @returns Identifiers of the matching entities; empty when none match
    */
   // @cpt-begin:cpt-frontx-algo-type-substrate-port-query:p2:inst-query-recv-pattern

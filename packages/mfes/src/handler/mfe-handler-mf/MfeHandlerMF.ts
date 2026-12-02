@@ -62,7 +62,6 @@ import { AssetBaseUrl } from './AssetBaseUrl';
 import { ImportMetaUrlRewriter } from './ImportMetaUrlRewriter';
 import { SourceSplice } from './SourceSplice';
 import { DynamicImportScan, type StaticImportRecord } from '../../unit-format/dynamic-import-scan';
-import { ManifestCache } from './ManifestCache';
 import { SharedDepListLoader, type SharedDepListContext } from './SharedDepListLoader';
 import type { SharedDepFetchList } from '../../unit-format/fetch-list';
 import { SharedDepListMinter, type ListDynamicImportRewrites } from './SharedDepListMinter';
@@ -405,7 +404,6 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
   private static loadCache = new Map<string, Promise<MfeEntryLifecycle<ChildMfeBridge>>>();
 
   readonly bridgeFactory: MfeBridgeFactoryDefault;
-  private readonly manifestCache: ManifestCache;
   private readonly provideManifest?: (entryId: string) => Promise<MfManifest>;
   /** In-flight `provideManifest` calls, one per entry. */
   private readonly providing = new Map<string, Promise<MfManifest>>();
@@ -481,7 +479,6 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
   ) {
     super(handledBaseTypeId, 0);
     this.bridgeFactory = new MfeBridgeFactoryDefault();
-    this.manifestCache = new ManifestCache();
     this.provideManifest = config.provideManifest;
     this.retryHandler = new RetryHandler();
     this.config = {
@@ -1119,17 +1116,11 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
    * Find the manifest serving an entry: the registered manifests whose
    * `exposes[*].entries` hold the entry's id. Exactly one is used; several
    * fail the load as ambiguous; none is obtained from `provideManifest`.
+   * Every load runs the lookup, so a manifest registered after an earlier
+   * load of the entry is seen and an ambiguity it creates fails the load.
    * Schema validation is the type system plugin's responsibility.
    */
   private async resolveManifest(entry: MfeEntryMF): Promise<ServingManifest> {
-    const cachedId = this.manifestCache.getServingId(entry.id);
-    if (cachedId !== undefined) {
-      const cached = this.typeSystem?.getSchema(cachedId);
-      if (isMfManifest(cached) && MfeHandlerMF.serves(cached, entry.id)) {
-        return MfeHandlerMF.readExposeRecord(cached, entry.id);
-      }
-    }
-
     // @cpt-begin:cpt-frontx-flow-mfe-isolation-load:p1:inst-manifest-by-id
     // @cpt-begin:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-find-manifest
     let serving = this.findServingManifests(entry.id);
@@ -1171,12 +1162,11 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
       );
     }
     // @cpt-end:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-exactly-one
-    const only = serving[0];
-    this.manifestCache.cacheServing(entry.id, only.id);
-    return MfeHandlerMF.readExposeRecord(only, entry.id);
+    return MfeHandlerMF.readExposeRecord(serving[0], entry.id);
   }
 
   /** The registered manifests whose `exposes[*].entries` hold `entryId`. */
+  // @cpt-begin:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-find-manifest
   private findServingManifests(entryId: string): MfManifest[] {
     const ids = this.typeSystem?.query(`${this.manifestTypeId}*`) ?? [];
     const found: MfManifest[] = [];
@@ -1193,10 +1183,14 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
       (expose) => Array.isArray(expose.entries) && expose.entries.includes(entryId)
     );
   }
+  // @cpt-end:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-find-manifest
 
   /**
    * Obtain a manifest from `provideManifest` and register it. Concurrent
-   * calls for one entry share one provider call.
+   * calls for one entry share one provider call. With a positive `timeout`,
+   * a call that has not settled within it fails, its record is dropped so a
+   * later load calls the provider again, and its late result is never
+   * registered.
    */
   private obtainManifest(
     entryId: string,
@@ -1209,12 +1203,16 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
     // @cpt-end:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-provide-dedupe
 
     // @cpt-begin:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-provide-manifest
+    // `finally` drops the in-flight record only while it is still this call.
+    const own: { call?: Promise<MfManifest> } = {};
     const call = (async (): Promise<MfManifest> => {
       try {
         // Started from a microtask so a provider that throws before its
         // first await still settles after the call is recorded in
         // `providing`, and the failed call is dropped for a later retry.
-        const provided = await Promise.resolve().then(() => provide(entryId));
+        const provided = await this.withProvisionTimeout(
+          Promise.resolve().then(() => provide(entryId))
+        );
         // @cpt-begin:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-provide-register
         typeSystem.register(provided);
         // @cpt-end:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-provide-register
@@ -1229,13 +1227,33 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
         );
         // @cpt-end:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-provide-fail
       } finally {
-        this.providing.delete(entryId);
+        if (this.providing.get(entryId) === own.call) this.providing.delete(entryId);
       }
     })();
+    own.call = call;
     this.providing.set(entryId, call);
     return call;
     // @cpt-end:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-provide-manifest
   }
+
+  /**
+   * Bound one `provideManifest` call by the loader `timeout` (none when it is
+   * not positive). The race abandons the provider's promise: a result that
+   * arrives after expiry is dropped, never registered.
+   */
+  // @cpt-begin:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-provide-timeout
+  private withProvisionTimeout(provision: Promise<MfManifest>): Promise<MfManifest> {
+    const timeoutMs = this.config.timeout;
+    if (timeoutMs <= 0) return provision;
+    let timer: ReturnType<typeof setTimeout>;
+    const timeout = new Promise<never>((_resolve, reject) => {
+      timer = setTimeout(() => reject(new Error(`no manifest within ${timeoutMs}ms`)), timeoutMs);
+    });
+    // A late rejection of the abandoned provision must not surface as unhandled.
+    provision.catch(() => undefined);
+    return Promise.race([provision, timeout]).finally(() => clearTimeout(timer));
+  }
+  // @cpt-end:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-provide-timeout
 
   /**
    * Read the one `exposes` record naming the entry. One entry under two

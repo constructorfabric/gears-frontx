@@ -114,6 +114,20 @@ describe('MfeHandlerMF — manifest lookup by entry', () => {
     fetchSpy.mockRestore();
   });
 
+  it('fails as ambiguous when a second serving manifest is registered after an earlier load', async () => {
+    const registered = new Map<string, unknown>([['m1', serving('m1')]]);
+    const { handler } = handlerOn(registered);
+    const fetchSpy = stubNetworkFailure();
+
+    await expect(handler.load(entry, 'ext-first')).rejects.toThrow(MfeLoadError);
+    fetchSpy.mockClear();
+    registered.set('m2', serving('m2', RIVAL_PUBLIC_PATH));
+
+    await expect(handler.load(entry, 'ext-second')).rejects.toThrow(/ambiguous/);
+    expect(fetchSpy).not.toHaveBeenCalled();
+    fetchSpy.mockRestore();
+  });
+
   it('fails "no manifest registered for entry X" with no match and no provider, without a retry', async () => {
     const { handler, plugin } = handlerOn(new Map(), { retries: 2 });
     const querySpy = vi.spyOn(plugin, 'query');
@@ -230,6 +244,30 @@ describe('MfeHandlerMF — manifest lookup by entry', () => {
 
       await expect(handler.load(entry, 'ext-s1')).rejects.toThrow(/sync boom/);
       await expect(handler.load(entry, 'ext-s2')).rejects.toThrow(/sync boom/);
+      expect(provide).toHaveBeenCalledTimes(2);
+    });
+
+    it('drops a provider call that outlives the timeout, never registers its late result, and calls again later', async () => {
+      const pending: Array<(m: MfManifest) => void> = [];
+      const provide = vi.fn(
+        () => new Promise<MfManifest>((resolve) => { pending.push(resolve); })
+      );
+      const plugin = createFakeTypeSystem(new Map());
+      const registerSpy = vi.spyOn(plugin, 'register').mockImplementation(() => undefined);
+      const handler = new MfeHandlerMF(ENTRY_BASE_ID, MANIFEST_TYPE_ID, {
+        retries: 0,
+        timeout: 20,
+        provideManifest: provide,
+      });
+      handler.attachTypeSystem(plugin);
+
+      await expect(handler.load(entry, 'ext-hang-1')).rejects.toThrow(MfeLoadError);
+      await new Promise((resolve) => setTimeout(resolve, 60));
+      pending[0](serving('late'));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(registerSpy).not.toHaveBeenCalled();
+
+      await expect(handler.load(entry, 'ext-hang-2')).rejects.toThrow(MfeLoadError);
       expect(provide).toHaveBeenCalledTimes(2);
     });
 
