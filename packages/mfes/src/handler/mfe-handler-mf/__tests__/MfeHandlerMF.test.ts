@@ -17,6 +17,8 @@
  *  - the stylesheet-injecting lifecycle wrapper staying transparent to the
  *    mount contract (mount context, synchronous rendezvous window) and
  *    keeping the stylesheets until the MFE's own unmount settles;
+ *  - the gate revealing in the animation frame in which the injected
+ *    stylesheets are found applied, with no `load` event needed.
  *  - `LruCache` capacity eviction and MRU re-insertion.
  *
  * On the `publicPath` guard specifically: Module Federation emits
@@ -2170,5 +2172,314 @@ describe('MfeHandlerMF - stylesheet wrapper keeps the mount contract', () => {
     expect(link.getAttribute('as')).toBe('style');
     expect(link.hasAttribute('crossorigin')).toBe(false);
     expect(link.hasAttribute('data-frontx-mfe-style-preload')).toBe(true);
+  });
+
+  /**
+   * A controllable `requestAnimationFrame` / `cancelAnimationFrame` pair.
+   *
+   * jsdom does not implement `requestAnimationFrame`, so the stub is always
+   * installed explicitly: callbacks collect in a queue and run only when
+   * `runAnimationFrames` is called, which keeps the test in charge of which
+   * animation frame the gate check runs in. Cancellation removes a queued
+   * callback, so `pendingFrameCount` doubles as the observable "does the
+   * gate still ask for frames" answer.
+   */
+  function stubAnimationFrames(): {
+    pendingFrameCount: () => number;
+    runAnimationFrames: () => void;
+    cancelledHandles: () => number[];
+  } {
+    const pending = new Map<number, FrameRequestCallback>();
+    const cancelled: number[] = [];
+    let nextHandle = 1;
+    const request = vi.fn((callback: FrameRequestCallback): number => {
+      const handle = nextHandle;
+      nextHandle += 1;
+      pending.set(handle, callback);
+      return handle;
+    });
+    const cancel = vi.fn((handle: number): void => {
+      cancelled.push(handle);
+      pending.delete(handle);
+    });
+    vi.stubGlobal('requestAnimationFrame', request);
+    vi.stubGlobal('cancelAnimationFrame', cancel);
+    return {
+      pendingFrameCount: () => pending.size,
+      runAnimationFrames: () => {
+        const callbacks = Array.from(pending.values());
+        pending.clear();
+        callbacks.forEach((callback) => callback(0));
+      },
+      cancelledHandles: () => Array.from(cancelled),
+    };
+  }
+
+  // jsdom never attaches a stylesheet to a link element, so the getter
+  // stands in for a browser that serves the stylesheet from its memory
+  // cache: the styles are applied and `sheet` is non-null while the `load`
+  // event has yet to be dispatched.
+  function applyStylesheet(link: HTMLLinkElement): void {
+    Object.defineProperty(link, 'sheet', {
+      configurable: true,
+      get: () => ({}),
+    });
+  }
+
+  it('reveals the host in the animation frame in which every injected stylesheet has a sheet, without a load event', async () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const frames = stubAnimationFrames();
+    try {
+      const lifecycle = await loadStyledLifecycle(
+        'ext-styled-gate-frame-reveal',
+        [],
+        PUBLIC_PATH,
+        () => {},
+        ['assets/style-a.css', 'assets/style-b.css']
+      );
+      const shadowRoot = document
+        .createElement('div')
+        .attachShadow({ mode: 'open' });
+
+      await lifecycle.mount(shadowRoot, new InertBridge());
+
+      const links = Array.from(shadowRoot.querySelectorAll('link'));
+      expect(links).toHaveLength(2);
+      expect(shadowRoot.querySelector('style')).not.toBeNull();
+      // Sealing the attempt scheduled exactly one frame check.
+      expect(frames.pendingFrameCount()).toBe(1);
+
+      links.forEach(applyStylesheet);
+      frames.runAnimationFrames();
+
+      expect(shadowRoot.querySelector('style')).toBeNull();
+      expect(frames.pendingFrameCount()).toBe(0);
+      expect(warnSpy).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+      warnSpy.mockRestore();
+    }
+  });
+
+  it('keeps the host hidden across animation frames while one stylesheet has no sheet and reveals it in the frame the sheet appears', async () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const frames = stubAnimationFrames();
+    try {
+      const lifecycle = await loadStyledLifecycle(
+        'ext-styled-gate-frame-partial',
+        [],
+        PUBLIC_PATH,
+        () => {},
+        ['assets/style-a.css', 'assets/style-b.css']
+      );
+      const shadowRoot = document
+        .createElement('div')
+        .attachShadow({ mode: 'open' });
+      await lifecycle.mount(shadowRoot, new InertBridge());
+
+      const links = Array.from(shadowRoot.querySelectorAll('link'));
+      applyStylesheet(links[0]!);
+      frames.runAnimationFrames();
+
+      // One stylesheet applied, the other not: the host stays hidden and
+      // the attempt asks for the next frame.
+      expect(shadowRoot.querySelector('style')).not.toBeNull();
+      expect(frames.pendingFrameCount()).toBe(1);
+
+      applyStylesheet(links[1]!);
+      frames.runAnimationFrames();
+
+      expect(shadowRoot.querySelector('style')).toBeNull();
+      expect(frames.pendingFrameCount()).toBe(0);
+      expect(warnSpy).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+      warnSpy.mockRestore();
+    }
+  });
+
+  it('stops asking for animation frames once the reveal has happened', async () => {
+    const frames = stubAnimationFrames();
+    try {
+      const lifecycle = await loadStyledLifecycle(
+        'ext-styled-gate-frame-stops-reveal',
+        [],
+        PUBLIC_PATH,
+        () => {},
+        ['assets/style-a.css', 'assets/style-b.css']
+      );
+      const shadowRoot = document
+        .createElement('div')
+        .attachShadow({ mode: 'open' });
+
+      await lifecycle.mount(shadowRoot, new InertBridge());
+      const links = Array.from(shadowRoot.querySelectorAll('link'));
+      expect(frames.pendingFrameCount()).toBe(1);
+
+      links.forEach(applyStylesheet);
+      frames.runAnimationFrames();
+      expect(shadowRoot.querySelector('style')).toBeNull();
+      expect(frames.pendingFrameCount()).toBe(0);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('cancels the pending frame check when the microfrontend unmounts', async () => {
+    const frames = stubAnimationFrames();
+    try {
+      const lifecycle = await loadStyledLifecycle(
+        'ext-styled-gate-frame-stops-unmount',
+        [],
+        PUBLIC_PATH,
+        () => {},
+        ['assets/style-a.css', 'assets/style-b.css']
+      );
+      const shadowRoot = document
+        .createElement('div')
+        .attachShadow({ mode: 'open' });
+
+      await lifecycle.mount(shadowRoot, new InertBridge());
+      expect(frames.pendingFrameCount()).toBe(1);
+
+      await lifecycle.unmount(shadowRoot);
+
+      expect(shadowRoot.querySelector('style')).toBeNull();
+      expect(frames.pendingFrameCount()).toBe(0);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('cancels the pending frame check of the attempt a later mount supersedes', async () => {
+    const frames = stubAnimationFrames();
+    try {
+      const lifecycle = await loadStyledLifecycle(
+        'ext-styled-gate-frame-stops-supersede',
+        [],
+        PUBLIC_PATH,
+        () => {},
+        ['assets/style-a.css', 'assets/style-b.css']
+      );
+      const shadowRoot = document
+        .createElement('div')
+        .attachShadow({ mode: 'open' });
+
+      await lifecycle.mount(shadowRoot, new InertBridge());
+      expect(frames.pendingFrameCount()).toBe(1);
+
+      await lifecycle.mount(shadowRoot, new InertBridge());
+
+      // The superseded attempt's callback is out of the queue, the new
+      // attempt's is in it: exactly one callback pending.
+      expect(frames.cancelledHandles()).toHaveLength(1);
+      expect(frames.pendingFrameCount()).toBe(1);
+      expect(shadowRoot.querySelector('style')).not.toBeNull();
+
+      const links = Array.from(shadowRoot.querySelectorAll('link'));
+      links.forEach(applyStylesheet);
+      frames.runAnimationFrames();
+      expect(shadowRoot.querySelector('style')).toBeNull();
+      expect(frames.pendingFrameCount()).toBe(0);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('changes nothing and warns nothing for a load or error event that arrives after a frame-check reveal', async () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const frames = stubAnimationFrames();
+    try {
+      const lifecycle = await loadStyledLifecycle(
+        'ext-styled-gate-frame-late-events',
+        [],
+        PUBLIC_PATH,
+        () => {},
+        ['assets/style-a.css', 'assets/style-b.css']
+      );
+      const shadowRoot = document
+        .createElement('div')
+        .attachShadow({ mode: 'open' });
+      await lifecycle.mount(shadowRoot, new InertBridge());
+
+      const links = Array.from(shadowRoot.querySelectorAll('link'));
+      links.forEach(applyStylesheet);
+      frames.runAnimationFrames();
+      expect(shadowRoot.querySelector('style')).toBeNull();
+
+      links[0]!.dispatchEvent(new Event('load'));
+      links[1]!.dispatchEvent(new Event('error'));
+
+      expect(shadowRoot.querySelector('style')).toBeNull();
+      expect(warnSpy).not.toHaveBeenCalled();
+      expect(frames.pendingFrameCount()).toBe(0);
+    } finally {
+      vi.unstubAllGlobals();
+      warnSpy.mockRestore();
+    }
+  });
+
+  it('works without requestAnimationFrame and still reveals on the load events', async () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.stubGlobal('requestAnimationFrame', undefined);
+    vi.stubGlobal('cancelAnimationFrame', undefined);
+    try {
+      const lifecycle = await loadStyledLifecycle(
+        'ext-styled-gate-frame-no-raf-events',
+        [],
+        PUBLIC_PATH,
+        () => {},
+        ['assets/style-a.css', 'assets/style-b.css']
+      );
+      const shadowRoot = document
+        .createElement('div')
+        .attachShadow({ mode: 'open' });
+      await lifecycle.mount(shadowRoot, new InertBridge());
+
+      const links = Array.from(shadowRoot.querySelectorAll('link'));
+      expect(shadowRoot.querySelector('style')).not.toBeNull();
+      links[0]!.dispatchEvent(new Event('load'));
+      expect(shadowRoot.querySelector('style')).not.toBeNull();
+      links[1]!.dispatchEvent(new Event('load'));
+
+      expect(shadowRoot.querySelector('style')).toBeNull();
+      expect(warnSpy).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+      warnSpy.mockRestore();
+    }
+  });
+
+  it('works without requestAnimationFrame and still reveals on the timeout bound with the pending-link warning', async () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const lifecycle = await loadStyledLifecycle(
+      'ext-styled-gate-frame-no-raf-bound',
+      [],
+      PUBLIC_PATH,
+      () => {},
+      ['assets/style-a.css']
+    );
+    vi.stubGlobal('requestAnimationFrame', undefined);
+    vi.stubGlobal('cancelAnimationFrame', undefined);
+    vi.useFakeTimers();
+    try {
+      const shadowRoot = document
+        .createElement('div')
+        .attachShadow({ mode: 'open' });
+      await lifecycle.mount(shadowRoot, new InertBridge());
+      expect(shadowRoot.querySelector('style')).not.toBeNull();
+
+      await vi.advanceTimersByTimeAsync(10_000);
+
+      expect(shadowRoot.querySelector('style')).toBeNull();
+      expect(warnSpy).toHaveBeenCalledTimes(1);
+      expect(String(warnSpy.mock.calls[0][0])).toContain(
+        'assets/style-a.css'
+      );
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+      warnSpy.mockRestore();
+    }
   });
 });

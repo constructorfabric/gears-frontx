@@ -97,18 +97,19 @@ const STYLESHEET_GATE_CSS =
  *
  * The gate is a single `<style>` element the wrapper inserts before it calls
  * the microfrontend's own `mount`; it hides the host until every stylesheet
- * link the wrapper injected has settled (loaded or failed) or the bound
- * passes, so the microfrontend never paints without its styles. `visibility`
- * keeps the layout, hides the content from assistive technology and blocks
- * focus and pointer input; `opacity` covers a descendant that opts back into
+ * link the wrapper injected has settled (loaded, failed or found already
+ * applied) or the bound passes, so the microfrontend never paints without
+ * its styles. `visibility` keeps the layout, hides the content from
+ * assistive technology and blocks focus and pointer input; `opacity` covers
+ * a descendant that opts back into
  * `visibility: visible`. The gate element alone carries the hiding: the host
  * element gets no attribute and no inline style, so after the reveal nothing
  * of the gate is left.
  *
  * Each mount is its own attempt. A later mount into the same container or
  * the unmount cancels the pending attempt: its listeners are removed, its
- * timer is cleared and a late `load` or `error` from it can never remove the
- * gate of a newer attempt.
+ * timer is cleared, its frame check is unscheduled and a late `load` or
+ * `error` from it can never remove the gate of a newer attempt.
  */
 // @cpt-begin:cpt-frontx-flow-mfe-isolation-load:p1:inst-wrap-gate-reveal
 class StylesheetGateAttempt {
@@ -118,6 +119,7 @@ class StylesheetGateAttempt {
   private cancelled = false;
   private sealed = false;
   private timer: ReturnType<typeof setTimeout> | undefined;
+  private frameHandle: number | undefined;
 
   constructor(shadowRoot: ShadowRoot, private readonly links: HTMLLinkElement[]) {
     const gate = shadowRoot.ownerDocument.createElement('style');
@@ -184,8 +186,55 @@ class StylesheetGateAttempt {
     this.sealed = true;
     if (this.settled.size >= this.links.length) {
       this.reveal();
+      return;
+    }
+    // The loop starts at the seal, not at the construction: before the seal
+    // nothing can reveal the gate, so a frame scheduled during the
+    // injection window could not change the outcome.
+    this.startFrameLoop();
+  }
+
+  // @cpt-begin:cpt-frontx-flow-mfe-isolation-load:p1:inst-wrap-gate-frame-check
+  /**
+   * Ask the host for the next animation frame, whose callback runs before
+   * that frame is painted, so a reveal inside it still covers the frame.
+   * A host without `requestAnimationFrame` keeps the behaviour the gate had
+   * without the frame check: the load and error events and the timeout
+   * bound carry the reveal alone.
+   */
+  private startFrameLoop(): void {
+    if (this.frameHandle !== undefined || typeof requestAnimationFrame !== 'function') {
+      return;
+    }
+    this.frameHandle = requestAnimationFrame(() => this.revealAppliedStylesheets());
+  }
+
+  /**
+   * The frame body. A link whose `sheet` is attached already has its styles
+   * applied to the host, which is exactly what its `load` event would have
+   * meant, so it counts as settled the same way; measured on a return to a
+   * visited page the stylesheet comes from the memory cache and the sheet
+   * is attached a frame before the event is dispatched, and the check saves
+   * that blank frame. One loop per attempt: the callback re-arms itself
+   * until the attempt reveals or is cancelled, both of which unschedule it.
+   */
+  private revealAppliedStylesheets(): void {
+    this.frameHandle = undefined;
+    if (this.cancelled) {
+      return;
+    }
+    this.links.forEach((link) => {
+      if (link.sheet && !this.settled.has(link)) {
+        this.markSettled(link);
+      }
+    });
+    // `markSettled` may have revealed the attempt, and the reveal tears the
+    // loop down; asking for another frame after that would leak one.
+    if (!this.cancelled) {
+      this.startFrameLoop();
     }
   }
+  // @cpt-end:cpt-frontx-flow-mfe-isolation-load:p1:inst-wrap-gate-frame-check
 
   /** Cancel the attempt: no listener, no timer, no gate of its own left. */
   cancel(): void {
@@ -215,6 +264,10 @@ class StylesheetGateAttempt {
     if (this.timer !== undefined) {
       clearTimeout(this.timer);
       this.timer = undefined;
+    }
+    if (this.frameHandle !== undefined) {
+      cancelAnimationFrame(this.frameHandle);
+      this.frameHandle = undefined;
     }
     this.listeners.abort();
     this.gate.remove();
