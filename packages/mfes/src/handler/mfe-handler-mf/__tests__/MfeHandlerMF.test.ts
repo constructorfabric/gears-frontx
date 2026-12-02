@@ -22,8 +22,8 @@
  * On the `publicPath` guard specifically: Module Federation emits
  * `publicPath: "auto"` for any remote whose vite.config.ts does not set an
  * explicit publicPath — that literal string must never reach the fetch
- * layer as a base URL (see MfeHandlerMF.ts header comment: "No
- * remoteEntry.js parsing is required" — this handler has no channel to
+ * layer as a base URL (see MfeHandlerMF.ts header comment: "No bundler
+ * entry file is read" — this handler has no channel to
  * recover the real origin at runtime, so an unresolved "auto" must fail
  * loudly rather than silently building a bogus same-origin relative URL).
  */

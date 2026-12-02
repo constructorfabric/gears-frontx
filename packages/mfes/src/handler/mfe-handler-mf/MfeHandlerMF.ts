@@ -15,7 +15,7 @@
  * - expose chunk filename comes from manifest.exposes[K].module
  * - CSS paths come from manifest.exposes[K].css
  * - shared units come from the exposed module's fetch list, lists[K]
- * No remoteEntry.js parsing is required.
+ * No bundler entry file is read.
  *
  * Bare specifier rewriting for shared deps:
  * - Shared deps are fetched as standalone ESM files named by the fetch list.
@@ -277,7 +277,12 @@ class ChainBuildState {
      * failed or been released on timeout, the build is failed too, so the
      * abandoned work starts no further fetch.
      */
-    private readonly ledger?: AttemptSourceTextLedger
+    private readonly ledger?: AttemptSourceTextLedger,
+    /**
+     * The key of the list whose `ownChunks` this build's own chunks were
+     * requested by: a lazy resolution's build names its lazy list.
+     */
+    readonly listKey?: string
   ) {}
 
   /**
@@ -302,8 +307,11 @@ class ChainBuildState {
 
 /** Start a fresh chain build (see {@link ChainBuildState}). */
 // @cpt-begin:cpt-frontx-algo-mfe-isolation-blob-url-chain:p1:inst-build-failure-scope
-function createChainBuildState(ledger?: AttemptSourceTextLedger): ChainBuildState {
-  return new ChainBuildState(ledger);
+function createChainBuildState(
+  ledger?: AttemptSourceTextLedger,
+  listKey?: string
+): ChainBuildState {
+  return new ChainBuildState(ledger, listKey);
 }
 // @cpt-end:cpt-frontx-algo-mfe-isolation-blob-url-chain:p1:inst-build-failure-scope
 
@@ -722,8 +730,8 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
    *  2. The expose chunk and all its static deps are blob-URL'd with bare specifiers
    *     rewritten to shared dep blob URLs
    *
-   * baseUrl is derived from manifest.metaData.publicPath rather than parsing
-   * remoteEntry.js — the publicPath field gives the exact chunk base URL.
+   * baseUrl is derived from manifest.metaData.publicPath — the publicPath
+   * field gives the exact chunk base URL.
    *
    * Blob URLs are NOT revoked — modules with top-level await continue
    * evaluating after import() resolves, and revoking during async evaluation
@@ -948,13 +956,13 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
    * contract, at {@link loadExposedModuleIsolated}) as an already-resolved
    * absolute URL or `'/'` — never the literal string MF 2.0 emits when a
    * remote's `vite.config.ts` does not set an explicit `publicPath` (MF's
-   * own runtime resolves `"auto"` from the script tag that loaded
-   * `remoteEntry.js`; this handler never loads `remoteEntry.js` at all, so
-   * that resolution point does not exist here — see the file header comment).
+   * own runtime resolves `"auto"` from the script tag that loaded its
+   * entry file; this handler loads no such file, so that resolution point
+   * does not exist here — see the file header comment).
    *
    * The handler has no channel to recover the real origin at this point:
-   * `manifest` is looked up by the ID the `MfeEntryMF` carries, from an
-   * in-process cache or the registry (see {@link resolveManifest}), with no fetch
+   * the manifest is found in the type system or obtained from
+   * `provideManifest` (see {@link resolveManifest}), with no fetch
    * response / page-relative context carried alongside it. Resolving
    * `"auto"` to a concrete origin is therefore the responsibility of
    * whatever produces the `MfManifest` (e.g. a build-time manifest
@@ -1203,7 +1211,10 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
     // @cpt-begin:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-provide-manifest
     const call = (async (): Promise<MfManifest> => {
       try {
-        const provided = await provide(entryId);
+        // Started from a microtask so a provider that throws before its
+        // first await still settles after the call is recorded in
+        // `providing`, and the failed call is dropped for a later retry.
+        const provided = await Promise.resolve().then(() => provide(entryId));
         // @cpt-begin:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-provide-register
         typeSystem.register(provided);
         // @cpt-end:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-provide-register
@@ -2048,7 +2059,7 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
     if (omitted !== undefined) {
       build.failed = true;
       throw new MfeLoadError(
-        `list '${loadState.listOrigin?.key ?? ''}' of manifest ` +
+        `list '${build.listKey ?? loadState.listOrigin?.key ?? ''}' of manifest ` +
           `'${loadState.listOrigin?.manifestId ?? ''}' omits own chunk ` +
           `${omitted}, reached from ${filename}`,
         loadState.entryId
@@ -2391,7 +2402,12 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
     // MFE — each call here gets its own token instead of sharing one on
     // `loadState`.
     // @cpt-begin:cpt-frontx-state-mfe-isolation-load-blob-state:p1:inst-blob-lazy-failed
-    const build = createChainBuildState();
+    const build = createChainBuildState(
+      undefined,
+      loadState.sharedDepLists?.ctx.dependentLists.has(filename) === true
+        ? filename
+        : undefined
+    );
     // @cpt-end:cpt-frontx-state-mfe-isolation-load-blob-state:p1:inst-blob-lazy-failed
 
     // @cpt-begin:cpt-frontx-state-mfe-isolation-load-blob-state:p1:inst-blob-lazy-extend

@@ -86,7 +86,7 @@ const MANIFEST_TYPE_ID = 'mock.mfe.mf_manifest.v1~';
 /** A shared unit a manifest holds: its file, its declared content identity and what it answers. */
 interface UnitSpec {
   name: string;
-  chunkPath: string;
+  location: string;
   contentHash: string;
 }
 
@@ -98,7 +98,7 @@ function buildManifest(id: string, publicPath: string, units: UnitSpec[]): MfMan
     },
     exposes: {},
     units: units.map((unit) => ({
-      location: unit.chunkPath,
+      location: unit.location,
       contentHash: unit.contentHash,
       answers: [unit.name],
       imports: [],
@@ -224,10 +224,10 @@ describe('Realm-shared shared-dependency source-text cache across two independen
     }) as unknown as typeof fetch);
 
     const manifestA = buildManifest(MANIFEST_ID_A, 'http://localhost:4101/mfe-a/', [
-      { name: 'dep-x', chunkPath: 'shared/dep-x.js', contentHash: HASH_X },
+      { name: 'dep-x', location: 'shared/dep-x.js', contentHash: HASH_X },
     ]);
     const manifestB = buildManifest(MANIFEST_ID_B, 'http://localhost:4102/mfe-b/', [
-      { name: 'dep-x', chunkPath: 'shared/dep-x.js', contentHash: HASH_X },
+      { name: 'dep-x', location: 'shared/dep-x.js', contentHash: HASH_X },
     ]);
 
     const handlerA = new copyA.MfeHandlerMF(ENTRY_BASE_ID, MANIFEST_TYPE_ID, { retries: 0 });
@@ -261,10 +261,10 @@ describe('Realm-shared shared-dependency source-text cache across two independen
       .mockResolvedValue(jsResponse('export const depx = 1;'));
 
     const manifestA = buildManifest(MANIFEST_ID_A, 'http://localhost:4101/mfe-a/', [
-      { name: 'dep-x', chunkPath: 'shared/dep-x.js', contentHash: HASH_X },
+      { name: 'dep-x', location: 'shared/dep-x.js', contentHash: HASH_X },
     ]);
     const manifestB = buildManifest(MANIFEST_ID_B, 'http://localhost:4102/mfe-b/', [
-      { name: 'dep-x', chunkPath: 'shared/dep-x.js', contentHash: HASH_X },
+      { name: 'dep-x', location: 'shared/dep-x.js', contentHash: HASH_X },
     ]);
 
     const handlerA = new copyA.MfeHandlerMF(ENTRY_BASE_ID, MANIFEST_TYPE_ID, { retries: 0 });
@@ -289,10 +289,10 @@ describe('Realm-shared shared-dependency source-text cache across two independen
       .mockResolvedValue(jsResponse('export const depx = 1;'));
 
     const manifestA = buildManifest(MANIFEST_ID_A, 'http://localhost:4101/mfe-a/', [
-      { name: 'dep-x', chunkPath: 'shared/dep-x.js', contentHash: HASH_X },
+      { name: 'dep-x', location: 'shared/dep-x.js', contentHash: HASH_X },
     ]);
     const manifestB = buildManifest(MANIFEST_ID_B, 'http://localhost:4102/mfe-b/', [
-      { name: 'dep-x', chunkPath: 'shared/dep-x.js', contentHash: HASH_X },
+      { name: 'dep-x', location: 'shared/dep-x.js', contentHash: HASH_X },
     ]);
 
     const handlerA = new copyA.MfeHandlerMF(ENTRY_BASE_ID, MANIFEST_TYPE_ID, { retries: 0 });
@@ -331,7 +331,7 @@ describe('Realm-shared shared-dependency source-text cache across two independen
       .mockResolvedValue(jsResponse('export const depz = 1;'));
 
     const manifestA = buildManifest(MANIFEST_ID_A, 'http://localhost:4101/mfe-a/', [
-      { name: 'dep-z', chunkPath: 'shared/dep-z.js', contentHash: HASH_X },
+      { name: 'dep-z', location: 'shared/dep-z.js', contentHash: HASH_X },
     ]);
     const handlerA = new copyA.MfeHandlerMF(ENTRY_BASE_ID, MANIFEST_TYPE_ID, { retries: 0 });
 
@@ -389,10 +389,10 @@ describe('Realm-shared shared-dependency source-text cache across two independen
       .mockResolvedValue(jsResponse('export const depu = 1;'));
     const HASH_U = 'u'.repeat(64);
     const manifestA = buildManifest(MANIFEST_ID_A, 'http://localhost:4101/mfe-a/', [
-      { name: 'dep-u', chunkPath: 'shared/dep-u.js', contentHash: HASH_U },
+      { name: 'dep-u', location: 'shared/dep-u.js', contentHash: HASH_U },
     ]);
     const manifestB = buildManifest(MANIFEST_ID_B, 'http://localhost:4102/mfe-b/', [
-      { name: 'dep-u', chunkPath: 'shared/dep-u-b.js', contentHash: 'v'.repeat(64) },
+      { name: 'dep-u', location: 'shared/dep-u-b.js', contentHash: 'v'.repeat(64) },
     ]);
     await buildSharedBlobUrls(handlerA, manifestA);
     await buildSharedBlobUrls(handlerB, manifestB);
@@ -455,7 +455,7 @@ describe('Realm-shared shared-dependency source-text cache across two independen
       .spyOn(globalThis, 'fetch')
       .mockResolvedValue(jsResponse('export const dept = 1;'));
     const manifestA = buildManifest(MANIFEST_ID_A, 'http://localhost:4101/mfe-a/', [
-      { name: 'dep-t', chunkPath: 'shared/dep-t.js', contentHash: HASH_X },
+      { name: 'dep-t', location: 'shared/dep-t.js', contentHash: HASH_X },
     ]);
 
     const handlerA = new copyA.MfeHandlerMF(ENTRY_BASE_ID, MANIFEST_TYPE_ID, { retries: 0 });
