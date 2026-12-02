@@ -156,12 +156,12 @@ Internal system functions and procedures that do not interact with actors direct
 
 - [x] `p2` - **ID**: `cpt-frontx-algo-type-substrate-port-query`
 
-**Input**: A pattern string, opaque to the runtime
+**Input**: A pattern string: a type identifier followed by `*`
 
 **Output**: The identifiers of the registered entities that match the pattern, as an array of strings (possibly empty)
 
 **Steps**:
-1. [x] - `p1` - Receive the pattern as an opaque string; the runtime holds no pattern grammar, and a caller composes the pattern from identifiers the port supplies - `inst-query-recv-pattern`
+1. [x] - `p1` - Receive the pattern as a string. The runtime sends one form: a type identifier the port supplies followed by `*`, which matches every registered identifier that begins with that type identifier, the type's own and those of its instances and derived types. Every conforming provider matches that form; any further grammar is the provider's own - `inst-query-recv-pattern`
 2. [x] - `p1` - Delegate the match to the port's `query` method, which takes the pattern and returns the matching identifiers - `inst-query-delegate`
 3. [x] - `p1` - In the GTS provider, `query` delegates to `GtsStore.query` of gts-ts 0.11.2 on the provider's store pair and returns the identifiers it yields, without interpreting the pattern - `inst-query-gts-delegation`
 4. [x] - `p1` - **RETURN** the identifier array unchanged; the caller reads each entity through the port's lookup methods - `inst-query-return`
