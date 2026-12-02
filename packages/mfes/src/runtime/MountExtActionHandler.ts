@@ -259,18 +259,16 @@ export class MountExtActionHandler extends DeclaredTimeoutActionHandler {
   }
 
   /**
-   * Evaluated against the domain's mount set present the moment this
-   * entry starts running (`inst-me-queue-evaluate-at-turn`). Reached only
-   * for a fresh mount started as the running entry — an already-mounted, a
-   * joined, or a still-occupant-at-turn request never runs the strategy
-   * (`inst-me-no-rerun-eviction`).
+   * The conditions a fresh-mount turn runs under
+   * (`inst-me-queue-evaluate-at-turn`), read in order: the wait for any
+   * in-flight slot-detach unmount of the subject, its admission, and its
+   * already-mounted short-circuit. They are read at the entry's turn and read
+   * again after the entry's preparation, before the domain's own handler
+   * runs; `run` is reached only when all three hold.
    */
-  // @cpt-begin:cpt-frontx-algo-extension-domain-governance-mount-execution:p2:inst-me-no-rerun-eviction
-  // @cpt-begin:cpt-frontx-algo-extension-domain-governance-mount-execution:p2:inst-me-queue-evaluate-at-turn
-  private async runMountAtTurn(
+  private async withTurnConditions(
     extensionId: string,
-    actionTypeId: string,
-    payload: Record<string, unknown> | undefined
+    run: () => Promise<void>
   ): Promise<void> {
     // @cpt-begin:cpt-frontx-algo-extension-domain-governance-mount-execution:p2:inst-me-queue-await-unmount-at-turn
     // The entry never succeeds on the strength of a mount-set record a
@@ -311,22 +309,43 @@ export class MountExtActionHandler extends DeclaredTimeoutActionHandler {
     // @cpt-end:cpt-frontx-state-extension-domain-governance-admission:p1:inst-adm-t9
     // @cpt-end:cpt-frontx-algo-extension-domain-governance-mount-execution:p2:inst-me-sole-occupant-at-turn
 
-    // @cpt-begin:cpt-frontx-algo-extension-domain-governance-mount-execution:p2:inst-me-queue-prepare-at-turn
-    // The incoming extension's code loads here, before the domain's own
-    // handler evicts the mounted occupant, so the extension the domain holds
-    // stays mounted during the download. A failure here is not an outcome of
-    // this request: the domain's own handler below repeats the load and owns
-    // its failure.
-    try {
-      await this.prepare(extensionId);
-    } catch {
-      // The domain's own handler repeats the load and owns the failure.
-    }
-    // @cpt-end:cpt-frontx-algo-extension-domain-governance-mount-execution:p2:inst-me-queue-prepare-at-turn
+    return run();
+  }
 
-    // @cpt-begin:cpt-frontx-algo-extension-domain-governance-mount-execution:p2:inst-me-queue-fresh-mount-at-turn
-    return this.inner.handleAction(actionTypeId, payload);
-    // @cpt-end:cpt-frontx-algo-extension-domain-governance-mount-execution:p2:inst-me-queue-fresh-mount-at-turn
+  // @cpt-begin:cpt-frontx-algo-extension-domain-governance-mount-execution:p2:inst-me-no-rerun-eviction
+  // @cpt-begin:cpt-frontx-algo-extension-domain-governance-mount-execution:p2:inst-me-queue-evaluate-at-turn
+  /**
+   * Reached only for a fresh mount started as the running entry - an
+   * already-mounted, a joined, or a still-occupant-at-turn request never runs
+   * the strategy (`inst-me-no-rerun-eviction`).
+   */
+  private async runMountAtTurn(
+    extensionId: string,
+    actionTypeId: string,
+    payload: Record<string, unknown> | undefined
+  ): Promise<void> {
+    return this.withTurnConditions(extensionId, async () => {
+      // @cpt-begin:cpt-frontx-algo-extension-domain-governance-mount-execution:p2:inst-me-queue-prepare-at-turn
+      // The incoming extension's code loads here, before the domain's own
+      // handler evicts the mounted occupant, so the extension the domain holds
+      // stays mounted during the download. A failure here is not an outcome of
+      // this request: the domain's own handler below repeats the load and owns
+      // its failure.
+      try {
+        await this.prepare(extensionId);
+      } catch {
+        // The domain's own handler repeats the load and owns the failure.
+      }
+      // @cpt-end:cpt-frontx-algo-extension-domain-governance-mount-execution:p2:inst-me-queue-prepare-at-turn
+
+      // The preparation can outlast the turn's own conditions, so they are
+      // read again before the domain's handler runs.
+      return this.withTurnConditions(extensionId, () => {
+        // @cpt-begin:cpt-frontx-algo-extension-domain-governance-mount-execution:p2:inst-me-queue-fresh-mount-at-turn
+        return this.inner.handleAction(actionTypeId, payload);
+        // @cpt-end:cpt-frontx-algo-extension-domain-governance-mount-execution:p2:inst-me-queue-fresh-mount-at-turn
+      });
+    });
   }
   // @cpt-end:cpt-frontx-algo-extension-domain-governance-mount-execution:p2:inst-me-queue-evaluate-at-turn
   // @cpt-end:cpt-frontx-algo-extension-domain-governance-mount-execution:p2:inst-me-no-rerun-eviction
