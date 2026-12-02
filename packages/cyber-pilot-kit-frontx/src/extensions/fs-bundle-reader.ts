@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { BundleFsReader } from './fs-discovery.js';
 
+// @cpt-begin:cpt-frontx-algo-template-ai-extensions-contract-scan-activate:p1:inst-load-bundle
 /** Whether the real path of `target` lies inside, or is, the real path of `root`; any failure (dangling link, missing) is "no". */
 function isInsideReal(target: string, root: string): boolean {
   try {
@@ -52,3 +53,4 @@ export function createFsBundleReader(): BundleFsReader {
     },
   };
 }
+// @cpt-end:cpt-frontx-algo-template-ai-extensions-contract-scan-activate:p1:inst-load-bundle

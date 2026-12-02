@@ -75,6 +75,7 @@ function joinPath(...parts: string[]): string {
     .replace(/\/+/g, '/');
 }
 
+// @cpt-begin:cpt-frontx-algo-template-ai-extensions-contract-scan-activate:p1:inst-validate-entry-shape
 /**
  * Why a declared entry `path` cannot name something inside its bundle, or `undefined` when it can.
  * Purely lexical, so it holds for every reader; links are the reader's `within` contract.
@@ -91,6 +92,7 @@ function entryPathProblem(entryPath: string): string | undefined {
   }
   return undefined;
 }
+// @cpt-end:cpt-frontx-algo-template-ai-extensions-contract-scan-activate:p1:inst-validate-entry-shape
 
 function isSlotCategory(value: unknown): value is ExtensionCategory {
   return typeof value === 'string' && Object.prototype.hasOwnProperty.call(SLOT_DIR_NAMES, value);
