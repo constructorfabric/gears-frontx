@@ -1140,16 +1140,14 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
       // @cpt-end:cpt-frontx-flow-mfe-isolation-load:p1:inst-manifest-unresolved-raise
       await this.obtainManifest(entry.id, this.provideManifest, this.typeSystem);
       serving = this.findServingManifests(entry.id);
-      // @cpt-begin:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-provide-serves-entry
-      // @cpt-begin:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-provide-fail
+      // Defensive: `obtainManifest` refuses a provided manifest that does not
+      // serve the entry before registering it, so this is not reached.
       if (serving.length === 0) {
         throw MfeHandlerMF.manifestDataRejection(
           `provideManifest for entry ${entry.id} returned a manifest that does not serve the entry`,
           entry.id
         );
       }
-      // @cpt-end:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-provide-fail
-      // @cpt-end:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-provide-serves-entry
     }
 
     // @cpt-begin:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-exactly-one
@@ -1179,7 +1177,10 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
   }
 
   private static serves(manifest: MfManifest, entryId: string): boolean {
-    return Object.values(manifest.exposes).some(
+    // A provided value is not schema-validated yet, so `exposes` may be missing.
+    const exposes: unknown = (manifest as Partial<MfManifest> | null | undefined)?.exposes;
+    if (typeof exposes !== 'object' || exposes === null) return false;
+    return Object.values(exposes as MfManifest['exposes']).some(
       (expose) => Array.isArray(expose.entries) && expose.entries.includes(entryId)
     );
   }
@@ -1213,6 +1214,14 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
         const provided = await this.withProvisionTimeout(
           Promise.resolve().then(() => provide(entryId))
         );
+        // @cpt-begin:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-provide-serves-entry
+        if (!MfeHandlerMF.serves(provided, entryId)) {
+          throw MfeHandlerMF.manifestDataRejection(
+            `provideManifest for entry ${entryId} returned a manifest that does not serve the entry`,
+            entryId
+          );
+        }
+        // @cpt-end:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-provide-serves-entry
         // @cpt-begin:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-provide-register
         typeSystem.register(provided, { replace: false });
         // @cpt-end:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-provide-register
