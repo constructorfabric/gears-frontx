@@ -81,6 +81,7 @@ type Handler = InstanceType<Copy['MfeHandlerMF']>;
 const MANIFEST_ID_A = 'mock.mfe.mf_manifest.v1~copy-a.manifest.v1';
 const MANIFEST_ID_B = 'mock.mfe.mf_manifest.v1~copy-b.manifest.v1';
 const ENTRY_BASE_ID = 'mock.mfe.entry.v1~';
+const MANIFEST_TYPE_ID = 'mock.mfe.mf_manifest.v1~';
 
 /** A shared unit a manifest holds: its file, its declared content identity and what it answers. */
 interface UnitSpec {
@@ -195,8 +196,8 @@ describe('Realm-shared shared-dependency source-text cache across two independen
 
     expect(copyA.MfeHandlerMF).not.toBe(copyB.MfeHandlerMF);
 
-    const handlerA = new copyA.MfeHandlerMF(ENTRY_BASE_ID, { retries: 0 });
-    const handlerB = new copyB.MfeHandlerMF(ENTRY_BASE_ID, { retries: 0 });
+    const handlerA = new copyA.MfeHandlerMF(ENTRY_BASE_ID, MANIFEST_TYPE_ID, { retries: 0 });
+    const handlerB = new copyB.MfeHandlerMF(ENTRY_BASE_ID, MANIFEST_TYPE_ID, { retries: 0 });
 
     expect(handlerA instanceof copyB.MfeHandlerMF).toBe(false);
     // Identical CACHE object across two unrelated class hierarchies — the
@@ -229,8 +230,8 @@ describe('Realm-shared shared-dependency source-text cache across two independen
       { name: 'dep-x', chunkPath: 'shared/dep-x.js', contentHash: HASH_X },
     ]);
 
-    const handlerA = new copyA.MfeHandlerMF(ENTRY_BASE_ID, { retries: 0 });
-    const handlerB = new copyB.MfeHandlerMF(ENTRY_BASE_ID, { retries: 0 });
+    const handlerA = new copyA.MfeHandlerMF(ENTRY_BASE_ID, MANIFEST_TYPE_ID, { retries: 0 });
+    const handlerB = new copyB.MfeHandlerMF(ENTRY_BASE_ID, MANIFEST_TYPE_ID, { retries: 0 });
 
     const resultA = buildSharedBlobUrls(handlerA, manifestA);
     const resultB = buildSharedBlobUrls(handlerB, manifestB);
@@ -266,8 +267,8 @@ describe('Realm-shared shared-dependency source-text cache across two independen
       { name: 'dep-x', chunkPath: 'shared/dep-x.js', contentHash: HASH_X },
     ]);
 
-    const handlerA = new copyA.MfeHandlerMF(ENTRY_BASE_ID, { retries: 0 });
-    const handlerB = new copyB.MfeHandlerMF(ENTRY_BASE_ID, { retries: 0 });
+    const handlerA = new copyA.MfeHandlerMF(ENTRY_BASE_ID, MANIFEST_TYPE_ID, { retries: 0 });
+    const handlerB = new copyB.MfeHandlerMF(ENTRY_BASE_ID, MANIFEST_TYPE_ID, { retries: 0 });
 
     await buildSharedBlobUrls(handlerA, manifestA);
     await buildSharedBlobUrls(handlerB, manifestB);
@@ -294,8 +295,8 @@ describe('Realm-shared shared-dependency source-text cache across two independen
       { name: 'dep-x', chunkPath: 'shared/dep-x.js', contentHash: HASH_X },
     ]);
 
-    const handlerA = new copyA.MfeHandlerMF(ENTRY_BASE_ID, { retries: 0 });
-    const handlerB = new copyB.MfeHandlerMF(ENTRY_BASE_ID, { retries: 0 });
+    const handlerA = new copyA.MfeHandlerMF(ENTRY_BASE_ID, MANIFEST_TYPE_ID, { retries: 0 });
+    const handlerB = new copyB.MfeHandlerMF(ENTRY_BASE_ID, MANIFEST_TYPE_ID, { retries: 0 });
 
     const blobUrlsA = await buildSharedBlobUrls(handlerA, manifestA, 'entry-a');
     const blobUrlsB = await buildSharedBlobUrls(handlerB, manifestB, 'entry-b');
@@ -332,7 +333,7 @@ describe('Realm-shared shared-dependency source-text cache across two independen
     const manifestA = buildManifest(MANIFEST_ID_A, 'http://localhost:4101/mfe-a/', [
       { name: 'dep-z', chunkPath: 'shared/dep-z.js', contentHash: HASH_X },
     ]);
-    const handlerA = new copyA.MfeHandlerMF(ENTRY_BASE_ID, { retries: 0 });
+    const handlerA = new copyA.MfeHandlerMF(ENTRY_BASE_ID, MANIFEST_TYPE_ID, { retries: 0 });
 
     // Load still succeeds — the copy degrades to a local fallback rather
     // than failing or attempting to operate on the unrecognized entry.
@@ -377,8 +378,8 @@ describe('Realm-shared shared-dependency source-text cache across two independen
     // BOTH copies — constructed only after the slot was pre-occupied above
     // — must resolve to the exact same pre-existing object, neither
     // replacing it nor minting one of their own.
-    const handlerA = new copyA.MfeHandlerMF(ENTRY_BASE_ID, { retries: 0 });
-    const handlerB = new copyB.MfeHandlerMF(ENTRY_BASE_ID, { retries: 0 });
+    const handlerA = new copyA.MfeHandlerMF(ENTRY_BASE_ID, MANIFEST_TYPE_ID, { retries: 0 });
+    const handlerB = new copyB.MfeHandlerMF(ENTRY_BASE_ID, MANIFEST_TYPE_ID, { retries: 0 });
     expect(realmCacheOf(handlerA)).toBe(preOccupied);
     expect(realmCacheOf(handlerB)).toBe(preOccupied);
     expect(realmCacheOf(handlerA)).toBe(realmCacheOf(handlerB));
@@ -409,8 +410,8 @@ describe('Realm-shared shared-dependency source-text cache across two independen
     vi.resetModules();
     const copyB = await loadCopy();
 
-    const handlerA = new copyA.MfeHandlerMF(ENTRY_BASE_ID, { retries: 0 });
-    const handlerB = new copyB.MfeHandlerMF(ENTRY_BASE_ID, { retries: 0 });
+    const handlerA = new copyA.MfeHandlerMF(ENTRY_BASE_ID, MANIFEST_TYPE_ID, { retries: 0 });
+    const handlerB = new copyB.MfeHandlerMF(ENTRY_BASE_ID, MANIFEST_TYPE_ID, { retries: 0 });
     const cacheA = realmCacheOf(handlerA);
     const cacheB = realmCacheOf(handlerB);
     expect(cacheA).toBe(cacheB); // same realm-wide instance, both copies
@@ -457,7 +458,7 @@ describe('Realm-shared shared-dependency source-text cache across two independen
       { name: 'dep-t', chunkPath: 'shared/dep-t.js', contentHash: HASH_X },
     ]);
 
-    const handlerA = new copyA.MfeHandlerMF(ENTRY_BASE_ID, { retries: 0 });
+    const handlerA = new copyA.MfeHandlerMF(ENTRY_BASE_ID, MANIFEST_TYPE_ID, { retries: 0 });
     await buildSharedBlobUrls(handlerA, manifestA);
     const unitRequests = (): number =>
       fetchSpy.mock.calls.filter(([input]) => isUnitRequest(String(input))).length;
@@ -465,7 +466,7 @@ describe('Realm-shared shared-dependency source-text cache across two independen
 
     // A second, independently constructed handler — no reference to
     // `handlerA` is passed or reused here — still hits.
-    const handlerLater = new copyA.MfeHandlerMF(ENTRY_BASE_ID, { retries: 0 });
+    const handlerLater = new copyA.MfeHandlerMF(ENTRY_BASE_ID, MANIFEST_TYPE_ID, { retries: 0 });
     expect(realmCacheOf(handlerLater)).toBe(realmCacheOf(handlerA));
     await buildSharedBlobUrls(handlerLater, manifestA);
     expect(unitRequests()).toBe(1);
