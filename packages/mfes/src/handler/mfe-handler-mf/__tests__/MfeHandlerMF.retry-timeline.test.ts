@@ -17,7 +17,6 @@ import {
   buildManifest,
   ENTRY_BASE_ID,
   PUBLIC_PATH,
-  sharedDep,
 } from './helpers/manifest-builder';
 import { jsResponse } from './helpers/fetch-router';
 import { resetRealmSharedDepTextCache } from './helpers/realm-cache';
@@ -61,7 +60,7 @@ describe('MfeHandlerMF default retry timeline', () => {
   ])('retries %s twice, after 1000 ms and then 2000 ms, and then fails the load', async (_label, answer) => {
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(() => answer());
     const handler = newHandler(ENTRY_BASE_ID);
-    const load = settle(handler.load(buildEntry(buildManifest([])), 'ext-default-timeline'));
+    const load = settle(handler.load(buildEntry(buildManifest()), 'ext-default-timeline'));
 
     await vi.advanceTimersByTimeAsync(0);
     expect(fetchSpy).toHaveBeenCalledTimes(1);
@@ -87,7 +86,7 @@ describe('MfeHandlerMF default retry timeline', () => {
       .spyOn(globalThis, 'fetch')
       .mockImplementation(() => new Promise<Response>(() => {}));
     const handler = newHandler(ENTRY_BASE_ID);
-    const load = settle(handler.load(buildEntry(buildManifest([])), 'ext-attempt-budget'));
+    const load = settle(handler.load(buildEntry(buildManifest()), 'ext-attempt-budget'));
 
     await vi.advanceTimersByTimeAsync(29999);
     expect(fetchSpy).toHaveBeenCalledTimes(1);
@@ -115,7 +114,8 @@ describe('MfeHandlerMF default retry timeline', () => {
 
   it('fails a load decided by declared data at once, with no further attempt and no backoff', async () => {
     const fetchSpy = vi.spyOn(globalThis, 'fetch');
-    const manifest = buildManifest([sharedDep('react'), sharedDep('react', { version: '2.0.0' })]);
+    // A manifest with no list for the exposed module is manifest data.
+    const manifest = buildManifest({ lists: {} });
     const handler = newHandler(ENTRY_BASE_ID);
     const load = settle(handler.load(buildEntry(manifest), 'ext-declared-data'));
 
@@ -131,7 +131,7 @@ describe('MfeHandlerMF default retry timeline', () => {
       .spyOn(globalThis, 'fetch')
       .mockImplementation(() => Promise.resolve(jsResponse('<!doctype html><title>spa</title>')));
     const handler = newHandler(ENTRY_BASE_ID);
-    const load = settle(handler.load(buildEntry(buildManifest([])), 'ext-html-answer'));
+    const load = settle(handler.load(buildEntry(buildManifest()), 'ext-html-answer'));
 
     await vi.advanceTimersByTimeAsync(0);
     expect(load.outcome()?.status).toBe('rejected');

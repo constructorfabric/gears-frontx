@@ -27,7 +27,6 @@ import {
   buildManifest,
   ENTRY_BASE_ID,
   PUBLIC_PATH,
-  sharedDep,
   listOf,
   unitOf,
 } from '../helpers/manifest-builder';
@@ -41,7 +40,7 @@ afterEach(resetRealmSharedDepTextCache);
 /** A manifest whose unit table carries a unit at `location`. */
 function manifestWithList(location: string, sharedBase?: string): MfManifest {
   const unit = unitOf(location, 'export const r = 1;\n', ['react']);
-  return buildManifest([sharedDep('react')], {
+  return buildManifest({
     ...(sharedBase !== undefined ? { metaData: { sharedBase } } : {}),
     units: [unit],
     lists: { './lifecycle': listOf([unit]) },
@@ -126,7 +125,7 @@ describe('acceptance: OP-009 shared-file location validation', () => {
   it('a list naming a content identity the unit table lacks fails the load before any request', async () => {
     const unit = unitOf('shared/react.js', 'export const r = 1;\n', ['react']);
     const missing = unitOf('shared/other.js', 'export const o = 2;\n', ['other']);
-    const manifest = buildManifest([sharedDep('react')], {
+    const manifest = buildManifest({
       units: [unit],
       lists: { './lifecycle': listOf([unit, missing]) },
     });

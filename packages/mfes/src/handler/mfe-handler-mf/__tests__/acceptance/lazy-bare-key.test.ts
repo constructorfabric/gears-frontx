@@ -31,7 +31,6 @@ import {
   ENTRY_BASE_ID,
   listOf,
   PUBLIC_PATH,
-  sharedDep,
   unitOf,
 } from '../helpers/manifest-builder';
 import { stubSuccessfulImport } from '../helpers/blob-module-stub';
@@ -79,7 +78,7 @@ async function load(
   extraUnits: SharedDepUnit[] = [],
 ): Promise<Array<(argument: string) => Promise<string>>> {
   const register = vi.spyOn(LazyLoaderRegistry.prototype, 'register');
-  const manifest = buildManifest([sharedDep('react')], {
+  const manifest = buildManifest({
     units: [REACT, KIT, ...extraUnits],
     lists: { './lifecycle': listOf([REACT], { lazy }) },
   });

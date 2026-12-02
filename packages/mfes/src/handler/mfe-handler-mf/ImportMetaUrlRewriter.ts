@@ -9,7 +9,7 @@
  * the file's resolved location as a string literal. That is what
  * `import.meta.url` means for the file, so a relative URL resolved against
  * it lands where it would for the unpacked file. It is applied to an own
- * chunk, a list unit and a whole-package entry alike, and only to the text
+ * chunk and a list unit alike, and only to the text
  * that becomes the blob: a unit's cached bytes stay unchanged
  * (`cpt-frontx-algo-mfe-isolation-blob-url-chain`, `inst-rewrite-meta-url`).
  *

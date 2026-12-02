@@ -26,10 +26,8 @@ import {
   buildEntry,
   buildManifest,
   ENTRY_BASE_ID,
-  jsonManifest,
   listOf,
   PUBLIC_PATH,
-  sharedDep,
   unitOf,
 } from '../helpers/manifest-builder';
 import { createFetchRouter } from '../helpers/fetch-router';
@@ -64,21 +62,13 @@ const load = (manifest: MfManifest, id = 'ext') =>
   newHandler(ENTRY_BASE_ID, { retries: 0 }).load(buildEntry(manifest), id);
 
 describe('acceptance: a manifest that names lists refuses what they cannot deliver', () => {
-  it('rejects, naming the missing key, a manifest with units or lists but no list for the exposed module', async () => {
+  it('rejects, naming the missing key, a manifest with no list for the exposed module', async () => {
     const router = route('export default {};');
-    const manifest = buildManifest([], { units: [REACT], lists: { './other': listOf([REACT]) } });
+    const manifest = buildManifest({ units: [REACT], lists: { './other': listOf([REACT]) } });
     const error = await load(manifest).catch((e: unknown) => e);
     expect(error).toBeInstanceOf(MfeLoadError);
     expect(String((error as Error).message)).toContain('./lifecycle');
     expect(error).not.toBeInstanceOf(RetryableLoadError);
-    expect(router.calls).toEqual([]);
-  });
-
-  it('rejects a manifest with a unit table but no lists at all', async () => {
-    const router = route('export default {};');
-    const error = await load(buildManifest([], { units: [REACT] })).catch((e: unknown) => e);
-    expect(error).toBeInstanceOf(MfeLoadError);
-    expect(String((error as Error).message)).toContain('./lifecycle');
     expect(router.calls).toEqual([]);
   });
 
@@ -87,7 +77,7 @@ describe('acceptance: a manifest that names lists refuses what they cannot deliv
     ['a non-string ownChunks entry', { ownChunks: JSON.parse('[42]') }],
   ])('refuses %s of a reachable list before any request', async (_name, rest) => {
     const router = route('export default {};');
-    const manifest = buildManifest([], {
+    const manifest = buildManifest({
       units: [REACT],
       lists: { './lifecycle': listOf([REACT], rest) },
     });
@@ -100,7 +90,7 @@ describe('acceptance: a manifest that names lists refuses what they cannot deliv
 
   it('refuses an empty key a reachable list names, before any request', async () => {
     const router = route('export default {};');
-    const manifest = buildManifest([], { units: [REACT] });
+    const manifest = buildManifest({ units: [REACT] });
     manifest.lists = { './lifecycle': { units: [REACT.contentHash], ownChunks: [], lazy: [''] } };
     const error = await load(manifest).catch((e: unknown) => e);
     expect(error).toBeInstanceOf(MfeLoadError);
@@ -118,7 +108,7 @@ describe('acceptance: a declared specifier that survives a rewrite fails the loa
     const LODASH_TEXT = 'export const l = 1;\n';
     const LODASH = unitOf('shared/lodash/index.def.js', LODASH_TEXT, ['lodash']);
     const router = route(entryImporting('lodash'), { 'shared/lodash/index.def.js': LODASH_TEXT });
-    const manifest = buildManifest([], {
+    const manifest = buildManifest({
       units: [REACT, LODASH],
       lists: { './lifecycle': listOf([REACT]) },
     });
@@ -138,7 +128,7 @@ describe('acceptance: a declared specifier that survives a rewrite fails the loa
     const ITEM_TEXT = 'import "lodash";\nexport const i = 1;\n';
     const ITEM = unitOf('shared/item/index.ghi.js', ITEM_TEXT, ['item'], ['lodash']);
     const router = route(entryImporting('item'), { 'shared/item/index.ghi.js': ITEM_TEXT });
-    const manifest = buildManifest([], {
+    const manifest = buildManifest({
       units: [REACT, LODASH, ITEM],
       lists: { './lifecycle': listOf([REACT, ITEM]) },
     });
@@ -162,7 +152,7 @@ describe('acceptance: a declared specifier that survives a rewrite fails the loa
       { 'shared/lazy/index.jkl.js': LAZY_TEXT, 'assets/lazy.js': 'export const z = 1;\n' }
     );
     const register = vi.spyOn(LazyLoaderRegistry.prototype, 'register');
-    const manifest = buildManifest([], {
+    const manifest = buildManifest({
       units: [REACT, LODASH, LAZY],
       lists: { './lifecycle': listOf([REACT], { lazy: { 'assets/lazy.js': listOf([LAZY]) } }) },
     });
@@ -180,7 +170,7 @@ describe('acceptance: a declared specifier that survives a rewrite fails the loa
     const ITEM_TEXT = 'const note = \'import "lodash"\'; // from "lodash"\nexport const i = note;\n';
     const ITEM = unitOf('shared/item/index.mno.js', ITEM_TEXT, ['item']);
     route(entryImporting('item'), { 'shared/item/index.mno.js': ITEM_TEXT });
-    const manifest = buildManifest([], {
+    const manifest = buildManifest({
       units: [REACT, LODASH, ITEM],
       lists: { './lifecycle': listOf([REACT, ITEM]) },
     });
@@ -190,7 +180,7 @@ describe('acceptance: a declared specifier that survives a rewrite fails the loa
   it('warns, naming the chunk, the specifier and the microfrontend, about an undeclared well-formed package specifier in an own chunk and proceeds', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     route(entryImporting('left-pad'));
-    const manifest = buildManifest([], {
+    const manifest = buildManifest({
       units: [REACT],
       lists: { './lifecycle': listOf([REACT]) },
     });
@@ -199,34 +189,6 @@ describe('acceptance: a declared specifier that survives a rewrite fails the loa
     expect(message).toBeDefined();
     expect(message).toContain('assets/lifecycle.js');
     expect(message).toContain('mock.mfe.entry.v1~test.entry.v1');
-  });
-});
-
-describe('acceptance: a whole-package manifest older producers wrote loads unmodified', () => {
-  it('registers and loads a shared[] manifest carrying unwrapKey, name, remoteEntry and the metaData extras through the whole-package path', async () => {
-    const LIB_TEXT = 'export const lib = 1;\n';
-    const manifest = jsonManifest({
-      id: 'mock.mfe.mf_manifest.v1~legacy.manifest.v1',
-      name: 'legacy',
-      remoteEntry: `${PUBLIC_PATH}assets/remoteEntry.js`,
-      metaData: {
-        publicPath: PUBLIC_PATH,
-        name: 'legacy',
-        type: 'app',
-        globalName: 'legacy',
-        buildInfo: { buildVersion: '1.0.0', buildName: 'legacy' },
-        remoteEntry: { name: 'remoteEntry.js', path: '', type: 'module' },
-      },
-      shared: [{ ...sharedDep('legacy-lib'), unwrapKey: null }],
-    });
-    const router = route(
-      'import { lib } from "legacy-lib";\nexport default { mount() { return lib; }, unmount() {} };\n',
-      { 'shared/legacy-lib.js': LIB_TEXT }
-    );
-    await expect(load(manifest, 'ext-legacy')).resolves.toBeDefined();
-    expect(router.calls.sort()).toEqual(
-      [`${PUBLIC_PATH}assets/lifecycle.js`, `${PUBLIC_PATH}shared/legacy-lib.js`].sort()
-    );
   });
 });
 
@@ -240,7 +202,7 @@ describe('acceptance: a fetch list whose unminted items form an import cycle', (
       'shared/a.js': A_TEXT,
       'shared/b.js': B_TEXT,
     });
-    const manifest = buildManifest([], { units: [A, B], lists: { './lifecycle': listOf([A, B]) } });
+    const manifest = buildManifest({ units: [A, B], lists: { './lifecycle': listOf([A, B]) } });
     // Retries are allowed; a cycle is decided by declared data, so none is made.
     const error = await newHandler(ENTRY_BASE_ID, { retries: 2 })
       .load(buildEntry(manifest), 'ext-cycle')
@@ -265,7 +227,7 @@ describe('acceptance: sharedBase', () => {
       [`${PUBLIC_PATH}cdn/shared/react/index.abc.js`]: { body: REACT_TEXT },
     });
     vi.spyOn(globalThis, 'fetch').mockImplementation(routerShared as typeof fetch);
-    const manifest = buildManifest([], {
+    const manifest = buildManifest({
       metaData: { sharedBase: 'cdn/' },
       units: [REACT],
       lists: { './lifecycle': listOf([REACT]) },

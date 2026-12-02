@@ -72,7 +72,7 @@ export class SharedDepSpecifierScan {
     return undefined;
   }
 
-  // @cpt-begin:cpt-frontx-algo-mfe-isolation-build-shared-dep-blob-urls:p1:inst-if-undeclared-specifier
+  // @cpt-begin:cpt-frontx-algo-mfe-isolation-blob-url-chain:p1:inst-warn-own-undeclared-specifier
   /**
    * Find every specifier of a surviving static import or re-export record
    * that is well-formed as a package module specifier and is NOT one of
@@ -98,4 +98,4 @@ export class SharedDepSpecifierScan {
     return [...found];
   }
 }
-// @cpt-end:cpt-frontx-algo-mfe-isolation-build-shared-dep-blob-urls:p1:inst-if-undeclared-specifier
+// @cpt-end:cpt-frontx-algo-mfe-isolation-blob-url-chain:p1:inst-warn-own-undeclared-specifier

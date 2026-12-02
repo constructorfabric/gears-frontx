@@ -1,9 +1,9 @@
 /**
  * Acceptance: locations are compared by the URL they resolve to
  * (`cpt-frontx-algo-unit-format-contract-fetch-list-schema`,
- * `inst-location-identity`); a minted unit and a whole-package entry take
- * their resolved location for `import.meta.url` while their cached bytes
- * stay as fetched (`inst-umm-meta-url`, `inst-whole-package-meta-url`); a
+ * `inst-location-identity`); a minted unit takes its resolved
+ * location for `import.meta.url` while its cached bytes stay as fetched
+ * (`inst-umm-meta-url`); a
  * unit that still carries a static relative specifier after its rewrite, or
  * a twin that can never be minted, fails the load with a diagnostic naming
  * the unit (`inst-umm-unresolved-specifiers`); text that only looks like an
@@ -29,7 +29,6 @@ import {
   ENTRY_BASE_ID,
   listOf,
   PUBLIC_PATH,
-  sharedDep,
   sha256Hex,
   unitOf,
 } from '../helpers/manifest-builder';
@@ -66,7 +65,7 @@ describe('acceptance: two spellings of one URL are one file', () => {
     });
     vi.spyOn(globalThis, 'fetch').mockImplementation(router as typeof fetch);
     const minted = captureMintedSources();
-    const manifest = buildManifest([], {
+    const manifest = buildManifest({
       units: [REACT],
       lists: { './lifecycle': listOf([REACT], { ownChunks: ['./assets/a.js'] }) },
     });
@@ -94,7 +93,7 @@ describe('acceptance: two spellings of one URL are one file', () => {
     });
     vi.spyOn(globalThis, 'fetch').mockImplementation(router as typeof fetch);
     const minted = captureMintedSources();
-    const manifest = buildManifest([], {
+    const manifest = buildManifest({
       units: [A, B],
       lists: { './lifecycle': listOf([A, B]) },
     });
@@ -122,7 +121,7 @@ describe('acceptance: import.meta.url of a minted unit is its resolved location'
     });
     vi.spyOn(globalThis, 'fetch').mockImplementation(router as typeof fetch);
     const minted = captureMintedSources();
-    const manifest = buildManifest([], {
+    const manifest = buildManifest({
       units: [UNIT],
       lists: { './lifecycle': listOf([UNIT]) },
     });
@@ -133,29 +132,6 @@ describe('acceptance: import.meta.url of a minted unit is its resolved location'
       expect(mintedUnit).not.toContain('import.meta.url');
       await expect(
         realmSharedDepTextCache().get(SharedTextAdmission.chunkKey(sha256Hex(META_TEXT))),
-      ).resolves.toBe(META_TEXT);
-    } finally {
-      minted.restore();
-    }
-  });
-
-  it('replaces it in a whole-package entry while the entry stays cached as fetched', async () => {
-    const router = createFetchRouter({
-      [`${PUBLIC_PATH}assets/lifecycle.js`]: {
-        body: 'import { icon } from "ui";\nexport default { mount() { return icon; }, unmount() {} };\n',
-      },
-      [`${PUBLIC_PATH}shared/ui.js`]: { body: META_TEXT },
-    });
-    vi.spyOn(globalThis, 'fetch').mockImplementation(router as typeof fetch);
-    const minted = captureMintedSources();
-    const dep = sharedDep('ui', { chunkPath: 'shared/ui.js', contentHash: sha256Hex(META_TEXT) });
-    try {
-      await load(buildManifest([dep]), 'ext-entry-meta-url');
-      const mintedEntry = (await minted.sources()).find((source) => source.includes('icon.svg'));
-      expect(mintedEntry).toContain(JSON.stringify(`${PUBLIC_PATH}shared/ui.js`));
-      expect(mintedEntry).not.toContain('import.meta.url');
-      await expect(
-        realmSharedDepTextCache().get(SharedTextAdmission.wholePackageKey('ui', '1.0.0', sha256Hex(META_TEXT))),
       ).resolves.toBe(META_TEXT);
     } finally {
       minted.restore();
@@ -174,7 +150,7 @@ describe('acceptance: a unit that cannot be minted whole fails the load by name'
       [`${PUBLIC_PATH}shared/u/index.abc.js`]: { body: TEXT },
     });
     vi.spyOn(globalThis, 'fetch').mockImplementation(router as typeof fetch);
-    const manifest = buildManifest([], { units: [UNIT], lists: { './lifecycle': listOf([UNIT]) } });
+    const manifest = buildManifest({ units: [UNIT], lists: { './lifecycle': listOf([UNIT]) } });
     const error = await load(manifest, 'ext-relative-survivor').catch((e: unknown) => e);
     expect(error).toBeInstanceOf(MfeLoadError);
     const message = String((error as Error).message);
@@ -197,7 +173,7 @@ describe('acceptance: a unit that cannot be minted whole fails the load by name'
       [`${PUBLIC_PATH}shared/react/index.abc.js`]: { body: REACT_TEXT },
     });
     vi.spyOn(globalThis, 'fetch').mockImplementation(router as typeof fetch);
-    const manifest = buildManifest([], {
+    const manifest = buildManifest({
       units: [REACT, first, second],
       lists: { './lifecycle': listOf([REACT, first]) },
     });
@@ -227,7 +203,7 @@ describe('acceptance: text that only looks like an import', () => {
     });
     vi.spyOn(globalThis, 'fetch').mockImplementation(router as typeof fetch);
     const minted = captureMintedSources();
-    const manifest = buildManifest([], { units: [REACT], lists: { './lifecycle': listOf([REACT]) } });
+    const manifest = buildManifest({ units: [REACT], lists: { './lifecycle': listOf([REACT]) } });
     try {
       await load(manifest, 'ext-lookalikes');
       const entry = (await minted.sources()).find((source) => source.includes('export const NAME'));

@@ -26,7 +26,6 @@ import {
   buildManifest,
   ENTRY_BASE_ID,
   PUBLIC_PATH,
-  sharedDep,
   listOf as listNaming,
   sha256Hex,
   unitOf,
@@ -75,7 +74,7 @@ function startLoad(units: Record<string, Unit>) {
   const table = unitsOf(units);
   return newHandler(ENTRY_BASE_ID, { retries: 0 }).load(
     buildEntry(
-      buildManifest([sharedDep('react')], {
+      buildManifest({
         units: table,
         lists: { './lifecycle': listNaming(table) },
       }),

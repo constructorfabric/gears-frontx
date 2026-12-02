@@ -40,7 +40,6 @@ import {
   ENTRY_BASE_ID,
   ENTRY_ID,
   PUBLIC_PATH,
-  sharedDep,
   listOf,
   sha256Hex,
   unitOf,
@@ -172,11 +171,8 @@ function failEntryBeforeItemBatch(net: Net): void {
   );
 }
 
-function listManifest(
-  units: SharedDepUnit[] = [REACT],
-  shared = [sharedDep('react')],
-) {
-  return buildManifest(shared, {
+function listManifest(units: SharedDepUnit[] = [REACT]) {
+  return buildManifest({
     units,
     lists: { './lifecycle': listOf(units) },
   });
@@ -422,23 +418,6 @@ describe('acceptance: concurrent entry module request', () => {
     expect(asLoadError(error).message).toContain('exposes.module is empty');
     expect(asLoadError(error).entryTypeId).toBe(ENTRY_ID);
     expect(net.issued).toEqual([]);
-  });
-
-  it('issues no early entry request for a legacy chunkPath manifest', async () => {
-    const SHARED_URL = `${PUBLIC_PATH}shared/react.js`;
-    const net = controlledFetch();
-    const loading = newHandler(ENTRY_BASE_ID, { retries: 0 }).load(
-      buildEntry(buildManifest([sharedDep('react')])),
-      'ext-legacy',
-    );
-    await issuedUrl(net, SHARED_URL);
-    await turn();
-    expect(net.issued).toEqual([SHARED_URL]);
-    net.ok(SHARED_URL, ITEM_TEXT);
-    await issuedUrl(net, ENTRY_URL);
-    net.ok(ENTRY_URL, 'export default { mount() {}, unmount() {} };\n');
-    await loading;
-    expect(net.count(ENTRY_URL)).toBe(1);
   });
 
   it('does not keep the entry request on the per-load state once the entry chunk was built', async () => {
