@@ -2432,12 +2432,13 @@ describe('MfeHandlerMF - stylesheet wrapper keeps the mount contract', () => {
 
   // jsdom never attaches a stylesheet to a link element, so the getter
   // stands in for a browser that serves the stylesheet from its memory
-  // cache: the styles are applied and `sheet` is non-null while the `load`
-  // event has yet to be dispatched.
+  // cache: the styles are applied, the sheet is attached and fully parsed
+  // (an empty rule list, no import waiting on its own sheet) while the
+  // `load` event has yet to be dispatched.
   function applyStylesheet(link: HTMLLinkElement): void {
     Object.defineProperty(link, 'sheet', {
       configurable: true,
-      get: () => ({}),
+      get: () => ({ cssRules: [] }),
     });
   }
 
@@ -2511,6 +2512,80 @@ describe('MfeHandlerMF - stylesheet wrapper keeps the mount contract', () => {
       vi.unstubAllGlobals();
       warnSpy.mockRestore();
     }
+  });
+
+  // Chromium attaches a link's sheet before it parses it and tracks loading
+  // separately, so a slow `@import` inside the file leaves the sheet attached
+  // while the import rule's `styleSheet` is still null and no rule of the
+  // imported file is applied. A probe on Chromium 143 measured on such a page
+  // (the imported file answered after 2 s): the sheet non-null at 54 ms, the
+  // import rule's `styleSheet` null at 54 ms, the `load` event and the
+  // applied rules only at 2051 ms.
+  function applyPartialImport(link: HTMLLinkElement): void {
+    Object.defineProperty(link, 'sheet', {
+      configurable: true,
+      get: () => ({ cssRules: [{ styleSheet: null }] }),
+    });
+  }
+
+  it('keeps the host hidden while the sheet is attached but an import inside it is still loading', async () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const frames = stubAnimationFrames();
+    try {
+      const lifecycle = await loadStyledLifecycle(
+        'ext-styled-gate-import-pending',
+        [],
+        PUBLIC_PATH,
+        () => {},
+        ['assets/style-a.css']
+      );
+      const shadowRoot = document
+        .createElement('div')
+        .attachShadow({ mode: 'open' });
+      await lifecycle.mount(shadowRoot, new InertBridge());
+
+      const links = Array.from(shadowRoot.querySelectorAll('link'));
+      applyPartialImport(links[0]!);
+      frames.runAnimationFrames();
+
+      // The sheet is attached, the imported sheet is not there: the gate
+      // keeps waiting and keeps asking for frames.
+      expect(shadowRoot.querySelector('style')).not.toBeNull();
+      expect(frames.pendingFrameCount()).toBe(1);
+
+      links[0]!.dispatchEvent(new Event('load'));
+      expect(shadowRoot.querySelector('style')).toBeNull();
+      expect(warnSpy).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+      warnSpy.mockRestore();
+    }
+  });
+
+  it('does not settle a kept link whose sheet still loads an import on a later mount', async () => {
+    const lifecycle = await loadStyledLifecycle(
+      'ext-styled-gate-import-kept',
+      [],
+      PUBLIC_PATH,
+      () => {},
+      ['assets/style-a.css']
+    );
+    const shadowRoot = document
+      .createElement('div')
+      .attachShadow({ mode: 'open' });
+    await lifecycle.mount(shadowRoot, new InertBridge());
+    const firstLinks = Array.from(shadowRoot.querySelectorAll('link'));
+    applyPartialImport(firstLinks[0]!);
+
+    // A later mount into the same container: the kept link still serves the
+    // URL and its sheet is attached, though the import inside it is pending.
+    await lifecycle.mount(shadowRoot, new InertBridge());
+
+    const secondLinks = Array.from(shadowRoot.querySelectorAll('link'));
+    expect(secondLinks[0]).toBe(firstLinks[0]);
+    expect(shadowRoot.querySelector('style')).not.toBeNull();
+    secondLinks[0]!.dispatchEvent(new Event('load'));
+    expect(shadowRoot.querySelector('style')).toBeNull();
   });
 
   it('stops asking for animation frames once the reveal has happened', async () => {
