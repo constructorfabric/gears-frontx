@@ -1116,7 +1116,8 @@ export class DefaultMfeRegistry extends MfeRegistry {
           queue,
           concurrentJoiner,
           this.router,
-          () => this.extensionManager.getMountedExtensions(declaration.id)
+          () => this.extensionManager.getMountedExtensions(declaration.id),
+          (extensionId) => this.mountManager.preloadExtension(extensionId)
         );
       } else if (actionType === unmountExtActionId) {
         wrapped = new UnmountExtActionHandler(

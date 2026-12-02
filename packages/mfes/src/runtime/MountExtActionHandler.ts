@@ -106,6 +106,10 @@ export class MountExtActionHandler extends DeclaredTimeoutActionHandler {
    *   built with no router.
    * @param readMountSet - Reads the domain's current mount set, which the
    *   domain's URL commands project from.
+   * @param prepare - Loads the incoming extension's code ahead of the
+   *   domain's own handler, so the extension the domain holds stays mounted
+   *   during the download. A failure here is ignored: the domain's own
+   *   handler repeats the load and owns its failure.
    */
   constructor(
     private readonly inner: ActionHandler,
@@ -118,7 +122,8 @@ export class MountExtActionHandler extends DeclaredTimeoutActionHandler {
     private readonly queue: DomainOccupancyCoordinator | undefined,
     private readonly concurrentJoiner: ConcurrentMountJoiner | undefined,
     router: RouterPort | undefined,
-    readMountSet: () => readonly string[]
+    readMountSet: () => readonly string[],
+    private readonly prepare: (extensionId: string) => Promise<void>
   ) {
     super();
     this.commands = new DomainReflectCommands(domainId, router, readMountSet, queue, concurrentJoiner);
@@ -305,6 +310,19 @@ export class MountExtActionHandler extends DeclaredTimeoutActionHandler {
     }
     // @cpt-end:cpt-frontx-state-extension-domain-governance-admission:p1:inst-adm-t9
     // @cpt-end:cpt-frontx-algo-extension-domain-governance-mount-execution:p2:inst-me-sole-occupant-at-turn
+
+    // @cpt-begin:cpt-frontx-algo-extension-domain-governance-mount-execution:p2:inst-me-queue-prepare-at-turn
+    // The incoming extension's code loads here, before the domain's own
+    // handler evicts the mounted occupant, so the extension the domain holds
+    // stays mounted during the download. A failure here is not an outcome of
+    // this request: the domain's own handler below repeats the load and owns
+    // its failure.
+    try {
+      await this.prepare(extensionId);
+    } catch {
+      // The domain's own handler repeats the load and owns the failure.
+    }
+    // @cpt-end:cpt-frontx-algo-extension-domain-governance-mount-execution:p2:inst-me-queue-prepare-at-turn
 
     // @cpt-begin:cpt-frontx-algo-extension-domain-governance-mount-execution:p2:inst-me-queue-fresh-mount-at-turn
     return this.inner.handleAction(actionTypeId, payload);
