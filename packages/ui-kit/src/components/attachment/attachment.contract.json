@@ -76,7 +76,7 @@
     },
     {
       "id": "whole-card-hover-needs-direct-button-or-link",
-      "text": "The whole-card hover tint applies only while a button or a link is a direct child of the root, as an AttachmentTrigger is (`.attachment:has(> a):hover, .attachment:has(> button):hover`); an AttachmentAction inside AttachmentActions does not turn it on."
+      "text": "The whole-card hover tint applies only while a button or a link is a direct child of the root, as an AttachmentTrigger is (`.attachment:has(> a):hover, .attachment:has(> button:not(:disabled)):hover`); a disabled button does not turn the tint on, and an AttachmentAction inside AttachmentActions does not turn it on either."
     },
     {
       "id": "focus-shows-on-the-card",

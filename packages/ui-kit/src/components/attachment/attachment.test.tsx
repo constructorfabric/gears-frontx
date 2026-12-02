@@ -6,7 +6,7 @@ import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import { createRef } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { declaredIn } from '../../__test-utils__/css-rules';
+import { declarationMap, declaredIn, extractRules } from '../../__test-utils__/css-rules';
 import {
   Attachment,
   AttachmentAction,
@@ -214,6 +214,37 @@ describe('Attachment parts', () => {
       // focus-shows-on-the-card invariant states it.
       expect(declared('outline')).toBe('none');
       expect(rule('.attachmentTrigger:disabled', 'cursor')).toBe('default');
+    });
+  });
+
+  /*
+   * The tint rule is one selector list shared by the link and the button
+   * selector, and `declaredIn` matches a selector only exactly, so the
+   * list is split and matched part by part here.
+   */
+  describe('Whole-card hover tint', () => {
+    const css = readFileSync(
+      join(dirname(fileURLToPath(import.meta.url)), 'attachment.module.css'),
+      'utf8',
+    );
+    const hoverDeclares = (selector: string): string | undefined => {
+      const rule = extractRules(css).find((candidate) =>
+        candidate
+          .selector.split(',')
+          .map((part) => part.trim())
+          .includes(selector),
+      );
+      return rule ? declarationMap(rule.body).get('background-color') : undefined;
+    };
+
+    it('tints the card only through a link or an enabled button as a direct child', () => {
+      const tint = 'color-mix(in oklab, var(--muted) 50%, transparent)';
+      expect(hoverDeclares('.attachment:has(> a):hover')).toBe(tint);
+      expect(hoverDeclares('.attachment:has(> button:not(:disabled)):hover')).toBe(tint);
+      // The unguarded button selector must be gone: a disabled
+      // `AttachmentTrigger` is a direct-child button that cannot activate
+      // the card, so it must not turn the tint on.
+      expect(hoverDeclares('.attachment:has(> button):hover')).toBeUndefined();
     });
   });
 });
