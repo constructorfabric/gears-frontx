@@ -478,4 +478,45 @@ describe('createInvokeUpgradeCommand (cpt-frontx-dod-ai-upgrade-orchestration-si
     expect(review).not.toHaveBeenCalled();
   });
 
+  // The confirming call fetches the archive again and then writes. The preview's
+  // short default would SIGKILL a healthy approved upgrade partway through its commit.
+  describe('the confirming call after approval', () => {
+    async function runToConfirm(options: { timeoutMs?: number }) {
+      const [first, second] = [makeFakeChild(), makeFakeChild()];
+      const queue = [first, second];
+      const spawnFn = vi.fn(() => queue.shift() as never);
+      const pending = createInvokeUpgradeCommand({ spawnFn, ...options })('/p', 'my-template', 'ref', async () => 'approved' as const);
+      respond(first, CONFIRMATION_REQUIRED_ENVELOPE);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(spawnFn).toHaveBeenCalledTimes(2);
+      return { second, pending };
+    }
+
+    it('is not killed at the preview default and has its own longer one', async () => {
+      vi.useFakeTimers();
+      try {
+        const { second, pending } = await runToConfirm({});
+        await vi.advanceTimersByTimeAsync(120_001);
+        expect(second.kill).not.toHaveBeenCalled();
+        await vi.advanceTimersByTimeAsync(600_000 - 120_001);
+        expect(second.kill).toHaveBeenCalledWith('SIGKILL');
+        await expect(pending).resolves.toMatchObject({ status: 'apply-failed', code: 'OUTCOME_UNKNOWN' });
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('still honours an explicit timeoutMs, which has always been a per-invocation limit', async () => {
+      vi.useFakeTimers();
+      try {
+        const { second, pending } = await runToConfirm({ timeoutMs: 50 });
+        await vi.advanceTimersByTimeAsync(51);
+        expect(second.kill).toHaveBeenCalledWith('SIGKILL');
+        await expect(pending).resolves.toMatchObject({ status: 'apply-failed', code: 'OUTCOME_UNKNOWN' });
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+  });
+
 });

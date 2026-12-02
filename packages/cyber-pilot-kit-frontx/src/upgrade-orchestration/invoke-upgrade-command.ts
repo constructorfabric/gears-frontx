@@ -19,6 +19,9 @@ export interface SpawnOptions {
 /** Minimal shape this adapter needs from a spawned child process (DI seam for tests). */
 export type SpawnFn = (command: string, args: string[], options?: SpawnOptions) => ChildProcessWithoutNullStreams;
 
+const REVIEW_TIMEOUT_MS = 120_000;
+const CONFIRM_TIMEOUT_MS = 600_000;
+
 export interface InvokeUpgradeCommandOptions {
   /**
    * Resolves the `frontx` executable to invoke; defaults to `'frontx'`,
@@ -26,7 +29,12 @@ export interface InvokeUpgradeCommandOptions {
    * path, per the command-surface-only boundary.
    */
   frontxBin?: string;
-  /** Maximum elapsed time per invocation. Defaults to two minutes. */
+  /**
+   * Maximum elapsed time per invocation, applied to the review call and to the confirming
+   * call alike. Without it the review call gets two minutes and the confirming call ten:
+   * that call fetches the archive again and then writes, and killing it mid-commit turns a
+   * healthy approved upgrade into a recovery.
+   */
   timeoutMs?: number;
   /** Injectable process spawn, defaulting to `node:child_process`'s `spawn`. */
   spawnFn?: SpawnFn;
@@ -145,7 +153,7 @@ export function createInvokeUpgradeCommand(options: InvokeUpgradeCommandOptions 
   // (cpt-frontx-adr-cli-machine-readable-output: "exactly one JSON value on
   // stdout"). Never writes to `child.stdin` — the real command surface
   // never reads it in `--json` mode.
-  function runUpgradeInvocation(projectRoot: string, args: string[]): Promise<CliEnvelope> {
+  function runUpgradeInvocation(projectRoot: string, args: string[], timeoutMs: number): Promise<CliEnvelope> {
     return new Promise<CliEnvelope>((resolve, reject) => {
       // @cpt-begin:cpt-frontx-dod-ai-upgrade-orchestration-single-engine:p1:inst-spawn-command-surface
       // `upgrade <templateName> <new-origin> --json[, --yes]` — the selected
@@ -166,7 +174,7 @@ export function createInvokeUpgradeCommand(options: InvokeUpgradeCommandOptions 
         child.kill('SIGKILL');
         reject(new Error(message));
       };
-      const timer = setTimeout(() => stop('frontx upgrade timed out'), options.timeoutMs ?? 120_000);
+      const timer = setTimeout(() => stop('frontx upgrade timed out'), timeoutMs);
       timer.unref();
       for (const stream of [child.stdout, child.stderr]) {
         stream.setEncoding('utf8');
@@ -222,7 +230,7 @@ export function createInvokeUpgradeCommand(options: InvokeUpgradeCommandOptions 
     if (templateName.startsWith('-') || targetOrigin.startsWith('-')) throw new Error('Invalid flag-like upgrade positional argument');
     const baseArgs = ['upgrade', templateName, targetOrigin, '--json'];
 
-    const first = await runUpgradeInvocation(projectRoot, baseArgs);
+    const first = await runUpgradeInvocation(projectRoot, baseArgs, options.timeoutMs ?? REVIEW_TIMEOUT_MS);
 
     if (first.ok) {
       if (isRecord(first.data) && first.data.outcome === 'noop') {
@@ -288,7 +296,7 @@ export function createInvokeUpgradeCommand(options: InvokeUpgradeCommandOptions 
     if (decision !== 'approved') throw new Error('Review did not return an explicit approval or decline');
     let second: CliEnvelope;
     try {
-      second = await runUpgradeInvocation(projectRoot, [...baseArgs, '--yes', `--plan-digest=${planDigest}`]);
+      second = await runUpgradeInvocation(projectRoot, [...baseArgs, '--yes', `--plan-digest=${planDigest}`], options.timeoutMs ?? CONFIRM_TIMEOUT_MS);
     } catch (error) {
       return unknownConfirmation(templateName, error);
     }
