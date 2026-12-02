@@ -937,6 +937,66 @@ describe('commitUpgrade (cpt-frontx-algo-upgrade-changeset-commit)', () => {
     expect(h.wasProjectStateWritten()).toBe(false);
   });
 
+  // A writer that fails after it created the file (ENOSPC midway) leaves a truncated temp
+  // that was this attempt's own. It must be swept with the others; a foreign file at the
+  // reserved path, which the exclusive-create writer refuses to touch, must not be.
+  describe('the temp a failing write leaves behind', () => {
+    const plan = () => makePlan({
+      operations: [
+        op({ target: 'app', path: 'app/a.ts', op: 'ADD', newContent: 'fresh a' }),
+        op({ target: 'app', path: 'app/b.ts', op: 'ADD', newContent: 'fresh b' }),
+      ],
+    });
+    const tempB = `/repo/app/b.ts${RESERVED_TEMP_SUFFIX}`;
+    const temps = (h: ReturnType<typeof makeHarness>) => [...h.disk.keys()].filter((key) => key.endsWith(RESERVED_TEMP_SUFFIX));
+
+    it('sweeps the partial temp of the write that failed midway, with the earlier ones', async () => {
+      const h = makeHarness();
+      const originalWrite = h.deps.writeDiskFile;
+      h.deps.writeDiskFile = async (absolutePath, content) => {
+        if (absolutePath !== tempB) return originalWrite(absolutePath, content);
+        h.disk.set(absolutePath, 'trunc'); // created, then the disk filled up
+        throw Object.assign(new Error('ENOSPC: no space left on device'), { code: 'ENOSPC' });
+      };
+      const result = await commitUpgrade(plan(), h.deps);
+      expect(result).toMatchObject({ ok: false, code: 'INTERNAL', message: expect.stringContaining('fully recovered') });
+      expect(temps(h)).toEqual([]);
+      expect(h.disk.has('/repo/app/a.ts')).toBe(false);
+      expect(h.wasProjectStateWritten()).toBe(false);
+    });
+
+    it('reports, instead of "fully recovered", a partial temp it could not remove', async () => {
+      const h = makeHarness();
+      const originalWrite = h.deps.writeDiskFile;
+      h.deps.writeDiskFile = async (absolutePath, content) => {
+        if (absolutePath !== tempB) return originalWrite(absolutePath, content);
+        h.disk.set(absolutePath, 'trunc');
+        throw new Error('ENOSPC: no space left on device');
+      };
+      h.failNextCall('unlink', tempB);
+      const result = await commitUpgrade(plan(), h.deps);
+      expect(result).toMatchObject({ ok: false, code: 'INTERNAL', details: { unrecovered: [{ target: 'app', path: 'app/b.ts' }] } });
+      if (result.ok) throw new Error('unreachable');
+      expect(result.message).not.toContain('fully recovered');
+    });
+
+    it('never sweeps a foreign file already standing at the reserved temp path', async () => {
+      // The stale-temp reclaim runs first and would remove a regular file here by design, so
+      // the occupant appears in the window after it: between the check and the write.
+      const h = makeHarness();
+      const originalWrite = h.deps.writeDiskFile;
+      h.deps.writeDiskFile = async (absolutePath, content) => {
+        if (absolutePath !== tempB) return originalWrite(absolutePath, content);
+        h.disk.set(tempB, 'FOREIGN BYTES');
+        throw new ReservedTempPathOccupiedError(absolutePath); // exclusive create refused
+      };
+      const result = await commitUpgrade(plan(), h.deps);
+      expect(result).toMatchObject({ ok: false, code: 'CONTENT_CONFLICT', details: { drifted: [{ path: 'app/b.ts' }] } });
+      expect(h.disk.get(tempB)).toBe('FOREIGN BYTES');
+      expect(h.disk.has(`/repo/app/a.ts${RESERVED_TEMP_SUFFIX}`)).toBe(false); // this attempt's own earlier temp is swept
+    });
+  });
+
   it('names a staged temp the occupied-at-write refusal could not remove, and still refuses as before when the sweep succeeds', async () => {
     const plan = makePlan({
       operations: [

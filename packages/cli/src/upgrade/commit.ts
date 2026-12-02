@@ -451,11 +451,17 @@ export async function commitUpgrade(plan: UpgradePlan, deps: CommitDeps): Promis
     for (const op of addOrReplaceOps) {
       const dest = destinationPath(deps.repoRoot, op);
       const temp = tempPath(dest);
+      // Registered BEFORE the write: the writer creates the file exclusively and then fills
+      // it, so a failure partway (ENOSPC) leaves a truncated temp that is this attempt's own
+      // and must be swept. Unlinking a path nothing created is a no-op.
+      tempPathByOp.set(op, temp);
       try {
         await deps.writeDiskFile(temp, requireNewContent(op));
       } catch (writeError) {
         // @cpt-begin:cpt-frontx-algo-upgrade-changeset-commit:p1:inst-com-if-temp-occupied-at-write
         if (writeError instanceof ReservedTempPathOccupiedError) {
+          // The exclusive create was refused: whatever stands there is not ours, never sweep it.
+          tempPathByOp.delete(op);
           // The residual window `inst-com-verify-temp-occupancy` cannot
           // close by itself: something occupied THIS op's own reserved temp
           // path between that check and this write. The real write seam's
@@ -484,7 +490,6 @@ export async function commitUpgrade(plan: UpgradePlan, deps: CommitDeps): Promis
         // @cpt-end:cpt-frontx-algo-upgrade-changeset-commit:p1:inst-com-if-temp-occupied-at-write
         throw writeError;
       }
-      tempPathByOp.set(op, temp);
     }
     // @cpt-end:cpt-frontx-algo-upgrade-changeset-commit:p1:inst-com-materialize-temp
 
