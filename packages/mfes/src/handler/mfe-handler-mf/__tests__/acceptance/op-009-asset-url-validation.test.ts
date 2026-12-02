@@ -1,8 +1,8 @@
 /**
- * Acceptance: OP-009 — shared-file locations (unit table locations) and `metaData.sharedBase` are validated by the same rules
- * as `chunkPath`: protocol-relative `//host`, non-http(s) schemes, and
- * `..` escapes out of the asset base fail the load with `MfeLoadError`
- * before any fetch.
+ * Acceptance: OP-009 — shared-file locations (unit table locations) and
+ * `metaData.sharedBase` are validated by the location rules: protocol-relative
+ * `//host`, non-http(s) schemes, and `..` escapes out of their base fail the
+ * load with `MfeLoadError` before any fetch.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { stubbedDynamicModuleOps } from '../helpers/blob-module-stub';
