@@ -89,6 +89,52 @@ const STYLESHEET_GATE_CSS =
   ':host { visibility: hidden !important; opacity: 0 !important; }';
 
 /**
+ * Whether a link's attached sheet has brought in everything it imports.
+ * Chromium attaches the sheet before it parses the file and tracks loading
+ * separately, so a slow `@import` leaves `link.sheet` non-null while the
+ * imported sheet is still on its way: the import rule's `styleSheet` is null
+ * until that sheet arrives, and no rule of the imported file is applied. A
+ * probe on Chromium measured such a page (the imported file answered after
+ * 2 s): `link.sheet` non-null and the import rule's `styleSheet` null at
+ * 54 ms after the append, the `load` event and the applied rules only at
+ * 2051 ms. The import check recurses into every attached imported sheet.
+ *
+ * Reading `cssRules` of a cross-origin sheet throws: a throw counts as
+ * ready. The code cannot know more about that sheet, and an already loaded
+ * link fires no further event, so waiting on it would hold the gate until
+ * its bound for a stylesheet that is in fact fully applied.
+ */
+function sheetHasPendingImport(sheet: CSSStyleSheet): boolean {
+  let rules: CSSRuleList;
+  try {
+    rules = sheet.cssRules;
+  } catch {
+    return false;
+  }
+  for (let index = 0; index < rules.length; index += 1) {
+    const rule = rules[index];
+    if (rule === null || !('styleSheet' in rule)) {
+      continue;
+    }
+    const imported = (rule as CSSImportRule).styleSheet;
+    if (imported === null || sheetHasPendingImport(imported)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Whether a link counts as ready by its sheet alone: the sheet is attached
+ * and no import inside it (recursively) is still without its own sheet. A
+ * link whose sheet carries a pending import is not ready; the gate waits for
+ * its `load` or `error` event as for a link without a sheet.
+ */
+function sheetReportsReady(link: HTMLLinkElement): boolean {
+  return link.sheet !== null && !sheetHasPendingImport(link.sheet);
+}
+
+/**
  * One presentation gate attempt for one mount into a shadow root.
  *
  * The gate is a single `<style>` element the wrapper inserts before it calls
@@ -143,13 +189,14 @@ class StylesheetGateAttempt {
   /**
    * Register one injected link. Called before the link carries an `href` or
    * is appended, so no `load` or `error` event can be missed. A link whose
-   * sheet is already attached counts as settled.
+   * sheet is attached with nothing inside it still importing counts as
+   * settled (`sheetReportsReady`).
    */
   trackLink(link: HTMLLinkElement): void {
     if (this.cancelled || this.settled.has(link)) {
       return;
     }
-    if (link.sheet) {
+    if (sheetReportsReady(link)) {
       this.markSettled(link);
       return;
     }
@@ -206,13 +253,17 @@ class StylesheetGateAttempt {
   }
 
   /**
-   * The frame body. A link whose `sheet` is attached already has its styles
-   * applied to the host, which is exactly what its `load` event would have
-   * meant, so it counts as settled the same way; measured on a return to a
-   * visited page the stylesheet comes from the memory cache and the sheet
-   * is attached a frame before the event is dispatched, and the check saves
-   * that blank frame. One loop per attempt: the callback re-arms itself
-   * until the attempt reveals or is cancelled, both of which unschedule it.
+   * The frame body. A link whose `sheet` is attached and fully loaded, with
+   * no import inside it still waiting for its own sheet, already has its
+   * styles applied to the host, which is exactly what its `load` event would
+   * have meant, so it counts as settled the same way; measured on a return
+   * to a visited page the stylesheet comes from the memory cache and the
+   * sheet is attached a frame before the event is dispatched, and the check
+   * saves that blank frame. A link whose sheet carries a pending import
+   * stays pending here and keeps the frame loop alive until its `load` or
+   * `error` event or the bound. One loop per attempt: the callback re-arms
+   * itself until the attempt reveals or is cancelled, both of which
+   * unschedule it.
    */
   private revealAppliedStylesheets(): void {
     this.frameHandle = undefined;
@@ -220,7 +271,7 @@ class StylesheetGateAttempt {
       return;
     }
     this.links.forEach((link) => {
-      if (link.sheet && !this.settled.has(link)) {
+      if (!this.settled.has(link) && sheetReportsReady(link)) {
         this.markSettled(link);
       }
     });
