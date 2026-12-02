@@ -2,8 +2,8 @@
  * Module Federation Manifest Type Definitions
  *
  * MfManifest contains package-level Module Federation 2.0 metadata shared
- * across all entries from the same MFE package. Per-module data (expose chunk
- * paths) is carried by MfeEntryMF.exposeAssets, not here.
+ * across all entries from the same MFE package. Per-module data (entries,
+ * expose chunk, stylesheets) is carried by `exposes`.
  *
  * @packageDocumentation
  */
@@ -12,21 +12,16 @@
 import type { SharedDepFetchList, SharedDepUnit } from '../unit-format/fetch-list';
 
 /**
- * Asset locations of one exposed module, carried by `MfeEntryMF.exposeAssets`.
+ * One `exposes[K]` record of a manifest: the entries the exposed module K
+ * serves, its entry module chunk and its stylesheets.
  */
-export interface MfManifestAssets {
-  js: {
-    /** Synchronous JS chunks; the first element is the entry module. */
-    sync: string[];
-    /** Written by older producers; accepted and never read. */
-    async?: string[];
-  };
-  css: {
-    /** Synchronous CSS files injected at mount time. */
-    sync: string[];
-    /** Asynchronous CSS files. */
-    async: string[];
-  };
+export interface MfManifestExpose {
+  /** Ids of the registered `entry_mf.v1` instances this exposed module serves. */
+  entries: string[];
+  /** The entry module chunk, resolved against `metaData.publicPath`. */
+  module: string;
+  /** Stylesheets injected at mount, resolved against `metaData.publicPath`; absent means none. */
+  css?: string[];
 }
 
 /**
@@ -111,16 +106,6 @@ export interface MfManifestMetaData {
    * (see `cpt-frontx-adr-mfe-asset-discovery`).
    */
   sharedBase?: string;
-  /** Written by older producers; accepted and never read. */
-  name?: string;
-  /** Written by older producers; accepted and never read. */
-  type?: string;
-  /** Written by older producers; accepted and never read. */
-  globalName?: string;
-  /** Written by older producers; accepted and never read. */
-  buildInfo?: { buildVersion?: string; buildName?: string };
-  /** Written by older producers; accepted and never read. */
-  remoteEntry?: { name?: string; path?: string; type?: 'module' | 'global' };
 }
 
 /**
@@ -129,7 +114,6 @@ export interface MfManifestMetaData {
  * Contains metaData (publicPath, sharedBase) and shared[]
  * (standalone ESM deps with resolved versions and chunkPaths).
  *
- * Per-module expose chunk paths are stored separately on MfeEntryMF.exposeAssets.
  *
  * GTS Type: gts.frontx.mfes.mfe.mf_manifest.v1~
  */
@@ -138,22 +122,15 @@ export interface MfManifest {
   id: string;
   /** Package-level metadata: the asset base and shared base locations. */
   metaData: MfManifestMetaData;
-  /**
-   * Whole-package entries with chunk paths, written by older producers; a
-   * manifest of a current producer carries none.
-   */
-  shared?: MfManifestShared[];
-  /** Written by older producers; accepted and never read. */
-  name?: string;
-  /** Absolute location of the remote entry file, written by older producers; accepted and never read. */
-  remoteEntry?: string;
+  /** The exposed modules, keyed by exposed module name K (the `lists` key). */
+  exposes: Record<string, MfManifestExpose>;
   /**
    * The unit table: every shared chunk the manifest's lists reference,
    * held once — location, content identity, answered specifiers and import
    * edges (`cpt-frontx-adr-shared-dep-reuse`). Absent for producing builds
    * that emit no fetch lists.
    */
-  units?: SharedDepUnit[];
+  units: SharedDepUnit[];
   /**
    * Every fetch list, held once: keyed by the exposed module name (e.g.
    * `'./lifecycle'`) for a module's list, and by the target's chunk location
@@ -168,5 +145,5 @@ export interface MfManifest {
    * load. A manifest that holds neither uses the whole-package `chunkPath`
    * entries of `shared[]`, when present.
    */
-  lists?: Record<string, SharedDepFetchList>;
+  lists: Record<string, SharedDepFetchList>;
 }

@@ -18,6 +18,9 @@
 import { MfeLoadError } from '../../errors';
 import { DynamicImportScan, type UnitScan } from '../../unit-format/dynamic-import-scan';
 import type { MfManifest, MfManifestShared } from '../../manifest/mf-manifest';
+
+/** A manifest as the whole-package path reads it; the path is retired in a later phase. */
+type WholePackageManifest = MfManifest & { shared?: MfManifestShared[] };
 import { LazyLoaderRegistry } from '../../lazy-loader/LazyLoaderRegistry';
 import type { AttemptSourceTextLedger } from './AttemptSourceTextLedger';
 import { MAX_CONCURRENT_FETCHES } from './FetchBudget';
@@ -127,7 +130,7 @@ export class WholePackageLoader {
    */
   // @cpt-begin:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-whole-package-path
   async load(
-    manifest: MfManifest,
+    manifest: WholePackageManifest,
     baseUrl: string,
     entryId: string,
     extensionId: string,
@@ -175,7 +178,7 @@ export class WholePackageLoader {
    * fails the load with nothing fetched.
    */
   resolveLocations(
-    manifest: MfManifest,
+    manifest: WholePackageManifest,
     baseUrl: string,
     entryId: string
   ): Map<string, string> {
@@ -232,7 +235,7 @@ export class WholePackageLoader {
    * declaration order, not whichever fetch lost the wall-clock race.
    */
   async fetchSources(
-    manifest: MfManifest,
+    manifest: WholePackageManifest,
     locations: ReadonlyMap<string, string>,
     ledger?: AttemptSourceTextLedger
   ): Promise<Map<string, string>> {

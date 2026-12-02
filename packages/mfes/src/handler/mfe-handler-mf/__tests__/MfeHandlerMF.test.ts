@@ -60,7 +60,8 @@ vi.mock('../mf-dynamic-module-ops', async (importOriginal) => {
 });
 
 import { MfeHandlerMF } from '../MfeHandlerMF';
-import { newHandler, registerManifest } from './helpers/registered-manifest';
+import { newHandler } from './helpers/registered-manifest';
+import { buildEntry as sharedBuildEntry } from './helpers/manifest-builder';
 import { LruCache } from '../LruCache';
 import { MfeLoadError } from '../../../errors';
 import type { MfeEntryMF } from '../../../types/mfe-entry-mf';
@@ -114,26 +115,18 @@ function buildManifest(
     metaData: {
       publicPath,
     },
+    // `shared` rides along as an older producer wrote it, for the
+    // whole-package path that still reads it.
     shared,
-  };
+  } as unknown as MfManifest;
 }
 
 function buildEntry(
   manifest: MfManifest,
-  exposeChunk: string = 'assets/lifecycle.js'
+  exposeChunk: string = 'assets/lifecycle.js',
+  css?: string[]
 ): MfeEntryMF {
-  return {
-    id: ENTRY_ID,
-    requiredProperties: [],
-    actions: [],
-    domainActions: [],
-    manifest: registerManifest(manifest),
-    exposedModule: './lifecycle',
-    exposeAssets: {
-      js: { sync: [exposeChunk] },
-      css: { sync: [], async: [] },
-    },
-  };
+  return sharedBuildEntry(manifest, './lifecycle', { module: exposeChunk, css });
 }
 
 /** A `Response`-shaped object satisfying `fetchSourceText`'s checks. */
@@ -403,8 +396,7 @@ describe('MfeHandlerMF - relative publicPath resolves to an absolute base', () =
     try {
       const lifecycles = [];
       for (const [publicPath, extensionId, loadShared = shared] of loads) {
-        const entry = buildEntry(buildManifest(publicPath, loadShared));
-        entry.exposeAssets.css.sync = ['assets/style.css'];
+        const entry = buildEntry(buildManifest(publicPath, loadShared), undefined, ['assets/style.css']);
         lifecycles.push(await handler.load(entry, extensionId));
       }
       return { lifecycles, callCounts, sources: await minted.sources() };
@@ -2737,8 +2729,7 @@ describe('MfeHandlerMF - stylesheet wrapper keeps the mount contract', () => {
     publicPath: string = PUBLIC_PATH,
     unmount: () => void | Promise<void> = () => {}
   ) {
-    const entry = buildEntry(buildManifest(publicPath));
-    entry.exposeAssets.css.sync = ['assets/style.css'];
+    const entry = buildEntry(buildManifest(publicPath), undefined, ['assets/style.css']);
     const { fetchImpl } = createFetchRouter({
       'lifecycle.js': { body: 'export default {};' },
     });

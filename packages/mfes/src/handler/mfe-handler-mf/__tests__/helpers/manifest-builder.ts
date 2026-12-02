@@ -1,8 +1,8 @@
 /**
  * Shared manifest fixture builders for `mfe-handler-mf` test suites —
  * the `MfManifest`/`MfeEntryMF` shapes a `load()` call consumes,
- * exercising the `units` / `lists` / `sharedBase` fields. An entry references its
- * manifest by id, so `buildEntry` registers the manifest it is given.
+ * exercising the `units` / `lists` / `sharedBase` fields. `buildEntry` registers the
+ * manifest serving the entry it returns.
  */
 import { createHash } from 'node:crypto';
 
@@ -11,7 +11,7 @@ import type {
   MfManifestShared,
 } from '../../../../manifest/mf-manifest';
 import type { MfeEntryMF } from '../../../../types/mfe-entry-mf';
-import { registerManifest } from './registered-manifest';
+import { registerManifest, unregisterServing } from './registered-manifest';
 import type {
   SharedDepFetchList,
   SharedDepImportEdge,
@@ -106,16 +106,21 @@ export function buildManifest(
   shared: MfManifestShared[],
   options: BuildManifestOptions = {},
 ): MfManifest {
+  // `shared` rides along as written by older producers so the whole-package
+  // path, still present, keeps its coverage until it is removed.
   return {
     id: MANIFEST_ID,
     metaData: {
       publicPath: PUBLIC_PATH,
       ...options.metaData,
     },
+    exposes: {
+      './lifecycle': { entries: [ENTRY_ID], module: 'assets/lifecycle.js' },
+    },
     shared,
     ...(options.units !== undefined ? { units: options.units } : {}),
     ...(options.lists !== undefined ? { lists: flattenLists(options.lists) } : {}),
-  };
+  } as unknown as MfManifest;
 }
 
 /** A unit-table entry whose declared content identity is the hash of `text`. */
@@ -149,21 +154,40 @@ export function jsonManifest(written: object): MfManifest {
   return JSON.parse(JSON.stringify(written));
 }
 
-/** The `MfeEntryMF` wrapping `manifest` for `handler.load(...)`. */
+export interface BuildEntryOptions {
+  /** The entry module chunk of the exposed module (default `assets/lifecycle.js`). */
+  module?: string;
+  /** Stylesheets of the exposed module. */
+  css?: string[];
+  /** The entry id the manifest serves (default {@link ENTRY_ID}). */
+  entryId?: string;
+}
+
+/**
+ * The `MfeEntryMF` served by `manifest`: registers the manifest with an
+ * `exposes[exposedModule]` record naming the entry, as a producer writes it.
+ */
 export function buildEntry(
   manifest: MfManifest,
   exposedModule = './lifecycle',
+  options: BuildEntryOptions = {},
 ): MfeEntryMF {
+  const entryId = options.entryId ?? ENTRY_ID;
+  const existing = manifest.exposes?.[exposedModule];
+  manifest.exposes = {
+    ...manifest.exposes,
+    [exposedModule]: {
+      entries: [entryId],
+      module: options.module ?? existing?.module ?? 'assets/lifecycle.js',
+      ...(options.css !== undefined ? { css: options.css } : existing?.css !== undefined ? { css: existing.css } : {}),
+    },
+  };
+  unregisterServing(entryId);
+  registerManifest(manifest);
   return {
-    id: ENTRY_ID,
+    id: entryId,
     requiredProperties: [],
     actions: [],
     domainActions: [],
-    manifest: registerManifest(manifest),
-    exposedModule,
-    exposeAssets: {
-      js: { sync: ['assets/lifecycle.js'] },
-      css: { sync: [], async: [] },
-    },
   };
 }

@@ -12,8 +12,8 @@
  *
  * Manifest-based loading:
  * - baseUrl is manifest.metaData.publicPath resolved against document.baseURI
- * - expose chunk filename comes from entry.exposeAssets.js.sync[0]
- * - CSS paths come from entry.exposeAssets.css.sync/async
+ * - expose chunk filename comes from manifest.exposes[K].module
+ * - CSS paths come from manifest.exposes[K].css
  * - shared dep standalone ESM files are resolved from manifest.shared[].chunkPath (relative to publicPath)
  * No remoteEntry.js parsing is required.
  *
@@ -41,7 +41,11 @@
 // @cpt-state:cpt-frontx-state-mfe-loading-load-lifecycle:p1
 
 import type { MfeEntryMF } from '../../types/mfe-entry-mf';
-import type { MfManifest } from '../../manifest/mf-manifest';
+import type {
+  MfManifest,
+  MfManifestExpose,
+  MfManifestShared,
+} from '../../manifest/mf-manifest';
 import { LazyLoaderRegistry } from '../../lazy-loader/LazyLoaderRegistry';
 import { MfeHandler, MfeEntryLifecycle } from '../MfeHandler';
 import { ChildMfeBridge } from '../ChildMfeBridge';
@@ -359,6 +363,29 @@ interface MfeLoaderConfig {
    * published cache unchanged.
    */
   sharedDepTextCacheMaxBytes?: number;
+  /**
+   * Supplies the manifest serving an entry when none is registered. Called
+   * only when no registered manifest serves the entry about to load; calls
+   * are deduplicated per entry. The handler registers the result through the
+   * attached type system and requires that it serve the entry.
+   */
+  provideManifest?: (entryId: string) => Promise<MfManifest>;
+}
+
+/**
+ * The pattern matching every registered manifest type instance
+ * (`cpt-frontx-algo-mfe-loading-manifest-discovery`, `inst-md-find-manifest`).
+ * The type port supplies no manifest pattern yet, so the handler names it
+ * itself, against MFES-1; see the phase 9 follow-up on moving it to the port.
+ */
+// eslint-disable-next-line no-restricted-syntax -- FEATURE-mandated query pattern; port-supplied pattern pending
+const MANIFEST_QUERY_PATTERN = 'gts.frontx.mfes.mfe.mf_manifest.v1~*';
+
+/** The manifest serving an entry and the exposed module (`exposes` key) naming it. */
+interface ServingManifest {
+  manifest: MfManifest;
+  exposeKey: string;
+  expose: MfManifestExpose;
 }
 
 /**
@@ -367,7 +394,7 @@ interface MfeLoaderConfig {
  * For each load() call:
  *  1. Resolves the MfManifest (validates metaData.publicPath and shared[])
  *  2. Derives the absolute baseUrl from manifest.metaData.publicPath
- *  3. Reads the expose chunk filename from entry.exposeAssets.js.sync[0]
+ *  3. Reads the expose chunk filename from the serving manifest's exposes[K].module
  *  4. Builds blob URLs for shared deps from standalone ESM files (leaves first)
  *  5. Creates a blob URL chain for the expose chunk and all its static deps,
  *     rewriting bare specifiers to the pre-built shared dep blob URLs
@@ -401,7 +428,10 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
 
   readonly bridgeFactory: MfeBridgeFactoryDefault;
   private readonly manifestCache: ManifestCache;
-  private readonly config: Required<MfeLoaderConfig>;
+  private readonly provideManifest?: (entryId: string) => Promise<MfManifest>;
+  /** In-flight `provideManifest` calls, one per entry. */
+  private readonly providing = new Map<string, Promise<MfManifest>>();
+  private readonly config: Required<Omit<MfeLoaderConfig, 'provideManifest'>>;
   private readonly retryHandler: RetryHandler;
   // LRU-bounded so a long-running host that loads many distinct MFEs cannot
   // grow the cache without limit. Expose-chunk source text has no reuse
@@ -475,6 +505,7 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
     super(handledBaseTypeId, 0);
     this.bridgeFactory = new MfeBridgeFactoryDefault();
     this.manifestCache = new ManifestCache();
+    this.provideManifest = config.provideManifest;
     this.retryHandler = new RetryHandler();
     this.config = {
       timeout: config.timeout ?? DEFAULT_TIMEOUT_MS,
@@ -685,7 +716,7 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
   ): Promise<MfeEntryLifecycle<ChildMfeBridge>> {
     // @cpt-begin:cpt-frontx-flow-mfe-loading-on-demand-load:p1:inst-resolve-registered-manifest
     // @cpt-begin:cpt-frontx-flow-mfe-isolation-load:p1:inst-resolve-manifest
-    const manifest = await this.resolveManifest(entry.manifest);
+    const { manifest, exposeKey, expose } = await this.resolveManifest(entry);
     // @cpt-end:cpt-frontx-flow-mfe-isolation-load:p1:inst-resolve-manifest
     // @cpt-end:cpt-frontx-flow-mfe-loading-on-demand-load:p1:inst-resolve-registered-manifest
 
@@ -693,8 +724,8 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
     // @cpt-begin:cpt-frontx-flow-mfe-loading-on-demand-load:p1:inst-read-contract-fields
     const { moduleFactory, stylesheetPaths, baseUrl } = await this.loadExposedModuleIsolated(
       manifest,
-      entry.exposedModule,
-      entry.exposeAssets,
+      exposeKey,
+      expose,
       entry.id,
       extensionId,
       ledger
@@ -707,7 +738,7 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
     // @cpt-begin:cpt-frontx-flow-mfe-isolation-load:p1:inst-if-bad-lifecycle
     if (!this.isValidLifecycleModule(loadedModule)) {
       throw new MfeLoadError(
-        `Module '${entry.exposedModule}' must implement MfeEntryLifecycle interface (mount/unmount)`,
+        `Module '${exposeKey}' must implement MfeEntryLifecycle interface (mount/unmount)`,
         entry.id
       );
     }
@@ -740,8 +771,8 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
    */
   private async loadExposedModuleIsolated(
     manifest: MfManifest,
-    exposedModule: string,
-    exposeAssets: MfeEntryMF['exposeAssets'],
+    exposeKey: string,
+    expose: MfManifestExpose,
     entryId: string,
     extensionId: string,
     ledger?: AttemptSourceTextLedger
@@ -760,20 +791,19 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
     // @cpt-end:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-read-public-path
 
     // @cpt-begin:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-read-expose-chunk
-    // The entry module is the first element of the entry's own list.
-    // Refused before any fetch: the refusal depends only on the manifest, so
-    // it is not retried.
-    const exposeChunkFilename = exposeAssets.js.sync[0];
-    if (!exposeChunkFilename) {
+    // The entry module is `exposes[K].module`. Refused before any fetch: the
+    // refusal depends only on the manifest, so it is not retried.
+    const exposeChunkFilename = expose.module;
+    if (typeof exposeChunkFilename !== 'string' || exposeChunkFilename === '') {
       throw MfeHandlerMF.manifestDataRejection(
-        `Cannot resolve expose chunk for '${exposedModule}': exposeAssets.js.sync is empty`,
+        `Cannot resolve expose chunk for '${exposeKey}': exposes.module is empty`,
         entryId
       );
     }
     // @cpt-end:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-read-expose-chunk
 
     // The entry module's identity is its resolved URL, as for every chunk of
-    // the load, however `exposeAssets` spells it.
+    // the load, however `exposes` spells it.
     const entryKey = MfeHandlerMF.chunkKey(baseUrl, exposeChunkFilename);
 
     // Build shared dep blob URLs first (leaves first, dependency order).
@@ -792,7 +822,7 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
       baseUrl,
       entryId,
       extensionId,
-      exposedModule,
+      exposeKey,
       exposeChunkFilename,
       ledger
     );
@@ -810,7 +840,7 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
       declaredSpecifiers:
         sharedDepLists !== undefined
           ? sharedDepLists.ctx.declaredSpecifiers
-          : new Set((manifest.shared ?? []).map((d) => d.name)),
+          : new Set((wholePackageShared(manifest) ?? []).map((d) => d.name)),
       entryChunkFilename: entryKey,
       attemptLedger: ledger,
       sharedDepLists,
@@ -830,11 +860,8 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
 
     // @cpt-begin:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-read-css
     // @cpt-begin:cpt-frontx-flow-mfe-loading-on-demand-load:p1:inst-collect-css
-    // Collect CSS paths from exposeAssets (sync injected at mount; async lazy).
-    const stylesheetPaths = [
-      ...exposeAssets.css.sync,
-      ...exposeAssets.css.async,
-    ];
+    // Stylesheets of the exposed module, injected at mount; absent means none.
+    const stylesheetPaths = expose.css ?? [];
     // @cpt-end:cpt-frontx-flow-mfe-loading-on-demand-load:p1:inst-collect-css
     // @cpt-end:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-read-css
 
@@ -951,7 +978,7 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
    * A load error for manifest data the handler refuses: an unresolvable or
    * non-http(s) `publicPath`, the unresolved `"auto"` placeholder, a
    * `sharedBase` or location outside its rules, or an empty
-   * `exposeAssets.js.sync`. The refusal depends only on the manifest, so it
+   * `exposes[K].module`. The refusal depends only on the manifest, so it
    * is not a network failure and the load is not retried.
    */
   private static manifestDataRejection(message: string, entryId: string): MfeLoadError {
@@ -1128,38 +1155,137 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
   }
 
   /**
-   * Resolve the registered manifest an entry references by its identifier
-   * (looks up from cache, then from the registry-supplied type system).
-   * Schema validation is the type system plugin's responsibility — the
-   * handler trusts registered manifests are valid.
+   * Find the manifest serving an entry: the registered manifests whose
+   * `exposes[*].entries` hold the entry's id. Exactly one is used; several
+   * fail the load as ambiguous; none is obtained from `provideManifest`.
+   * Schema validation is the type system plugin's responsibility.
    */
-  private async resolveManifest(manifestRef: string): Promise<MfManifest> {
-    // @cpt-begin:cpt-frontx-flow-mfe-isolation-load:p1:inst-manifest-by-id
-    const cached = this.manifestCache.getManifest(manifestRef);
-    if (cached) {
-      return cached;
+  private async resolveManifest(entry: MfeEntryMF): Promise<ServingManifest> {
+    const cachedId = this.manifestCache.getServingId(entry.id);
+    if (cachedId !== undefined) {
+      const cached = this.typeSystem?.getSchema(cachedId);
+      if (isMfManifest(cached) && MfeHandlerMF.serves(cached, entry.id)) {
+        return MfeHandlerMF.readExposeRecord(cached, entry.id);
+      }
     }
 
-    // The entry carries the manifest's id, not the document — so the cache
-    // only answers for remotes some earlier load already pulled in. The
-    // plugin arrives at registration, so an unregistered handler has none and
-    // stops here.
-    const fromTypeSystem = this.typeSystem?.getSchema(manifestRef);
-    if (isMfManifest(fromTypeSystem)) {
-      this.manifestCache.cacheManifest(fromTypeSystem);
-      return fromTypeSystem;
-    }
-    // @cpt-end:cpt-frontx-flow-mfe-isolation-load:p1:inst-manifest-by-id
+    // @cpt-begin:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-find-manifest
+    let serving = this.findServingManifests(entry.id);
+    // @cpt-end:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-find-manifest
 
-    // @cpt-begin:cpt-frontx-flow-mfe-isolation-load:p1:inst-manifest-unresolved-raise
-    // The registry answers the same on every attempt, so the failure is not
-    // retried.
-    throw new MfeLoadError(
-      `Manifest '${manifestRef}' not found: it is not registered with the type ` +
-        'system of the registry this handler is registered into.',
-      manifestRef
+    if (serving.length === 0) {
+      // @cpt-begin:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-no-provider-fail
+      if (this.provideManifest === undefined || this.typeSystem === undefined) {
+        throw MfeHandlerMF.manifestDataRejection(
+          `no manifest registered for entry ${entry.id}`,
+          entry.id
+        );
+      }
+      // @cpt-end:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-no-provider-fail
+      await this.obtainManifest(entry.id, this.provideManifest, this.typeSystem);
+      serving = this.findServingManifests(entry.id);
+      // @cpt-begin:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-provide-serves-entry
+      // @cpt-begin:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-provide-fail
+      if (serving.length === 0) {
+        throw MfeHandlerMF.manifestDataRejection(
+          `provideManifest for entry ${entry.id} returned a manifest that does not serve the entry`,
+          entry.id
+        );
+      }
+      // @cpt-end:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-provide-fail
+      // @cpt-end:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-provide-serves-entry
+    }
+
+    // @cpt-begin:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-exactly-one
+    if (serving.length > 1) {
+      throw MfeHandlerMF.manifestDataRejection(
+        `ambiguous manifests for entry ${entry.id}: served by ${serving
+          .map((m) => `'${m.id}'`)
+          .join(', ')}`,
+        entry.id
+      );
+    }
+    // @cpt-end:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-exactly-one
+    const only = serving[0];
+    this.manifestCache.cacheServing(entry.id, only.id);
+    return MfeHandlerMF.readExposeRecord(only, entry.id);
+  }
+
+  /** The registered manifests whose `exposes[*].entries` hold `entryId`. */
+  private findServingManifests(entryId: string): MfManifest[] {
+    const ids = this.typeSystem?.query(MANIFEST_QUERY_PATTERN) ?? [];
+    const found: MfManifest[] = [];
+    for (const id of ids) {
+      const schema = this.typeSystem?.getSchema(id);
+      if (!isMfManifest(schema)) continue;
+      if (MfeHandlerMF.serves(schema, entryId)) found.push(schema);
+    }
+    return found;
+  }
+
+  private static serves(manifest: MfManifest, entryId: string): boolean {
+    return Object.values(manifest.exposes).some(
+      (expose) => Array.isArray(expose.entries) && expose.entries.includes(entryId)
     );
-    // @cpt-end:cpt-frontx-flow-mfe-isolation-load:p1:inst-manifest-unresolved-raise
+  }
+
+  /**
+   * Obtain a manifest from `provideManifest` and register it. Concurrent
+   * calls for one entry share one provider call.
+   */
+  private obtainManifest(
+    entryId: string,
+    provide: (entryId: string) => Promise<MfManifest>,
+    typeSystem: NonNullable<MfeHandlerMF['typeSystem']>
+  ): Promise<MfManifest> {
+    // @cpt-begin:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-provide-dedupe
+    const inFlight = this.providing.get(entryId);
+    if (inFlight) return inFlight;
+    // @cpt-end:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-provide-dedupe
+
+    // @cpt-begin:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-provide-manifest
+    const call = (async (): Promise<MfManifest> => {
+      try {
+        const provided = await provide(entryId);
+        // @cpt-begin:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-provide-register
+        typeSystem.register(provided);
+        // @cpt-end:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-provide-register
+        return provided;
+      } catch (error) {
+        // @cpt-begin:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-provide-fail
+        throw MfeHandlerMF.manifestDataRejection(
+          `provideManifest for entry ${entryId} failed: ${
+            error instanceof Error ? error.message : String(error)
+          }`,
+          entryId
+        );
+        // @cpt-end:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-provide-fail
+      } finally {
+        this.providing.delete(entryId);
+      }
+    })();
+    this.providing.set(entryId, call);
+    return call;
+    // @cpt-end:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-provide-manifest
+  }
+
+  /**
+   * Read the one `exposes` record naming the entry. One entry under two
+   * records of the manifest is manifest data the handler refuses.
+   */
+  private static readExposeRecord(manifest: MfManifest, entryId: string): ServingManifest {
+    // @cpt-begin:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-read-expose-record
+    const names = Object.entries(manifest.exposes)
+      .filter(([, expose]) => expose.entries.includes(entryId))
+      .map(([key]) => key);
+    if (names.length !== 1) {
+      throw MfeHandlerMF.manifestDataRejection(
+        `manifest '${manifest.id}' names entry ${entryId} under ${names.length} exposes records (${names.join(', ')})`,
+        entryId
+      );
+    }
+    return { manifest, exposeKey: names[0], expose: manifest.exposes[names[0]] };
+    // @cpt-end:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-read-expose-record
   }
 
   // ---- Shared dep blob URL construction ----
@@ -1182,7 +1308,7 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
     baseUrl: string,
     entryId: string,
     extensionId: string,
-    exposedModule: string,
+    exposeKey: string,
     exposeChunkFilename: string,
     ledger?: AttemptSourceTextLedger
   ): Promise<{
@@ -1200,7 +1326,7 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
     this.assertUniqueSharedDepNames(manifest, entryId);
     // @cpt-begin:cpt-frontx-algo-unit-format-contract-fetch-list-schema:p1:inst-return-contract-output
     // @cpt-begin:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-read-unit-fields
-    const entryList = manifest.lists?.[exposedModule];
+    const entryList = manifest.lists?.[exposeKey];
     // @cpt-end:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-read-unit-fields
     // @cpt-begin:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-if-fetch-list
     if (entryList !== undefined) {
@@ -1219,7 +1345,7 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
     if (manifest.units !== undefined || manifest.lists !== undefined) {
       throw MfeHandlerMF.manifestDataRejection(
         `manifest "${manifest.id}" holds units or lists but no list for ` +
-          `exposed module "${exposedModule}" (lists["${exposedModule}"] is missing).`,
+          `exposed module "${exposeKey}" (lists["${exposeKey}"] is missing).`,
         entryId
       );
     }
@@ -1465,7 +1591,7 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
         }
       }
       // @cpt-end:cpt-frontx-algo-unit-format-contract-fetch-list-schema:p1:inst-emit-items
-      // Own-chunk locations resolve like an `exposeAssets` entry: a
+      // Own-chunk locations resolve like an `exposes` entry: a
       // non-empty string, a path against `publicPath` or an absolute
       // http(s) URL. A refused one fails the load before any request.
       // @cpt-begin:cpt-frontx-algo-unit-format-contract-fetch-list-schema:p1:inst-emit-own-chunks
@@ -1621,7 +1747,7 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
     entryId: string
   ): void {
     const seen = new Set<string>();
-    for (const dep of manifest.shared ?? []) {
+    for (const dep of wholePackageShared(manifest) ?? []) {
       // @cpt-begin:cpt-frontx-flow-mfe-isolation-load:p1:inst-if-duplicate-name
       if (seen.has(dep.name)) {
         // The second argument is `MfeLoadError.entryTypeId` — the entry
@@ -2768,12 +2894,20 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
  * miss rather than cache the value and fail deeper in the chain. Whether the
  * manifest's contents are themselves valid stays the plugin's responsibility.
  */
+/**
+ * The `shared[]` list a whole-package load reads. A manifest of the current
+ * contract carries none; the whole-package path is retired in a later phase.
+ */
+function wholePackageShared(manifest: MfManifest): MfManifestShared[] | undefined {
+  return (manifest as { shared?: MfManifestShared[] }).shared;
+}
+
 function isMfManifest(value: unknown): value is MfManifest {
   if (typeof value !== 'object' || value === null) return false;
   return (
     'id' in value && typeof value.id === 'string' &&
     'metaData' in value && typeof value.metaData === 'object' && value.metaData !== null &&
-    (!('shared' in value) || value.shared === undefined || Array.isArray(value.shared))
+    'exposes' in value && typeof value.exposes === 'object' && value.exposes !== null
   );
 }
 
