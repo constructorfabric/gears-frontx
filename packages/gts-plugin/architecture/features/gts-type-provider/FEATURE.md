@@ -615,5 +615,4 @@ Every other symbol of the package, the built-in schema loader `loadSchemas` and 
 - [x] A manifest whose `metaData`, an `exposes` record, a `units[]` element or a `lists` value carries a property that object does not list is rejected.
 - [x] A manifest whose `exposes[K].entries` names an identifier under which the store holds no `entry_mf.v1` instance is rejected, and one that names registered entry instances is accepted.
 - [x] A `load_ext`, `mount_ext` or `unmount_ext` instance whose `payload` carries a property the payload does not declare is rejected.
-- [x] An MFE entry whose `manifest` names an identifier under which the store holds no entity is rejected, and one that names a registered manifest instance is accepted.
 - [x] The parity check passes when the manifest and MFE entry types and the runtime's `MfManifest` and `MfeEntryMF` types list the same fields with the same required flags, and fails when a field or a required flag differs.
