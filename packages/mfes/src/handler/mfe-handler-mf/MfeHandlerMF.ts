@@ -89,6 +89,19 @@ const STYLESHEET_GATE_CSS =
   ':host { visibility: hidden !important; opacity: 0 !important; }';
 
 /**
+ * The pending gate attempt per container, shared by every `MfeHandlerMF`
+ * instance of the realm: a handler is constructed by the host application
+ * and a host can hold several of them, and a container can receive mounts
+ * from more than one instance, so the gate belongs to the container and not
+ * to the handler that opened it. A container holds at most one, and an
+ * unmount or a later mount, from any instance, cancels and replaces it.
+ */
+const stylesheetGateAttempts = new WeakMap<
+  Element | ShadowRoot,
+  StylesheetGateAttempt
+>();
+
+/**
  * Whether a link's attached sheet has brought in everything it imports.
  * Chromium attaches the sheet before it parses the file and tracks loading
  * separately, so a slow `@import` leaves `link.sheet` non-null while the
@@ -680,12 +693,6 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
   private readonly provideManifest?: (entryId: string) => Promise<MfManifest>;
   /** In-flight `provideManifest` calls, one per entry. */
   private readonly providing = new Map<string, Promise<MfManifest>>();
-  // The pending gate attempt per container; a container holds at most one,
-  // and an unmount or a later mount cancels and replaces it.
-  private readonly stylesheetGateAttempts = new WeakMap<
-    Element | ShadowRoot,
-    StylesheetGateAttempt
-  >();
   private readonly config: Required<Omit<MfeLoaderConfig, 'provideManifest'>>;
   private readonly retryHandler: RetryHandler;
   // LRU-bounded so a long-running host that loads many distinct MFEs cannot
@@ -1419,22 +1426,22 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
   // @cpt-begin:cpt-frontx-flow-mfe-isolation-load:p1:inst-wrap-gate-attempt
   /**
    * Open a gate attempt for this mount. A mount that is still pending in the
-   * same container is cancelled first, so exactly one gate per container
-   * survives and late events of the cancelled attempt reach nothing. A
-   * container that is not a shadow root gets no gate: the `:host` rule would
-   * mean nothing there.
+   * same container, whichever handler instance opened it, is cancelled
+   * first, so exactly one gate per container survives and late events of the
+   * cancelled attempt reach nothing. A container that is not a shadow root
+   * gets no gate: the `:host` rule would mean nothing there.
    */
   private beginStylesheetGate(
     container: Element | ShadowRoot,
     links: HTMLLinkElement[]
   ): StylesheetGateAttempt | undefined {
-    this.stylesheetGateAttempts.get(container)?.cancel();
-    this.stylesheetGateAttempts.delete(container);
+    stylesheetGateAttempts.get(container)?.cancel();
+    stylesheetGateAttempts.delete(container);
     if (!(container instanceof ShadowRoot)) {
       return undefined;
     }
     const attempt = new StylesheetGateAttempt(container, links);
-    this.stylesheetGateAttempts.set(container, attempt);
+    stylesheetGateAttempts.set(container, attempt);
     return attempt;
   }
   // @cpt-end:cpt-frontx-flow-mfe-isolation-load:p1:inst-wrap-gate-attempt
@@ -1515,8 +1522,8 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
   }
 
   private removeInjectedStylesheets(container: Element | ShadowRoot): void {
-    this.stylesheetGateAttempts.get(container)?.cancel();
-    this.stylesheetGateAttempts.delete(container);
+    stylesheetGateAttempts.get(container)?.cancel();
+    stylesheetGateAttempts.delete(container);
     const injectedStyles = container.querySelectorAll<HTMLLinkElement | HTMLStyleElement>(
       `link[id^="${RUNTIME_STYLE_ID_PREFIX}"], ` +
         `style[id^="${RUNTIME_STYLE_ID_PREFIX}"], ` +
