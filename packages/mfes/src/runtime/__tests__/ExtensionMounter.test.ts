@@ -152,7 +152,7 @@ describe('DefaultExtensionMounter', () => {
 
       async loadExtension(_extensionId: string): Promise<void> {}
       async preloadExtension(_extensionId: string): Promise<void> {}
-  forgetPreparationFailure(_extensionId: string): void {}
+      forgetPreparationFailure(_extensionId: string): void {}
 
       async mountExtension(extensionId: string, _container: Element): Promise<ParentMfeBridge> {
         this.mountCallCount += 1;
@@ -212,7 +212,7 @@ describe('DefaultExtensionMounter', () => {
 
       async loadExtension(_extensionId: string): Promise<void> {}
       async preloadExtension(_extensionId: string): Promise<void> {}
-  forgetPreparationFailure(_extensionId: string): void {}
+      forgetPreparationFailure(_extensionId: string): void {}
 
       async mountExtension(extensionId: string, _container: Element): Promise<ParentMfeBridge> {
         return { instanceId: extensionId, dispose: () => {} };
@@ -321,7 +321,7 @@ describe('DefaultExtensionMounter', () => {
 
         async loadExtension(_extensionId: string): Promise<void> {}
         async preloadExtension(_extensionId: string): Promise<void> {}
-  forgetPreparationFailure(_extensionId: string): void {}
+        forgetPreparationFailure(_extensionId: string): void {}
 
         async mountExtension(extensionId: string, _container: Element): Promise<ParentMfeBridge> {
           return { instanceId: extensionId, dispose: () => {} };
@@ -438,7 +438,7 @@ describe('DefaultExtensionMounter', () => {
 
       async loadExtension(_extensionId: string): Promise<void> {}
       async preloadExtension(_extensionId: string): Promise<void> {}
-  forgetPreparationFailure(_extensionId: string): void {}
+      forgetPreparationFailure(_extensionId: string): void {}
 
       async mountExtension(extensionId: string, _container: Element): Promise<ParentMfeBridge> {
         this.mountCalls.push(extensionId);
@@ -695,7 +695,7 @@ describe('DefaultExtensionMounter', () => {
 
         async loadExtension(_extensionId: string): Promise<void> {}
         async preloadExtension(_extensionId: string): Promise<void> {}
-  forgetPreparationFailure(_extensionId: string): void {}
+        forgetPreparationFailure(_extensionId: string): void {}
 
         async mountExtension(extensionId: string, _container: Element): Promise<ParentMfeBridge> {
           return { instanceId: extensionId, dispose: () => {} };
