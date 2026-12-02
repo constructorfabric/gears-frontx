@@ -1,8 +1,7 @@
 /**
  * Shared-file asset URL validation for the `./unit-format` loading path.
  *
- * Resolves a shared-file `location` — a unit location or a whole-package
- * `chunkPath` — by one rule: an http(s) absolute URL of a file, or a path
+ * Resolves a shared-file `location` — a unit location — by one rule: an http(s) absolute URL of a file, or a path
  * resolved against the shared asset base — normalized to a directory
  * base — that stays under it and names a file. `MfeHandlerMF` and a host
  * driving the `./unit-loader` subpath apply the identical validation with

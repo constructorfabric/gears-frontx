@@ -6,10 +6,7 @@
  */
 import { createHash } from 'node:crypto';
 
-import type {
-  MfManifest,
-  MfManifestShared,
-} from '../../../../manifest/mf-manifest';
+import type { MfManifest } from '../../../../manifest/mf-manifest';
 import type { MfeEntryMF } from '../../../../types/mfe-entry-mf';
 import { registerManifest, unregisterServing } from './registered-manifest';
 import type {
@@ -39,28 +36,6 @@ export function unitIdentityKey(
   modulePaths: readonly string[],
 ): string {
   return `${name}@${version}@${[...modulePaths].sort().join(',')}`;
-}
-
-export interface SharedDepOptions {
-  version?: string;
-  chunkPath?: string;
-  contentHash?: string;
-}
-
-/** A manifest `shared[]` entry. */
-export function sharedDep(
-  name: string,
-  options: SharedDepOptions = {},
-): MfManifestShared {
-  const entry: MfManifestShared = {
-    name,
-    version: options.version ?? '1.0.0',
-    chunkPath: options.chunkPath ?? `shared/${name}.js`,
-  };
-  if (options.contentHash !== undefined) {
-    entry.contentHash = options.contentHash;
-  }
-  return entry;
 }
 
 /**
@@ -102,12 +77,7 @@ export interface BuildManifestOptions {
 }
 
 /** Assemble the `MfManifest` a `load()` consumes. */
-export function buildManifest(
-  shared: MfManifestShared[],
-  options: BuildManifestOptions = {},
-): MfManifest {
-  // `shared` rides along as written by older producers so the whole-package
-  // path, still present, keeps its coverage until it is removed.
+export function buildManifest(options: BuildManifestOptions = {}): MfManifest {
   return {
     id: MANIFEST_ID,
     metaData: {
@@ -117,9 +87,8 @@ export function buildManifest(
     exposes: {
       './lifecycle': { entries: [ENTRY_ID], module: 'assets/lifecycle.js' },
     },
-    shared,
-    ...(options.units !== undefined ? { units: options.units } : {}),
-    ...(options.lists !== undefined ? { lists: flattenLists(options.lists) } : {}),
+    units: options.units ?? [],
+    lists: flattenLists(options.lists ?? { './lifecycle': { units: [], ownChunks: [] } }),
   } as unknown as MfManifest;
 }
 

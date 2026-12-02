@@ -31,18 +31,6 @@ export class SharedTextAdmission {
   static chunkKey(contentHash: string): string {
     return `chunk:${contentHash}`;
   }
-
-  /**
-   * Realm cache key of a whole-package entry: its declared `contentHash`,
-   * or its absolute URL when it declares none.
-   */
-  static wholePackageKey(
-    name: string,
-    version: string,
-    contentHashOrUrl: string,
-  ): string {
-    return `${name}@${version}@${contentHashOrUrl}`;
-  }
   // @cpt-end:cpt-frontx-algo-unit-format-contract-shared-text-admission:p1:inst-derive-key
 
   constructor(

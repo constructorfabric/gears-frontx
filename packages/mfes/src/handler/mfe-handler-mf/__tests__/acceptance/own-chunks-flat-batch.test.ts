@@ -38,7 +38,6 @@ import {
   listOf,
   type NestedList,
   PUBLIC_PATH,
-  sharedDep,
   sha256Hex,
   unitOf,
 } from '../helpers/manifest-builder';
@@ -82,7 +81,7 @@ function entryText(...imports: string[]): string {
 }
 
 function manifestFor(list: NestedList): MfManifest {
-  return buildManifest([sharedDep('react')], {
+  return buildManifest({
     units: [REACT],
     lists: { './lifecycle': list },
   });

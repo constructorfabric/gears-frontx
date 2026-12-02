@@ -74,7 +74,7 @@ describe('attempt ledger retention', () => {
 
     const handler = newHandler(ENTRY_BASE_ID, { retries: 0 });
     await handler.load(
-      buildEntry(buildManifest([])),
+      buildEntry(buildManifest()),
       'ext-ledger-retention',
     );
 

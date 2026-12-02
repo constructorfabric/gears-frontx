@@ -53,7 +53,7 @@ const entryWithLazy = (target: string): string =>
   'export default { mount() { return r; }, unmount() {} };\n';
 
 function manifestAt(publicPath: string, name: string): MfManifest {
-  const manifest = buildManifest([], {
+  const manifest = buildManifest({
     metaData: { publicPath },
     units: [REACT],
     lists: { './lifecycle': listOf([REACT], { lazy: { 'assets/lazy.js': listOf([]) } }) },
@@ -139,8 +139,8 @@ describe('acceptance: a call from one load routes to that load\'s resolver', () 
   });
 });
 
-describe('acceptance: a manifest without fetch lists', () => {
-  it('walks the chunk graph of its own chunks and fetches no whole-package entry', async () => {
+describe('acceptance: a manifest whose list names every own chunk', () => {
+  it('walks the chunk graph of its own chunks and fetches nothing else', async () => {
     const base = 'http://walk.test/';
     const router = createFetchRouter({
       [`${base}assets/lifecycle.js`]: {
@@ -150,10 +150,12 @@ describe('acceptance: a manifest without fetch lists', () => {
       [`${base}assets/dep-b.js`]: { body: 'export const b = 2;\n' },
     });
     vi.spyOn(globalThis, 'fetch').mockImplementation(router as typeof fetch);
-    const manifest = {
-      id: 'mock.mfe.mf_manifest.v1~walk.v1',
+    const manifest = buildManifest({
       metaData: { publicPath: base },
-    } as MfManifest;
+      lists: {
+        './lifecycle': { units: [], ownChunks: ['assets/dep-a.js', 'assets/dep-b.js'] },
+      },
+    });
     await newHandler(ENTRY_BASE_ID, { retries: 0 }).load(buildEntry(manifest), 'ext-walk');
     expect(router.calls.sort()).toEqual(
       [`${base}assets/lifecycle.js`, `${base}assets/dep-a.js`, `${base}assets/dep-b.js`].sort()

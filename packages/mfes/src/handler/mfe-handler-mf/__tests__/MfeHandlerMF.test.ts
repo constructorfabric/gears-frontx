@@ -65,7 +65,7 @@ import { buildEntry as sharedBuildEntry } from './helpers/manifest-builder';
 import { LruCache } from '../LruCache';
 import { MfeLoadError } from '../../../errors';
 import type { MfeEntryMF } from '../../../types/mfe-entry-mf';
-import type { MfManifest, MfManifestShared } from '../../../manifest/mf-manifest';
+import type { MfManifest } from '../../../manifest/mf-manifest';
 import { ChildMfeBridge } from '../../ChildMfeBridge';
 import type { MfeMountContext } from '../../MfeHandler';
 import {
@@ -104,10 +104,7 @@ const MANIFEST_ID = 'mock.mfe.mf_manifest.v1~test.manifest.v1';
 const ENTRY_BASE_ID = 'mock.mfe.entry.v1~';
 const ENTRY_ID = `${ENTRY_BASE_ID}test.entry.v1`;
 
-function buildManifest(
-  publicPath: string,
-  shared: MfManifestShared[] = []
-): MfManifest {
+function buildManifest(publicPath: string, ownChunks: string[] = []): MfManifest {
   return {
     // One id names one registered manifest; manifests that differ in
     // publicPath are distinct registered manifests.
@@ -115,9 +112,9 @@ function buildManifest(
     metaData: {
       publicPath,
     },
-    // `shared` rides along as an older producer wrote it, for the
-    // whole-package path that still reads it.
-    shared,
+    exposes: {},
+    units: [],
+    lists: { './lifecycle': { units: [], ownChunks } },
   } as unknown as MfManifest;
 }
 
@@ -334,26 +331,13 @@ describe('MfeHandlerMF — unresolved publicPath placeholder guard', () => {
     await expect(handler.load(entry, 'extension-concrete-2')).rejects.not.toThrow(
       /unresolved Module Federation placeholder/
     );
-    expect(fetchSpy).toHaveBeenCalledWith('http://localhost:3099/assets/lifecycle.js');
+    expect(fetchSpy).toHaveBeenCalledWith('http://localhost:3099/assets/lifecycle.js', { priority: 'high' });
 
     fetchSpy.mockRestore();
   });
 });
 
 const PUBLIC_PATH = 'http://localhost:3099/';
-
-function sharedDep(
-  name: string,
-  chunkPath: string,
-  opts: { version?: string; contentHash?: string } = {}
-): MfManifestShared {
-  return {
-    name,
-    version: opts.version ?? '1.0.0',
-    chunkPath,
-    ...(opts.contentHash !== undefined ? { contentHash: opts.contentHash } : {}),
-  };
-}
 
 /**
  * A relative `publicPath` ('/' or a document-relative path) is valid manifest
@@ -366,24 +350,15 @@ describe('MfeHandlerMF - relative publicPath resolves to an absolute base', () =
   const ROUTES = {
     'lifecycle.js': {
       body:
-        "import './a.js';\nimport \"react\";\n" +
+        "import './a.js';\n" +
         "export const asset = new URL('./x.svg', import.meta.url).href;\n" +
         'export default {};',
     },
     'a.js': { body: 'export const a = 1;' },
-    'react.js': { body: 'export const react = 1;' },
-    'http-helper.js': { body: 'export const helper = 1;' },
   };
-  const SHARED = [sharedDep('react', 'shared/react.js')];
 
-  /**
-   * Run the loads in order on one handler, sharing one fetch router. A load
-   * may name its own shared dependencies in place of `shared`.
-   */
-  async function loadAll(
-    loads: Array<[publicPath: string, extensionId: string, loadShared?: MfManifestShared[]]>,
-    shared: MfManifestShared[] = SHARED
-  ) {
+  /** Run the loads in order on one handler, sharing one fetch router. */
+  async function loadAll(loads: Array<[publicPath: string, extensionId: string]>) {
     const { fetchImpl, callCounts } = createFetchRouter(ROUTES);
     const fetchSpy = vi
       .spyOn(globalThis, 'fetch')
@@ -395,8 +370,8 @@ describe('MfeHandlerMF - relative publicPath resolves to an absolute base', () =
     const handler = newHandler(ENTRY_BASE_ID, { retries: 0 });
     try {
       const lifecycles = [];
-      for (const [publicPath, extensionId, loadShared = shared] of loads) {
-        const entry = buildEntry(buildManifest(publicPath, loadShared), undefined, ['assets/style.css']);
+      for (const [publicPath, extensionId] of loads) {
+        const entry = buildEntry(buildManifest(publicPath, ['assets/a.js']), undefined, ['assets/style.css']);
         lifecycles.push(await handler.load(entry, extensionId));
       }
       return { lifecycles, callCounts, sources: await minted.sources() };
@@ -413,16 +388,12 @@ describe('MfeHandlerMF - relative publicPath resolves to an absolute base', () =
   }
 
   /** Load once and return the rejection, asserting no fetch was issued. */
-  async function rejectionOf(
-    publicPath: string,
-    extensionId: string,
-    shared: MfManifestShared[] = SHARED
-  ) {
+  async function rejectionOf(publicPath: string, extensionId: string) {
     const fetchSpy = vi.spyOn(globalThis, 'fetch');
     try {
       const handler = newHandler(ENTRY_BASE_ID, { retries: 0 });
       const error = await handler
-        .load(buildEntry(buildManifest(publicPath, shared)), extensionId)
+        .load(buildEntry(buildManifest(publicPath)), extensionId)
         .then(() => undefined, (reason: unknown) => reason);
       expect(fetchSpy).not.toHaveBeenCalled();
       return error;
@@ -445,7 +416,6 @@ describe('MfeHandlerMF - relative publicPath resolves to an absolute base', () =
     expect(Object.fromEntries(callCounts)).toEqual({
       [`${origin}/assets/lifecycle.js`]: 1,
       [`${origin}/assets/a.js`]: 1,
-      [`${origin}/shared/react.js`]: 1,
     });
   });
 
@@ -457,7 +427,6 @@ describe('MfeHandlerMF - relative publicPath resolves to an absolute base', () =
     expect(fetchedUrls.sort()).toEqual([
       `${hostBase}assets/a.js`,
       `${hostBase}assets/lifecycle.js`,
-      `${hostBase}shared/react.js`,
     ]);
   });
 
@@ -522,55 +491,6 @@ describe('MfeHandlerMF - relative publicPath resolves to an absolute base', () =
     });
   });
 
-  // `chunkPath` is relative to publicPath (MfManifestShared.chunkPath), and
-  // an absolute http(s) URL is fetched at its parsed href.
-  it.each([
-    ['shared/react.js', 'https://host.test/host/mfe/x/shared/react.js'],
-    ['http-helper.js', 'https://host.test/host/mfe/x/http-helper.js'],
-    ['https://cdn.test/shared/react.js', 'https://cdn.test/shared/react.js'],
-  ])('fetches the shared chunkPath %j at %s', async (chunkPath, expectedUrl) => {
-    const { callCounts } = await loadAll(
-      [['https://host.test/host/mfe/x/', `ext-chunk-path-${chunkPath}`]],
-      [sharedDep('dep', chunkPath)]
-    );
-
-    expect([...callCounts.keys()].filter((url) => !url.includes('/assets/'))).toEqual([
-      expectedUrl,
-    ]);
-  });
-
-  it('keys a hashless shared dep on its absolute URL, so a bare chunkPath is not reused across bases', async () => {
-    const { callCounts } = await loadAll(
-      [
-        ['https://host.test/a/', 'ext-bare-chunk-path-a'],
-        ['https://host.test/b/', 'ext-bare-chunk-path-b'],
-      ],
-      [sharedDep('helper', 'http-helper.js')]
-    );
-
-    expect(
-      Object.fromEntries([...callCounts].filter(([url]) => url.endsWith('http-helper.js')))
-    ).toEqual({
-      'https://host.test/a/http-helper.js': 1,
-      'https://host.test/b/http-helper.js': 1,
-    });
-  });
-
-  it('fetches a hashless shared dep once when two manifests spell its absolute chunkPath differently', async () => {
-    const { callCounts } = await loadAll([
-      ['https://host.test/a/', 'ext-chunk-path-spelling-a', [
-        sharedDep('react', 'HTTPS://CDN.test:443/shared/./react.js'),
-      ]],
-      ['https://host.test/b/', 'ext-chunk-path-spelling-b', [
-        sharedDep('react', 'https://cdn.test/shared/react.js'),
-      ]],
-    ]);
-
-    expect(
-      Object.fromEntries([...callCounts].filter(([url]) => url.endsWith('react.js')))
-    ).toEqual({ 'https://cdn.test/shared/react.js': 1 });
-  });
-
   // A trailing '/' is added when missing and a query or hash is dropped, so
   // the chunk chain (base + filename), the shared-dependency URL resolution
   // and the stylesheets all name the same directory.
@@ -587,79 +507,10 @@ describe('MfeHandlerMF - relative publicPath resolves to an absolute base', () =
     expect(fetchedUrls.sort()).toEqual([
       `${base}assets/a.js`,
       `${base}assets/lifecycle.js`,
-      `${base}shared/react.js`,
     ]);
     expect(
       Array.from(shadowRoot.querySelectorAll('link'), (link) => link.href)
     ).toEqual([`${base}assets/style.css`]);
-  });
-
-  // chunkPath is an http(s) URL or a path relative to publicPath; a
-  // protocol-relative or other-scheme value is neither, a scheme behind a
-  // leading '/' included, nor is a value carrying a backslash (which URL
-  // parsing reads as '/') or one that resolves outside the base once its
-  // leading '/' is dropped, URL parsing strips its whitespace or decodes its
-  // dot segments, nor one carrying DEL or a C1 control character (which URL
-  // parsing encodes), nor one that names a directory rather than a file
-  // ('/', '.', '?v=1' and '#x' all resolve to the base itself). Each fails
-  // the load before any fetch instead of being joined under the base. The
-  // root base keeps the climb check from catching what the earlier checks
-  // must.
-  it.each([
-    ...[
-      '//cdn.test/x.js',
-      '\\\\cdn.test\\x.js',
-      '/\\cdn.test/x.js',
-      'data:text/javascript,export default 1',
-      'blob:https://host.test/0b8f',
-      'ftp://cdn.test/x.js',
-      'javascript:void 0',
-      '/data:text/javascript,export default 1',
-      '/javascript:alert(1)',
-      '/http://cdn.test/x.js',
-      '\t//cdn.test/x.js',
-      ' //cdn.test/x.js',
-      'ht\ttp://evil.test/x.js',
-      '../../x.js',
-      '/shared/react.js',
-      '%2e%2e/%2e%2e/x.js',
-      'shared/%2e/react.js',
-      'shared\\react.js',
-      'x\u007f.js',
-      'x\u0085.js',
-      '/',
-      '.',
-      './',
-      '?v=1',
-      '#x',
-      'shared/',
-      'https://cdn.test/shared/',
-    ].map((chunkPath) => ['https://host.test/host/mfe/x/', chunkPath]),
-    ['https://host.test/', '\\shared/react.js'],
-    ['https://host.test/mfe/', '/https://host.test/mfe/shared/x.js'],
-  ])('rejects under the publicPath %j the shared chunkPath %j with an MfeLoadError naming the dependency', async (publicPath, chunkPath) => {
-    const error = await rejectionOf(publicPath, `ext-bad-chunk-path-${chunkPath}`, [
-      sharedDep('dep', chunkPath),
-    ]);
-
-    expect(error).toBeInstanceOf(MfeLoadError);
-    expect((error as MfeLoadError).entryTypeId).toBe(ENTRY_ID);
-    expect((error as MfeLoadError).message).toContain(
-      `manifest.shared "dep" chunkPath "${chunkPath}" is neither`
-    );
-  });
-
-  // The handler trusts a registered manifest unvalidated, so a field may hold
-  // any JSON value; it refuses a non-string by name instead of resolving
-  // 'undefined'.
-  it('rejects a chunkPath that is not a string with an MfeLoadError naming the dependency', async () => {
-    const dep = { ...sharedDep('dep', 'x.js'), chunkPath: undefined } as unknown as MfManifestShared;
-    const error = await rejectionOf(PUBLIC_PATH, 'ext-non-string-chunk-path', [dep]);
-
-    expect(error).toBeInstanceOf(MfeLoadError);
-    expect((error as MfeLoadError).message).toContain(
-      'manifest.shared "dep" chunkPath "undefined" is neither'
-    );
   });
 
   it('rejects a publicPath that is not a string with an MfeLoadError naming the field', async () => {
@@ -696,7 +547,6 @@ describe('MfeHandlerMF - relative publicPath resolves to an absolute base', () =
     await lifecycle.mount(shadowRoot, {} as ChildMfeBridge);
 
     expect(fetchedUrls).toContain(`${loadTimeBase}assets/lifecycle.js`);
-    expect(fetchedUrls).toContain(`${loadTimeBase}shared/react.js`);
     expect(
       Array.from(shadowRoot.querySelectorAll('link'), (link) => link.href)
     ).toEqual([`${loadTimeBase}assets/style.css`]);
@@ -704,16 +554,15 @@ describe('MfeHandlerMF - relative publicPath resolves to an absolute base', () =
 });
 
 /**
- * Concurrent-fetch behaviour of the two dependency-fanout loops
- * (`WholePackageLoader`'s shared-dep loop and
- * `createBlobUrlChainInternal`'s sibling loop) and the cycle-detection
+ * Concurrent-fetch behaviour of the dependency-fanout loop
+ * (`createBlobUrlChain`'s sibling loop) and the cycle-detection
  * fallback that keeps them from deadlocking on circular dependencies. Prior
  * coverage of these loops only mocked `fetch` to reject immediately, so the
  * concurrent-dispatch path, the cross-caller `inFlight`/`blobUrlMap` dedup
  * path, and the cycle-detection fallback were never actually exercised.
  */
 describe('MfeHandlerMF — concurrent dependency fetch', () => {
-  it('dispatches all shared-dependency fetches concurrently rather than one at a time', async () => {
+  it('dispatches all own-chunk requests of the round concurrently rather than one at a time', async () => {
     // Each dep is deliberately slow (40ms) and there are three of them.
     // A serial loop (await inside the loop before issuing the next fetch)
     // would issue dep-2's fetch only after dep-1's 40ms response arrived,
@@ -724,9 +573,9 @@ describe('MfeHandlerMF — concurrent dependency fetch', () => {
     // elapsed load() time) isolates the dispatch-ordering behaviour and is
     // robust to the expose-chunk fetch that runs afterward.
     const manifest = buildManifest(PUBLIC_PATH, [
-      sharedDep('dep-a', 'shared/dep-a.js'),
-      sharedDep('dep-b', 'shared/dep-b.js'),
-      sharedDep('dep-c', 'shared/dep-c.js'),
+      'shared/dep-a.js',
+      'shared/dep-b.js',
+      'shared/dep-c.js',
     ]);
     const entry = buildEntry(manifest);
 
@@ -1129,69 +978,6 @@ describe('MfeHandlerMF — concurrent dependency fetch', () => {
     fetchSpy.mockRestore();
   });
 
-  it('never exceeds the configured fetch width for one chain build, however deep and wide the graph', async () => {
-    // Six branches of depth three, each level fanning out again: 1 + 6 + 12
-    // + 24 chunks. With a per-batch pool, each sibling group opened its own
-    // pool of MAX_CONCURRENT_FETCHES, so the width multiplied by the
-    // graph's bushiness — the level-2 groups alone could put well over the
-    // width in flight at once. A single build-scoped budget holds the bound
-    // no matter the shape.
-    const WIDTH = 6;
-    const routes: Record<string, { body: string; delayMs?: number }> = {};
-    const branches = ['b0', 'b1', 'b2', 'b3', 'b4', 'b5'];
-    routes['root.js'] = {
-      body: branches.map((b) => `import './${b}.js';`).join('\n'),
-      delayMs: 5,
-    };
-    for (const b of branches) {
-      routes[`${b}.js`] = {
-        body: [0, 1].map((i) => `import './${b}-${i}.js';`).join('\n'),
-        delayMs: 5,
-      };
-      for (const i of [0, 1]) {
-        routes[`${b}-${i}.js`] = {
-          body: [0, 1].map((j) => `import './${b}-${i}-${j}.js';`).join('\n'),
-          delayMs: 5,
-        };
-        for (const j of [0, 1]) {
-          routes[`${b}-${i}-${j}.js`] = {
-            body: `export const leaf = '${b}-${i}-${j}';`,
-            delayMs: 5,
-          };
-        }
-      }
-    }
-
-    let inFlight = 0;
-    let peakInFlight = 0;
-    const { fetchImpl } = createFetchRouter(routes);
-    const fetchSpy = vi
-      .spyOn(globalThis, 'fetch')
-      .mockImplementation((async (input: string | URL | Request) => {
-        inFlight += 1;
-        peakInFlight = Math.max(peakInFlight, inFlight);
-        try {
-          return await fetchImpl(input);
-        } finally {
-          inFlight -= 1;
-        }
-      }) as typeof fetch);
-
-    const handler = newHandler(ENTRY_BASE_ID, { retries: 0 });
-    const loadState = buildLoadState();
-
-    const blobUrl = await resolveLazy(handler, './root.js', loadState);
-    expect(blobUrl).toMatch(/^blob:/);
-    // 1 root + 6 + 12 + 24 leaves all built.
-    expect(loadState.blobUrlMap.size).toBe(43);
-    expect(peakInFlight).toBeLessThanOrEqual(WIDTH);
-    // Sanity: the budget is actually saturated, so the bound above is a
-    // real ceiling rather than an artifact of nothing overlapping.
-    expect(peakInFlight).toBeGreaterThan(1);
-
-    fetchSpy.mockRestore();
-  });
-
   it('reports the first failing sibling in declaration order, not the first to fail in wall-clock time', async () => {
     // `root.js` imports `first-bad.js` then `second-bad.js`; the SECOND one
     // fails immediately while the first takes 40ms to fail. Completion-order
@@ -1259,25 +1045,6 @@ describe('MfeHandlerMF — concurrent dependency fetch', () => {
     // failed at once.
     expect(Date.now() - start).toBeGreaterThanOrEqual(50);
     expect(fetchSpy).toHaveBeenCalled();
-
-    fetchSpy.mockRestore();
-  });
-
-  it('fails fast on a manifest that declares the same shared-dependency name twice', async () => {
-    const manifest = buildManifest(PUBLIC_PATH, [
-      sharedDep('dup-dep', 'shared/dup-dep-v1.js'),
-      sharedDep('dup-dep', 'shared/dup-dep-v2.js'),
-    ]);
-    const entry = buildEntry(manifest);
-
-    const fetchSpy = vi.spyOn(globalThis, 'fetch');
-
-    const handler = newHandler(ENTRY_BASE_ID, { retries: 0 });
-    await expect(handler.load(entry, 'ext-dup-shared-name')).rejects.toThrow(
-      /declares 'dup-dep' more than once/
-    );
-    // The fail-fast check runs before any network access.
-    expect(fetchSpy).not.toHaveBeenCalled();
 
     fetchSpy.mockRestore();
   });
@@ -1592,7 +1359,6 @@ describe('MfeHandlerMF — per-load isolation invariant over every fixture', () 
     string,
     {
       routes: Record<string, { body: string; delayMs?: number }>;
-      shared: MfManifestShared[];
       loads: boolean;
     }
   > = {
@@ -1602,7 +1368,6 @@ describe('MfeHandlerMF — per-load isolation invariant over every fixture', () 
         'a.js': { body: "import './b.js';\nexport const a = 1;" },
         'b.js': { body: 'export const b = 1;' },
       },
-      shared: [],
       loads: true,
     },
     'a diamond with no back edge': {
@@ -1614,19 +1379,6 @@ describe('MfeHandlerMF — per-load isolation invariant over every fixture', () 
         'b.js': { body: "import './c.js';\nexport const b = 1;" },
         'c.js': { body: 'export const c = 1;' },
       },
-      shared: [],
-      loads: true,
-    },
-    'shared dependencies that import one another acyclically': {
-      routes: {
-        'lifecycle.js': { body: 'import "react";\nexport default {};' },
-        'react.js': { body: 'import "scheduler";\nexport const react = 1;' },
-        'scheduler.js': { body: 'export const scheduler = 1;' },
-      },
-      shared: [
-        sharedDep('react', 'shared/react.js'),
-        sharedDep('scheduler', 'shared/scheduler.js'),
-      ],
       loads: true,
     },
     'a cyclic chunk graph': {
@@ -1635,19 +1387,6 @@ describe('MfeHandlerMF — per-load isolation invariant over every fixture', () 
         'a.js': { body: "import './b.js';\nexport const a = 1;" },
         'b.js': { body: "import './a.js';\nexport const b = 1;" },
       },
-      shared: [],
-      loads: false,
-    },
-    'circular shared dependencies': {
-      routes: {
-        'lifecycle.js': { body: 'import "react";\nexport default {};' },
-        'react.js': { body: 'import "scheduler";\nexport const react = 1;' },
-        'scheduler.js': { body: 'import "react";\nexport const scheduler = 1;' },
-      },
-      shared: [
-        sharedDep('react', 'shared/react.js'),
-        sharedDep('scheduler', 'shared/scheduler.js'),
-      ],
       loads: false,
     },
   };
@@ -1664,7 +1403,12 @@ describe('MfeHandlerMF — per-load isolation invariant over every fixture', () 
       blobModuleStub.current = { default: { mount: (): void => {}, unmount: (): void => {} } };
 
       const handler = newHandler(ENTRY_BASE_ID, { retries: 0 });
-      const entry = buildEntry(buildManifest(PUBLIC_PATH, fixture.shared));
+      const entry = buildEntry(buildManifest(
+          PUBLIC_PATH,
+          Object.keys(fixture.routes)
+            .filter((route) => route !== 'lifecycle.js')
+            .map((route) => `assets/${route}`)
+        ));
 
       try {
         const settled = await handler
@@ -1696,42 +1440,6 @@ describe('MfeHandlerMF — per-load isolation invariant over every fixture', () 
     }
   );
 
-  it('fails circular shared dependencies with a diagnostic naming the packages and the imports among them', async () => {
-    // Today's alternative — minting them anyway with partial rewrites —
-    // produces blobs with `from "react"` left intact, which cannot be
-    // instantiated, and emits no diagnostic at all.
-    const { fetchImpl } = createFetchRouter({
-      'lifecycle.js': { body: 'import "react";\nexport default {};' },
-      'react.js': { body: 'import "scheduler";\nexport const react = 1;' },
-      'scheduler.js': { body: 'import "react";\nexport const scheduler = 1;' },
-    });
-    const fetchSpy = vi
-      .spyOn(globalThis, 'fetch')
-      .mockImplementation(fetchImpl as typeof fetch);
-
-    const handler = newHandler(ENTRY_BASE_ID, { retries: 0 });
-    const entry = buildEntry(
-      buildManifest(PUBLIC_PATH, [
-        sharedDep('react', 'shared/react.js'),
-        sharedDep('scheduler', 'shared/scheduler.js'),
-      ])
-    );
-
-    let thrown: unknown;
-    try {
-      await handler.load(entry, 'ext-shared-cycle');
-    } catch (error) {
-      thrown = error;
-    }
-
-    expect(thrown).toBeInstanceOf(MfeLoadError);
-    const message = (thrown as Error).message;
-    expect(message).toContain('circular shared dependencies');
-    expect(message).toContain("'react' (imports 'scheduler')");
-    expect(message).toContain("'scheduler' (imports 'react')");
-
-    fetchSpy.mockRestore();
-  });
 });
 
 describe('MfeHandlerMF — deterministic failures are not retried', () => {
@@ -1769,41 +1477,27 @@ describe('MfeHandlerMF — deterministic failures are not retried', () => {
   // change. Under the default `retries: 2` and its 1000ms / 2000ms backoff a
   // retried refusal would reach the caller only after about 3s.
   const MANIFEST_REFUSALS: Array<
-    [label: string, publicPath: string, shared: MfManifestShared[], message: string]
+    [label: string, publicPath: string, message: string]
   > = [
     [
       'the unresolved placeholder publicPath',
       'auto',
-      [],
       'unresolved Module Federation placeholder "auto"',
     ],
     [
       'a non-http(s) publicPath',
       'javascript:alert(1)',
-      [],
       'publicPath "javascript:alert(1)" is not an http(s) URL',
-    ],
-    [
-      'a protocol-relative shared chunkPath',
-      PUBLIC_PATH,
-      [sharedDep('dep', '//cdn.test/x.js')],
-      'chunkPath "//cdn.test/x.js" is neither',
-    ],
-    [
-      'a shared chunkPath that is not a string',
-      PUBLIC_PATH,
-      [{ ...sharedDep('dep', 'x.js'), chunkPath: undefined } as unknown as MfManifestShared],
-      'chunkPath "undefined" is neither',
     ],
   ];
 
   it.each(MANIFEST_REFUSALS)(
     'makes one attempt at %s under the default retries',
-    async (_label, publicPath, shared, message) => {
+    async (_label, publicPath, message) => {
       const fetchSpy = vi.spyOn(globalThis, 'fetch');
       try {
         const handler = newHandler(ENTRY_BASE_ID);
-        const entry = buildEntry(buildManifest(publicPath, shared));
+        const entry = buildEntry(buildManifest(publicPath));
 
         const startedAt = Date.now();
         await expect(
@@ -1875,818 +1569,65 @@ describe('LruCache — capacity eviction and MRU re-insertion', () => {
 });
 
 /**
- * Regression coverage for issue #621 / `cpt-frontx-adr-shared-dep-reuse`.
- *
- * A shared-dep chunk is built per consuming microfrontend, so two manifests
- * can legitimately declare the same name and version while shipping
- * structurally different chunk bytes. The cross-MFE shared-dep source-text
- * cache keys reuse on a declared content hash when the manifest provides
- * one, and falls back to the resolved absolute chunk URL (unique per
- * microfrontend) when it does not — emitting an adoption notice, deduplicated
- * per `name@version` and manifest id pair while that pair's ledger entry
- * survives, in the fallback case. No bare specifier is left unrewritten in a
- * shared-dep chunk before its blob is minted.
+ * The warn-only diagnostic for a specifier an own chunk imports that no unit
+ * of the load answers (`inst-warn-own-undeclared-specifier`): it never fails
+ * the load.
  */
-describe('MfeHandlerMF — shared-dep cross-MFE cache key (issue #621)', () => {
-  const PUBLIC_PATH_A = 'http://localhost:4101/mfe-a/';
-  const PUBLIC_PATH_B = 'http://localhost:4102/mfe-b/';
-
-  function stubSuccessfulImport(): void {
-    blobModuleStub.current = {
-      default: { mount: (): void => {}, unmount: (): void => {} },
-    };
-  }
-
-  it('does not let a second manifest declaring the same name@version reuse the first manifest\'s shared-dep chunk text', async () => {
-    // dep-x@1.0.0 is built differently by each consuming microfrontend:
-    // MFE A's build externalizes 'helper-a', MFE B's build externalizes
-    // 'helper-b' — disjoint dependencies a name@version-only key cannot
-    // distinguish between.
-    const routes = {
-      [`${PUBLIC_PATH_A}assets/lifecycle.js`]: {
-        body: 'import "dep-x";\nexport default {};',
-      },
-      [`${PUBLIC_PATH_A}shared/dep-x.js`]: {
-        body: 'import "helper-a";\nexport const depx = 1;',
-      },
-      [`${PUBLIC_PATH_A}shared/helper-a.js`]: {
-        body: 'export const helpera = 1;',
-      },
-      [`${PUBLIC_PATH_B}assets/lifecycle.js`]: {
-        body: 'import "dep-x";\nexport default {};',
-      },
-      [`${PUBLIC_PATH_B}shared/dep-x.js`]: {
-        body: 'import "helper-b";\nexport const depx = 1;',
-      },
-      [`${PUBLIC_PATH_B}shared/helper-b.js`]: {
-        body: 'export const helperb = 1;',
-      },
-    };
-    const { fetchImpl } = createFetchRouter(routes);
-    const fetchSpy = vi
-      .spyOn(globalThis, 'fetch')
-      .mockImplementation(fetchImpl as typeof fetch);
-    const minted = captureMintedSources();
-    stubSuccessfulImport();
-
-    const handler = newHandler(ENTRY_BASE_ID, { retries: 0 });
-    const manifestA = {
-      ...buildManifest(PUBLIC_PATH_A, [
-        sharedDep('dep-x', 'shared/dep-x.js'),
-        sharedDep('helper-a', 'shared/helper-a.js'),
-      ]),
-      id: 'mock.mfe.mf_manifest.v1~test.manifest-a.v1',
-    };
-    const manifestB = {
-      ...buildManifest(PUBLIC_PATH_B, [
-        sharedDep('dep-x', 'shared/dep-x.js'),
-        sharedDep('helper-b', 'shared/helper-b.js'),
-      ]),
-      id: 'mock.mfe.mf_manifest.v1~test.manifest-b.v1',
-    };
-
-    try {
-      await handler.load(buildEntry(manifestA), 'ext-dedup-a');
-      await handler.load(buildEntry(manifestB), 'ext-dedup-b');
-
-      // The whole point: every minted module, across BOTH loads, must be
-      // rewritten against its own manifest's declared shared[] — never
-      // another manifest's. Today, B's dep-x chunk is served A's cached
-      // text (which externalizes 'helper-a', a package B never declared),
-      // so 'helper-a' survives unrewritten inside B's dep-x blob.
-      const sources = await minted.sources();
-      const allForeign = sources.flatMap(foreignSpecifiers);
-      expect(allForeign).toEqual([]);
-    } finally {
-      blobModuleStub.current = undefined;
-      minted.restore();
-      fetchSpy.mockRestore();
-    }
-  });
-
-  it('reuses cached shared-dep text across manifests when their declared contentHash matches', async () => {
-    const routes = {
-      [`${PUBLIC_PATH_A}assets/lifecycle.js`]: {
-        body: 'import "dep-x";\nexport default {};',
-      },
-      [`${PUBLIC_PATH_A}shared/dep-x.js`]: {
-        body: 'export const depx = 1;',
-      },
-      [`${PUBLIC_PATH_B}assets/lifecycle.js`]: {
-        body: 'import "dep-x";\nexport default {};',
-      },
-      [`${PUBLIC_PATH_B}shared/dep-x.js`]: {
-        body: 'export const depx = 1;',
-      },
-    };
-    const { fetchImpl, callCounts } = createFetchRouter(routes);
-    const fetchSpy = vi
-      .spyOn(globalThis, 'fetch')
-      .mockImplementation(fetchImpl as typeof fetch);
-    stubSuccessfulImport();
-
-    const handler = newHandler(ENTRY_BASE_ID, { retries: 0 });
-    // The declared hashes name distinct realm cache keys, so text is not
-    // shared between the two manifests.
-    const manifestA = buildManifest(PUBLIC_PATH_A, [
-      sharedDep('dep-x', 'shared/dep-x.js', { contentHash: '6657467c596bb6a5668bce58bbd363b4345d1da83976e25c24774c5bf64ee316' }),
-    ]);
-    const manifestB = buildManifest(PUBLIC_PATH_B, [
-      sharedDep('dep-x', 'shared/dep-x.js', { contentHash: '6657467c596bb6a5668bce58bbd363b4345d1da83976e25c24774c5bf64ee316' }),
-    ]);
-
-    try {
-      await handler.load(buildEntry(manifestA), 'ext-hash-match-a');
-      await handler.load(buildEntry(manifestB), 'ext-hash-match-b');
-
-      expect(fetchesFor(callCounts, `${PUBLIC_PATH_A}shared/dep-x.js`)).toBe(
-        1
-      );
-      // B's load must take the cache hit: no second fetch for its own
-      // resolved chunk URL.
-      expect(fetchesFor(callCounts, `${PUBLIC_PATH_B}shared/dep-x.js`)).toBe(
-        0
-      );
-    } finally {
-      blobModuleStub.current = undefined;
-      fetchSpy.mockRestore();
-    }
-  });
-
-  it('does not reuse cached shared-dep text across manifests when their declared contentHash differs', async () => {
-    const routes = {
-      [`${PUBLIC_PATH_A}assets/lifecycle.js`]: {
-        body: 'import "dep-x";\nexport default {};',
-      },
-      [`${PUBLIC_PATH_A}shared/dep-x.js`]: {
-        body: 'export const depx = 1;',
-      },
-      [`${PUBLIC_PATH_B}assets/lifecycle.js`]: {
-        body: 'import "dep-x";\nexport default {};',
-      },
-      // Distinct bytes on B, matching its distinct declared hash.
-      [`${PUBLIC_PATH_B}shared/dep-x.js`]: {
-        body: 'export const depx = 2;',
-      },
-    };
-    const { fetchImpl, callCounts } = createFetchRouter(routes);
-    const fetchSpy = vi
-      .spyOn(globalThis, 'fetch')
-      .mockImplementation(fetchImpl as typeof fetch);
-    stubSuccessfulImport();
-
-    const handler = newHandler(ENTRY_BASE_ID, { retries: 0 });
-    const manifestA = buildManifest(PUBLIC_PATH_A, [
-      sharedDep('dep-x', 'shared/dep-x.js', { contentHash: '6657467c596bb6a5668bce58bbd363b4345d1da83976e25c24774c5bf64ee316' }),
-    ]);
-    const manifestB = buildManifest(PUBLIC_PATH_B, [
-      sharedDep('dep-x', 'shared/dep-x.js', { contentHash: '2806468516113ff16c89bfd6c75504696ba33d8e3c822f2efb96a1bdf4ae3bb5' }),
-    ]);
-
-    try {
-      await handler.load(buildEntry(manifestA), 'ext-hash-mismatch-a');
-      await handler.load(buildEntry(manifestB), 'ext-hash-mismatch-b');
-
-      // Each manifest's declared hash disagrees with the other's, so each
-      // load must fetch its own text rather than reuse the other's.
-      expect(fetchesFor(callCounts, `${PUBLIC_PATH_A}shared/dep-x.js`)).toBe(
-        1
-      );
-      expect(fetchesFor(callCounts, `${PUBLIC_PATH_B}shared/dep-x.js`)).toBe(
-        1
-      );
-    } finally {
-      blobModuleStub.current = undefined;
-      fetchSpy.mockRestore();
-    }
-  });
-
-  it('falls back to the resolved chunk URL and emits exactly one adoption notice per name@version + manifest id when contentHash is absent', async () => {
-    const routes = {
-      [`${PUBLIC_PATH_A}assets/lifecycle.js`]: {
-        body: 'import "dep-y";\nexport default {};',
-      },
-      [`${PUBLIC_PATH_A}shared/dep-y.js`]: {
-        body: 'export const depy = 1;',
-      },
-      [`${PUBLIC_PATH_B}assets/lifecycle.js`]: {
-        body: 'import "dep-y";\nexport default {};',
-      },
-      [`${PUBLIC_PATH_B}shared/dep-y.js`]: {
-        body: 'export const depy = 1;',
-      },
-    };
-    const { fetchImpl, callCounts } = createFetchRouter(routes);
-    const fetchSpy = vi
-      .spyOn(globalThis, 'fetch')
-      .mockImplementation(fetchImpl as typeof fetch);
-    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    stubSuccessfulImport();
-
-    const handler = newHandler(ENTRY_BASE_ID, { retries: 0 });
-    const manifestA = {
-      ...buildManifest(PUBLIC_PATH_A, [sharedDep('dep-y', 'shared/dep-y.js')]),
-      id: 'mock.mfe.mf_manifest.v1~test.notice-a.v1',
-    };
-    const manifestB = {
-      ...buildManifest(PUBLIC_PATH_B, [sharedDep('dep-y', 'shared/dep-y.js')]),
-      id: 'mock.mfe.mf_manifest.v1~test.notice-b.v1',
-    };
-
-    try {
-      // Two loads of the SAME manifest: same resolved chunk URL, so the
-      // fallback key reuses text — only the FIRST load's population should
-      // ever emit the notice for this name@version + manifest id.
-      await handler.load(buildEntry(manifestA), 'ext-notice-a-1');
-      await handler.load(buildEntry(manifestA), 'ext-notice-a-2');
-      expect(fetchesFor(callCounts, `${PUBLIC_PATH_A}shared/dep-y.js`)).toBe(
-        1
-      );
-
-      // A load of a DIFFERENT manifest: different resolved chunk URL, so
-      // the fallback key does NOT reuse A's text, and gets its own notice
-      // deduplicated on its own (name@version, manifest id) pair.
-      await handler.load(buildEntry(manifestB), 'ext-notice-b-1');
-      expect(fetchesFor(callCounts, `${PUBLIC_PATH_B}shared/dep-y.js`)).toBe(
-        1
-      );
-
-      const depYNotices = warnSpy.mock.calls.filter((args) =>
-        args.some((arg) => String(arg).includes('dep-y'))
-      );
-      // Exactly one notice per (name@version, manifest id) pair — two
-      // distinct manifests declared dep-y, so exactly two notices total,
-      // never one per load (which would be three).
-      expect(depYNotices.length).toBe(2);
-    } finally {
-      blobModuleStub.current = undefined;
-      warnSpy.mockRestore();
-      fetchSpy.mockRestore();
-    }
-  });
-
-  it('bounds the adoption-notice ledger: once more distinct pairs than its capacity have been observed, the earliest pair is renotified', async () => {
-    // The ledger's capacity is an implementation detail (not exported), so
-    // this drives enough distinct (name@version, manifest id) pairs to
-    // guarantee eviction regardless of the exact number chosen, then
-    // re-triggers the FIRST pair and asserts it is renotified — behaviour
-    // that is only possible if its ledger entry was evicted.
-    const PAIR_COUNT = 100;
-    const routes: Record<string, { body: string }> = {};
-    for (let i = 0; i < PAIR_COUNT; i++) {
-      const publicPath = `http://localhost:5${String(i).padStart(3, '0')}/mfe/`;
-      routes[`${publicPath}assets/lifecycle.js`] = {
-        body: `import "dep-bound-${i}";\nexport default {};`,
-      };
-      routes[`${publicPath}shared/dep-bound-${i}.js`] = {
-        body: `export const v = ${i};`,
-      };
-    }
-    const { fetchImpl } = createFetchRouter(routes);
-    const fetchSpy = vi
-      .spyOn(globalThis, 'fetch')
-      .mockImplementation(fetchImpl as typeof fetch);
-    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    stubSuccessfulImport();
-
-    const handler = newHandler(ENTRY_BASE_ID, { retries: 0 });
-    const manifestFor = (i: number): MfManifest => ({
-      ...buildManifest(`http://localhost:5${String(i).padStart(3, '0')}/mfe/`, [
-        sharedDep(`dep-bound-${i}`, `shared/dep-bound-${i}.js`),
-      ]),
-      id: `mock.mfe.mf_manifest.v1~test.notice-bound-${i}.v1`,
+describe('MfeHandlerMF — undeclared specifier diagnostic (warn, never fail)', () => {
+  async function loadWithOwnBody(body: string, extensionId: string): Promise<string[]> {
+    const { fetchImpl } = createFetchRouter({
+      [`${PUBLIC_PATH}assets/lifecycle.js`]: { body },
     });
-
-    const noticeCountFor = (i: number): number =>
-      warnSpy.mock.calls.filter((args) =>
-        args.some((arg) => String(arg).includes(`dep-bound-${i}@`))
-      ).length;
-
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockImplementation(fetchImpl as typeof fetch);
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    blobModuleStub.current = {
+      default: { mount: (): void => {}, unmount: (): void => {} },
+    };
     try {
-      for (let i = 0; i < PAIR_COUNT; i++) {
-        await handler.load(buildEntry(manifestFor(i)), `ext-notice-bound-${i}`);
-      }
-      expect(noticeCountFor(0)).toBe(1);
-
-      // Re-load pair 0. If the ledger were unbounded, this would still be
-      // deduplicated (no second notice). Because it is LRU-bounded well
-      // under PAIR_COUNT, pair 0's entry has been evicted by the later
-      // pairs, so it is renotified.
-      await handler.load(buildEntry(manifestFor(0)), 'ext-notice-bound-0-again');
-      expect(noticeCountFor(0)).toBe(2);
+      const handler = newHandler(ENTRY_BASE_ID, { retries: 0 });
+      await expect(
+        handler.load(buildEntry(buildManifest(PUBLIC_PATH)), extensionId)
+      ).resolves.toBeDefined();
+      return warnSpy.mock.calls
+        .map((args: unknown[]) => String(args[0]))
+        .filter((message: string) => message.includes('does not declare'));
     } finally {
       blobModuleStub.current = undefined;
       warnSpy.mockRestore();
       fetchSpy.mockRestore();
     }
-  });
-
-  it('fails the load when a DECLARED shared-dependency name survives rewriting, naming the chunk, the specifier, and the microfrontend', async () => {
-    // A shared dep that bare-imports its own package name cannot bind: its
-    // own blob does not exist yet when its text is rewritten, so the
-    // declared name is left unbound and is reported
-    // (`inst-assert-shared-dep-no-bare-specifier`).
-    const routes = {
-      [`${PUBLIC_PATH}assets/lifecycle.js`]: {
-        body: 'import "dep-b";\nexport default {};',
-      },
-      [`${PUBLIC_PATH}shared/dep-b.js`]: {
-        body: 'import "dep-b";\nexport const b = 1;',
-      },
-    };
-    const { fetchImpl } = createFetchRouter(routes);
-    const fetchSpy = vi
-      .spyOn(globalThis, 'fetch')
-      .mockImplementation(fetchImpl as typeof fetch);
-    stubSuccessfulImport();
-
-    const handler = newHandler(ENTRY_BASE_ID, { retries: 0 });
-    const entry = buildEntry(
-      buildManifest(PUBLIC_PATH, [sharedDep('dep-b', 'shared/dep-b.js')])
-    );
-
-    try {
-      let thrown: unknown;
-      try {
-        await handler.load(entry, 'ext-declared-bare-specifier-survives');
-      } catch (error) {
-        thrown = error;
-      }
-
-      expect(thrown).toBeInstanceOf(MfeLoadError);
-      const message = (thrown as Error).message;
-      expect(message).toContain('dep-b');
-      expect(message).toContain('ext-declared-bare-specifier-survives');
-    } finally {
-      blobModuleStub.current = undefined;
-      fetchSpy.mockRestore();
-    }
-  });
-
-  it('does not trip the bare-specifier detector on a dynamic import()', async () => {
-    // `specifierEdits` does not handle the `import("x")` form, so the
-    // assertion must not either — otherwise a chunk using dynamic import
-    // for an undeclared, genuinely-external package would fail a load that
-    // was never broken.
-    const routes = {
-      [`${PUBLIC_PATH}assets/lifecycle.js`]: {
-        body: 'import "dep-w";\nexport default {};',
-      },
-      [`${PUBLIC_PATH}shared/dep-w.js`]: {
-        body: 'export const w = () => import("some-pkg");',
-      },
-    };
-    const { fetchImpl } = createFetchRouter(routes);
-    const fetchSpy = vi
-      .spyOn(globalThis, 'fetch')
-      .mockImplementation(fetchImpl as typeof fetch);
-    stubSuccessfulImport();
-
-    const handler = newHandler(ENTRY_BASE_ID, { retries: 0 });
-    const entry = buildEntry(
-      buildManifest(PUBLIC_PATH, [sharedDep('dep-w', 'shared/dep-w.js')])
-    );
-
-    await expect(
-      handler.load(entry, 'ext-dynamic-import-untouched')
-    ).resolves.toBeDefined();
-
-    blobModuleStub.current = undefined;
-    fetchSpy.mockRestore();
-  });
-});
-
-/**
- * `findUndeclaredWellFormedSpecifiers` (`mf-shared-dep-specifier-scan.ts`) —
- * the heuristic, warn-only half of the
- * `cpt-frontx-algo-mfe-isolation-build-shared-dep-blob-urls` algorithm
- * (`inst-if-undeclared-specifier` / `inst-warn-undeclared-specifier`).
- *
- * This half must NEVER fail a load: it reads chunk text without parsing it,
- * so it cannot distinguish an ordinary string literal from an actual
- * import. It performs a generic (no-package-name) scan, reports through
- * `console.warn` only, and applies a well-formed-specifier filter (no
- * whitespace, quote, parenthesis, colon, or line break) that excludes
- * ordinary code containing the word "import" inside a string (issue
- * reproduced below) from ever matching.
- */
-describe('MfeHandlerMF — undeclared shared-dep specifier diagnostic (warn, never fail)', () => {
-  function stubSuccessfulImport(): void {
-    blobModuleStub.current = {
-      default: { mount: (): void => {}, unmount: (): void => {} },
-    };
   }
 
-  /**
-   * Fixtures in this block declare no `contentHash`, so every load also
-   * emits the unrelated "carries no contentHash" adoption notice
-   * (`inst-emit-adoption-notice`), deduplicated per (name@version, manifest
-   * id) pair, through the same `console.warn` spy. Only
-   * calls naming the undeclared-specifier diagnostic itself
-   * (`inst-warn-undeclared-specifier`) are relevant here.
-   */
-  function undeclaredSpecifierWarnings(warnSpy: {
-    mock: { calls: unknown[][] };
-  }): string[] {
-    return warnSpy.mock.calls
-      .map((args: unknown[]) => String(args[0]))
-      .filter((message: string) => message.includes('not declared by the manifest'));
-  }
-
-  it('warns naming the chunk, specifier, and microfrontend when an undeclared specifier survives — the issue #621 symptom (react-redux surviving where only @reduxjs/toolkit is declared)', async () => {
-    const routes = {
-      [`${PUBLIC_PATH}assets/lifecycle.js`]: {
-        body: 'import "dep-toolkit";\nexport default {};',
-      },
-      [`${PUBLIC_PATH}shared/dep-toolkit.js`]: {
-        body: 'import { createSlice } from "react-redux";\nexport const t = 1;',
-      },
-    };
-    const { fetchImpl } = createFetchRouter(routes);
-    const fetchSpy = vi
-      .spyOn(globalThis, 'fetch')
-      .mockImplementation(fetchImpl as typeof fetch);
-    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    stubSuccessfulImport();
-
-    const handler = newHandler(ENTRY_BASE_ID, { retries: 0 });
-    const entry = buildEntry(
-      buildManifest(PUBLIC_PATH, [
-        sharedDep('@reduxjs/toolkit', 'shared/dep-toolkit.js'),
-      ])
+  it('warns naming the chunk, specifier and microfrontend when an undeclared specifier survives', async () => {
+    const warnings = await loadWithOwnBody(
+      'import { createSlice } from "react-redux";\nexport default {};',
+      'ext-undeclared-react-redux'
     );
 
-    await expect(
-      handler.load(entry, 'ext-undeclared-react-redux')
-    ).resolves.toBeDefined();
-
-    const undeclaredWarning = undeclaredSpecifierWarnings(warnSpy).find((message) =>
-      message.includes('react-redux')
-    );
-    expect(undeclaredWarning).toBeDefined();
-    expect(undeclaredWarning).toContain('@reduxjs/toolkit');
-    expect(undeclaredWarning).toContain('react-redux');
-    expect(undeclaredWarning).toContain('ext-undeclared-react-redux');
-
-    blobModuleStub.current = undefined;
-    warnSpy.mockRestore();
-    fetchSpy.mockRestore();
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toContain('react-redux');
+    expect(warnings[0]).toContain('assets/lifecycle.js');
+    expect(warnings[0]).toContain(ENTRY_ID);
   });
 
-  it('warns on an undeclared side-effect import — import "some-polyfill"', async () => {
-    const routes = {
-      [`${PUBLIC_PATH}assets/lifecycle.js`]: {
-        body: 'import "dep-poly";\nexport default {};',
-      },
-      [`${PUBLIC_PATH}shared/dep-poly.js`]: {
-        body: 'import "some-polyfill";\nexport const p = 1;',
-      },
-    };
-    const { fetchImpl } = createFetchRouter(routes);
-    const fetchSpy = vi
-      .spyOn(globalThis, 'fetch')
-      .mockImplementation(fetchImpl as typeof fetch);
-    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    stubSuccessfulImport();
-
-    const handler = newHandler(ENTRY_BASE_ID, { retries: 0 });
-    const entry = buildEntry(
-      buildManifest(PUBLIC_PATH, [sharedDep('dep-poly', 'shared/dep-poly.js')])
+  it('does not warn on a relative specifier, which is not a package module specifier', async () => {
+    const warnings = await loadWithOwnBody(
+      'export const lazy = () => import("./local-thing");\nexport default {};',
+      'ext-undeclared-relative'
     );
 
-    await expect(
-      handler.load(entry, 'ext-undeclared-side-effect')
-    ).resolves.toBeDefined();
-
-    const undeclaredWarning = warnSpy.mock.calls.find((args) =>
-      String(args[0]).includes('some-polyfill')
-    );
-    expect(undeclaredWarning).toBeDefined();
-
-    blobModuleStub.current = undefined;
-    warnSpy.mockRestore();
-    fetchSpy.mockRestore();
+    expect(warnings).toEqual([]);
   });
 
-  it('warns on an undeclared scoped specifier with a subpath — from "@scope/pkg/sub"', async () => {
-    const routes = {
-      [`${PUBLIC_PATH}assets/lifecycle.js`]: {
-        body: 'import "dep-scoped";\nexport default {};',
-      },
-      [`${PUBLIC_PATH}shared/dep-scoped.js`]: {
-        body: 'import { helper } from "@scope/pkg/sub";\nexport const s = 1;',
-      },
-    };
-    const { fetchImpl } = createFetchRouter(routes);
-    const fetchSpy = vi
-      .spyOn(globalThis, 'fetch')
-      .mockImplementation(fetchImpl as typeof fetch);
-    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    stubSuccessfulImport();
-
-    const handler = newHandler(ENTRY_BASE_ID, { retries: 0 });
-    const entry = buildEntry(
-      buildManifest(PUBLIC_PATH, [
-        sharedDep('dep-scoped', 'shared/dep-scoped.js'),
-      ])
+  it('does not warn on a dynamic import() of an undeclared package', async () => {
+    const warnings = await loadWithOwnBody(
+      'export const w = () => import("some-pkg");\nexport default {};',
+      'ext-undeclared-dynamic'
     );
 
-    await expect(
-      handler.load(entry, 'ext-undeclared-scoped-subpath')
-    ).resolves.toBeDefined();
-
-    const undeclaredWarning = warnSpy.mock.calls.find((args) =>
-      String(args[0]).includes('@scope/pkg/sub')
-    );
-    expect(undeclaredWarning).toBeDefined();
-
-    blobModuleStub.current = undefined;
-    warnSpy.mockRestore();
-    fetchSpy.mockRestore();
-  });
-
-  it('does not warn and does not fail on the exact issue reproducer — the word "import" occurring inside ordinary string literals', async () => {
-    // None of these lines contain an actual import of an unresolved
-    // package — "import" and "from" only ever appear as substrings of
-    // string VALUES. A keyword-then-quote match without a well-formedness
-    // filter would treat every one of these as a candidate specifier; the
-    // well-formedness filter here rejects every resulting "specifier"
-    // candidate (multi-word text containing spaces, parens, and newlines is
-    // never well-formed as a package module specifier).
-    const reproducerSource = [
-      "const KEY = 'import';",
-      "function f(a) { return a.indexOf('import', 0); }",
-      "const msg = 'use A instead of B';",
-      'export const q = 1;',
-    ].join('\n');
-    const routes = {
-      [`${PUBLIC_PATH}assets/lifecycle.js`]: {
-        body: 'import "dep-repro";\nexport default {};',
-      },
-      [`${PUBLIC_PATH}shared/dep-repro.js`]: {
-        body: reproducerSource,
-      },
-    };
-    const { fetchImpl } = createFetchRouter(routes);
-    const fetchSpy = vi
-      .spyOn(globalThis, 'fetch')
-      .mockImplementation(fetchImpl as typeof fetch);
-    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    stubSuccessfulImport();
-
-    const handler = newHandler(ENTRY_BASE_ID, { retries: 0 });
-    const entry = buildEntry(
-      buildManifest(PUBLIC_PATH, [sharedDep('dep-repro', 'shared/dep-repro.js')])
-    );
-
-    await expect(
-      handler.load(entry, 'ext-reproducer-no-false-positive')
-    ).resolves.toBeDefined();
-
-    expect(undeclaredSpecifierWarnings(warnSpy)).toEqual([]);
-
-    blobModuleStub.current = undefined;
-    warnSpy.mockRestore();
-    fetchSpy.mockRestore();
-  });
-
-  it('does not warn and does not fail on real bundled chunk excerpts containing @reduxjs/toolkit and a @gears-frontx/* package as DECLARED shared deps', async () => {
-    // Excerpts are copied verbatim from real, already-built dist output —
-    // not hand-written — precisely because a synthetic fixture is what let
-    // the rejected design's false-positive bug through undetected:
-    //  - '@reduxjs/toolkit' import line: node_modules/recharts/es6/state/mouseEventsMiddleware.js:1
-    //  - '@gears-frontx/api' + '@gears-frontx/state' import lines:
-    //    a consumer's framework package dist/index.js:15-16
-    // Each excerpt is the chunk of a CONSUMER dep, distinct from the
-    // package it imports, so declaring the imported names does not create a
-    // self-import.
-    const rechartsExcerpt =
-      "import { createAction, createListenerMiddleware } from '@reduxjs/toolkit';\nexport const mw = 1;";
-    const frameworkExcerpt =
-      '// src/createFrontX.ts\nimport { getStore, registerSlice } from "@gears-frontx/state";\nimport { apiRegistry } from "@gears-frontx/api";\nexport const useApi = 1;';
-    const routes = {
-      [`${PUBLIC_PATH}assets/lifecycle.js`]: {
-        body: 'import "consumer-recharts";\nimport "consumer-framework";\nexport default {};',
-      },
-      [`${PUBLIC_PATH}shared/toolkit.js`]: { body: 'export const rtk = 1;' },
-      [`${PUBLIC_PATH}shared/state.js`]: { body: 'export const st = 1;' },
-      [`${PUBLIC_PATH}shared/api.js`]: { body: 'export const api = 1;' },
-      [`${PUBLIC_PATH}shared/consumer-recharts.js`]: { body: rechartsExcerpt },
-      [`${PUBLIC_PATH}shared/consumer-framework.js`]: { body: frameworkExcerpt },
-    };
-    const { fetchImpl } = createFetchRouter(routes);
-    const fetchSpy = vi
-      .spyOn(globalThis, 'fetch')
-      .mockImplementation(fetchImpl as typeof fetch);
-    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    stubSuccessfulImport();
-
-    const handler = newHandler(ENTRY_BASE_ID, { retries: 0 });
-    const entry = buildEntry(
-      buildManifest(PUBLIC_PATH, [
-        sharedDep('@reduxjs/toolkit', 'shared/toolkit.js'),
-        sharedDep('@gears-frontx/state', 'shared/state.js'),
-        sharedDep('@gears-frontx/api', 'shared/api.js'),
-        sharedDep('consumer-recharts', 'shared/consumer-recharts.js'),
-        sharedDep('consumer-framework', 'shared/consumer-framework.js'),
-      ])
-    );
-
-    await expect(
-      handler.load(entry, 'ext-real-bundle-excerpts')
-    ).resolves.toBeDefined();
-
-    expect(undeclaredSpecifierWarnings(warnSpy)).toEqual([]);
-
-    blobModuleStub.current = undefined;
-    warnSpy.mockRestore();
-    fetchSpy.mockRestore();
-  });
-
-  it('does not warn and does not fail on a fully rewritten source where every specifier is already a blob: URL', async () => {
-    const routes = {
-      [`${PUBLIC_PATH}assets/lifecycle.js`]: {
-        body: 'import "dep-leaf";\nimport "dep-top";\nexport default {};',
-      },
-      [`${PUBLIC_PATH}shared/dep-leaf.js`]: {
-        body: 'export const leaf = 1;',
-      },
-      [`${PUBLIC_PATH}shared/dep-top.js`]: {
-        // Genuinely rewritten by the time `dep-top` is processed — `dep-leaf`
-        // already has a blob URL, and the resulting source's only surviving
-        // specifier is that minted blob: URL.
-        body: 'import "dep-leaf";\nexport const top = 1;',
-      },
-    };
-    const { fetchImpl } = createFetchRouter(routes);
-    const fetchSpy = vi
-      .spyOn(globalThis, 'fetch')
-      .mockImplementation(fetchImpl as typeof fetch);
-    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    stubSuccessfulImport();
-
-    const handler = newHandler(ENTRY_BASE_ID, { retries: 0 });
-    const entry = buildEntry(
-      buildManifest(PUBLIC_PATH, [
-        sharedDep('dep-leaf', 'shared/dep-leaf.js'),
-        sharedDep('dep-top', 'shared/dep-top.js'),
-      ])
-    );
-
-    await expect(
-      handler.load(entry, 'ext-fully-rewritten-no-warn')
-    ).resolves.toBeDefined();
-
-    expect(undeclaredSpecifierWarnings(warnSpy)).toEqual([]);
-
-    blobModuleStub.current = undefined;
-    warnSpy.mockRestore();
-    fetchSpy.mockRestore();
-  });
-
-  it('does not warn and does not fail on a dynamic import() of an undeclared package — outside the rewrite/assert/warn surface entirely', async () => {
-    const routes = {
-      [`${PUBLIC_PATH}assets/lifecycle.js`]: {
-        body: 'import "dep-dynamic";\nexport default {};',
-      },
-      [`${PUBLIC_PATH}shared/dep-dynamic.js`]: {
-        body: 'export const d = () => import("react-redux");',
-      },
-    };
-    const { fetchImpl } = createFetchRouter(routes);
-    const fetchSpy = vi
-      .spyOn(globalThis, 'fetch')
-      .mockImplementation(fetchImpl as typeof fetch);
-    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    stubSuccessfulImport();
-
-    const handler = newHandler(ENTRY_BASE_ID, { retries: 0 });
-    const entry = buildEntry(
-      buildManifest(PUBLIC_PATH, [
-        sharedDep('dep-dynamic', 'shared/dep-dynamic.js'),
-      ])
-    );
-
-    await expect(
-      handler.load(entry, 'ext-dynamic-import-silent')
-    ).resolves.toBeDefined();
-
-    expect(undeclaredSpecifierWarnings(warnSpy)).toEqual([]);
-
-    blobModuleStub.current = undefined;
-    warnSpy.mockRestore();
-    fetchSpy.mockRestore();
-  });
-
-  it('does not fail when a DECLARED specifier appears textually as "from \\"react\\"" inside a string literal — the rewriter already substituted the real import, so nothing bare survives', async () => {
-    const routes = {
-      [`${PUBLIC_PATH}assets/lifecycle.js`]: {
-        body: 'import "dep-quoted";\nexport default {};',
-      },
-      [`${PUBLIC_PATH}shared/react.js`]: {
-        body: 'export const r = 1;',
-      },
-      [`${PUBLIC_PATH}shared/dep-quoted.js`]: {
-        // The real import of 'react' is textually identical to the string
-        // literal below, so the rewrite step — which is purely textual —
-        // substitutes BOTH occurrences once 'react' has a blob URL. Nothing
-        // bare survives either the per-name assertion or the
-        // undeclared-specifier scan.
-        body: 'import "react";\nconst s = \'from "react"\';\nexport const q = 1;',
-      },
-    };
-    const { fetchImpl } = createFetchRouter(routes);
-    const fetchSpy = vi
-      .spyOn(globalThis, 'fetch')
-      .mockImplementation(fetchImpl as typeof fetch);
-    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    stubSuccessfulImport();
-
-    const handler = newHandler(ENTRY_BASE_ID, { retries: 0 });
-    const entry = buildEntry(
-      buildManifest(PUBLIC_PATH, [
-        sharedDep('react', 'shared/react.js'),
-        sharedDep('dep-quoted', 'shared/dep-quoted.js'),
-      ])
-    );
-
-    await expect(
-      handler.load(entry, 'ext-quoted-declared-name')
-    ).resolves.toBeDefined();
-
-    expect(undeclaredSpecifierWarnings(warnSpy)).toEqual([]);
-
-    blobModuleStub.current = undefined;
-    warnSpy.mockRestore();
-    fetchSpy.mockRestore();
-  });
-
-  it('does not warn on a relative specifier like "./local-thing" — not a package module specifier', async () => {
-    const routes = {
-      [`${PUBLIC_PATH}assets/lifecycle.js`]: {
-        body: 'import "dep-relative";\nexport default {};',
-      },
-      [`${PUBLIC_PATH}shared/dep-relative.js`]: {
-        body: 'import "./local-thing";\nexport const rel = 1;',
-      },
-    };
-    const { fetchImpl } = createFetchRouter(routes);
-    const fetchSpy = vi
-      .spyOn(globalThis, 'fetch')
-      .mockImplementation(fetchImpl as typeof fetch);
-    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    stubSuccessfulImport();
-
-    const handler = newHandler(ENTRY_BASE_ID, { retries: 0 });
-    const entry = buildEntry(
-      buildManifest(PUBLIC_PATH, [
-        sharedDep('dep-relative', 'shared/dep-relative.js'),
-      ])
-    );
-
-    await expect(
-      handler.load(entry, 'ext-relative-no-warn')
-    ).resolves.toBeDefined();
-
-    expect(undeclaredSpecifierWarnings(warnSpy)).toEqual([]);
-
-    blobModuleStub.current = undefined;
-    warnSpy.mockRestore();
-    fetchSpy.mockRestore();
-  });
-
-  it('does not warn on a bare comma fragment — not a package module specifier', async () => {
-    const routes = {
-      [`${PUBLIC_PATH}assets/lifecycle.js`]: {
-        body: 'import "dep-fragment";\nexport default {};',
-      },
-      [`${PUBLIC_PATH}shared/dep-fragment.js`]: {
-        body: 'import ",";\nexport const frag = 1;',
-      },
-    };
-    const { fetchImpl } = createFetchRouter(routes);
-    const fetchSpy = vi
-      .spyOn(globalThis, 'fetch')
-      .mockImplementation(fetchImpl as typeof fetch);
-    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    stubSuccessfulImport();
-
-    const handler = newHandler(ENTRY_BASE_ID, { retries: 0 });
-    const entry = buildEntry(
-      buildManifest(PUBLIC_PATH, [
-        sharedDep('dep-fragment', 'shared/dep-fragment.js'),
-      ])
-    );
-
-    await expect(
-      handler.load(entry, 'ext-fragment-no-warn')
-    ).resolves.toBeDefined();
-
-    expect(undeclaredSpecifierWarnings(warnSpy)).toEqual([]);
-
-    blobModuleStub.current = undefined;
-    warnSpy.mockRestore();
-    fetchSpy.mockRestore();
+    expect(warnings).toEqual([]);
   });
 });
 

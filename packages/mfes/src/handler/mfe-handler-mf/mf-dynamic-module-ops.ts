@@ -168,7 +168,7 @@ export class DynamicModuleOps {
    *         declared on the resolved `MfManifest` contract — bounded,
    *         author-declared, not user input.
    */
-  // @cpt-begin:cpt-frontx-algo-mfe-isolation-build-shared-dep-blob-urls:p1:inst-assert-shared-dep-no-bare-specifier
+  // @cpt-begin:cpt-frontx-algo-mfe-isolation-blob-url-chain:p1:inst-assert-own-no-bare-specifier
   static findSurvivingDeclaredSharedDepSpecifier(
     records: readonly StaticImportRecord[],
     declaredNames: Iterable<string>
@@ -181,7 +181,7 @@ export class DynamicModuleOps {
     }
     return undefined;
   }
-  // @cpt-end:cpt-frontx-algo-mfe-isolation-build-shared-dep-blob-urls:p1:inst-assert-shared-dep-no-bare-specifier
+  // @cpt-end:cpt-frontx-algo-mfe-isolation-blob-url-chain:p1:inst-assert-own-no-bare-specifier
 
   /**
    * The URL schemes the trust kernel treats as inline content — never

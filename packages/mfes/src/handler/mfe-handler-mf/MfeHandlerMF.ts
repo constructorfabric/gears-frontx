@@ -14,14 +14,14 @@
  * - baseUrl is manifest.metaData.publicPath resolved against document.baseURI
  * - expose chunk filename comes from manifest.exposes[K].module
  * - CSS paths come from manifest.exposes[K].css
- * - shared dep standalone ESM files are resolved from manifest.shared[].chunkPath (relative to publicPath)
+ * - shared units come from the exposed module's fetch list, lists[K]
  * No remoteEntry.js parsing is required.
  *
  * Bare specifier rewriting for shared deps:
- * - Shared deps are fetched as standalone ESM files from each MFE's server (chunkPath relative to publicPath).
- * - Dependency order is derived from the fetched sources themselves, not from
- *   manifest.shared[]'s enumeration order; shared deps that import one another
- *   circularly admit no such order and fail the load with a diagnostic.
+ * - Shared deps are fetched as standalone ESM files named by the fetch list.
+ * - Dependency order is derived from the fetched sources themselves; shared
+ *   deps that import one another circularly admit no such order and fail the
+ *   load with a diagnostic.
  * - Within expose chunks and their dependency chains, bare specifiers (e.g. from "react")
  *   are rewritten to the pre-built blob URLs for the corresponding shared dep.
  * - This gives per-load isolation without any MF 2.0 runtime involvement.
@@ -44,7 +44,6 @@ import type { MfeEntryMF } from '../../types/mfe-entry-mf';
 import type {
   MfManifest,
   MfManifestExpose,
-  MfManifestShared,
 } from '../../manifest/mf-manifest';
 import { LazyLoaderRegistry } from '../../lazy-loader/LazyLoaderRegistry';
 import { MfeHandler, MfeEntryLifecycle } from '../MfeHandler';
@@ -55,7 +54,7 @@ import { RetryableLoadError } from './RetryableLoadError';
 import { MfeBridgeFactoryDefault } from '../../bridge/MfeBridgeFactoryDefault';
 import { DynamicModuleOps } from './mf-dynamic-module-ops';
 import { SharedDepSpecifierScan } from './mf-shared-dep-specifier-scan';
-import { LruCache, SHARED_DEP_ADOPTION_NOTICE_CACHE_CAPACITY } from './LruCache';
+import { LruCache } from './LruCache';
 import { RealmSharedDepTextCacheProvider, DEFAULT_SHARED_DEP_TEXT_CACHE_MAX_BYTES, type SharedDepTextCache } from './RealmSharedDepTextCacheProvider';
 import { AttemptSourceTextLedger } from './AttemptSourceTextLedger';
 import { SharedAssetUrlResolver } from './SharedAssetUrlResolver';
@@ -63,8 +62,6 @@ import { AssetBaseUrl } from './AssetBaseUrl';
 import { ImportMetaUrlRewriter } from './ImportMetaUrlRewriter';
 import { SourceSplice } from './SourceSplice';
 import { DynamicImportScan, type StaticImportRecord } from '../../unit-format/dynamic-import-scan';
-import { WholePackageLoader } from './WholePackageLoader';
-import { FetchBudget, MAX_CONCURRENT_FETCHES } from './FetchBudget';
 import { ManifestCache } from './ManifestCache';
 import { SharedDepListLoader, type SharedDepListContext } from './SharedDepListLoader';
 import type { SharedDepFetchList } from '../../unit-format/fetch-list';
@@ -122,9 +119,7 @@ interface LoadBlobState {
   /** Shared dep blob URLs: package name → blob URL. Built before the expose chain. */
   readonly sharedDepBlobUrls: Map<string, string>;
   /**
-   * The specifiers the load declares: the manifest's unit `answers` on the
-   * fetch-list path, the declared `shared[]` names on the whole-package
-   * path. One that survives an own chunk's rewrite as a bare specifier
+   * The specifiers the load declares: the manifest's unit `answers`. One that survives an own chunk's rewrite as a bare specifier
    * fails the chain build; a well-formed package specifier outside the set
    * is warned about.
    */
@@ -272,20 +267,6 @@ class ChainBuildState {
 
   constructor(
     /**
-     * Single concurrency budget for every chunk-source fetch this build
-     * issues — see {@link FetchBudget} for why the bound has to be build-wide
-     * rather than per fan-out batch. Present only on the whole-package path;
-     * a fetch-list load's chain build is unbounded.
-     */
-    readonly fetchBudget: FetchBudget | undefined,
-    /**
-     * Whether the chunks this build reaches carry native literal or pattern
-     * dynamic imports that must reach the load's lazy-import ABI: set for a
-     * walk started by a whole-package entry's call, whose chunks are shared
-     * text the build emitted no ABI calls into.
-     */
-    readonly rewriteNativeDynamicImports: boolean,
-    /**
      * The ledger of the attempt this build runs in. Once that attempt has
      * failed or been released on timeout, the build is failed too, so the
      * abandoned work starts no further fetch.
@@ -315,23 +296,15 @@ class ChainBuildState {
 
 /** Start a fresh chain build (see {@link ChainBuildState}). */
 // @cpt-begin:cpt-frontx-algo-mfe-isolation-blob-url-chain:p1:inst-build-failure-scope
-function createChainBuildState(
-  bounded: boolean,
-  rewriteNativeDynamicImports = false,
-  ledger?: AttemptSourceTextLedger
-): ChainBuildState {
-  return new ChainBuildState(
-    bounded ? new FetchBudget(MAX_CONCURRENT_FETCHES) : undefined,
-    rewriteNativeDynamicImports,
-    ledger
-  );
+function createChainBuildState(ledger?: AttemptSourceTextLedger): ChainBuildState {
+  return new ChainBuildState(ledger);
 }
 // @cpt-end:cpt-frontx-algo-mfe-isolation-blob-url-chain:p1:inst-build-failure-scope
 
 /**
  * Max source-text entries retained. Expose-chunk entries evict oldest-first.
  *
- * Concurrent fan-out (see {@link MAX_CONCURRENT_FETCHES}) can insert several
+ * Concurrent fan-out can insert several
  * entries from a single burst instead of one at a time, which raises eviction
  * odds under this capacity versus a strictly-sequential insertion pattern.
  * This is not a correctness break — `LruCache.delete` only removes the map
@@ -392,7 +365,7 @@ interface ServingManifest {
  * Module Federation handler for loading MFE bundles.
  *
  * For each load() call:
- *  1. Resolves the MfManifest (validates metaData.publicPath and shared[])
+ *  1. Resolves the MfManifest (validates metaData.publicPath)
  *  2. Derives the absolute baseUrl from manifest.metaData.publicPath
  *  3. Reads the expose chunk filename from the serving manifest's exposes[K].module
  *  4. Builds blob URLs for shared deps from standalone ESM files (leaves first)
@@ -483,15 +456,6 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
   // @cpt-end:cpt-frontx-algo-mfe-isolation-realm-shared-dep-cache-rendezvous:p1:inst-rsdc-hold-reference
 
   /**
-   * The whole-package half of a load: fetches and mints the shared entries of
-   * a manifest that holds neither `units` nor `lists`. Scoped to the handler
-   * instance, so the adoption notice it emits for an entry without a
-   * `contentHash` fires at most once per pair across every load this handler
-   * serves.
-   */
-  private readonly wholePackageLoader: WholePackageLoader;
-
-  /**
    * Per-handler diagnostics accumulator: warnings deduplicated once per page
    * and the per-load bytes and realm cache totals. Instance-held; assigned in
    * the constructor.
@@ -519,11 +483,6 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
     // published cache unchanged (ADR-0035).
     this.sharedDepTextCache = RealmSharedDepTextCacheProvider.getCache(
       this.config.sharedDepTextCacheMaxBytes
-    );
-    this.wholePackageLoader = new WholePackageLoader(
-      this.sharedDepTextCache,
-      (url, ledger) => this.fetchSharedText(url, ledger),
-      new LruCache<string, true>(SHARED_DEP_ADOPTION_NOTICE_CACHE_CAPACITY)
     );
     this.loadDiagnostics = new LoadDiagnosticsAccumulator();
   }
@@ -575,7 +534,7 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
         const ledger = new AttemptSourceTextLedger();
         try {
           return await this.withLoadTimeout(
-            this.loadInternal(entry, extensionId, ledger),
+            this.loadInternal(entry, ledger),
             entry.id,
             ledger
           );
@@ -627,8 +586,7 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
    *
    * The race is also a recovery path, not only a bound.
    * {@link fetchSourceText} stores the in-flight fetch promise in the
-   * handler-level, URL-keyed `sourceTextCache` (and the whole-package and
-   * list paths do the same in the realm `sharedDepTextCache`) and evicts it
+   * handler-level, URL-keyed `sourceTextCache` (and the list path does the same in the realm `sharedDepTextCache`) and evicts it
    * only when that promise REJECTS, so a fetch that never settles would never
    * be evicted and every retry would rejoin the same hung promise and expire
    * against its own budget in turn. On expiry this method therefore releases
@@ -711,7 +669,6 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
    */
   private async loadInternal(
     entry: MfeEntryMF,
-    extensionId: string,
     ledger?: AttemptSourceTextLedger
   ): Promise<MfeEntryLifecycle<ChildMfeBridge>> {
     // @cpt-begin:cpt-frontx-flow-mfe-loading-on-demand-load:p1:inst-resolve-registered-manifest
@@ -727,7 +684,6 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
       exposeKey,
       expose,
       entry.id,
-      extensionId,
       ledger
     );
     // @cpt-end:cpt-frontx-flow-mfe-loading-on-demand-load:p1:inst-read-contract-fields
@@ -774,7 +730,6 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
     exposeKey: string,
     expose: MfManifestExpose,
     entryId: string,
-    extensionId: string,
     ledger?: AttemptSourceTextLedger
   ): Promise<{
     moduleFactory: () => unknown;
@@ -816,12 +771,10 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
       urls: sharedDepBlobUrls,
       sharedDepLists,
       entrySource,
-      bindWholePackageLoad,
     } = await this.buildSharedDepBlobUrls(
       manifest,
       baseUrl,
       entryId,
-      extensionId,
       exposeKey,
       exposeChunkFilename,
       ledger
@@ -837,26 +790,20 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
       baseUrl,
       entryId,
       sharedDepBlobUrls,
-      declaredSpecifiers:
-        sharedDepLists !== undefined
-          ? sharedDepLists.ctx.declaredSpecifiers
-          : new Set((wholePackageShared(manifest) ?? []).map((d) => d.name)),
+      declaredSpecifiers: sharedDepLists.ctx.declaredSpecifiers,
       entryChunkFilename: entryKey,
       attemptLedger: ledger,
       sharedDepLists,
       entrySource,
     };
     // @cpt-end:cpt-frontx-state-mfe-isolation-load-blob-state:p1:inst-blob-building
-    bindWholePackageLoad?.(loadState);
-    if (sharedDepLists !== undefined) {
-      sharedDepLists.ownChunkMinted.has = (location) =>
-        loadState.blobUrlMap.has(MfeHandlerMF.chunkKey(baseUrl, location));
-    }
+    sharedDepLists.ownChunkMinted.has = (location) =>
+      loadState.blobUrlMap.has(MfeHandlerMF.chunkKey(baseUrl, location));
 
     // Fresh per-build failure token for this chain build (see
     // `ChainBuildState`) — scoped to this one expose-chunk build, not to
     // `loadState`, which lives for the whole page-lifetime load.
-    const build = createChainBuildState(sharedDepLists === undefined, false, ledger);
+    const build = createChainBuildState(ledger);
 
     // @cpt-begin:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-read-css
     // @cpt-begin:cpt-frontx-flow-mfe-loading-on-demand-load:p1:inst-collect-css
@@ -1290,81 +1237,50 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
 
   // ---- Shared dep blob URL construction ----
 
-  // @cpt-algo:cpt-frontx-algo-mfe-isolation-build-shared-dep-blob-urls:p1
   /**
-   * Build the load's shared-dependency blob URLs. A manifest that holds
-   * `units` or `lists` takes the fetch-list path, one round for the exposed
-   * module's list; a manifest that holds neither takes the whole-package
-   * path ({@link WholePackageLoader}), one standalone file per declared
-   * `shared[]` entry.
-   *
-   * On the fetch-list path the entry chunk's source request is started here,
-   * in the round of the list's units and own chunks, and its promise is
-   * returned as `entrySource` for the load to hand to the entry chunk's
-   * build; the whole-package path starts no entry request and returns none.
+   * Build the load's shared-dependency blob URLs from the exposed module's
+   * list in the manifest, in one round. The entry chunk's source request is
+   * started here, in the round of the list's units and own chunks, and its
+   * promise is returned as `entrySource` for the load to hand to the entry
+   * chunk's build.
    */
   private async buildSharedDepBlobUrls(
     manifest: MfManifest,
     baseUrl: string,
     entryId: string,
-    extensionId: string,
     exposeKey: string,
     exposeChunkFilename: string,
     ledger?: AttemptSourceTextLedger
   ): Promise<{
     urls: Map<string, string>;
-    sharedDepLists?: SharedDepListLoadContext;
-    entrySource?: Promise<string>;
-    bindWholePackageLoad?: (loadState: LoadBlobState) => void;
+    sharedDepLists: SharedDepListLoadContext;
+    entrySource: Promise<string>;
   }> {
-    // `sources`/`sharedDepBlobUrls` are keyed by bare `dep.name`. Two shared
-    // entries with the same name but different versions would silently
-    // overwrite one another in the name-keyed maps, and re-keying every map
-    // to `name@version` would ripple through the bare-specifier rewrite,
-    // which needs the bare name. Failing fast on a same-name collision is
-    // the smaller, targeted fix.
-    this.assertUniqueSharedDepNames(manifest, entryId);
     // @cpt-begin:cpt-frontx-algo-unit-format-contract-fetch-list-schema:p1:inst-return-contract-output
     // @cpt-begin:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-read-unit-fields
-    const entryList = manifest.lists?.[exposeKey];
+    const entryList = manifest.lists[exposeKey];
     // @cpt-end:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-read-unit-fields
     // @cpt-begin:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-if-fetch-list
-    if (entryList !== undefined) {
-      return this.buildListSharedDepBlobUrls(
-        manifest,
-        baseUrl,
-        entryId,
-        entryList,
-        exposeChunkFilename,
-        ledger
-      );
-    }
-    // A manifest that holds units or lists names every list its entries
-    // load: an exposed module without one is manifest data the handler
-    // refuses, naming the missing key, and never a whole-package load.
-    if (manifest.units !== undefined || manifest.lists !== undefined) {
+    // A manifest names every list its entries load: an exposed module
+    // without one is manifest data the handler refuses, naming the missing
+    // key.
+    if (entryList === undefined) {
       throw MfeHandlerMF.manifestDataRejection(
-        `manifest "${manifest.id}" holds units or lists but no list for ` +
+        `manifest "${manifest.id}" holds no list for ` +
           `exposed module "${exposeKey}" (lists["${exposeKey}"] is missing).`,
         entryId
       );
     }
     // @cpt-end:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-if-fetch-list
     // @cpt-end:cpt-frontx-algo-unit-format-contract-fetch-list-schema:p1:inst-return-contract-output
-    const wholePackage = await this.wholePackageLoader.load(
+    return this.buildListSharedDepBlobUrls(
       manifest,
       baseUrl,
       entryId,
-      extensionId,
+      entryList,
+      exposeChunkFilename,
       ledger
     );
-    return {
-      urls: wholePackage.urls,
-      bindWholePackageLoad: (loadState) =>
-        wholePackage.bindLazyTarget((filename) =>
-          this.resolveLazyTarget(filename, loadState, true)
-        ),
-    };
   }
 
   /**
@@ -1385,8 +1301,8 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
     ledger?: AttemptSourceTextLedger
   ): Promise<{
     urls: Map<string, string>;
-    sharedDepLists?: SharedDepListLoadContext;
-    entrySource?: Promise<string>;
+    sharedDepLists: SharedDepListLoadContext;
+    entrySource: Promise<string>;
   }> {
     let assetBase = baseUrl;
     const sharedBase = manifest.metaData.sharedBase;
@@ -1735,41 +1651,6 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
     // @cpt-end:cpt-frontx-algo-mfe-loading-lazy-import-abi:p1:inst-lai-resolve-bare-specifier
   }
 
-  /**
-   * Fail fast with a diagnostic when `manifest.shared` declares the same
-   * package name more than once (regardless of version) — see the comment
-   * on {@link buildSharedDepBlobUrls} for why this is preferred over
-   * re-keying `sources`/`sharedDepBlobUrls` to `name@version`.
-   */
-  // @cpt-begin:cpt-frontx-flow-mfe-isolation-load:p1:inst-assert-unique-names
-  private assertUniqueSharedDepNames(
-    manifest: MfManifest,
-    entryId: string
-  ): void {
-    const seen = new Set<string>();
-    for (const dep of wholePackageShared(manifest) ?? []) {
-      // @cpt-begin:cpt-frontx-flow-mfe-isolation-load:p1:inst-if-duplicate-name
-      if (seen.has(dep.name)) {
-        // The second argument is `MfeLoadError.entryTypeId` — the entry
-        // being loaded, as at every other throw site in this file — while
-        // the manifest is named in the message text.
-        // @cpt-begin:cpt-frontx-flow-mfe-isolation-load:p1:inst-raise-duplicate-name
-        throw new MfeLoadError(
-          `manifest.shared of '${manifest.id}' declares ` +
-            `'${dep.name}' more than once. Shared dependency names must be ` +
-            'unique within a manifest — blob URL construction keys sources ' +
-            'and rewrite maps by bare package name, so a duplicate silently ' +
-            'overwrites the earlier entry.',
-          entryId
-        );
-        // @cpt-end:cpt-frontx-flow-mfe-isolation-load:p1:inst-raise-duplicate-name
-      }
-      // @cpt-end:cpt-frontx-flow-mfe-isolation-load:p1:inst-if-duplicate-name
-      seen.add(dep.name);
-    }
-  }
-  // @cpt-end:cpt-frontx-flow-mfe-isolation-load:p1:inst-assert-unique-names
-
   // ---- Blob URL chain creation ----
 
   /**
@@ -1819,8 +1700,7 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
    * lineage into C's entry; when C's construction goes on to request B, its
    * own lineage now contains "B", the ordinary ancestor check fires, and C
    * fails the chain build instead of joining B's promise. A detected cycle
-   * is fatal here, exactly as it is for circular shared deps in
-   * the whole-package mint (`WholePackageLoader`): there is no order in which the
+   * is fatal here: there is no order in which the
    * blob URLs on a cycle could be minted, and the alternative — leaving the
    * cycle-closing specifier pointing at a plain chunk URL — would evaluate
    * that module, and its whole origin-resolved subgraph, outside the load's
@@ -2086,25 +1966,8 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
     // Portable shared dep chunks use absolute URLs (resolved at generation time
     // to a canonical shared base). Use as-is to ensure sourceTextCache dedup.
     const chunkUrl = MfeHandlerMF.resolveChunkUrl(loadState.baseUrl, filename);
-    // @cpt-begin:cpt-frontx-algo-mfe-isolation-blob-url-chain:p1:inst-fanout-bounded
-    // Admission to the build's single fetch budget — present only on the
-    // whole-package path; a fetch-list load's build is unbounded. The slot
-    // is held across
-    // this one fetch and released the moment it settles — never across the
-    // dependency recursion below, which would deadlock any graph deeper
-    // than the budget's width.
-    await build.fetchBudget?.acquire();
     let source: string;
-    try {
-      // @cpt-begin:cpt-frontx-algo-mfe-isolation-blob-url-chain:p1:inst-if-failed-after-fetch
-      if (build.failed) {
-        // Another branch failed while this call waited for a slot: give the
-        // slot back without spending it on work this build will never use.
-        // @cpt-begin:cpt-frontx-algo-mfe-isolation-blob-url-chain:p1:inst-return-failed-after-fetch
-        return;
-        // @cpt-end:cpt-frontx-algo-mfe-isolation-blob-url-chain:p1:inst-return-failed-after-fetch
-      }
-      // @cpt-end:cpt-frontx-algo-mfe-isolation-blob-url-chain:p1:inst-if-failed-after-fetch
+    {
       // The entry chunk's text is this load's own early request, taken
       // directly rather than looked up by URL (`inst-md-fetch-entry-concurrent`).
       const seeded =
@@ -2122,10 +1985,7 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
         taken !== undefined
           ? await taken
           : await this.fetchSourceText(chunkUrl, loadState.attemptLedger);
-    } finally {
-      build.fetchBudget?.release();
     }
-    // @cpt-end:cpt-frontx-algo-mfe-isolation-blob-url-chain:p1:inst-fanout-bounded
 
     // @cpt-begin:cpt-frontx-algo-mfe-isolation-blob-url-chain:p1:inst-if-failed-after-fetch
     if (build.failed) {
@@ -2144,17 +2004,14 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
     const deps = this.staticImportFilenames(scan.imports, filename, loadState.baseUrl);
     // @cpt-end:cpt-frontx-algo-mfe-isolation-blob-url-chain:p1:inst-parse-static-imports
 
+    // @cpt-begin:cpt-frontx-algo-mfe-isolation-blob-url-chain:p1:inst-fanout-siblings
     // @cpt-begin:cpt-frontx-algo-mfe-isolation-blob-url-chain:p1:inst-for-each-dep
     // @cpt-begin:cpt-frontx-algo-mfe-isolation-blob-url-chain:p1:inst-recurse-dep
     // Siblings are fanned out concurrently instead of being awaited
     // serially one at a time — a sibling's entire recursive subtree does
     // not block the next sibling from starting. The fan-out itself is
-    // deliberately unbounded: what must be bounded is the number of
-    // FETCHES in flight for this build, and where it applies (the
-    // whole-package path only) it lives on the build's own `fetchBudget`
-    // (see {@link FetchBudget}) rather than on a
-    // pool opened per sibling group, which would multiply the width by the
-    // graph's bushiness. Cross-sibling / cross-load dedup for a shared
+    // deliberately unbounded: every own-chunk request was issued in the
+    // load's one round, so the fan-out adds no request. Cross-sibling / cross-load dedup for a shared
     // filename still holds because `createBlobUrlChain`'s check-then-set
     // against `blobUrlMap`/`inFlight` is synchronous (the method itself is
     // not `async`, so no other call can interleave between the check and
@@ -2177,6 +2034,7 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
     );
     // @cpt-end:cpt-frontx-algo-mfe-isolation-blob-url-chain:p1:inst-recurse-dep
     // @cpt-end:cpt-frontx-algo-mfe-isolation-blob-url-chain:p1:inst-for-each-dep
+    // @cpt-end:cpt-frontx-algo-mfe-isolation-blob-url-chain:p1:inst-fanout-siblings
 
     // @cpt-begin:cpt-frontx-algo-mfe-isolation-blob-url-chain:p1:inst-first-failure-declaration-order
     // Deterministic error surfacing: report the first failing dependency in
@@ -2282,14 +2140,6 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
     // lazy chunks inherit the same `sharedDepBlobUrls` as the entry chunk.
     // @cpt-begin:cpt-frontx-algo-mfe-loading-lazy-import-abi:p1:inst-lai-inject-stub
     // @cpt-begin:cpt-frontx-algo-mfe-loading-lazy-import-abi:p1:inst-lai-rewrite-nested-lazy
-    // A chunk a whole-package entry's call reached is shared text: its
-    // native literal and pattern imports reach the ABI here, as they do in
-    // a minted shared unit, so they stay inside the load's graph.
-    if (build.rewriteNativeDynamicImports) {
-      edits.push(
-        ...UnitDynamicImportRewriter.callEdits(scan.calls, '__frontx_lazy')
-      );
-    }
     let rewritten = SourceSplice.apply(source, edits);
     // Every chunk of the load that references the ABI — a lazy target's
     // nested calls included — takes a `__frontx_lazy` that imports the same
@@ -2458,8 +2308,7 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
    */
   private resolveLazyTarget(
     filename: string,
-    loadState: LoadBlobState,
-    rewriteNativeDynamicImports = false
+    loadState: LoadBlobState
   ): Promise<string> {
     // @cpt-begin:cpt-frontx-algo-mfe-loading-lazy-import-abi:p1:inst-lai-if-cached
     // @cpt-begin:cpt-frontx-algo-mfe-loading-lazy-import-abi:p1:inst-lai-return-cached
@@ -2470,11 +2319,7 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
     const resolutions = (loadState.lazyResolutions ??= new Map());
     const joined = resolutions.get(filename);
     if (joined !== undefined) return joined;
-    const resolution = this.runLazyResolution(
-      filename,
-      loadState,
-      rewriteNativeDynamicImports
-    );
+    const resolution = this.runLazyResolution(filename, loadState);
     resolutions.set(filename, resolution);
     const release = (): void => {
       if (resolutions.get(filename) === resolution) resolutions.delete(filename);
@@ -2485,15 +2330,9 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
 
   private async runLazyResolution(
     filename: string,
-    loadState: LoadBlobState,
-    rewriteNativeDynamicImports: boolean
+    loadState: LoadBlobState
   ): Promise<string> {
     const shared = loadState.sharedDepLists;
-    // @cpt-begin:cpt-frontx-algo-mfe-loading-lazy-import-abi:p1:inst-lai-if-whole-package
-    // A load whose exposed module has no fetch list has no lists to find:
-    // its target is found by walking the chunk graph below.
-    const wholePackage = shared === undefined;
-    // @cpt-end:cpt-frontx-algo-mfe-loading-lazy-import-abi:p1:inst-lai-if-whole-package
     if (shared !== undefined) {
       await this.fetchLazyTargetLists(filename, loadState, shared);
     }
@@ -2505,14 +2344,9 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
     // MFE — each call here gets its own token instead of sharing one on
     // `loadState`.
     // @cpt-begin:cpt-frontx-state-mfe-isolation-load-blob-state:p1:inst-blob-lazy-failed
-    const build = createChainBuildState(wholePackage, rewriteNativeDynamicImports);
+    const build = createChainBuildState();
     // @cpt-end:cpt-frontx-state-mfe-isolation-load-blob-state:p1:inst-blob-lazy-failed
 
-    // @cpt-begin:cpt-frontx-algo-mfe-loading-lazy-import-abi:p1:inst-lai-walk-chunk-graph
-    // @cpt-begin:cpt-frontx-algo-mfe-loading-lazy-import-abi:p1:inst-lai-return-whole-package
-    // On a whole-package load the chunk graph is walked from the target
-    // under the build's fixed fetch budget, its bare specifiers binding to
-    // the whole-package units the per-load map already holds.
     // @cpt-begin:cpt-frontx-state-mfe-isolation-load-blob-state:p1:inst-blob-lazy-extend
     await this.createBlobUrlChain(
       loadState,
@@ -2521,8 +2355,6 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
       new Set([loadState.entryChunkFilename])
     );
     // @cpt-end:cpt-frontx-state-mfe-isolation-load-blob-state:p1:inst-blob-lazy-extend
-    // @cpt-end:cpt-frontx-algo-mfe-loading-lazy-import-abi:p1:inst-lai-return-whole-package
-    // @cpt-end:cpt-frontx-algo-mfe-loading-lazy-import-abi:p1:inst-lai-walk-chunk-graph
 
     // @cpt-begin:cpt-frontx-algo-mfe-loading-lazy-import-abi:p1:inst-lai-return-lazy-blob
     const blobUrl = loadState.blobUrlMap.get(filename);
@@ -2728,12 +2560,11 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
   // @cpt-end:cpt-frontx-algo-mfe-isolation-blob-url-chain:p1:inst-fetch-source
 
   /**
-   * Fetch the source text of a shared unit or a whole-package entry. The
+   * Fetch the source text of a shared unit. The
    * request neither reads nor populates the handler source-text cache: the
    * realm cache alone holds shared text, so the realm byte budget bounds all
    * of it. An attempt that was released or failed issues no request.
    */
-  // @cpt-begin:cpt-frontx-algo-mfe-isolation-build-shared-dep-blob-urls:p1:inst-whole-package-bypass-handler-cache
   private fetchSharedText(
     absoluteUrl: string,
     ledger?: AttemptSourceTextLedger
@@ -2743,7 +2574,6 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
     }
     return this.requestSourceText(absoluteUrl);
   }
-  // @cpt-end:cpt-frontx-algo-mfe-isolation-build-shared-dep-blob-urls:p1:inst-whole-package-bypass-handler-cache
 
   /**
    * One request for the text of `absoluteUrl`: a request that fails or a
@@ -2894,14 +2724,6 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
  * miss rather than cache the value and fail deeper in the chain. Whether the
  * manifest's contents are themselves valid stays the plugin's responsibility.
  */
-/**
- * The `shared[]` list a whole-package load reads. A manifest of the current
- * contract carries none; the whole-package path is retired in a later phase.
- */
-function wholePackageShared(manifest: MfManifest): MfManifestShared[] | undefined {
-  return (manifest as { shared?: MfManifestShared[] }).shared;
-}
-
 function isMfManifest(value: unknown): value is MfManifest {
   if (typeof value !== 'object' || value === null) return false;
   return (

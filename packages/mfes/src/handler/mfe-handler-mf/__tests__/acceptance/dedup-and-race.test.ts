@@ -1,13 +1,9 @@
 /**
- * Acceptance: dedup/race nits: a shared dependency name declared
- * twice on one manifest is refused before any request, and an in-flight
- * entry contributes no bytes to eviction pressure.
+ * Acceptance: dedup/race nits: an in-flight entry contributes no bytes to
+ * eviction pressure.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import {
-    stubbedDynamicModuleOps,
-  stubSuccessfulImport,
-} from '../helpers/blob-module-stub';
+import { stubbedDynamicModuleOps } from '../helpers/blob-module-stub';
 
 const blobModuleStub = vi.hoisted(() => ({ current: undefined as unknown }));
 vi.mock('../../mf-dynamic-module-ops', async (importOriginal) => {
@@ -24,59 +20,13 @@ vi.mock('../../mf-dynamic-module-ops', async (importOriginal) => {
 
 import { MfeHandlerMF } from '../../MfeHandlerMF';
 import { newHandler } from '../helpers/registered-manifest';
-import {
-  buildEntry,
-  buildManifest,
-  ENTRY_BASE_ID,
-  PUBLIC_PATH,
-} from '../helpers/manifest-builder';
-import { createFetchRouter } from '../helpers/fetch-router';
+import { ENTRY_BASE_ID } from '../helpers/manifest-builder';
 import { realmSharedDepTextCache, resetRealmSharedDepTextCache } from '../helpers/realm-cache';
-import type { MfManifestShared } from '../../../../manifest/mf-manifest';
 
 beforeEach(resetRealmSharedDepTextCache);
 afterEach(resetRealmSharedDepTextCache);
 
 describe('acceptance: dedup and race nits', () => {
-  it('a shared name declared twice on one manifest is refused before any fetch', async () => {
-    const dep: MfManifestShared = {
-      name: 'react',
-      version: '1.0.0',
-      chunkPath: 'shared/react.js',
-        contentHash:
-        'a'.repeat(64),
-    };
-    const router = createFetchRouter({
-      [`${PUBLIC_PATH}assets/lifecycle.js`]: {
-        body: 'import "react";\nexport default {};',
-      },
-      [`${PUBLIC_PATH}shared/react.js`]: {
-        body: 'export const r = 1;\n',
-      },
-    });
-    const fetchSpy = vi
-      .spyOn(globalThis, 'fetch')
-      .mockImplementation(router as typeof fetch);
-    stubSuccessfulImport(blobModuleStub);
-    const handler = newHandler(ENTRY_BASE_ID, { retries: 0 });
-    const manifest = buildManifest([dep, { ...dep }]);
-    try {
-      await expect(
-        handler.load(buildEntry(manifest), 'ext-f026-dupe'),
-      ).rejects.toThrow(/declares 'react' more than once/);
-      const chunkFetches = router.calls.filter((u) =>
-        u.endsWith('shared/react.js'),
-      );
-      expect(
-        chunkFetches.length,
-        'a duplicate shared name is refused before any request',
-      ).toBe(0);
-    } finally {
-      fetchSpy.mockRestore();
-      blobModuleStub.current = undefined;
-    }
-  });
-
   it('an in-flight (unsettled) entry contributes zero bytes — eviction pressure from fulfilled text must skip it', async () => {
     newHandler(ENTRY_BASE_ID, {
       retries: 0,

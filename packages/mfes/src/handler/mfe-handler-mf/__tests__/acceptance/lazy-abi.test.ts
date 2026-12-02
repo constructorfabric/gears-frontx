@@ -1,6 +1,5 @@
 /**
- * Acceptance: the lazy-import ABI on a fetch-list load and on a
- * whole-package load (`cpt-frontx-algo-mfe-loading-lazy-import-abi`,
+ * Acceptance: the lazy-import ABI on a fetch-list load (`cpt-frontx-algo-mfe-loading-lazy-import-abi`,
  * `cpt-frontx-dod-mfe-loading-lazy-abi-isolation`): a lazy target's own
  * chunk, its list's missing units and its list's own chunks go out in one
  * round ahead of any mint, distinct targets download in parallel, every
@@ -38,7 +37,6 @@ import {
   listOf,
   type NestedList,
   PUBLIC_PATH,
-  sharedDep,
   sha256Hex,
   unitOf,
 } from '../helpers/manifest-builder';
@@ -94,7 +92,7 @@ function manifestFor(
   list: NestedList,
   metaData: Partial<MfManifest['metaData']> = {},
 ): MfManifest {
-  return buildManifest([sharedDep('react')], {
+  return buildManifest({
     metaData,
     units,
     lists: { './lifecycle': list },
@@ -401,84 +399,6 @@ describe('acceptance: lazy target first use on a fetch-list load', () => {
   });
 });
 
-describe('acceptance: lazy targets on a whole-package load', () => {
-  const REACT_URL = url('shared/react.js');
-  const reactSource =
-    'export const r = 1;\n' +
-    "export const lazyUnit = () => import('./react-lazy.js');\n" +
-    "export const packed = () => import('./chunks/pack.js');\n" +
-    'export const pattern = (n) => import(`./locales/${n}.js`);\n';
-
-  async function loadWholePackage(
-    net: ControlledFetch,
-    chunkPath = 'shared/react.js'
-  ): Promise<void> {
-    const manifest = buildManifest([
-      sharedDep('react', { chunkPath, contentHash: sha256Hex(reactSource) }),
-    ]);
-    const loading = newHandler(ENTRY_BASE_ID, { retries: 0 }).load(
-      buildEntry(manifest),
-      nextExtensionId(),
-    );
-    await issuedAll(net, [REACT_URL]);
-    net.ok(REACT_URL, reactSource);
-    await issuedAll(net, [ENTRY_URL]);
-    net.ok(ENTRY_URL, entrySource('./own-lazy.js'));
-    await loading;
-  }
-
-  it('walks the chunk graph from a lazy target with at most six requests in flight, binding to the whole-package units, with no no-list warning or failure', async () => {
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    const net = controlledFetch();
-    const register = vi.spyOn(LazyLoaderRegistry.prototype, 'register');
-    await loadWholePackage(net);
-    const deps = Array.from({ length: 9 }, (_v, i) => `w${String(i)}`);
-    const target =
-      deps.map((d) => `import './${d}.js';\n`).join('') +
-      'import { r } from "react";\nexport const t = r;\n';
-    const resolvers = registeredResolvers(register);
-    const own = resolvers.at(-1)!;
-    const resolving = own('./own-lazy.js');
-    await issuedAll(net, [url('assets/own-lazy.js')]);
-    net.ok(url('assets/own-lazy.js'), target);
-    await until(
-      () => deps.filter((d) => net.issued.includes(url(`assets/${d}.js`))).length === 6,
-      'six in flight',
-    );
-    await settleTurn();
-    expect(deps.filter((d) => net.issued.includes(url(`assets/${d}.js`)))).toHaveLength(6);
-    for (const d of deps.slice(0, 6)) net.ok(url(`assets/${d}.js`), OWN_TEXT);
-    await issuedAll(net, deps.map((d) => url(`assets/${d}.js`)));
-    for (const d of deps.slice(6)) net.ok(url(`assets/${d}.js`), OWN_TEXT);
-    expect(await resolving).toMatch(/^blob:/);
-    // Its bare specifier bound to the whole-package unit already minted.
-    const targetSource = (await minted.sources()).find((s) => s.includes('export const t = r'))!;
-    expect(targetSource).not.toMatch(/from\s*["']react["']/);
-    expect(noListWarnings(warn)).toEqual([]);
-  });
-
-  it('resolves a call made by a whole-package entry by walking the graph from its target', async () => {
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    const net = controlledFetch();
-    const register = vi.spyOn(LazyLoaderRegistry.prototype, 'register');
-    await loadWholePackage(net);
-    const mintedSource = (await minted.sources()).find((source) =>
-      source.includes('react-lazy.js'),
-    )!;
-    // The whole-package entry's literal import reaches the ABI.
-    expect(mintedSource).not.toContain("import('./react-lazy.js')");
-    const argument = lazyAbiArguments(mintedSource)[0]!;
-    expect(argument).toBe(`rel:${REACT_URL}\n./react-lazy.js`);
-    const [unit] = registeredResolvers(register);
-    const resolving = unit!(argument);
-    // The call resolves against the entry's chunkPath under the asset base.
-    await issuedAll(net, [url('shared/react-lazy.js')]);
-    net.ok(url('shared/react-lazy.js'), 'export const z = 1;\n');
-    expect(await resolving).toMatch(/^blob:/);
-    expect(noListWarnings(warn)).toEqual([]);
-  });
-});
-
 /** The `__frontx_lazy` binding a compiled chunk of the load was given, as its tag prefix. */
 const chunkTag = (sources: string[], marker: string): string => {
   const source = sources.find((s) => s.includes(marker));
@@ -636,74 +556,5 @@ describe('acceptance: the calling chunk\'s base and the load\'s retained state',
     net.ok(url('shared/bad.js'), badText);
     expect(await retry).toMatch(/^blob:/);
     expect((await minted.sources()).filter((s) => s === badText)).toHaveLength(1);
-  });
-});
-
-describe('acceptance: whole-package walks stay inside the load\'s graph', () => {
-  const reactSource =
-    "export const packed = () => import('./chunks/pack.js');\n" +
-    'export const pattern = (n) => import(`./locales/${n}.js`);\n';
-  const REACT_URL = url('shared/react.js');
-
-  async function loadWith(net: ControlledFetch, chunkPath: string): Promise<void> {
-    const manifest = buildManifest([
-      sharedDep('react', { chunkPath, contentHash: sha256Hex(reactSource) }),
-    ]);
-    const loading = newHandler(ENTRY_BASE_ID, { retries: 0 }).load(
-      buildEntry(manifest),
-      nextExtensionId(),
-    );
-    await issuedAll(net, [REACT_URL]);
-    net.ok(REACT_URL, reactSource);
-    await issuedAll(net, [ENTRY_URL]);
-    net.ok(ENTRY_URL, entrySource());
-    await loading;
-  }
-
-  it('rewrites a nested literal import of a chunk the walk reaches, resolving it against that chunk', async () => {
-    const net = controlledFetch();
-    const register = vi.spyOn(LazyLoaderRegistry.prototype, 'register');
-    await loadWith(net, 'shared/react.js');
-    const [unit] = registeredResolvers(register);
-    const resolving = unit!(`rel:${REACT_URL}\n./chunks/pack.js`);
-    await issuedAll(net, [url('shared/chunks/pack.js')]);
-    net.ok(
-      url('shared/chunks/pack.js'),
-      "export const nested = () => import('./nested.js');\n",
-    );
-    expect(await resolving).toMatch(/^blob:/);
-    const sources = await minted.sources();
-    const pack = sources.find((s) => s.includes('nested = ()'))!;
-    expect(pack).not.toContain("import('./nested.js')");
-    expect(pack).toContain('__frontx_lazy("./nested.js")');
-    const tag = chunkTag(sources, 'nested = ()');
-    expect(tag).toBe('rel:shared/chunks/pack.js\n');
-    // The nested call resolves against the pack chunk's directory.
-    const chain = registeredResolvers(register)[1]!;
-    const nested = chain(`${tag}./nested.js`);
-    await issuedAll(net, [url('shared/chunks/nested.js')]);
-    net.ok(url('shared/chunks/nested.js'), 'export const n = 1;\n');
-    expect(await nested).toMatch(/^blob:/);
-  });
-
-  it('rewrites a bounded pattern import of a whole-package entry', async () => {
-    const net = controlledFetch();
-    await loadWith(net, 'shared/react.js');
-    const entry = (await minted.sources()).find((s) => s.includes('locales/'))!;
-    expect(entry).toContain(`__frontx_lazy("rel:${REACT_URL}\\n"+(\`./locales/\${n}.js\`))`);
-  });
-
-  it('resolves a whole-package entry\'s calls against the URL its leading-slash chunkPath names', async () => {
-    const net = controlledFetch();
-    const register = vi.spyOn(LazyLoaderRegistry.prototype, 'register');
-    await loadWith(net, '/shared/react.js');
-    const [unit] = registeredResolvers(register);
-    // The first call the entry's mint rewrote: `import('./chunks/pack.js')`.
-    const argument = lazyAbiArguments((await minted.sources()).join('\n'))[0]!;
-    expect(argument).toBe(`rel:${REACT_URL}\n./chunks/pack.js`);
-    const resolving = unit!(argument);
-    await issuedAll(net, [url('shared/chunks/pack.js')]);
-    net.ok(url('shared/chunks/pack.js'), 'export const p = 1;\n');
-    expect(await resolving).toMatch(/^blob:/);
   });
 });

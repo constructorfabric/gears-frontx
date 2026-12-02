@@ -70,7 +70,7 @@ describe('acceptance: the per-load shared-dependency diagnostic', () => {
       [`${PUBLIC_PATH}shared/react/index.abc.js`]: { body: REACT_TEXT },
     });
     vi.spyOn(globalThis, 'fetch').mockImplementation(router as typeof fetch);
-    const manifest = buildManifest([], {
+    const manifest = buildManifest({
       units: [REACT],
       lists: { './lifecycle': listOf([REACT], { ownChunks: ['assets/own.js'] }) },
     });
@@ -94,7 +94,7 @@ describe('acceptance: the per-load shared-dependency diagnostic', () => {
       [`${PUBLIC_PATH}shared/react/index.abc.js`]: { body: 'missing', notFound: true },
     });
     vi.spyOn(globalThis, 'fetch').mockImplementation(failingUnit as typeof fetch);
-    const manifest = buildManifest([], { units: [REACT], lists: { './lifecycle': listOf([REACT]) } });
+    const manifest = buildManifest({ units: [REACT], lists: { './lifecycle': listOf([REACT]) } });
     await expect(load(manifest, 'ext-unit-fails')).rejects.toThrow();
     expect(diagnosticsOf(warn)).toEqual([]);
 
@@ -123,7 +123,7 @@ describe('acceptance: the per-load shared-dependency diagnostic', () => {
       [`${PUBLIC_PATH}shared/react/index.abc.js`]: { body: REACT_TEXT },
     });
     vi.spyOn(globalThis, 'fetch').mockImplementation(router as typeof fetch);
-    const manifest = buildManifest([], { units: [REACT], lists: { './lifecycle': listOf([REACT]) } });
+    const manifest = buildManifest({ units: [REACT], lists: { './lifecycle': listOf([REACT]) } });
 
     await expect(load(manifest, 'ext-adopted-no-diagnostics')).resolves.toBeDefined();
     const [message, ...others] = diagnosticsOf(warn);

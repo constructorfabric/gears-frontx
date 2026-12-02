@@ -6,7 +6,7 @@ import type { SharedDepTextCache } from './RealmSharedDepTextCacheProvider';
  *
  * `MfeHandlerMF.fetchSourceText` publishes its in-flight fetch promise in
  * the handler-level, URL-keyed `sourceTextCache` (a copy-local `LruCache`),
- * and the whole-package and list paths do the same in the two-tier-keyed
+ * and the list path does the same in the two-tier-keyed
  * `sharedDepTextCache` — a reference to the REALM-SHARED
  * cache `RealmSharedDepTextCacheProvider.getCache()` returns (or, if that copy fell back,
  * a cache local to this copy — see `RealmSharedDepTextCacheProvider.ts`). Either

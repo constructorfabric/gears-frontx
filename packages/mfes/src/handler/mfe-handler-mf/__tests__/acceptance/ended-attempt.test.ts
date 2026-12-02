@@ -37,7 +37,7 @@ describe('acceptance: an attempt that ended starts no further request', () => {
     const net = controlledFetch();
     const handler = newHandler(ENTRY_BASE_ID, { retries: 0, timeout: 1000 });
     const outcome = handler
-      .load(buildEntry(buildManifest([])), 'ext-late-text')
+      .load(buildEntry(buildManifest()), 'ext-late-text')
       .then(
         () => 'loaded',
         (error: unknown) => error,

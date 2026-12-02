@@ -25,7 +25,6 @@ import {
   buildManifest,
   ENTRY_BASE_ID,
   PUBLIC_PATH,
-  sharedDep,
   listOf,
   unitOf,
 } from '../helpers/manifest-builder';
@@ -51,7 +50,7 @@ describe('acceptance: entry module fetch priority', () => {
         inits.set(String(input), init);
         return router(input);
       }) as typeof fetch);
-    const manifest = buildManifest([sharedDep('react')], {
+    const manifest = buildManifest({
       units: [REACT],
       lists: { './lifecycle': listOf([REACT]) },
     });
