@@ -221,7 +221,9 @@ jobs:
         run: echo "version=$(python3 -c 'import tomllib; print(tomllib.load(open(".cf-studio/version.toml", "rb"))["cfs"]["version"])')" >> "$GITHUB_OUTPUT"
 
       - name: Install Constructor Studio CLI
-        run: pipx install "git+https://github.com/constructorfabric/studio.git@${{ steps.cfs-version.outputs.version }}"
+        env:
+          CFS_VERSION: ${{ steps.cfs-version.outputs.version }}
+        run: pipx install "git+https://github.com/constructorfabric/studio.git@${CFS_VERSION}"
 
       # .cf-studio/.core is gitignored (Constructor-Studio-owned, regenerated
       # on demand) — materialize it before invoking studio.py directly.
@@ -230,7 +232,8 @@ jobs:
         # calls share the runner IP's 60/h quota and fail with HTTP 403.
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: cfs update -y --no-interactive --with-kits yes --version ${{ steps.cfs-version.outputs.version }}
+          CFS_VERSION: ${{ steps.cfs-version.outputs.version }}
+        run: cfs update -y --no-interactive --with-kits yes --version "$CFS_VERSION"
 
       - name: Validate artifacts and traceability
         run: python3 .cf-studio/.core/skills/studio/scripts/studio.py validate
@@ -254,14 +257,17 @@ jobs:
         run: echo "version=$(python3 -c 'import tomllib; print(tomllib.load(open(".cf-studio/version.toml", "rb"))["cfs"]["version"])')" >> "$GITHUB_OUTPUT"
 
       - name: Install Constructor Studio CLI
-        run: pipx install "git+https://github.com/constructorfabric/studio.git@${{ steps.cfs-version.outputs.version }}"
+        env:
+          CFS_VERSION: ${{ steps.cfs-version.outputs.version }}
+        run: pipx install "git+https://github.com/constructorfabric/studio.git@${CFS_VERSION}"
 
       - name: Bootstrap Constructor Studio runtime
         # cfs resolves the pinned version through the GitHub API; unauthenticated
         # calls share the runner IP's 60/h quota and fail with HTTP 403.
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: cfs update -y --no-interactive --with-kits yes --version ${{ steps.cfs-version.outputs.version }}
+          CFS_VERSION: ${{ steps.cfs-version.outputs.version }}
+        run: cfs update -y --no-interactive --with-kits yes --version "$CFS_VERSION"
 
       - name: Validate installed kits
         run: python3 .cf-studio/.core/skills/studio/scripts/studio.py validate-kits
@@ -285,14 +291,17 @@ jobs:
         run: echo "version=$(python3 -c 'import tomllib; print(tomllib.load(open(".cf-studio/version.toml", "rb"))["cfs"]["version"])')" >> "$GITHUB_OUTPUT"
 
       - name: Install Constructor Studio CLI
-        run: pipx install "git+https://github.com/constructorfabric/studio.git@${{ steps.cfs-version.outputs.version }}"
+        env:
+          CFS_VERSION: ${{ steps.cfs-version.outputs.version }}
+        run: pipx install "git+https://github.com/constructorfabric/studio.git@${CFS_VERSION}"
 
       - name: Bootstrap Constructor Studio runtime
         # cfs resolves the pinned version through the GitHub API; unauthenticated
         # calls share the runner IP's 60/h quota and fail with HTTP 403.
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: cfs update -y --no-interactive --with-kits yes --version ${{ steps.cfs-version.outputs.version }}
+          CFS_VERSION: ${{ steps.cfs-version.outputs.version }}
+        run: cfs update -y --no-interactive --with-kits yes --version "$CFS_VERSION"
 
       - name: Check spec coverage thresholds
         # The scan covers the ecosystem packages, including the core substrate
