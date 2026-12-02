@@ -219,11 +219,37 @@ describe('MfeHandlerMF — manifest lookup by entry', () => {
 
     it('fails when the provided manifest does not serve the entry', async () => {
       const wrong = manifestOf('wrong', { './x': { entries: ['mock.mfe.entry.v1~other'], module: 'x.js' } });
-      const { handler } = registeringHandler(vi.fn().mockResolvedValue(wrong));
+      const { handler, registerSpy, registered } = registeringHandler(vi.fn().mockResolvedValue(wrong));
       const fetchSpy = vi.spyOn(globalThis, 'fetch');
 
       await expect(handler.load(entry, 'ext-wrong')).rejects.toThrow(/does not serve the entry/);
+      expect(registerSpy).not.toHaveBeenCalled();
+      expect(registered.has('wrong')).toBe(false);
       expect(fetchSpy).not.toHaveBeenCalled();
+      fetchSpy.mockRestore();
+    });
+
+    it('a provided manifest that serves another entry does not make that entry ambiguous', async () => {
+      const otherEntryId = `${ENTRY_BASE_ID}test.entry.other.v1`;
+      const otherEntry: MfeEntryMF = { ...entry, id: otherEntryId };
+      // N serves entry Y; the provider for entry X returns M, which serves only Y.
+      const n = serving('n');
+      const m = serving('m', RIVAL_PUBLIC_PATH);
+      const provide = vi.fn(async (entryId: string) => (entryId === otherEntryId ? m : n));
+      const { handler, registerSpy, registered } = registeringHandler(provide, new Map([['n', n]]));
+      const fetchSpy = stubNetworkFailure();
+
+      await expect(handler.load(otherEntry, 'ext-x')).rejects.toThrow(/does not serve the entry/);
+      expect(registerSpy).not.toHaveBeenCalled();
+      expect(registered.has('m')).toBe(false);
+
+      fetchSpy.mockClear();
+      const error = await handler.load(entry, 'ext-y').then(() => null, (e: unknown) => e);
+
+      expect(error).toBeInstanceOf(MfeLoadError);
+      expect((error as MfeLoadError).message).not.toMatch(/ambiguous/);
+      expect(fetchedUrls(fetchSpy)).toContain(`${PUBLIC_PATH}assets/lifecycle.js`);
+      expect(fetchedUrls(fetchSpy).some((url) => url.startsWith(RIVAL_PUBLIC_PATH))).toBe(false);
       fetchSpy.mockRestore();
     });
 
