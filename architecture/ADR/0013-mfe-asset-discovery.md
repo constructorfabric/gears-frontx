@@ -148,7 +148,7 @@ A relative `sharedBase` resolves against the resolved `publicPath` directory; on
 | Manifest | `lists.<key>.lazy`, `lists.<key>.patterns` | no | name, as arrays of keys of `lists`, the lazy targets and the pattern-import matching files the list reaches; a key is the target's chunk location relative to the base that chunk resolves against, or, for a lazy target reached by a bare dynamic import of a shared package, that bare specifier |
 | MFE entry | `id` | yes | identify the entry and name it in diagnostics |
 
-The MFE entry routes the entry to the Module Federation handler and adds no field to the base entry; it carries no reference to a manifest, no `exposedModule` and no asset record.
+The MFE entry routes the entry to the Module Federation handler and adds no field to the base entry.
 
 The MFE entry contract also includes the base entry fields it inherits, and they are part of the contract: `id` (required), `requiredProperties` (required), `optionalProperties` (optional), `actions` (required) and `domainActions` (required).
 
