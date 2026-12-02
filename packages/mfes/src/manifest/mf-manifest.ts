@@ -51,14 +51,15 @@ export interface MfManifestMetaData {
    * Optional shared-file base location for resolving shared-file
    * locations — shared-unit locations — separate from the asset base location
    * (`publicPath`). When present, every shared-file location the manifest
-   * carries resolves against this value by the same rules as
-   * `chunkPath` resolves against `publicPath`
+   * carries — each unit's `location` — resolves against this value
    * (`cpt-frontx-algo-mfe-loading-manifest-discovery`,
-   * `inst-md-resolve-chunk-path`). When absent, shared-file locations
-   * resolve relative to the asset base location (`publicPath`) instead.
-   * An absolute value (http(s) URL) resolves to itself; a relative value
-   * resolves against the host document's base URL, and every shared-file
-   * path resolves against that absolute base. The resolved URL must be
+   * `inst-md-resolve-shared-base`, `inst-md-resolve-location`); the own
+   * chunks, the entry module and the stylesheets always resolve against
+   * `publicPath`. When absent, shared-file locations resolve against the
+   * asset base location (`publicPath`) instead. An absolute value (http(s)
+   * URL) resolves to itself; a relative value resolves against the resolved
+   * `publicPath` directory, and every unit location resolves against that
+   * absolute base. The resolved URL must be
    * http(s); any other scheme fails the load. This is the contract of the
    * mfe-loading FEATURE, which binds every manifest producer
    * (see `cpt-frontx-adr-mfe-asset-discovery`).
