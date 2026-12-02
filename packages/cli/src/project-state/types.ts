@@ -67,9 +67,9 @@ export interface ProjectStateDocument {
   projectOwnedRoots: string[];
 }
 
-// Injected dependency types — no direct filesystem access in core logic,
-// mirroring `upgrade/types.ts`'s `ReadProjectFileFn`/`WriteProjectFileFn`
-// convention exactly: absence is signaled by `null`, never a throw, and the
+// Injected dependency types — no direct filesystem access in core logic.
+// `upgrade/types.ts` aliases these as `ReadProjectFileFn`/`WriteProjectFileFn`.
+// Absence is signaled by `null`, never a throw, and the
 // caller supplies the already-resolved absolute path rather than the
 // function computing it itself.
 export type ReadProjectStateFn = (absolutePath: string) => Promise<string | null>;

@@ -133,7 +133,6 @@ import {
   COORDINATION_DIRECTORY,
   CoordinationError,
   createFsWithMutationScope,
-  recoverCommandHint,
   type MutationScope,
   type Transition,
   type WithMutationScopeFn,
@@ -1808,7 +1807,7 @@ export async function runCommand(
         const message = `Template "${template}" in ${statePath} has unfinished intent ${intentId} without its receipt. ` +
           `All writers, including --recover, are blocked. Expected receipt: ${receiptPath}. Reservation path in the active inventory (original root unknown): ${reservationPath}. ` +
           'Stop writers and restore a verified, consistent backup of the project and inventory, including the matching state, receipt and reservation, ' +
-          `at their original roots. Do not invent records or clear pendingPostCommit by hand. ${recoverCommandHint(template)}.`;
+          'at their original roots. Do not invent records or clear pendingPostCommit by hand; `--recover` is refused for this entry too.';
         return parseJsonMode(args)
           ? { exitCode: EXIT_USER_ERROR, stdout: JSON.stringify(err('RECOVERY_REQUIRED', message, { template, pendingPostCommit: record, intentId, statePath, receiptPath, reservationPath })) }
           : { exitCode: EXIT_USER_ERROR, stderr: message };

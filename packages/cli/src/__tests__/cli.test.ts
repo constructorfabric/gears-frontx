@@ -2292,7 +2292,9 @@ describe('mutation boundary and upgrade --recover', () => {
       const outcome = await run([...args, '--json'], deps);
       expect(outcome.exitCode).toBe(EXIT_USER_ERROR);
       const envelope = JSON.parse(outcome.stdout ?? '');
-      expect(envelope.error.message).toContain('template name "foo bar" as one argument and --recover');
+      // --recover is refused too, so the message must not send the reader to it.
+      expect(envelope.error.message).toContain('including --recover, are blocked');
+      expect(envelope.error.message).not.toMatch(/Run "?frontx upgrade|as one argument and --recover/);
       expect(envelope.error.message).toContain('Reservation path in the active inventory (original root unknown)');
       expect(envelope).toMatchObject({ ok: false, error: {
         code: 'RECOVERY_REQUIRED', message: expect.stringContaining('verified, consistent backup'),

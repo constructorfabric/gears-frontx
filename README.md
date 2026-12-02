@@ -89,7 +89,7 @@ upgrades — while **humans stay in control of intent and review**:
 
 - **Agents drive the lifecycle** — installing and applying templates, assembling repositories, adding microfrontends, and proposing upgrades through the ecosystem's contracted CLI and AI-tooling surfaces.
 - **Humans steer and approve** — Template Developers and Project Developers set intent, and every template upgrade lands as a **reviewable change set** approved before it touches repository files, with non-destructive rollback.
-- **Template-bundled AI capabilities activate automatically** — when a template that ships its own skills, workflows, and guidelines is installed, agents gain those capabilities with no manual wiring.
+- **Template-bundled AI capabilities activate automatically** — when a template that ships its own skills, workflows, and guidelines is applied to its first target, agents gain those capabilities with no manual wiring.
 
 ## What FrontX does not include
 
