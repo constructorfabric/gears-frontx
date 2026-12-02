@@ -79,6 +79,7 @@ const TYPE_ONLY_EXPORTS = [
   'LifecycleStage',
   'LoadExtPayload',
   'MfManifest',
+  'MfManifestExpose',
   'MfeEntry',
   'MfeEntryLifecycle',
   'MfeEntryMF',

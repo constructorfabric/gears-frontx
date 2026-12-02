@@ -24,7 +24,7 @@ export type {
 } from './types';
 
 // Manifest contract the loading path reads
-export type { MfManifest } from './manifest/mf-manifest';
+export type { MfManifest, MfManifestExpose } from './manifest/mf-manifest';
 
 // Handler contract
 export { ActionHandler } from './mediator/ActionHandler';
