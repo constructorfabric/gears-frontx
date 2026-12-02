@@ -262,6 +262,7 @@ const WRITE_ALLOW_LIST: Record<string, FileAllowList> = {
     'fs.mkdirSync': [{ guard: 'assertIndexPathIsSafeToWrite', note: 'Called first in `writeAll`.' }],
     'fs.writeFileSync': [{ guard: 'assertIndexPathIsSafeToWrite', note: 'Writes only the temp file, never `indexPath` itself.' }],
     'fs.renameSync': [{ guard: 'assertIndexPathIsSafeToWrite', note: 'The atomic publish step, onto an already-confirmed-safe destination.' }],
+    'fs.rmSync': [{ guard: 'assertIndexPathIsSafeToWrite', note: 'Removes only the temp file this `writeAll` call created exclusively (`wx`), never `indexPath`, and never a file that already stood at the temp name.' }],
   },
   'adapters/fs-project-io.ts': {
     'fs.mkdirSync': [
