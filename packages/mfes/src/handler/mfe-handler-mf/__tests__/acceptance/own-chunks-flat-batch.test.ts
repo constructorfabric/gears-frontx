@@ -190,9 +190,9 @@ describe('acceptance: own chunks in the one round', () => {
     expect(net.count(own('a'))).toBe(1);
   });
 
-  it('still fetches an own chunk the list omits when the chain build reaches it', async () => {
+  it('fails the load as non-retried manifest data when the list omits an own chunk, issuing no request for it', async () => {
     const net = controlledFetch();
-    const loading = newHandler(ENTRY_BASE_ID, { retries: 0 }).load(
+    const loading = newHandler(ENTRY_BASE_ID, { retries: 2 }).load(
       buildEntry(manifestFor(listWith(['assets/a.js']))),
       'ext-unlisted',
     );
@@ -200,11 +200,35 @@ describe('acceptance: own chunks in the one round', () => {
     net.ok(ITEM_URL, ITEM_TEXT);
     net.ok(own('a'), OWN_TEXT);
     net.ok(ENTRY_URL, entryText('a', 'missing'));
-    await issuedAll(net, [own('missing')]);
-    expect(net.count(own('missing'))).toBe(1);
-    net.ok(own('missing'), OWN_TEXT);
+    const error = await loading.then(
+      () => undefined,
+      (e: unknown) => e,
+    );
+    expect(error).toBeInstanceOf(MfeLoadError);
+    expect(String((error as Error).message)).toMatch(
+      /list '\.\/lifecycle' of manifest '[^']+' omits own chunk assets\/missing\.js, reached from assets\/lifecycle\.js/,
+    );
+    await turn();
+    // No request for the omitted chunk and no second attempt.
+    expect(net.count(own('missing'))).toBe(0);
+    expect(net.count(ENTRY_URL)).toBe(1);
+  });
+
+  it('issues exactly one round for a complete list: each chunk requested once, nothing after the entry text', async () => {
+    const net = controlledFetch();
+    const loading = newHandler(ENTRY_BASE_ID, { retries: 0 }).load(
+      buildEntry(manifestFor(listWith(['assets/a.js', 'assets/b.js']))),
+      'ext-complete',
+    );
+    await issuedAll(net, [ENTRY_URL, ITEM_URL, own('a'), own('b')]);
+    const roundSize = net.issued.length;
+    net.ok(ITEM_URL, ITEM_TEXT);
+    net.ok(own('a'), OWN_TEXT);
+    net.ok(own('b'), OWN_TEXT);
+    net.ok(ENTRY_URL, entryText('a', 'b'));
     await loading;
-    expect(net.count(own('a'))).toBe(1);
+    expect(roundSize).toBe(4);
+    expect(net.issued).toHaveLength(4);
   });
 
   it('fails the load naming the own chunk when a listed own chunk request fails', async () => {
@@ -228,17 +252,18 @@ describe('acceptance: own chunks in the one round', () => {
     const names = Array.from({ length: 9 }, (_v, i) => `u${String(i)}`);
     const net = controlledFetch();
     const loading = newHandler(ENTRY_BASE_ID, { retries: 0 }).load(
-      buildEntry(manifestFor(listWith([]))),
+      buildEntry(
+        manifestFor(listWith(names.map((n) => `assets/${n}.js`))),
+      ),
       'ext-unbounded',
     );
-    await issuedAll(net, [ITEM_URL]);
-    net.ok(ITEM_URL, ITEM_TEXT);
-    net.ok(ENTRY_URL, entryText(...names));
-    // All nine unlisted siblings are in flight together: none waits on a slot.
+    // All nine listed siblings are in flight together: none waits on a slot.
     await issuedAll(
       net,
       names.map((n) => own(n)),
     );
+    net.ok(ITEM_URL, ITEM_TEXT);
+    net.ok(ENTRY_URL, entryText(...names));
     for (const n of names) net.ok(own(n), OWN_TEXT);
     await loading;
   });

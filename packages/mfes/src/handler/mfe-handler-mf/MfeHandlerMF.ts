@@ -169,6 +169,12 @@ interface LoadBlobState {
    */
   readonly sharedDepLists?: SharedDepListLoadContext;
   /**
+   * The exposed-module list key `K` and the id of the manifest holding it,
+   * named by the error of an own chunk the list omits
+   * (`inst-md-own-chunk-omitted`).
+   */
+  readonly listOrigin?: { readonly key: string; readonly manifestId: string };
+  /**
    * This load's own request for the entry chunk's source text, issued in
    * the round of the list's units and own chunks on the fetch-list path
    * (`inst-md-fetch-entry-concurrent`). The build of the entry chunk takes
@@ -794,6 +800,7 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
       entryChunkFilename: entryKey,
       attemptLedger: ledger,
       sharedDepLists,
+      listOrigin: { key: exposeKey, manifestId: manifest.id },
       entrySource,
     };
     // @cpt-end:cpt-frontx-state-mfe-isolation-load-blob-state:p1:inst-blob-building
@@ -2027,6 +2034,22 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
     // that cycles back here is detected by the plain ancestor check.
     const childAncestors = new Set(ancestors);
     childAncestors.add(filename);
+    // @cpt-begin:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-own-chunk-omitted
+    // A static own-chunk import neither requested in the load's round (its
+    // text is held by `ownChunkTexts`) nor already built or being built was
+    // omitted by the list: the load fails as manifest data, before any
+    // request is issued for it.
+    const omitted = this.findOmittedOwnChunk(loadState, deps);
+    if (omitted !== undefined) {
+      build.failed = true;
+      throw new MfeLoadError(
+        `list '${loadState.listOrigin?.key ?? ''}' of manifest ` +
+          `'${loadState.listOrigin?.manifestId ?? ''}' omits own chunk ` +
+          `${omitted}, reached from ${filename}`,
+        loadState.entryId
+      );
+    }
+    // @cpt-end:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-own-chunk-omitted
     const settled = await Promise.allSettled(
       deps.map((dep) =>
         this.createBlobUrlChain(loadState, dep, build, childAncestors)
@@ -2173,6 +2196,25 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
     // @cpt-end:cpt-frontx-algo-mfe-loading-lazy-import-abi:p1:inst-lai-mint-lazy-blob
     // @cpt-end:cpt-frontx-algo-mfe-isolation-blob-url-chain:p1:inst-return-complete
     // @cpt-end:cpt-frontx-algo-mfe-isolation-blob-url-chain:p1:inst-create-blob
+  }
+
+  /**
+   * The first dependency of a chunk, in declaration order, that the load's
+   * one round did not request and no branch has built or started: an own
+   * chunk its list omits. Applies on the fetch-list path only.
+   */
+  private findOmittedOwnChunk(
+    loadState: LoadBlobState,
+    deps: readonly string[]
+  ): string | undefined {
+    const texts = loadState.sharedDepLists?.ownChunkTexts;
+    if (texts === undefined || loadState.listOrigin === undefined) return undefined;
+    return deps.find(
+      (dep) =>
+        !loadState.blobUrlMap.has(dep) &&
+        !loadState.inFlight.has(dep) &&
+        !texts.has(MfeHandlerMF.resolveChunkUrl(loadState.baseUrl, dep))
+    );
   }
 
   // ---- Lazy-import ABI runtime resolver (ADR-0022) ----

@@ -230,7 +230,7 @@ describe('acceptance: sharedBase', () => {
     const manifest = buildManifest({
       metaData: { sharedBase: 'cdn/' },
       units: [REACT],
-      lists: { './lifecycle': listOf([REACT]) },
+      lists: { './lifecycle': listOf([REACT], { ownChunks: ['assets/own.js'] }) },
     });
     await newHandler(ENTRY_BASE_ID, { retries: 0 }).load(buildEntry(manifest), 'ext-shared-base');
     expect(routerShared.calls.sort()).toEqual(
