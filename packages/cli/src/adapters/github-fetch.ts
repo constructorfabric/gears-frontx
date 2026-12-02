@@ -64,6 +64,8 @@ export interface GithubFetchOptions {
 // far below both. The tar is walked within the expanded buffer, so the entry
 // count is bounded by `MAX_EXPANDED_BYTES / 512` without a separate cap.
 export const MAX_ARCHIVE_BYTES = 64 * 1024 * 1024;
+const HEADER_TIMEOUT_MS = 30_000;
+const BODY_IDLE_TIMEOUT_MS = 30_000;
 export const MAX_EXPANDED_BYTES = 256 * 1024 * 1024;
 
 export function createGithubFetchFn(options: GithubFetchOptions = {}): FetchFn {
@@ -81,13 +83,32 @@ export function createGithubFetchFn(options: GithubFetchOptions = {}): FetchFn {
 
     // @cpt-begin:cpt-frontx-algo-template-resolution-resolve-to-inventory:p1:inst-resolve-fetch
     // @cpt-begin:cpt-frontx-algo-template-resolution-bounded-update:p1:inst-bupd-fetch
-    const response = await fetchImpl(url, { headers });
+    // Two separate bounds, so a healthy download is never cut off: the wait for the
+    // response headers, ended as soon as they arrive, and the gap between body chunks
+    // (`readBoundedBody`). The request is aborted only by the header timer or an idle body.
+    const request = new AbortController();
+    const headerTimer = setTimeout(() => request.abort(), HEADER_TIMEOUT_MS);
+    let response: Response;
+    try {
+      response = await fetchImpl(url, { headers, signal: request.signal });
+    } catch (error) {
+      if (request.signal.aborted) {
+        // The repository root's tsconfig targets ES2020, whose `Error` takes no options argument.
+        throw Object.assign(
+          new Error(`GitHub sent no response for "${url}" within ${HEADER_TIMEOUT_MS / 1000} s; the request was abandoned.`),
+          { cause: error },
+        );
+      }
+      throw error;
+    } finally {
+      clearTimeout(headerTimer);
+    }
     if (!response.ok) {
       throw new Error(
         `GitHub fetch failed for "${url}": ${response.status} ${response.statusText}`,
       );
     }
-    const tarballBytes = await readBoundedBody(url, response, options.maxArchiveBytes ?? MAX_ARCHIVE_BYTES);
+    const tarballBytes = await readBoundedBody(url, response, options.maxArchiveBytes ?? MAX_ARCHIVE_BYTES, request);
     const { files, pinnedRef, symlinks } = unpackGithubTarball(
       url,
       tarballBytes,
@@ -108,7 +129,7 @@ export function createGithubFetchFn(options: GithubFetchOptions = {}): FetchFn {
 const TAR_BLOCK_SIZE = 512;
 
 // @cpt-begin:cpt-frontx-algo-template-resolution-resolve-to-inventory:p1:inst-resolve-fetch
-async function readBoundedBody(url: string, response: Response, limit: number): Promise<Buffer> {
+async function readBoundedBody(url: string, response: Response, limit: number, request: AbortController): Promise<Buffer> {
   const tooLarge = (): Error =>
     new Error(`GitHub tarball for "${url}" exceeds the ${limit}-byte archive limit; the archive was refused.`);
   // A declared length over the cap refuses before any byte is read.
@@ -119,7 +140,25 @@ async function readBoundedBody(url: string, response: Response, limit: number): 
   // Cancel the remaining response body when the running total exceeds the cap.
   const reader = response.body.getReader();
   for (;;) {
-    const { done, value } = await reader.read();
+    // A fresh deadline per read: total time is unbounded while bytes keep arriving.
+    let idleTimer: ReturnType<typeof setTimeout> | undefined;
+    const idle = new Promise<never>((_resolve, reject) => {
+      idleTimer = setTimeout(() => reject(new Error(
+        `GitHub stopped sending the tarball for "${url}" for ${BODY_IDLE_TIMEOUT_MS / 1000} s; the download was abandoned.`,
+      )), BODY_IDLE_TIMEOUT_MS);
+    });
+    let step: Awaited<ReturnType<typeof reader.read>>;
+    try {
+      step = await Promise.race([reader.read(), idle]);
+    } catch (error) {
+      // Neither is awaited: a stuck cancel must not delay the refusal.
+      void reader.cancel().catch(() => undefined);
+      request.abort();
+      throw error;
+    } finally {
+      clearTimeout(idleTimer);
+    }
+    const { done, value } = step;
     if (done) break;
     const chunk = value;
     total += chunk.byteLength;

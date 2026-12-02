@@ -5,6 +5,7 @@ import os from 'node:os';
 import crypto from 'node:crypto';
 import path from 'node:path';
 import { Writable } from 'node:stream';
+import { createGithubFetchFn } from '../adapters/github-fetch';
 import {
   parseInvocation,
   helpOutcome,
@@ -572,6 +573,26 @@ describe('dispatch: install (cpt-frontx-flow-template-resolution-install)', () =
   // address (no subtree) because `resolver/resolve.ts`'s own `buildFetchUrl`
   // deliberately excludes the subtree from the fetch URL — acquisition stays
   // whole-repository and the subtree is a filter applied afterward.
+  it('reports a registry that sends no response as ORIGIN_UNAVAILABLE in the --json envelope, never INTERNAL, and installs nothing', async () => {
+    vi.useFakeTimers();
+    try {
+      const stalled = vi.fn((_url: unknown, init?: RequestInit) => new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => reject(new Error('aborted')));
+      }));
+      const { deps } = makeDeps({ fetchFn: createGithubFetchFn({ fetchImpl: stalled as unknown as typeof fetch }) });
+      const pending = run(['install', 'github:acme/templates@v1.0.0', '--json'], deps);
+      await vi.advanceTimersByTimeAsync(30_001);
+      const outcome = await pending;
+      expect(outcome.exitCode).toBe(EXIT_USER_ERROR);
+      expect(outcome.stderr).toBeUndefined();
+      const envelope = JSON.parse(outcome.stdout ?? '') as { ok: boolean; error: { code: string; message: string } };
+      expect(envelope).toMatchObject({ ok: false, error: { code: 'ORIGIN_UNAVAILABLE', message: expect.stringContaining('no response') } });
+      expect(await deps.inventory.list()).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('reports ORIGIN_UNAVAILABLE naming the subtree, and installs nothing, when the addressed subtree holds no content', async () => {
     const { deps, registerManifest } = makeDeps();
     registerManifest('github:acme/templates@v1.0.0', {
