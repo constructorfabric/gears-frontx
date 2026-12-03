@@ -91,9 +91,13 @@ export interface MfManifest {
    */
   units: SharedDepUnit[];
   /**
-   * Every fetch list, held once: keyed by the exposed module name (e.g.
-   * `'./lifecycle'`) for a module's list, and by the target's chunk location
-   * for a lazy target's or pattern-import matching file's list. Each value is
+   * Every fetch list, held once under its canonical key
+   * (`cpt-frontx-algo-unit-format-contract-fetch-list-schema`,
+   * `inst-emit-lazy-chunk-keys`): the exposed module name (e.g.
+   * `'./lifecycle'`) for a module's list, and for a lazy target's or
+   * pattern-import matching file's list the key a lazy call computes for
+   * it, or the bare specifier of a target a bare dynamic import of a shared
+   * package reaches. A lookup matches a key as an exact string. Each value is
    * a flat {@link SharedDepFetchList}, which references units of the unit
    * table by content identity and the lists it reaches by key. When the
    * entry being loaded has a list, the runtime requests the entry module,
