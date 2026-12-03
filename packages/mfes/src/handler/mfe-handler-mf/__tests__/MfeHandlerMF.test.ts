@@ -2327,9 +2327,14 @@ describe('MfeHandlerMF - stylesheet wrapper keeps the mount contract', () => {
     const entryRequested = new Promise<void>((resolve) => {
       releaseEntry = resolve;
     });
+    let headPreloadHrefsAtFirstFetch: string[] | undefined;
     const fetchStub = (input: string | URL | Request): Promise<Response> => {
       const url = String(input);
       if (url.endsWith('assets/lifecycle.js')) {
+        // The snapshot is taken when the load's first fetch is dispatched,
+        // not when the test later reads the head: a preload inserted after
+        // the dispatch must not count as "there before the JavaScript".
+        headPreloadHrefsAtFirstFetch ??= headPreloadHrefs();
         return entryRequested.then(() => jsResponse('export default {};'));
       }
       return Promise.reject(new TypeError(`unmocked fetch: ${url}`));
@@ -2347,6 +2352,11 @@ describe('MfeHandlerMF - stylesheet wrapper keeps the mount contract', () => {
       // held unresolved; the preloads must already be in the head.
       await vi.waitFor(() => expect(fetchSpy).toHaveBeenCalled());
       expect(headPreloadHrefs()).toEqual([`${PUBLIC_PATH}assets/style.css`]);
+      // The same, as the head looked at the moment the first fetch was
+      // dispatched.
+      expect(headPreloadHrefsAtFirstFetch).toEqual([
+        `${PUBLIC_PATH}assets/style.css`,
+      ]);
 
       blobModuleStub.current = {
         default: { mount: (): void => {}, unmount: (): void => {} },
