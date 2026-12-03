@@ -245,6 +245,25 @@ describe('MfeHandlerMF — manifest lookup by entry', () => {
       fetchSpy.mockRestore();
     });
 
+    it('fails a provided manifest naming the entry under two records without registering it, and calls the provider again later', async () => {
+      const twice = manifestOf('twice', {
+        './a': { entries: [ENTRY_ID], module: 'assets/a.js' },
+        './b': { entries: [ENTRY_ID], module: 'assets/b.js' },
+      });
+      const provide = vi.fn().mockResolvedValue(twice);
+      const { handler, registerSpy, registered } = registeringHandler(provide);
+      const fetchSpy = vi.spyOn(globalThis, 'fetch');
+
+      await expect(handler.load(entry, 'ext-twice-1')).rejects.toThrow(/under 2 exposes records/);
+      expect(registerSpy).not.toHaveBeenCalled();
+      expect(registered.has('twice')).toBe(false);
+      expect(fetchSpy).not.toHaveBeenCalled();
+
+      await expect(handler.load(entry, 'ext-twice-2')).rejects.toThrow(/under 2 exposes records/);
+      expect(provide).toHaveBeenCalledTimes(2);
+      fetchSpy.mockRestore();
+    });
+
     it('a provided manifest that serves another entry does not make that entry ambiguous', async () => {
       const otherEntryId = `${ENTRY_BASE_ID}test.entry.other.v1`;
       const otherEntry: MfeEntryMF = { ...entry, id: otherEntryId };

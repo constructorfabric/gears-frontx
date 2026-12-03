@@ -171,6 +171,55 @@ describe('acceptance: lazy target first use on a fetch-list load', () => {
     expect(net.count(url('assets/lazy.js'))).toBe(1);
   });
 
+  it('finds a lazy target\'s list by location identity whether its key is written ./assets/a.js or as an absolute URL under publicPath', async () => {
+    const aUnit = unit('shared/a.js', 'export const a=1;\n', ['pkg-a']);
+    const bUnit = unit('shared/b.js', 'export const b=1;\n', ['pkg-b']);
+    const list = baseList({
+      lazy: {
+        './assets/a.js': listOf([aUnit]),
+        [url('assets/b.js')]: listOf([bUnit]),
+      },
+    });
+    const net = controlledFetch();
+    const register = vi.spyOn(LazyLoaderRegistry.prototype, 'register');
+    await loadFetchListMfe(net, [REACT, aUnit, bUnit], list, entrySource('./a.js', './b.js'));
+    const [resolve] = registeredResolvers(register);
+    const a = resolve!('./a.js');
+    const b = resolve!('./b.js');
+    // One round each: the own chunk and the list's unit go out together.
+    await issuedAll(net, [
+      url('assets/a.js'),
+      url('shared/a.js'),
+      url('assets/b.js'),
+      url('shared/b.js'),
+    ]);
+    net.ok(url('assets/a.js'), 'export const A = 1;\n');
+    net.ok(url('shared/a.js'), 'export const a=1;\n');
+    net.ok(url('assets/b.js'), 'export const B = 1;\n');
+    net.ok(url('shared/b.js'), 'export const b=1;\n');
+    expect(await a).toMatch(/^blob:/);
+    expect(await b).toMatch(/^blob:/);
+  });
+
+  it('refuses a load whose lazy keys name one location in two spellings, naming both', async () => {
+    const list = baseList({
+      lazy: { './assets/a.js': listOf([]), 'assets/a.js': listOf([]) },
+    });
+    const net = controlledFetch();
+    const loading = newHandler(ENTRY_BASE_ID, { retries: 0 }).load(
+      buildEntry(manifestFor([REACT], list)),
+      nextExtensionId(),
+    );
+    const error = await loading.then(
+      () => undefined,
+      (e: unknown) => e,
+    );
+    expect(error).toBeInstanceOf(MfeLoadError);
+    expect((error as Error).message).toContain('"./assets/a.js"');
+    expect((error as Error).message).toContain('"assets/a.js"');
+    expect(net.issued).toHaveLength(0);
+  });
+
   it('requests a shared-unit target\'s unit in the one round, with no own chunk and no list document', async () => {
     const lazyText = 'export const s = 1;\n';
     const lazyUnit = unit('shared/react/lazyshared.js', lazyText);

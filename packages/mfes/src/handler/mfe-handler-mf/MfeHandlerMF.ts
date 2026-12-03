@@ -1175,12 +1175,19 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
   }
 
   private static serves(manifest: MfManifest, entryId: string): boolean {
-    // A provided value is not schema-validated yet, so `exposes` may be missing.
+    return MfeHandlerMF.exposeKeysNaming(manifest, entryId).length > 0;
+  }
+
+  /**
+   * The keys of the manifest's `exposes` records that name `entryId`. A
+   * provided value is not schema-validated yet, so `exposes` may be missing.
+   */
+  private static exposeKeysNaming(manifest: MfManifest, entryId: string): string[] {
     const exposes: unknown = (manifest as Partial<MfManifest> | null | undefined)?.exposes;
-    if (typeof exposes !== 'object' || exposes === null) return false;
-    return Object.values(exposes as MfManifest['exposes']).some(
-      (expose) => Array.isArray(expose.entries) && expose.entries.includes(entryId)
-    );
+    if (typeof exposes !== 'object' || exposes === null) return [];
+    return Object.entries(exposes as MfManifest['exposes'])
+      .filter(([, expose]) => Array.isArray(expose?.entries) && expose.entries.includes(entryId))
+      .map(([key]) => key);
   }
   // @cpt-end:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-find-manifest
 
@@ -1213,11 +1220,17 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
           Promise.resolve().then(() => provide(entryId))
         );
         // @cpt-begin:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-provide-serves-entry
-        if (!MfeHandlerMF.serves(provided, entryId)) {
+        // Exactly one `exposes` record names the entry, as the registered
+        // manifest is read: a manifest refused here is never registered.
+        const naming = MfeHandlerMF.exposeKeysNaming(provided, entryId);
+        if (naming.length === 0) {
           throw MfeHandlerMF.manifestDataRejection(
             `provideManifest for entry ${entryId} returned a manifest that does not serve the entry`,
             entryId
           );
+        }
+        if (naming.length > 1) {
+          throw MfeHandlerMF.entryNamedAmbiguously(provided.id, entryId, naming);
         }
         // @cpt-end:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-provide-serves-entry
         // @cpt-begin:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-provide-register
@@ -1262,6 +1275,18 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
   }
   // @cpt-end:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-provide-timeout
 
+  /** The refusal of a manifest naming one entry under no or several records. */
+  private static entryNamedAmbiguously(
+    manifestId: string,
+    entryId: string,
+    names: readonly string[]
+  ): MfeLoadError {
+    return MfeHandlerMF.manifestDataRejection(
+      `manifest '${manifestId}' names entry ${entryId} under ${names.length} exposes records (${names.join(', ')})`,
+      entryId
+    );
+  }
+
   /**
    * Read the one `exposes` record naming the entry. One entry under two
    * records of the manifest is manifest data the handler refuses.
@@ -1269,14 +1294,9 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
   private static readExposeRecord(manifest: MfManifest, entryId: string): ServingManifest {
     // @cpt-begin:cpt-frontx-flow-mfe-isolation-load:p1:inst-read-expose-record
     // @cpt-begin:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-read-expose-record
-    const names = Object.entries(manifest.exposes)
-      .filter(([, expose]) => expose.entries.includes(entryId))
-      .map(([key]) => key);
+    const names = MfeHandlerMF.exposeKeysNaming(manifest, entryId);
     if (names.length !== 1) {
-      throw MfeHandlerMF.manifestDataRejection(
-        `manifest '${manifest.id}' names entry ${entryId} under ${names.length} exposes records (${names.join(', ')})`,
-        entryId
-      );
+      throw MfeHandlerMF.entryNamedAmbiguously(manifest.id, entryId, names);
     }
     return { manifest, exposeKey: names[0], expose: manifest.exposes[names[0]] };
     // @cpt-end:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-read-expose-record
@@ -1384,7 +1404,13 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
     // every lazy and pattern list it reaches, is held by the unit table: a
     // list naming one the table lacks is refused before any request of the
     // load.
-    MfeHandlerMF.assertListUnitsHeld(manifest, entryList, entryId);
+    MfeHandlerMF.assertListUnitsHeld(
+      manifest,
+      entryList,
+      entryId,
+      baseUrl,
+      resolveAssetUrl
+    );
     // @cpt-begin:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-fetch-entry-concurrent
     // The entry module's source is requested in the same round as the
     // list's units and own chunks: every location is known from the
@@ -1473,7 +1499,8 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
     const ctx = loader.createContext(
       manifest.units ?? [],
       manifest.lists ?? {},
-      resolveAssetUrl
+      resolveAssetUrl,
+      (key) => MfeHandlerMF.listKeysOf(key, baseUrl, resolveAssetUrl)
     );
     // The dynamic-import machinery closes over `sharedDepLists`: the
     // resolver mints dependent lists on demand through the same load's
@@ -1535,11 +1562,14 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
   private static assertListUnitsHeld(
     manifest: MfManifest,
     entryList: SharedDepFetchList,
-    entryId: string
+    entryId: string,
+    baseUrl: string,
+    resolveAssetUrl: (location: string) => string
   ): void {
     const held = new Set((manifest.units ?? []).map((unit) => unit.contentHash));
     const lists = manifest.lists ?? {};
     const visited = new Set<SharedDepFetchList>();
+    const keyOwner = new Map<string, string>();
     const pending = [entryList];
     for (let list = pending.pop(); list !== undefined; list = pending.pop()) {
       if (visited.has(list)) continue;
@@ -1586,13 +1616,58 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
         // @cpt-begin:cpt-frontx-algo-unit-format-contract-fetch-list-schema:p1:inst-emit-bare-lazy-keys
         // @cpt-begin:cpt-frontx-algo-unit-format-contract-fetch-list-schema:p1:inst-emit-pattern-lists
         const nested = lists[key];
-        if (nested !== undefined) pending.push(nested);
+        if (nested !== undefined) {
+          pending.push(nested);
+          // Two different keys naming one location are one list's identity
+          // twice: refused, naming both.
+          for (const held of MfeHandlerMF.listKeysOf(key, baseUrl, resolveAssetUrl)) {
+            const owner = keyOwner.get(held);
+            if (owner !== undefined && owner !== key) {
+              throw MfeHandlerMF.manifestDataRejection(
+                `manifest "${manifest.id}" holds lists under keys ` +
+                  `${JSON.stringify(owner)} and ${JSON.stringify(key)}, which ` +
+                  'name one location.',
+                entryId
+              );
+            }
+            keyOwner.set(held, key);
+          }
+        }
         // @cpt-end:cpt-frontx-algo-unit-format-contract-fetch-list-schema:p1:inst-emit-pattern-lists
         // @cpt-end:cpt-frontx-algo-unit-format-contract-fetch-list-schema:p1:inst-emit-bare-lazy-keys
         // @cpt-end:cpt-frontx-algo-unit-format-contract-fetch-list-schema:p1:inst-emit-lazy-chunk-keys
       }
       // @cpt-end:cpt-frontx-algo-unit-format-contract-fetch-list-schema:p1:inst-emit-lazy-lists
     }
+  }
+
+  /**
+   * The keys a list record key is held under: the raw key, which a bare
+   * specifier is looked up by, and the location identity of its two
+   * resolution bases — the asset base an own chunk resolves against
+   * ({@link MfeHandlerMF.chunkKey}) and the shared base a shared unit's
+   * target resolves against (an absolute URL). Spellings of one location
+   * (`./a.js`, `a.js`, its absolute URL) are held under the same keys.
+   */
+  private static listKeysOf(
+    key: string,
+    baseUrl: string,
+    resolveAssetUrl: (location: string) => string
+  ): string[] {
+    // @cpt-begin:cpt-frontx-algo-unit-format-contract-fetch-list-schema:p1:inst-emit-lazy-chunk-keys
+    const keys = new Set<string>([key]);
+    for (const identity of [
+      () => MfeHandlerMF.chunkKey(baseUrl, key),
+      () => resolveAssetUrl(key),
+    ]) {
+      try {
+        keys.add(identity());
+      } catch {
+        // A key that names no location is held under its raw spelling only.
+      }
+    }
+    return [...keys];
+    // @cpt-end:cpt-frontx-algo-unit-format-contract-fetch-list-schema:p1:inst-emit-lazy-chunk-keys
   }
 
   /**
@@ -1637,7 +1712,9 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
     // @cpt-end:cpt-frontx-algo-mfe-loading-lazy-import-abi:p1:inst-lai-return-cached
     // @cpt-end:cpt-frontx-algo-mfe-loading-lazy-import-abi:p1:inst-lai-if-cached
     // @cpt-begin:cpt-frontx-algo-mfe-loading-lazy-import-abi:p1:inst-lai-find-target-list
-    const hasList = ctx.dependentLists.has(key);
+    // A list is found by the location identity of its target: a bare key by
+    // its specifier, a location by the URL it resolves to.
+    const hasList = ctx.dependentLists.has(MfeHandlerMF.dependentKey(ctx, key, bare));
     // @cpt-end:cpt-frontx-algo-mfe-loading-lazy-import-abi:p1:inst-lai-find-target-list
     // @cpt-begin:cpt-frontx-algo-mfe-loading-lazy-import-abi:p1:inst-lai-if-no-list
     // @cpt-begin:cpt-frontx-algo-mfe-loading-lazy-import-abi:p1:inst-lai-no-list-fail
@@ -1658,6 +1735,15 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
   }
   // @cpt-end:cpt-frontx-algo-mfe-loading-lazy-import-abi:p1:inst-lai-when-exercised
 
+  /** The key a target's list is held under in the load's context. */
+  private static dependentKey(
+    ctx: SharedDepListContext,
+    key: string,
+    bare: boolean
+  ): string {
+    return bare ? key : ctx.resolveUrl(key);
+  }
+
   /**
    * Resolve a target through the lazy list held under `key`: the list's
    * round runs, then the blob answering the target is read — the target
@@ -1675,7 +1761,7 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
     return loader
       .resolveDependent(
         ctx,
-        key,
+        MfeHandlerMF.dependentKey(ctx, key, bare),
         resolveAssetUrl,
         sharedDepLists.dynamicImports,
         sharedDepLists.fetchOwnChunk
