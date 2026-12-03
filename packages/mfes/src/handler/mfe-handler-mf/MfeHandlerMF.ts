@@ -794,6 +794,13 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
     }
     // @cpt-end:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-read-expose-chunk
 
+    // @cpt-begin:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-read-css
+    // Every stylesheet resolves like the entry module, against the asset
+    // base. Refused before any fetch, so no stylesheet that names no URL
+    // reaches mount.
+    MfeHandlerMF.assertStylesheetsResolve(expose.css, exposeKey, baseUrl, entryId);
+    // @cpt-end:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-read-css
+
     // The entry module's identity is its resolved URL, as for every chunk of
     // the load, however `exposes` spells it.
     const entryKey = MfeHandlerMF.chunkKey(baseUrl, exposeChunkFilename);
@@ -889,6 +896,46 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
   }
 
   /**
+   * Refuse `exposes[K].css` unless it is an array whose every entry is a
+   * non-empty string resolving to a URL against the asset base `baseUrl`
+   * (`cpt-frontx-flow-mfe-loading-on-demand-load`, `inst-if-manifest-invalid`).
+   * An absent `css` names no stylesheet.
+   */
+  private static assertStylesheetsResolve(
+    css: unknown,
+    exposeKey: string,
+    baseUrl: string,
+    entryId: string
+  ): void {
+    // @cpt-begin:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-read-css
+    if (css === undefined) return;
+    if (!Array.isArray(css)) {
+      throw MfeHandlerMF.manifestDataRejection(
+        `Cannot resolve stylesheets for '${exposeKey}': exposes.css is not a list`,
+        entryId
+      );
+    }
+    for (const path of css as unknown[]) {
+      if (typeof path !== 'string' || path === '') {
+        throw MfeHandlerMF.manifestDataRejection(
+          `Cannot resolve stylesheets for '${exposeKey}': exposes.css entry ` +
+            `${JSON.stringify(path)} is not a non-empty string`,
+          entryId
+        );
+      }
+      if (AssetBaseUrl.parse(path, baseUrl) === undefined) {
+        throw MfeHandlerMF.manifestDataRejection(
+          `Cannot resolve stylesheets for '${exposeKey}': exposes.css entry ` +
+            `"${path}" does not resolve to a URL against the asset base ` +
+            `location "${baseUrl}"`,
+          entryId
+        );
+      }
+    }
+    // @cpt-end:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-read-css
+  }
+
+  /**
    * Resolve `manifest.metaData.publicPath` to an absolute base URL, once per
    * load. A relative value ('/' or a document-relative path) is valid
    * manifest data and resolves against the host document's base URL;
@@ -962,9 +1009,10 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
   /**
    * A load error for manifest data the handler refuses: an unresolvable or
    * non-http(s) `publicPath`, the unresolved `"auto"` placeholder, a
-   * `sharedBase` or location outside its rules, or an empty
-   * `exposes[K].module`. The refusal depends only on the manifest, so it
-   * is not a network failure and the load is not retried.
+   * `sharedBase` or location outside its rules, or an `exposes[K].module`
+   * or `exposes[K].css` entry that is empty or resolves to no URL. The
+   * refusal depends only on the manifest, so it is not a network failure
+   * and the load is not retried.
    */
   private static manifestDataRejection(message: string, entryId: string): MfeLoadError {
     // @cpt-begin:cpt-frontx-flow-mfe-loading-on-demand-load:p1:inst-manifest-invalid-fail
@@ -1214,10 +1262,17 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
     return `${this.manifestTypeId}*`;
   }
 
-  /** Whether {@link manifestQuery} matches `id`, by the port's reading of it. */
+  /**
+   * Whether {@link manifestQuery} matches `id`. The port reads that pattern
+   * as every registered identifier that begins with the type identifier
+   * before its `*` (`cpt-frontx-algo-type-substrate-port-query`,
+   * `inst-query-recv-pattern`), so the test is a prefix test on the
+   * handler's manifest type id. The pattern stays opaque: only
+   * {@link manifestQuery} builds it, for the port, and it is never parsed
+   * back.
+   */
   private isOfManifestType(id: unknown): boolean {
-    const pattern = this.manifestQuery();
-    return typeof id === 'string' && id.startsWith(pattern.slice(0, -1));
+    return typeof id === 'string' && id.startsWith(this.manifestTypeId);
   }
 
   private static serves(manifest: MfManifest, entryId: string): boolean {
@@ -1604,7 +1659,9 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
         fetchOwnChunk
       )
     );
+    // @cpt-begin:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-own-chunk-omitted
     deliverList(entryList);
+    // @cpt-end:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-own-chunk-omitted
     // @cpt-begin:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-load-diagnostic
     this.loadDiagnostics.summarize(
       manifest.id,
@@ -1810,7 +1867,9 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
       )
       // @cpt-end:cpt-frontx-algo-mfe-loading-lazy-import-abi:p1:inst-lai-fetch-lazy-chunk
       .then(() => {
+        // @cpt-begin:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-own-chunk-omitted
         sharedDepLists.deliverList(ctx.dependentLists.get(key));
+        // @cpt-end:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-own-chunk-omitted
         const blob =
           targetUrl === undefined
             ? ctx.specifierToBlob.get(key)
