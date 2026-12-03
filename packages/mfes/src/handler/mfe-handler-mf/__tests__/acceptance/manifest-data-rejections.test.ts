@@ -121,6 +121,45 @@ describe('acceptance: a manifest that names lists refuses what they cannot deliv
     expect(error).not.toBeInstanceOf(RetryableLoadError);
     expect(router.calls).toEqual([]);
   });
+
+  it.each(['https://[/a.css', 'http://'])(
+    'refuses a stylesheet %s that resolves to no URL at load, naming it and the entry, before any request',
+    async (location) => {
+      const router = route('export default { mount() {}, unmount() {} };');
+      const manifest = buildManifest({ units: [REACT], lists: { './lifecycle': listOf([REACT]) } });
+      const error = await newHandler(ENTRY_BASE_ID, { retries: 0 })
+        .load(buildEntry(manifest, './lifecycle', { css: ['assets/ok.css', location] }), `ext-css-url-${location}`)
+        .catch((e: unknown) => e);
+      // The refusal is the load's: no module reaches mount, where the
+      // stylesheet's URL would throw a TypeError.
+      expect(error).toBeInstanceOf(MfeLoadError);
+      expect(error).not.toBeInstanceOf(TypeError);
+      const message = String((error as Error).message);
+      expect(message).toContain(`exposes.css entry "${location}"`);
+      expect(message).toContain('does not resolve to a URL');
+      expect(message).toContain('mock.mfe.entry.v1~test.entry.v1');
+      expect(error).not.toBeInstanceOf(RetryableLoadError);
+      expect(router.calls).toEqual([]);
+    },
+  );
+
+  it.each([
+    ['an empty stylesheet entry', ''],
+    ['a non-string stylesheet entry', 42],
+  ])('refuses %s at load, before any request', async (_name, location) => {
+    const router = route('export default { mount() {}, unmount() {} };');
+    const manifest = buildManifest({ units: [REACT], lists: { './lifecycle': listOf([REACT]) } });
+    const entry = buildEntry(manifest);
+    // Past the type system, as a value read from the manifest at load.
+    (manifest.exposes['./lifecycle'] as { css?: unknown[] }).css = [location];
+    const error = await newHandler(ENTRY_BASE_ID, { retries: 0 })
+      .load(entry, `ext-css-empty-${String(location)}`)
+      .catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(MfeLoadError);
+    expect(String((error as Error).message)).toContain('exposes.css entry');
+    expect(error).not.toBeInstanceOf(RetryableLoadError);
+    expect(router.calls).toEqual([]);
+  });
 });
 
 describe('acceptance: a declared specifier that survives a rewrite fails the load', () => {

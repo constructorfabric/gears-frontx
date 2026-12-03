@@ -42,6 +42,7 @@ import {
   controlledFetch,
   issuedAll,
   settleTurn,
+  until,
   type ControlledFetch,
 } from '../helpers/controlled-fetch';
 
@@ -143,5 +144,63 @@ describe('acceptance: a failed lazy import leaves the load\'s other lazy imports
     expect(net.count(url('assets/z.js'))).toBe(2);
     net.ok(url('assets/z.js'), 'export const z = 1;');
     expect(await retry).toMatch(/^blob:/);
+  });
+});
+
+describe('acceptance: an own chunk is a named one only once a list naming it was delivered', () => {
+  // L1 (`assets/a.js`) names own chunk X (`assets/o.js`); L2 (`assets/b.js`)
+  // does not, yet its chunk statically imports X.
+  const lists = {
+    'assets/a.js': listOf([], { ownChunks: ['assets/o.js'] }),
+    'assets/b.js': listOf([], { ownChunks: [] }),
+  };
+
+  it.each([
+    ['reaches X, so X is minted', "import './o.js'; export const a = 1;"],
+    ['names X without reaching it, so X is delivered but not minted', 'export const a = 1;'],
+  ])(
+    'loads L2 without requesting X again after L1, whose list names X, loaded — L1 %s',
+    async (_case, aBody) => {
+      const net = controlledFetch();
+      const resolve = await load(net, lists);
+      const first = outcomeOf(resolve('./a.js'));
+      await issuedAll(net, [url('assets/a.js'), url('assets/o.js')]);
+      net.ok(url('assets/a.js'), aBody);
+      net.ok(url('assets/o.js'), 'export const o = 1;');
+      expect(await first).toMatch(/^blob:/);
+
+      const second = outcomeOf(resolve('./b.js'));
+      await issuedAll(net, [url('assets/b.js')]);
+      net.ok(url('assets/b.js'), "import './o.js'; export const b = 1;");
+      expect(await second).toMatch(/^blob:/);
+      expect(net.count(url('assets/o.js'))).toBe(1);
+    },
+  );
+
+  it('fails L2, whose list does not name X, as omitting X when the round of L1, which names X, failed', async () => {
+    const net = controlledFetch();
+    const resolve = await load(net, lists);
+    const first = outcomeOf(resolve('./a.js'));
+    await issuedAll(net, [url('assets/a.js'), url('assets/o.js')]);
+    net.ok(url('assets/a.js'), "import './o.js'; export const a = 1;");
+    net.fail(url('assets/o.js'));
+    expect(await first).toBeInstanceOf(MfeLoadError);
+
+    let settled: { outcome: unknown } | undefined;
+    void outcomeOf(resolve('./b.js')).then((outcome) => {
+      settled = { outcome };
+    });
+    await issuedAll(net, [url('assets/b.js')]);
+    net.ok(url('assets/b.js'), "import './o.js'; export const b = 1;");
+    await until(
+      () => settled !== undefined || net.count(url('assets/o.js')) > 1,
+      'L2 to settle or to request X again',
+    );
+    // A failed round delivers no list: X is not named, so no request for it is issued.
+    expect(net.count(url('assets/o.js'))).toBe(1);
+    expect(settled?.outcome).toBeInstanceOf(MfeLoadError);
+    const message = (settled?.outcome as Error).message;
+    expect(message).toContain("list 'assets/b.js'");
+    expect(message).toContain('omits own chunk assets/o.js');
   });
 });
