@@ -201,23 +201,56 @@ describe('acceptance: lazy target first use on a fetch-list load', () => {
     expect(await b).toMatch(/^blob:/);
   });
 
-  it('refuses a load whose lazy keys name one location in two spellings, naming both', async () => {
+  it('loads a manifest whose lazy keys spell one own location twice, and fails the lazy import that reaches it, naming both keys and requesting nothing', async () => {
     const list = baseList({
       lazy: { './assets/a.js': listOf([]), 'assets/a.js': listOf([]) },
     });
     const net = controlledFetch();
-    const loading = newHandler(ENTRY_BASE_ID, { retries: 0 }).load(
-      buildEntry(manifestFor([REACT], list)),
-      nextExtensionId(),
-    );
-    const error = await loading.then(
+    const register = vi.spyOn(LazyLoaderRegistry.prototype, 'register');
+    await loadFetchListMfe(net, [REACT], list, entrySource('./a.js'));
+    const [resolve] = registeredResolvers(register);
+    const before = net.issued.length;
+    const error = await resolve!('./a.js').then(
       () => undefined,
       (e: unknown) => e,
     );
     expect(error).toBeInstanceOf(MfeLoadError);
     expect((error as Error).message).toContain('"./assets/a.js"');
     expect((error as Error).message).toContain('"assets/a.js"');
-    expect(net.issued).toHaveLength(0);
+    expect(net.issued.slice(before)).toEqual([]);
+  });
+
+  it('holds an own target and a shared target sharing one path apart: each resolves through the list of the base it resolves against', async () => {
+    const sharedText = "export const s = 1;\nexport const go = () => import('../assets/lazy.js');\n";
+    const targetText = 'export const t = 1;\n';
+    const sharedUnit = unit('react/index.abc.js', sharedText, ['react']);
+    const targetUnit = unit('assets/lazy.js', targetText);
+    const ownUnit = unit('own/extra.js', 'export const x = 1;\n', ['pkg-x']);
+    const list = listOf([sharedUnit], {
+      lazy: {
+        // Own target, keyed against publicPath; a shared target, keyed by
+        // its absolute URL under sharedBase. One path, two chunks.
+        './assets/lazy.js': listOf([ownUnit]),
+        'https://cdn.test/assets/lazy.js': listOf([targetUnit]),
+      },
+    });
+    const net = controlledFetch();
+    const register = vi.spyOn(LazyLoaderRegistry.prototype, 'register');
+    await loadFetchListMfe(net, [sharedUnit, targetUnit, ownUnit], list, entrySource('./lazy.js'), {
+      metaData: { sharedBase: 'https://cdn.test/' },
+      items: [['https://cdn.test/react/index.abc.js', sharedText]],
+    });
+    const resolvers = registeredResolvers(register);
+    const unitArgument = lazyAbiArguments((await minted.sources()).join('\n')).find((a) => a.includes('../assets/lazy.js'))!;
+    const ownResolving = resolvers.at(-1)!('./lazy.js');
+    await issuedAll(net, [url('assets/lazy.js'), 'https://cdn.test/own/extra.js']);
+    net.ok(url('assets/lazy.js'), 'export const z = 1;\n');
+    net.ok('https://cdn.test/own/extra.js', 'export const x = 1;\n');
+    expect(await ownResolving).toMatch(/^blob:/);
+    const unitResolving = resolvers[0]!(unitArgument);
+    await issuedAll(net, ['https://cdn.test/assets/lazy.js']);
+    net.ok('https://cdn.test/assets/lazy.js', targetText);
+    expect(await unitResolving).toMatch(/^blob:/);
   });
 
   it('requests a shared-unit target\'s unit in the one round, with no own chunk and no list document', async () => {
