@@ -26,19 +26,6 @@ export function sha256Hex(text: string): string {
 }
 
 /**
- * The unit identity key for the per-load unit-reference map:
- * `package@version` joined with the unit's sorted member module paths
- * (`cpt-frontx-adr-shared-dep-reuse`).
- */
-export function unitIdentityKey(
-  name: string,
-  version: string,
-  modulePaths: readonly string[],
-): string {
-  return `${name}@${version}@${[...modulePaths].sort().join(',')}`;
-}
-
-/**
  * A fetch list with its lazy and pattern lists nested, the way a test
  * writes it; `flattenLists` holds each once under its key, as the manifest
  * does.
@@ -89,7 +76,7 @@ export function buildManifest(options: BuildManifestOptions = {}): MfManifest {
     },
     units: options.units ?? [],
     lists: flattenLists(options.lists ?? { './lifecycle': { units: [], ownChunks: [] } }),
-  } as unknown as MfManifest;
+  };
 }
 
 /** A unit-table entry whose declared content identity is the hash of `text`. */

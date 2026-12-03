@@ -373,7 +373,7 @@ interface ServingManifest {
  *  1. Resolves the MfManifest (validates metaData.publicPath)
  *  2. Derives the absolute baseUrl from manifest.metaData.publicPath
  *  3. Reads the expose chunk filename from the serving manifest's exposes[K].module
- *  4. Builds blob URLs for shared deps from standalone ESM files (leaves first)
+ *  4. Builds blob URLs for the shared units its fetch list names, leaves first
  *  5. Creates a blob URL chain for the expose chunk and all its static deps,
  *     rewriting bare specifiers to the pre-built shared dep blob URLs
  *  6. All blob URLs share a per-load map so common transitive deps are
@@ -427,18 +427,15 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
    * FIELD is instance-held — every `MfeHandlerMF` instance calls the
    * accessor once, at construction — but the CACHE it names is shared
    * realm-wide across every compatible, independently loaded copy of this
-   * package: two loads whose deduplication key already agrees that they
-   * reuse the same emitted build (`cpt-frontx-adr-shared-dep-reuse`)
-   * fetch that build's source text once for the whole realm, not once per
-   * handler and not once per copy — including a nested extension host
-   * that constructs its own `MfeHandlerMF` from its own independently
-   * loaded copy of this package.
+   * package: two loads that declare the same content identity for a unit
+   * (`cpt-frontx-adr-shared-dep-reuse`) fetch that unit's source text once
+   * for the whole realm, not once per handler and not once per copy —
+   * including a nested extension host that constructs its own
+   * `MfeHandlerMF` from its own independently loaded copy of this package.
    *
-   * Keyed on a two-tier scheme: when a shared-dep entry declares a
-   * `contentHash`, the key is `name@version@contentHash`; when no
-   * `contentHash` is declared, the key falls back to
-   * `name@version@<resolved chunk URL>`, so reuse is scoped to that one
-   * manifest's own resolved URL rather than shared cross-MFE
+   * Keyed by each unit's declared content identity, as `chunk:<contentHash>`
+   * (`SharedTextAdmission.chunkKey`), so reuse follows what the manifests
+   * declare and never a package name and version
    * (`cpt-frontx-adr-shared-dep-reuse`).
    *
    * The realm-wide bound is a byte budget on the retained text, not per

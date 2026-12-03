@@ -1,8 +1,9 @@
 /**
  * Registry-side fixtures for `mfe-handler-mf` test suites.
  *
- * An MFE entry references its manifest by identifier; the runtime reads the
- * registered manifest from the registry's type system. These helpers play the
+ * A manifest names the MFE entries it serves; the runtime finds the
+ * registered manifest serving an entry through the registry's type system,
+ * by querying the manifest type. These helpers play the
  * registry: `registerManifest` records a manifest under its id, and
  * `newHandler` builds a handler bound to a type system that answers from
  * those records — the seam `Registry` crosses at registration.
@@ -70,7 +71,7 @@ function resetRegisteredManifests(): void {
   registeredManifests.clear();
 }
 
-/** Register `manifest` under its id and return that id — what an entry holds. */
+/** Register `manifest` under its id and return that id. */
 export function registerManifest(manifest: MfManifest): string {
   registeredManifests.set(manifest.id, manifest);
   return manifest.id;

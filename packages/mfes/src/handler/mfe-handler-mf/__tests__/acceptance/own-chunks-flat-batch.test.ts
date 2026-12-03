@@ -4,10 +4,9 @@
  * manifest-held list before any response; own chunks are fetched through
  * the handler source-text cache (never the realm cache), the chain build
  * issues no second request for a listed own chunk, an own chunk missing
- * from `ownChunks` is still fetched when the chain build reaches it, and
- * the fixed limit of six requests in flight applies only on the path
- * without a fetch list (`inst-md-fetch-reachable-units`,
- * `inst-fetch-source`).
+ * from `ownChunks` fails the load as manifest data with no request for it,
+ * and the chain build sets no limit on the requests in flight
+ * (`inst-md-fetch-reachable-units`, `inst-fetch-source`).
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { stubbedDynamicModuleOps } from '../helpers/blob-module-stub';

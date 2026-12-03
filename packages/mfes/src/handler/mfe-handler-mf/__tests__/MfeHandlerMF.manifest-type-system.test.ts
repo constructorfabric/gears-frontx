@@ -10,10 +10,24 @@
  */
 // @cpt-dod:cpt-frontx-dod-mfe-isolation-manifest-reference-resolution:p1
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { stubbedDynamicModuleOps, stubSuccessfulImport } from './helpers/blob-module-stub';
+
+/** Armed only by the stylesheet test, which mounts a loaded lifecycle. */
+const blobModuleStub = vi.hoisted(() => ({ current: undefined as unknown }));
+vi.mock('../mf-dynamic-module-ops', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../mf-dynamic-module-ops')>();
+  return {
+    ...actual,
+    DynamicModuleOps: stubbedDynamicModuleOps(actual.DynamicModuleOps, blobModuleStub),
+  };
+});
+
 import { MfeHandlerMF } from '../MfeHandlerMF';
+import type { ChildMfeBridge } from '../../ChildMfeBridge';
 import { MfeLoadError } from '../../../errors';
 import type { MfManifest } from '../../../manifest/mf-manifest';
 import type { MfeEntryMF } from '../../../types/mfe-entry-mf';
+import { jsResponse } from './helpers/fetch-router';
 import { createFakeTypeSystem } from './helpers/registered-manifest';
 
 const ENTRY_BASE_ID = 'mock.mfe.entry.v1~';
@@ -69,6 +83,7 @@ function fetchedUrls(spy: { mock: { calls: unknown[][] } }): string[] {
 }
 
 afterEach(() => {
+  blobModuleStub.current = undefined;
   vi.restoreAllMocks();
 });
 
@@ -149,11 +164,12 @@ describe('MfeHandlerMF — manifest lookup by entry', () => {
     await expect(handler.load(entry, 'ext-no-plugin')).rejects.toThrow(/no manifest registered/);
   });
 
-  it('refuses a second, different type system', () => {
-    const { handler } = handlerOn(new Map());
+  it('refuses a second, different type system and takes the same one again as a no-op', () => {
+    const { handler, plugin } = handlerOn(new Map());
     expect(() => handler.attachTypeSystem(createFakeTypeSystem(new Map()))).toThrow(
       /already bound to a type system/
     );
+    expect(() => handler.attachTypeSystem(plugin)).not.toThrow();
   });
 
   describe('provideManifest', () => {
@@ -332,25 +348,28 @@ describe('MfeHandlerMF — manifest lookup by entry', () => {
       fetchSpy.mockRestore();
     });
 
-    it('reads stylesheets from exposes[K].css, defaulting to none', async () => {
+    it('injects at mount the stylesheets exposes[K].css names, and none when css is absent', async () => {
       const withCss = serving('m1', PUBLIC_PATH, ['assets/a.css', 'assets/b.css']);
       const withoutCss = serving('m1');
       let n = 0;
       for (const [manifest, expected] of [
-        [withCss, ['assets/a.css', 'assets/b.css']],
+        [withCss, [`${PUBLIC_PATH}assets/a.css`, `${PUBLIC_PATH}assets/b.css`]],
         [withoutCss, []],
       ] as const) {
         const { handler } = handlerOn(new Map([['m1', manifest]]));
-        const internals = handler as unknown as {
-          loadExposedModuleIsolated: (...args: unknown[]) => Promise<{ stylesheetPaths: string[] }>;
-        };
-        const spy = vi
-          .spyOn(internals, 'loadExposedModuleIsolated')
-          .mockResolvedValue({ moduleFactory: () => ({ mount() {}, unmount() {} }), stylesheetPaths: [], baseUrl: PUBLIC_PATH } as never);
+        vi.spyOn(globalThis, 'fetch').mockImplementation(() =>
+          Promise.resolve(jsResponse('export default {};'))
+        );
+        stubSuccessfulImport(blobModuleStub);
         n += 1;
-        await handler.load(entry, `ext-css-${String(n)}`);
-        const expose = spy.mock.calls[0][2] as { css?: string[] };
-        expect(expose.css ?? []).toEqual(expected);
+        const lifecycle = await handler.load(entry, `ext-css-${String(n)}`);
+        const shadowRoot = document.createElement('div').attachShadow({ mode: 'open' });
+        await lifecycle.mount(shadowRoot, {} as ChildMfeBridge);
+
+        expect(Array.from(shadowRoot.querySelectorAll('link'), (link) => link.href)).toEqual(
+          expected
+        );
+        vi.restoreAllMocks();
       }
     });
   });
