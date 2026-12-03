@@ -177,14 +177,14 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe('non-GTS consumer: an entry naming its manifest by id loads through the registry', () => {
+describe('non-GTS consumer: the manifest serving an entry is found through the registry\'s type system', () => {
   // inst-manifest-by-id
   it('resolves the manifest from the registry-supplied plugin for a handler that was constructed without one', async () => {
     const plugin = createNonGtsPlugin();
     const getSchemaSpy = vi.spyOn(plugin, 'getSchema');
-    // Construction mirrors the templates exactly: an entry base type id and
-    // nothing else. Everything the handler needs beyond that arrives when the
-    // registry registers it.
+    // Construction mirrors the templates exactly: an entry base type id and a
+    // manifest type id. The type system it finds the manifest through arrives
+    // when the registry registers it.
     const handler = new MfeHandlerMF(ENTRY_BASE_ID, MANIFEST_TYPE_ID, { retries: 0 });
     const registry = new DefaultMfeRegistry({ typeSystem: plugin, mfeHandlers: [handler] });
 
@@ -201,9 +201,9 @@ describe('non-GTS consumer: an entry naming its manifest by id loads through the
   });
 
   // inst-manifest-unresolved-raise
-  it('fails the load naming the manifest id when the plugin holds no manifest under it', async () => {
+  it('fails the load naming the entry when the plugin holds no manifest serving it', async () => {
     const plugin = createNonGtsPlugin();
-    // The entry stays resolvable — only the manifest it names is absent, so
+    // The entry stays resolvable — only the manifest serving it is absent, so
     // the load reaches manifest resolution and refuses there.
     const originalGetSchema = plugin.getSchema.bind(plugin);
     vi.spyOn(plugin, 'getSchema').mockImplementation((typeId: string) =>

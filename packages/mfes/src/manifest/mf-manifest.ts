@@ -86,8 +86,8 @@ export interface MfManifest {
   /**
    * The unit table: every shared chunk the manifest's lists reference,
    * held once — location, content identity, answered specifiers and import
-   * edges (`cpt-frontx-adr-shared-dep-reuse`). Absent for producing builds
-   * that emit no fetch lists.
+   * edges (`cpt-frontx-adr-shared-dep-reuse`). Required; empty when the
+   * manifest's lists name no shared unit.
    */
   units: SharedDepUnit[];
   /**

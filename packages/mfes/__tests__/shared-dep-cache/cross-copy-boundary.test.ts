@@ -19,15 +19,44 @@
  * trivially "pass" even a module-scoped cache that is fundamentally broken
  * across copies.
  *
- * Cases drive `buildSharedDepBlobUrls` directly via reflection (it is
+ * Most cases drive `buildSharedDepBlobUrls` directly via reflection (it is
  * `private`), following this package's existing pattern of reflecting into
  * private handler methods for tests that don't need a full `load()` — it
  * reaches the realm cache through the manifest's fetch list and mints real
  * blob URLs (via the real, unstubbed `URL.createObjectURL`) without
- * importing one, which jsdom does not support.
+ * importing one, which jsdom does not support. The timeout cases drive the
+ * full `handler.load()` path (with a stubbed `importBlobModule`), because
+ * the attempt ledger that owns identity-checked release is `load()`-internal
+ * state with no other test seam.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MfManifest } from '../../src/manifest/mf-manifest';
+import type { MfeEntryMF } from '../../src/types/mfe-entry-mf';
+import type { TypeSystemPlugin } from '../../src/type-substrate';
+import { createFakeTypeSystem } from '../../src/handler/mfe-handler-mf/__tests__/helpers/registered-manifest';
+
+/**
+ * Opt-in stub for `importBlobModule`: dynamic `import()` of a `blob:` URL is
+ * unsupported under jsdom/vitest's module loader, so a `load()` that reaches
+ * the import step still rejects unless stubbed. Only the staggered-timeout
+ * case needs a load to SUCCEED (copy A's retry).
+ */
+const blobModuleStub = vi.hoisted(() => ({ current: undefined as unknown }));
+
+vi.mock('../../src/handler/mfe-handler-mf/mf-dynamic-module-ops', async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import('../../src/handler/mfe-handler-mf/mf-dynamic-module-ops')>();
+  return {
+    ...actual,
+    DynamicModuleOps: class extends actual.DynamicModuleOps {
+      static override async importBlobModule(blobUrl: string): Promise<unknown> {
+        return blobModuleStub.current !== undefined
+          ? Promise.resolve(blobModuleStub.current)
+          : super.importBlobModule(blobUrl);
+      }
+    },
+  };
+});
 
 // ─── Realm rendezvous symbol — page-lifetime state that must not leak ─────
 
@@ -56,6 +85,7 @@ beforeEach(() => {
 afterEach(() => {
   resetRealmSharedDepTextCache();
   vi.restoreAllMocks();
+  blobModuleStub.current = undefined;
 });
 
 // ─── Loading a genuinely separate module copy ──────────────────────────────
@@ -107,6 +137,20 @@ function buildManifest(id: string, publicPath: string, units: UnitSpec[]): MfMan
       './lifecycle': { units: units.map((unit) => unit.contentHash), ownChunks: [] },
     },
   } as unknown as MfManifest;
+}
+
+// The registry the handlers of the `load()` cases are registered into: the
+// handler finds the manifest serving an entry by querying this type system.
+const registeredManifests = new Map<string, unknown>();
+const registryTypeSystem: TypeSystemPlugin = createFakeTypeSystem(registeredManifests);
+
+/** Name `id` as the entry `manifest`'s exposed module serves, and register the manifest. */
+function buildEntry(manifest: MfManifest, id: string): MfeEntryMF {
+  manifest.exposes = {
+    './lifecycle': { entries: [id], module: 'assets/lifecycle.js' },
+  };
+  registeredManifests.set(manifest.id, manifest);
+  return { id, requiredProperties: [], actions: [], domainActions: [] };
 }
 
 /** The declared content identity every unit of this suite carries. */
@@ -473,4 +517,323 @@ describe('Realm-shared shared-dependency source-text cache across two independen
 
     fetchSpy.mockRestore();
   });
+
+  it('the fallback used when the realm slot is unrecognized is SHARED by every handler in the SAME evaluated copy, and evicts at the realm byte budget — while the unrecognized entry stays untouched throughout', async () => {
+    const copyA = await loadCopy();
+
+    // Pre-occupy the rendezvous slot with an entry a future, incompatible
+    // protocol might publish — BEFORE either handler below is constructed,
+    // so both resolve their `sharedDepTextCache` field against this same
+    // unrecognized entry.
+    const bogusEntry = { v: 999, cache: 'not-a-cache' };
+    (globalThis as Record<symbol, unknown>)[SHARED_DEP_TEXT_CACHE_SYMBOL] =
+      bogusEntry;
+    const debugSpy = vi.spyOn(console, 'debug').mockImplementation(() => {});
+
+    // Two handlers from the SAME copy, constructed independently (no
+    // reference passed between them).
+    const handlerA1 = new copyA.MfeHandlerMF(ENTRY_BASE_ID, MANIFEST_TYPE_ID, { retries: 0 });
+    const handlerA2 = new copyA.MfeHandlerMF(ENTRY_BASE_ID, MANIFEST_TYPE_ID, { retries: 0 });
+    const fallback1 = realmCacheOf(handlerA1);
+    const fallback2 = realmCacheOf(handlerA2);
+
+    // One shared fallback per evaluated copy, not a fresh cache per
+    // handler — and not the realm slot's own (bogus, unusable) cache.
+    expect(fallback1).toBe(fallback2);
+    expect(fallback1).not.toBe(bogusEntry.cache);
+
+    // Bounded by the same BYTE budget as the realm cache (ADR-0035 — the
+    // bound is retained bytes, not a mapping count), checked directly on
+    // the fallback before anything else touches it.
+    const chunk = 'x'.repeat(512 * 1024);
+    for (let i = 0; i < 8; i += 1) {
+      fallback1.set(`fb-k${i}`, Promise.resolve(chunk));
+      await sleep(0); // let fulfillment-time byte accounting settle
+    }
+    expect(fallback1.get('fb-k0')).toBeDefined(); // re-inserted as MRU
+    expect(fallback2.get('fb-k1')).toBeDefined(); // MRU'd via the OTHER handler's reference
+    fallback1.set('fb-k8', Promise.resolve('y')); // pushes retained bytes over 4 MiB
+    await sleep(0);
+    expect(fallback1.get('fb-k2')).toBeUndefined(); // evicted: least-recently-used
+    expect(fallback2.get('fb-k0')).toBeDefined();
+    expect(fallback2.get('fb-k8')).toBeDefined();
+
+    // Genuinely shared, not merely equal by accident: a unit fetched
+    // through handlerA1 is a cache hit for handlerA2.
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValue(jsResponse('export const depz2 = 1;'));
+    const manifestA = buildManifest(MANIFEST_ID_A, 'http://localhost:4101/mfe-a/', [
+      { name: 'dep-z2', location: 'shared/dep-z2.js', contentHash: HASH_X },
+    ]);
+    const unitRequests = (): number =>
+      fetchSpy.mock.calls.filter(([input]) => isUnitRequest(String(input))).length;
+    await buildSharedBlobUrls(handlerA1, manifestA);
+    expect(unitRequests()).toBe(1);
+    await buildSharedBlobUrls(handlerA2, manifestA);
+    expect(unitRequests()).toBe(1); // handlerA2 hit the shared fallback
+
+    // Throughout, the unrecognized realm-slot entry was never read for its
+    // (bogus) cache, mutated, replaced or deleted.
+    expect(
+      (globalThis as Record<symbol, unknown>)[SHARED_DEP_TEXT_CACHE_SYMBOL]
+    ).toBe(bogusEntry);
+    expect(debugSpy).toHaveBeenCalled();
+
+    debugSpy.mockRestore();
+    fetchSpy.mockRestore();
+  });
+
+  it('the fallback used when the realm slot is unrecognized is SEPARATE across independently evaluated copies: two copies get two DIFFERENT fallback instances, and a fetch through one copy is not observed as a hit by the other', async () => {
+    const copyA = await loadCopy();
+    vi.resetModules();
+    const copyB = await loadCopy();
+
+    // Same unrecognized entry, present before EITHER copy's handler is
+    // constructed — so both copies independently fall back, and any
+    // sharing observed below could only come from a genuine cross-copy
+    // leak, never from timing.
+    const bogusEntry = { v: 999, cache: 'not-a-cache' };
+    (globalThis as Record<symbol, unknown>)[SHARED_DEP_TEXT_CACHE_SYMBOL] =
+      bogusEntry;
+    const debugSpy = vi.spyOn(console, 'debug').mockImplementation(() => {});
+
+    const handlerA = new copyA.MfeHandlerMF(ENTRY_BASE_ID, MANIFEST_TYPE_ID, { retries: 0 });
+    const handlerB = new copyB.MfeHandlerMF(ENTRY_BASE_ID, MANIFEST_TYPE_ID, { retries: 0 });
+    expect(realmCacheOf(handlerA)).not.toBe(realmCacheOf(handlerB));
+
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValue(jsResponse('export const depz3 = 1;'));
+    // The same declared content identity on both sides, so both loads
+    // compute the same `chunk:` key: a hit would require the two fallbacks
+    // to be one cache, and only genuine separation produces the second
+    // request below.
+    const manifestA = buildManifest(MANIFEST_ID_A, 'http://localhost:4101/mfe-a/', [
+      { name: 'dep-z3', location: 'shared/dep-z3.js', contentHash: HASH_X },
+    ]);
+    const manifestB = buildManifest(MANIFEST_ID_B, 'http://localhost:4102/mfe-b/', [
+      { name: 'dep-z3', location: 'shared/dep-z3.js', contentHash: HASH_X },
+    ]);
+    const unitRequests = (): number =>
+      fetchSpy.mock.calls.filter(([input]) => isUnitRequest(String(input))).length;
+
+    await buildSharedBlobUrls(handlerA, manifestA);
+    expect(unitRequests()).toBe(1);
+    await buildSharedBlobUrls(handlerB, manifestB);
+    expect(unitRequests()).toBe(2); // copy B's own request — no cross-copy hit
+
+    expect(
+      (globalThis as Record<symbol, unknown>)[SHARED_DEP_TEXT_CACHE_SYMBOL]
+    ).toBe(bogusEntry);
+    expect(debugSpy).toHaveBeenCalled();
+
+    debugSpy.mockRestore();
+    fetchSpy.mockRestore();
+  });
+
+  it('a rejected shared promise is evicted, and a later load can retry successfully', async () => {
+    const copyA = await loadCopy();
+
+    let unitCalls = 0;
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(((
+      input: string | URL | Request
+    ) => {
+      if (!isUnitRequest(String(input))) {
+        return Promise.resolve(jsResponse('export default {};'));
+      }
+      unitCalls += 1;
+      return unitCalls === 1
+        ? Promise.reject(new TypeError('transient network failure'))
+        : Promise.resolve(jsResponse('export const depw = 1;'));
+    }) as unknown as typeof fetch);
+
+    const manifestA = buildManifest(MANIFEST_ID_A, 'http://localhost:4101/mfe-a/', [
+      { name: 'dep-w', location: 'shared/dep-w.js', contentHash: HASH_X },
+    ]);
+    const handlerA = new copyA.MfeHandlerMF(ENTRY_BASE_ID, MANIFEST_TYPE_ID, { retries: 0 });
+
+    await expect(buildSharedBlobUrls(handlerA, manifestA)).rejects.toThrow();
+    // Give the eviction-on-rejection a turn to run.
+    await sleep(0);
+    expect(realmCacheOf(handlerA).get(`chunk:${HASH_X}`)).toBeUndefined();
+
+    const retried = await buildSharedBlobUrls(handlerA, manifestA);
+    expect(retried.get('dep-w')).toMatch(/^blob:/);
+    expect(unitCalls).toBe(2);
+    await expect(realmCacheOf(handlerA).get(`chunk:${HASH_X}`)).resolves.toBe(
+      'export const depw = 1;'
+    );
+
+    fetchSpy.mockRestore();
+  });
+
+  it('rejection of an OLDER promise cannot evict a NEWER promise registered under the same key — driving the PRODUCTION eviction-on-rejection callback, not a hand-rolled stand-in for it', async () => {
+    const copyA = await loadCopy();
+    const handlerA = new copyA.MfeHandlerMF(ENTRY_BASE_ID, MANIFEST_TYPE_ID, { retries: 0 });
+    const cache = realmCacheOf(handlerA);
+    const key = `chunk:${HASH_X}`;
+
+    let rejectOlder: ((reason: unknown) => void) | undefined;
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(((
+      input: string | URL | Request
+    ) => {
+      if (!isUnitRequest(String(input))) {
+        return Promise.resolve(jsResponse('export default {};'));
+      }
+      return new Promise<Response>((_resolve, reject) => {
+        rejectOlder = reject;
+      });
+    }) as unknown as typeof fetch);
+
+    const manifestA = buildManifest(MANIFEST_ID_A, 'http://localhost:4101/mfe-a/', [
+      { name: 'dep-v', location: 'shared/dep-v.js', contentHash: HASH_X },
+    ]);
+
+    // Kicks off the OLDER fetch through the real production path, which
+    // attaches the production eviction-on-rejection to the promise it
+    // publishes under the key.
+    const olderCall = buildSharedBlobUrls(handlerA, manifestA);
+    const olderRejection = expect(olderCall).rejects.toThrow();
+    await sleep(0);
+    expect(cache.get(key)).toBeDefined(); // production published P_older
+    expect(rejectOlder).toBeDefined();
+
+    // A concurrent caller already replaced the mapping with a newer
+    // generation before the older fetch's rejection is observed — the
+    // situation a timeout release followed by a retry produces.
+    const newer = Promise.resolve('export const depv = 2;');
+    cache.set(key, newer);
+
+    rejectOlder?.(new TypeError('older fetch failed'));
+    await olderRejection;
+    await sleep(0);
+
+    expect(cache.get(key)).toBe(newer);
+
+    fetchSpy.mockRestore();
+  });
+
+  it('an attempt that actually JOINS a replacement generation (P2) can later release exactly that generation on its own timeout', async () => {
+    const copyA = await loadCopy();
+    const key = `chunk:${HASH_X}`;
+
+    let unitCalls = 0;
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(((
+      input: string | URL | Request
+    ) => {
+      if (isUnitRequest(String(input))) unitCalls += 1;
+      // Every request hangs, so each generation of the unit is still
+      // unsettled — and so eligible for identity-checked release — when its
+      // own attempt's timeout fires.
+      return new Promise<Response>(() => {});
+    }) as unknown as typeof fetch);
+
+    const manifestA = buildManifest(MANIFEST_ID_A, 'http://localhost:4101/mfe-a/', [
+      { name: 'dep-r', location: 'shared/dep-r.js', contentHash: HASH_X },
+    ]);
+    const handlerA = new copyA.MfeHandlerMF(ENTRY_BASE_ID, MANIFEST_TYPE_ID, {
+      retries: 1,
+      timeout: 50,
+    });
+    const entryA = buildEntry(manifestA, 'mock.mfe.entry.v1~entry-a-p2-release.v1');
+    handlerA.attachTypeSystem(registryTypeSystem);
+    const cache = realmCacheOf(handlerA);
+
+    // Attempt 1 publishes P1, times out at ~50ms and identity-releases P1.
+    // Attempt 2 (the retry, after the ~1000ms backoff) publishes P2 under
+    // the SAME key and, since P2 also hangs, times out on its OWN fresh
+    // 50ms budget — the attempt that joined P2 is the one whose identity
+    // check against P2 succeeds.
+    await expect(handlerA.load(entryA, 'ext-a-p2-release')).rejects.toThrow(
+      /timed out after 50ms/
+    );
+
+    expect(unitCalls).toBe(2); // P1's request, then P2's — two generations
+    expect(cache.get(key)).toBeUndefined(); // P2's own attempt released P2
+
+    fetchSpy.mockRestore();
+  }, 5000);
+
+  it(
+    'staggered timeout across copies: A joins P1 and times out (identity-deletes P1); a retry publishes P2; B releases its recorded P1 late — P2 REMAINS mapped',
+    async () => {
+      const copyA = await loadCopy();
+      vi.resetModules();
+      const copyB = await loadCopy();
+      const key = `chunk:${HASH_X}`;
+
+      let unitCalls = 0;
+      const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(((
+        input: string | URL | Request
+      ) => {
+        if (!isUnitRequest(String(input))) {
+          // The entry module resolves at once for both copies — irrelevant
+          // to this test, which only follows the unit's realm-cache entry.
+          return Promise.resolve(jsResponse('export default {};'));
+        }
+        unitCalls += 1;
+        // A's first request (generation P1) hangs forever; the retry's own
+        // request (P2) resolves.
+        return unitCalls === 1
+          ? new Promise<Response>(() => {})
+          : Promise.resolve(jsResponse('export const deps = 1;'));
+      }) as unknown as typeof fetch);
+
+      const manifestA = buildManifest(MANIFEST_ID_A, 'http://localhost:4101/mfe-a/', [
+        { name: 'dep-s', location: 'shared/dep-s.js', contentHash: HASH_X },
+      ]);
+      const manifestB = buildManifest(MANIFEST_ID_B, 'http://localhost:4102/mfe-b/', [
+        { name: 'dep-s', location: 'shared/dep-s.js', contentHash: HASH_X },
+      ]);
+
+      // A: short timeout and one retry, so its attempt abandons P1 and a
+      // retry publishes P2 within this test's real-clock budget.
+      const handlerA = new copyA.MfeHandlerMF(ENTRY_BASE_ID, MANIFEST_TYPE_ID, {
+        retries: 1,
+        timeout: 50,
+      });
+      // B: one attempt whose budget fires AFTER A's retry published P2
+      // (50ms timeout + 1000ms backoff + an instant retry request), so B's
+      // release runs late, against a generation it never joined.
+      const handlerB = new copyB.MfeHandlerMF(ENTRY_BASE_ID, MANIFEST_TYPE_ID, {
+        retries: 0,
+        timeout: 1300,
+      });
+
+      const entryA = buildEntry(manifestA, 'mock.mfe.entry.v1~entry-a-staggered.v1');
+      const entryB = buildEntry(manifestB, 'mock.mfe.entry.v1~entry-b-staggered.v1');
+      handlerA.attachTypeSystem(registryTypeSystem);
+      handlerB.attachTypeSystem(registryTypeSystem);
+
+      blobModuleStub.current = {
+        default: { mount: (): void => {}, unmount: (): void => {} },
+      };
+
+      const loadA = handlerA.load(entryA, 'ext-a-staggered');
+      // Give A a moment to publish P1 in the realm cache before B joins it.
+      await sleep(10);
+      const loadB = handlerB.load(entryB, 'ext-b-staggered');
+
+      const cache = realmCacheOf(handlerA);
+      expect(cache).toBe(realmCacheOf(handlerB));
+
+      // A's attempt times out, retries after the backoff, and its retry's
+      // own request (P2) resolves: the retry issues its own request rather
+      // than rejoining the abandoned P1.
+      await expect(loadA).resolves.toBeDefined();
+      const p2 = cache.get(key);
+      expect(p2).toBeDefined();
+
+      // B's attempt fires well after A's retry replaced the mapping with
+      // P2. B recorded P1, the promise it joined, so its identity check
+      // fails against P2 and cannot remove it.
+      await expect(loadB).rejects.toThrow(/timed out after 1300ms/);
+      expect(cache.get(key)).toBe(p2); // P2 REMAINS mapped
+      expect(unitCalls).toBe(2); // B joined P1 and never issued its own
+
+      fetchSpy.mockRestore();
+    },
+    5000
+  );
 });
