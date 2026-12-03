@@ -80,6 +80,14 @@ export interface SharedDepListContext {
    * the nested list of that lazy target or pattern match.
    */
   readonly dependentLists: Map<string, SharedDepFetchList>;
+  /**
+   * The keys a record key is held under in `dependentLists`: the raw key (a
+   * bare specifier is looked up by it) and, for a location, the location
+   * identity a lookup computes
+   * (`cpt-frontx-algo-unit-format-contract-fetch-list-schema`,
+   * `inst-location-identity`).
+   */
+  readonly listKeysOf: (key: string) => readonly string[];
   /** One in-flight resolution per dependent-list key. */
   readonly pending: Map<string, Promise<void>>;
 }
@@ -125,6 +133,7 @@ export class SharedDepListLoader {
     units: readonly SharedDepUnit[],
     lists: Readonly<Record<string, SharedDepFetchList>>,
     resolveUrl: (location: string) => string,
+    listKeysOf: (key: string) => readonly string[] = (key) => [key],
   ): SharedDepListContext {
     const itemByHash = new Map<string, SharedDepUnit>();
     const itemByUrl = new Map<string, SharedDepUnit>();
@@ -177,6 +186,7 @@ export class SharedDepListLoader {
       itemByUrl,
       resolveUrl,
       dependentLists: new Map(),
+      listKeysOf,
       pending: new Map(),
     };
   }
@@ -186,9 +196,12 @@ export class SharedDepListLoader {
     for (const keys of [list.lazy, list.patterns]) {
       for (const key of keys ?? []) {
         const nested = ctx.lists[key];
-        if (nested !== undefined && !ctx.dependentLists.has(key)) {
-          ctx.dependentLists.set(key, nested);
+        if (nested === undefined) continue;
+        // @cpt-begin:cpt-frontx-algo-unit-format-contract-fetch-list-schema:p1:inst-emit-lazy-chunk-keys
+        for (const heldKey of ctx.listKeysOf(key)) {
+          if (!ctx.dependentLists.has(heldKey)) ctx.dependentLists.set(heldKey, nested);
         }
+        // @cpt-end:cpt-frontx-algo-unit-format-contract-fetch-list-schema:p1:inst-emit-lazy-chunk-keys
       }
     }
   }
