@@ -242,5 +242,5 @@ When the runtime registers a domain or an extension through `register`, the prov
 - [x] A conforming `TypeSystemPlugin` implementation can be injected into the runtime without any runtime modification
 - [x] The runtime correctly rejects a microfrontend whose declared type identifier fails port validation, surfacing port-supplied error details to the caller
 - [x] The runtime rejects a domain or extension registration when the port refuses an action in one of its lifecycle hooks, and leaves nothing of the declaration registered
-- [ ] `TypeSystemPlugin.query(pattern: string): string[]` returns the identifiers of the registered entities matching the pattern; the GTS provider delegates it to `GtsStore.query` of gts-ts 0.11.2
+- [x] `TypeSystemPlugin.query(pattern: string): string[]` returns the identifiers of the registered entities matching the pattern; the GTS provider delegates it to `GtsStore.query` of gts-ts 0.11.2
 - [x] The runtime correctly resolves type hierarchy through the port for handler-selection decisions, without local identifier parsing
