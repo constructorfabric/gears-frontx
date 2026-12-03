@@ -2444,6 +2444,36 @@ describe('MfeHandlerMF - stylesheet wrapper keeps the mount contract', () => {
     }
   });
 
+  it('refuses a manifest without the exposed module\'s list and requests no stylesheet for it', async () => {
+    const manifest = buildManifest(PUBLIC_PATH);
+    manifest.lists = {};
+    const entry = buildEntry(manifest, undefined, ['assets/style.css']);
+
+    const appendSpy = vi.spyOn(document.head, 'appendChild');
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockRejectedValue(new TypeError('no fetch of the load is expected'));
+    try {
+      const outcome = await newHandler(ENTRY_BASE_ID, { retries: 0 })
+        .load(entry, 'ext-preload-list-missing')
+        .then(() => null, (error: unknown) => error);
+
+      expect(outcome).toBeInstanceOf(MfeLoadError);
+      expect((outcome as MfeLoadError).message).toContain('lists["./lifecycle"] is missing');
+      expect(fetchSpy).not.toHaveBeenCalled();
+      expect(
+        document.head.querySelectorAll('link[rel="preload"]')
+      ).toHaveLength(0);
+      const appendedLinks = appendSpy.mock.calls
+        .map((call) => call[0] as Element)
+        .filter((node) => node?.tagName === 'LINK');
+      expect(appendedLinks).toEqual([]);
+    } finally {
+      appendSpy.mockRestore();
+      fetchSpy.mockRestore();
+    }
+  });
+
   /**
    * A controllable `requestAnimationFrame` / `cancelAnimationFrame` pair.
    *
