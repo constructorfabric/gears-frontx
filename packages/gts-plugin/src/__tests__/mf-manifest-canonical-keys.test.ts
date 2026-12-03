@@ -104,6 +104,7 @@ const OUTSIDE_THE_GRAMMAR: [string, string][] = [
   ['a missing //', 'https:a.js'],
   ['an empty host', 'https:///a.js'],
   ['an uppercase host', 'https://CDN.example/a.js'],
+  ['an uppercase hexadecimal digit in a bracketed IPv6 host', 'http://[::A]/x.js'],
   ['a port that is not digits', 'https://cdn.example:x/a.js'],
   ['an absolute key with a ?', 'https://h/a.js?v=1'],
   ['an absolute key with a #', 'https://h/a.js#x'],
@@ -127,6 +128,8 @@ const CANONICAL: [string, string][] = [
   ['the http absolute key', 'http://cdn.example/a.js'],
   ['the absolute key with a port', 'http://cdn.example:8080/a.js'],
   ['the absolute key of a host root', 'https://cdn.example/'],
+  ['the absolute key whose host holds an underscore', 'https://my_host/a.js'],
+  ['the absolute key whose host is a bracketed IPv6 literal', 'http://[::1]/x.js'],
 ];
 
 describe('exposes keys', () => {
