@@ -182,6 +182,8 @@ jobs:
       # .cf-studio/.core is gitignored (Constructor-Studio-owned, regenerated
       # on demand) — materialize it before invoking studio.py directly.
       - name: Bootstrap Constructor Studio runtime
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
         run: cfs update -y --no-interactive --with-kits yes --version ${{ steps.cfs-version.outputs.version }}
 
       - name: Validate artifacts and traceability
@@ -209,6 +211,8 @@ jobs:
         run: pipx install "git+https://github.com/constructorfabric/studio.git@${{ steps.cfs-version.outputs.version }}"
 
       - name: Bootstrap Constructor Studio runtime
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
         run: cfs update -y --no-interactive --with-kits yes --version ${{ steps.cfs-version.outputs.version }}
 
       - name: Validate installed kits
@@ -236,6 +240,8 @@ jobs:
         run: pipx install "git+https://github.com/constructorfabric/studio.git@${{ steps.cfs-version.outputs.version }}"
 
       - name: Bootstrap Constructor Studio runtime
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
         run: cfs update -y --no-interactive --with-kits yes --version ${{ steps.cfs-version.outputs.version }}
 
       - name: Check spec coverage thresholds
