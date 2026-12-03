@@ -62,11 +62,7 @@ import { AssetBaseUrl } from './AssetBaseUrl';
 import { ImportMetaUrlRewriter } from './ImportMetaUrlRewriter';
 import { SourceSplice } from './SourceSplice';
 import { DynamicImportScan, type StaticImportRecord } from '../../unit-format/dynamic-import-scan';
-import {
-  SharedDepListLoader,
-  type ListKeyIndexing,
-  type SharedDepListContext,
-} from './SharedDepListLoader';
+import { SharedDepListLoader, type SharedDepListContext } from './SharedDepListLoader';
 import type { SharedDepFetchList } from '../../unit-format/fetch-list';
 import { SharedDepListMinter, type ListDynamicImportRewrites } from './SharedDepListMinter';
 import { UnitDynamicImportRewriter } from './UnitDynamicImportRewriter';
@@ -1408,7 +1404,7 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
     // every lazy and pattern list it reaches, is held by the unit table: a
     // list naming one the table lacks is refused before any request of the
     // load.
-    const keyIndexing = MfeHandlerMF.assertListUnitsHeld(
+    MfeHandlerMF.assertListUnitsHeld(
       manifest,
       entryList,
       entryId,
@@ -1504,7 +1500,7 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
       manifest.units ?? [],
       manifest.lists ?? {},
       resolveAssetUrl,
-      keyIndexing
+      (key) => MfeHandlerMF.listKeysOf(key, baseUrl, resolveAssetUrl)
     );
     // The dynamic-import machinery closes over `sharedDepLists`: the
     // resolver mints dependent lists on demand through the same load's
@@ -1562,11 +1558,6 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
    * an own-chunk location that is not a non-empty string, or a list key that
    * is not a non-empty string
    * (`cpt-frontx-flow-mfe-loading-on-demand-load`, `inst-if-manifest-invalid`).
-   *
-   * Returns how the load's lists are keyed: the location identity of a key
-   * within the asset base and within the shared base, and the identities two
-   * different keys share within one base. Those keys do not fail the load; a
-   * lazy import that lands on one does.
    */
   private static assertListUnitsHeld(
     manifest: MfManifest,
@@ -1574,11 +1565,11 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
     entryId: string,
     baseUrl: string,
     resolveAssetUrl: (location: string) => string
-  ): ListKeyIndexing {
+  ): void {
     const held = new Set((manifest.units ?? []).map((unit) => unit.contentHash));
     const lists = manifest.lists ?? {};
     const visited = new Set<SharedDepFetchList>();
-    const reached = new Set<string>();
+    const keyOwner = new Map<string, string>();
     const pending = [entryList];
     for (let list = pending.pop(); list !== undefined; list = pending.pop()) {
       if (visited.has(list)) continue;
@@ -1627,7 +1618,20 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
         const nested = lists[key];
         if (nested !== undefined) {
           pending.push(nested);
-          reached.add(key);
+          // Two different keys naming one location are one list's identity
+          // twice: refused, naming both.
+          for (const held of MfeHandlerMF.listKeysOf(key, baseUrl, resolveAssetUrl)) {
+            const owner = keyOwner.get(held);
+            if (owner !== undefined && owner !== key) {
+              throw MfeHandlerMF.manifestDataRejection(
+                `manifest "${manifest.id}" holds lists under keys ` +
+                  `${JSON.stringify(owner)} and ${JSON.stringify(key)}, which ` +
+                  'name one location.',
+                entryId
+              );
+            }
+            keyOwner.set(held, key);
+          }
         }
         // @cpt-end:cpt-frontx-algo-unit-format-contract-fetch-list-schema:p1:inst-emit-pattern-lists
         // @cpt-end:cpt-frontx-algo-unit-format-contract-fetch-list-schema:p1:inst-emit-bare-lazy-keys
@@ -1635,78 +1639,35 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
       }
       // @cpt-end:cpt-frontx-algo-unit-format-contract-fetch-list-schema:p1:inst-emit-lazy-lists
     }
-    return MfeHandlerMF.indexListKeys(reached, baseUrl, resolveAssetUrl);
   }
 
   /**
-   * Index the list record keys by location identity, once within each base a
-   * target resolves against: the asset base for an own chunk
-   * ({@link MfeHandlerMF.chunkKey}) and the shared base for a shared unit
-   * (the absolute URL it resolves to). A key's spelling does not say which
-   * base it belongs to, so the two indexes are never merged. Spellings of
-   * one location within a base (`./a.js`, `a.js`, its absolute URL) are one
-   * identity; two different keys naming one identity are recorded as a
-   * collision, except that a single absolute URL spelling is the same text in
-   * every base and outranks the relative spellings of its identity. A key
-   * that names no location has no identity and is held under its raw
-   * spelling only.
+   * The keys a list record key is held under: the raw key, which a bare
+   * specifier is looked up by, and the location identity of its two
+   * resolution bases — the asset base an own chunk resolves against
+   * ({@link MfeHandlerMF.chunkKey}) and the shared base a shared unit's
+   * target resolves against (an absolute URL). Spellings of one location
+   * (`./a.js`, `a.js`, its absolute URL) are held under the same keys.
    */
-  private static indexListKeys(
-    keys: ReadonlySet<string>,
+  private static listKeysOf(
+    key: string,
     baseUrl: string,
     resolveAssetUrl: (location: string) => string
-  ): ListKeyIndexing {
+  ): string[] {
     // @cpt-begin:cpt-frontx-algo-unit-format-contract-fetch-list-schema:p1:inst-emit-lazy-chunk-keys
-    const identityOf =
-      (resolve: (key: string) => string) =>
-      (key: string): string | undefined => {
-        try {
-          return resolve(key);
-        } catch {
-          return undefined;
-        }
-      };
-    const ownIdentity = identityOf((key) => MfeHandlerMF.chunkKey(baseUrl, key));
-    const sharedIdentity = identityOf(resolveAssetUrl);
-    const collide = (
-      identityFor: (key: string) => string | undefined
-    ): Map<string, readonly [string, string]> => {
-      const holders = new Map<string, string[]>();
-      for (const key of keys) {
-        const identity = identityFor(key);
-        if (identity === undefined) continue;
-        holders.set(identity, [...(holders.get(identity) ?? []), key]);
+    const keys = new Set<string>([key]);
+    for (const identity of [
+      () => MfeHandlerMF.chunkKey(baseUrl, key),
+      () => resolveAssetUrl(key),
+    ]) {
+      try {
+        keys.add(identity());
+      } catch {
+        // A key that names no location is held under its raw spelling only.
       }
-      const collisions = new Map<string, readonly [string, string]>();
-      for (const [identity, names] of holders) {
-        if (names.length < 2) continue;
-        if (names.filter((name) => /^https?:/i.test(name)).length === 1) continue;
-        collisions.set(identity, [names[0]!, names[1]!]);
-      }
-      return collisions;
-    };
-    return {
-      ownIdentity,
-      sharedIdentity,
-      collisions: { own: collide(ownIdentity), shared: collide(sharedIdentity) },
-    };
+    }
+    return [...keys];
     // @cpt-end:cpt-frontx-algo-unit-format-contract-fetch-list-schema:p1:inst-emit-lazy-chunk-keys
-  }
-
-  /**
-   * The failure of a lazy import whose target lands on one location identity
-   * held by two different list keys: manifest data, naming both keys.
-   */
-  private static ambiguousListKeys(
-    keys: readonly [string, string],
-    entryId: string
-  ): MfeLoadError {
-    return MfeHandlerMF.manifestDataRejection(
-      `the lists of the manifest hold keys ${JSON.stringify(keys[0])} and ` +
-        `${JSON.stringify(keys[1])}, which name one location; a lazy target ` +
-        'cannot be matched to one list.',
-      entryId
-    );
   }
 
   /**
@@ -1751,15 +1712,9 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
     // @cpt-end:cpt-frontx-algo-mfe-loading-lazy-import-abi:p1:inst-lai-return-cached
     // @cpt-end:cpt-frontx-algo-mfe-loading-lazy-import-abi:p1:inst-lai-if-cached
     // @cpt-begin:cpt-frontx-algo-mfe-loading-lazy-import-abi:p1:inst-lai-find-target-list
-    // A list is found by the location identity of its target within the
-    // shared base, the base a shared unit's target resolves against: a bare
-    // key by its specifier, a location by the URL it resolves to.
-    const listKey = MfeHandlerMF.dependentKey(ctx, key, bare);
-    const ambiguous = bare ? undefined : ctx.keyIndexing.collisions.shared.get(listKey);
-    if (ambiguous !== undefined) {
-      return Promise.reject(MfeHandlerMF.ambiguousListKeys(ambiguous, entryId));
-    }
-    const hasList = ctx.dependentLists.has(listKey);
+    // A list is found by the location identity of its target: a bare key by
+    // its specifier, a location by the URL it resolves to.
+    const hasList = ctx.dependentLists.has(MfeHandlerMF.dependentKey(ctx, key, bare));
     // @cpt-end:cpt-frontx-algo-mfe-loading-lazy-import-abi:p1:inst-lai-find-target-list
     // @cpt-begin:cpt-frontx-algo-mfe-loading-lazy-import-abi:p1:inst-lai-if-no-list
     // @cpt-begin:cpt-frontx-algo-mfe-loading-lazy-import-abi:p1:inst-lai-no-list-fail
@@ -2598,14 +2553,10 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
     shared: SharedDepListLoadContext
   ): Promise<void> {
     // @cpt-begin:cpt-frontx-algo-mfe-loading-lazy-import-abi:p1:inst-lai-find-target-list
-    // An own chunk's list is found by the location identity of its target
-    // within the asset base, the base an own chunk resolves against.
+    // An own chunk's list is keyed by its location relative to the asset
+    // base, the base an own chunk resolves against.
     const key = filename;
-    const ambiguous = shared.ctx.keyIndexing.collisions.own.get(key);
-    if (ambiguous !== undefined) {
-      throw MfeHandlerMF.ambiguousListKeys(ambiguous, loadState.entryId);
-    }
-    const hasList = shared.ctx.ownLists.has(key);
+    const hasList = shared.ctx.dependentLists.has(key);
     // @cpt-end:cpt-frontx-algo-mfe-loading-lazy-import-abi:p1:inst-lai-find-target-list
     // @cpt-begin:cpt-frontx-algo-mfe-loading-lazy-import-abi:p1:inst-lai-if-no-list
     // @cpt-begin:cpt-frontx-algo-mfe-loading-lazy-import-abi:p1:inst-lai-no-list-fail
@@ -2628,8 +2579,7 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
       key,
       shared.resolveAssetUrl,
       shared.dynamicImports,
-      shared.fetchOwnChunk,
-      'own'
+      shared.fetchOwnChunk
     );
     const ownChunk = shared.fetchOwnChunk(filename);
     // @cpt-end:cpt-frontx-algo-mfe-loading-lazy-import-abi:p1:inst-lai-fetch-lazy-chunk

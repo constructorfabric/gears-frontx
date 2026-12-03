@@ -81,47 +81,16 @@ export interface SharedDepListContext {
    */
   readonly dependentLists: Map<string, SharedDepFetchList>;
   /**
-   * The lists of the microfrontend's own targets, held under the location
-   * identity of their key within the asset base — what an own chunk resolves
-   * against. `dependentLists` is the shared-unit side: its keys are the
-   * location identity within the shared base (an absolute URL) and the raw
-   * text of a bare specifier. The two are never merged: a key's spelling does
-   * not say which base it belongs to, so each lookup consults the index of
-   * the base its target resolves against
+   * The keys a record key is held under in `dependentLists`: the raw key (a
+   * bare specifier is looked up by it) and, for a location, the location
+   * identity a lookup computes
    * (`cpt-frontx-algo-unit-format-contract-fetch-list-schema`,
    * `inst-location-identity`).
    */
-  readonly ownLists: Map<string, SharedDepFetchList>;
-  /** How a record key is held in each index, and the identities two keys share. */
-  readonly keyIndexing: ListKeyIndexing;
+  readonly listKeysOf: (key: string) => readonly string[];
   /** One in-flight resolution per dependent-list key. */
   readonly pending: Map<string, Promise<void>>;
 }
-
-/** Which index of a context a dependent-list key is looked up in. */
-export type ListIndexName = 'own' | 'shared';
-
-/**
- * The location identity of a list record key within each base, and the
- * identities two different keys share (a lookup landing on one fails as
- * manifest data).
- */
-export interface ListKeyIndexing {
-  /** The identity within the asset base, or undefined when the key names no location. */
-  ownIdentity(key: string): string | undefined;
-  /** The identity within the shared base, or undefined when the key names no location. */
-  sharedIdentity(key: string): string | undefined;
-  /** Identity to the two raw keys naming it, per index. */
-  readonly collisions: Readonly<
-    Record<ListIndexName, ReadonlyMap<string, readonly [string, string]>>
-  >;
-}
-
-const RAW_ONLY_INDEXING: ListKeyIndexing = {
-  ownIdentity: () => undefined,
-  sharedIdentity: (key) => key,
-  collisions: { own: new Map(), shared: new Map() },
-};
 
 export class SharedDepListLoader {
   private readonly admission: SharedTextAdmission;
@@ -164,7 +133,7 @@ export class SharedDepListLoader {
     units: readonly SharedDepUnit[],
     lists: Readonly<Record<string, SharedDepFetchList>>,
     resolveUrl: (location: string) => string,
-    keyIndexing: ListKeyIndexing = RAW_ONLY_INDEXING,
+    listKeysOf: (key: string) => readonly string[] = (key) => [key],
   ): SharedDepListContext {
     const itemByHash = new Map<string, SharedDepUnit>();
     const itemByUrl = new Map<string, SharedDepUnit>();
@@ -217,8 +186,7 @@ export class SharedDepListLoader {
       itemByUrl,
       resolveUrl,
       dependentLists: new Map(),
-      ownLists: new Map(),
-      keyIndexing,
+      listKeysOf,
       pending: new Map(),
     };
   }
@@ -230,20 +198,8 @@ export class SharedDepListLoader {
         const nested = ctx.lists[key];
         if (nested === undefined) continue;
         // @cpt-begin:cpt-frontx-algo-unit-format-contract-fetch-list-schema:p1:inst-emit-lazy-chunk-keys
-        // The raw key serves a bare specifier's lookup; each location
-        // identity serves the lookups of the base it is computed against. An
-        // absolute URL spelling is the same text in every base, so it
-        // outranks a relative spelling of the same identity; otherwise the
-        // first registration wins.
-        const absolute = /^https?:/i.test(key);
-        if (!ctx.dependentLists.has(key)) ctx.dependentLists.set(key, nested);
-        const entries: [Map<string, SharedDepFetchList>, string | undefined][] = [
-          [ctx.ownLists, ctx.keyIndexing.ownIdentity(key)],
-          [ctx.dependentLists, ctx.keyIndexing.sharedIdentity(key)],
-        ];
-        for (const [index, identity] of entries) {
-          if (identity === undefined) continue;
-          if (absolute || !index.has(identity)) index.set(identity, nested);
+        for (const heldKey of ctx.listKeysOf(key)) {
+          if (!ctx.dependentLists.has(heldKey)) ctx.dependentLists.set(heldKey, nested);
         }
         // @cpt-end:cpt-frontx-algo-unit-format-contract-fetch-list-schema:p1:inst-emit-lazy-chunk-keys
       }
@@ -392,16 +348,14 @@ export class SharedDepListLoader {
     resolveAssetUrl: (location: string) => string,
     dynamicImports?: ListDynamicImportRewrites,
     fetchOwnChunk?: (location: string) => Promise<unknown>,
-    index: ListIndexName = 'shared',
   ): Promise<void> {
     // @cpt-begin:cpt-frontx-algo-mfe-loading-lazy-import-abi:p1:inst-lai-lazy-roots
     // @cpt-begin:cpt-frontx-algo-mfe-loading-lazy-import-abi:p1:inst-lai-parallel-targets
     // @cpt-begin:cpt-frontx-algo-mfe-loading-lazy-import-abi:p1:inst-lai-admit-fetched-units
-    const pendingKey = index === 'own' ? `own:${key}` : key;
-    let pending = ctx.pending.get(pendingKey);
+    let pending = ctx.pending.get(key);
     if (pending === undefined) {
       const batch = async (): Promise<void> => {
-        const list = (index === 'own' ? ctx.ownLists : ctx.dependentLists).get(key);
+        const list = ctx.dependentLists.get(key);
         if (list === undefined) return;
         // One round: the target's missing units and own chunks go out
         // together, then only what is still unminted mints.
@@ -414,10 +368,10 @@ export class SharedDepListLoader {
         );
       };
       pending = batch();
-      ctx.pending.set(pendingKey, pending);
+      ctx.pending.set(key, pending);
       const tracked = pending;
       tracked.catch(() => {
-        if (ctx.pending.get(pendingKey) === tracked) ctx.pending.delete(pendingKey);
+        if (ctx.pending.get(key) === tracked) ctx.pending.delete(key);
       });
     }
     // @cpt-end:cpt-frontx-algo-mfe-loading-lazy-import-abi:p1:inst-lai-admit-fetched-units
