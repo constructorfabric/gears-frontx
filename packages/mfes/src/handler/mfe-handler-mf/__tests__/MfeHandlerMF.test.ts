@@ -1888,6 +1888,8 @@ describe('MfeHandlerMF - stylesheet wrapper keeps the mount contract', () => {
         () => {},
         ['assets/style-a.css', 'assets/style-b.css']
       );
+      // The load writes its own diagnostic line; the gate's warnings are counted from here.
+      warnSpy.mockClear();
       const shadowRoot = document
         .createElement('div')
         .attachShadow({ mode: 'open' });
@@ -1918,6 +1920,8 @@ describe('MfeHandlerMF - stylesheet wrapper keeps the mount contract', () => {
         () => {},
         ['assets/style-a.css', 'assets/style-b.css']
       );
+      // The load writes its own diagnostic line; the gate's warnings are counted from here.
+      warnSpy.mockClear();
       const shadowRoot = document
         .createElement('div')
         .attachShadow({ mode: 'open' });
@@ -1949,6 +1953,8 @@ describe('MfeHandlerMF - stylesheet wrapper keeps the mount contract', () => {
         () => {},
         ['assets/style-a.css', 'assets/style-b.css']
       );
+      // The load writes its own diagnostic line; the gate's warnings are counted from here.
+      warnSpy.mockClear();
       const shadowRoot = document
         .createElement('div')
         .attachShadow({ mode: 'open' });
@@ -1989,6 +1995,8 @@ describe('MfeHandlerMF - stylesheet wrapper keeps the mount contract', () => {
         () => {},
         ['assets/style-a.css']
       );
+      // The load writes its own diagnostic line; the gate's warnings are counted from here.
+      warnSpy.mockClear();
       const shadowRoot = document
         .createElement('div')
         .attachShadow({ mode: 'open' });
@@ -2031,6 +2039,8 @@ describe('MfeHandlerMF - stylesheet wrapper keeps the mount contract', () => {
           throw mountFailure;
         }
       );
+      // The load writes its own diagnostic line; the gate's warnings are counted from here.
+      warnSpy.mockClear();
       const shadowRoot = document
         .createElement('div')
         .attachShadow({ mode: 'open' });
@@ -2144,6 +2154,8 @@ describe('MfeHandlerMF - stylesheet wrapper keeps the mount contract', () => {
         () => {},
         ['assets/style-a.css']
       );
+      // The load writes its own diagnostic line; the gate's warnings are counted from here.
+      warnSpy.mockClear();
       const shadowRoot = document
         .createElement('div')
         .attachShadow({ mode: 'open' });
@@ -2496,6 +2508,8 @@ describe('MfeHandlerMF - stylesheet wrapper keeps the mount contract', () => {
         () => {},
         ['assets/style-a.css', 'assets/style-b.css']
       );
+      // The load writes its own diagnostic line; the gate's warnings are counted from here.
+      warnSpy.mockClear();
       const shadowRoot = document
         .createElement('div')
         .attachShadow({ mode: 'open' });
@@ -2531,6 +2545,8 @@ describe('MfeHandlerMF - stylesheet wrapper keeps the mount contract', () => {
         () => {},
         ['assets/style-a.css', 'assets/style-b.css']
       );
+      // The load writes its own diagnostic line; the gate's warnings are counted from here.
+      warnSpy.mockClear();
       const shadowRoot = document
         .createElement('div')
         .attachShadow({ mode: 'open' });
@@ -2582,6 +2598,8 @@ describe('MfeHandlerMF - stylesheet wrapper keeps the mount contract', () => {
         () => {},
         ['assets/style-a.css']
       );
+      // The load writes its own diagnostic line; the gate's warnings are counted from here.
+      warnSpy.mockClear();
       const shadowRoot = document
         .createElement('div')
         .attachShadow({ mode: 'open' });
@@ -2769,6 +2787,8 @@ describe('MfeHandlerMF - stylesheet wrapper keeps the mount contract', () => {
         () => {},
         ['assets/style-a.css', 'assets/style-b.css']
       );
+      // The load writes its own diagnostic line; the gate's warnings are counted from here.
+      warnSpy.mockClear();
       const shadowRoot = document
         .createElement('div')
         .attachShadow({ mode: 'open' });
@@ -2803,6 +2823,8 @@ describe('MfeHandlerMF - stylesheet wrapper keeps the mount contract', () => {
         () => {},
         ['assets/style-a.css', 'assets/style-b.css']
       );
+      // The load writes its own diagnostic line; the gate's warnings are counted from here.
+      warnSpy.mockClear();
       const shadowRoot = document
         .createElement('div')
         .attachShadow({ mode: 'open' });
@@ -2831,6 +2853,8 @@ describe('MfeHandlerMF - stylesheet wrapper keeps the mount contract', () => {
       () => {},
       ['assets/style-a.css']
     );
+    // The load writes its own diagnostic line; the gate's warnings are counted from here.
+    warnSpy.mockClear();
     vi.stubGlobal('requestAnimationFrame', undefined);
     vi.stubGlobal('cancelAnimationFrame', undefined);
     vi.useFakeTimers();
