@@ -261,7 +261,7 @@ The abstract router's members, the rendezvous, the history intent, the router's 
 - Occupant value → Extension: one per extension, associated with that extension's bridge, set at each mount before the lifecycle mount runs, and released with the bridge.
 - Action (`mount_ext`, `unmount_ext`) → Abstract router: the wrapper around the domain's handler issues a URL command when the domain accepts an application request carrying `push` or `replace`, and one with `replace` when each request settles.
 - Manifest → MfeEntry: a manifest names the entries it serves in `exposes[K].entries`, and the load finds the one registered manifest serving an entry by querying the manifest type the handler was constructed with; `K`, the exposed module name, keys that manifest's fetch lists (`cpt-frontx-adr-mfe-asset-discovery`).
-- Manifest → Fetch list: the manifest holds each exposed module's fetch list, and every lazy target's and pattern-matching file's list as a further entry of one flat `lists` record that a list names by key (`cpt-frontx-adr-shared-dep-reuse`).
+- Manifest → Fetch list: the manifest holds each exposed module's fetch list, and every lazy target's and pattern-matching file's list as a further entry of one flat `lists` record that a list names by key; keys are canonical keys, and a lazy call finds its target's list by exact string match on the key it computes, a computed key that matches no list failing that lazy import (`cpt-frontx-adr-shared-dep-reuse`).
 - Shared unit, Own chunk → load: each load mints its own inline-content references over shared units and own chunks, leaves-first, into its isolated module graph; only source text is shared across loads (`cpt-frontx-adr-mfe-load-isolation`).
 
 ### 3.2 Component Model
