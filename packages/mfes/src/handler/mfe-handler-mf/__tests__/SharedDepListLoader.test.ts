@@ -102,7 +102,7 @@ describe('SharedDepListLoader', () => {
     // Both locations stay registered and resolve to the minted blob.
     expect(ctx.itemByUrl.get(resolve(a.location))?.contentHash).toBe(a.contentHash);
     expect(ctx.itemByUrl.get(resolve(twin.location))?.contentHash).toBe(a.contentHash);
-    expect(l.blobForKey(ctx, twin.location)).toBe(
+    expect(l.blobForUrl(ctx, resolve(twin.location))).toBe(
       ctx.itemBlobByHash.get(a.contentHash),
     );
     expect(ctx.specifierToBlob.get('pkg-a')).toMatch(/^blob:/);
@@ -128,7 +128,7 @@ describe('SharedDepListLoader', () => {
     // One round: the nested list's missing unit, with no list document.
     expect(calls.slice(before)).toEqual([resolve(lazyItem.location)]);
     expect(ctx.specifierToBlob.get('pkg-lazy')).toMatch(/^blob:/);
-    expect(l.blobForKey(ctx, 'chunks/lazy.js')).toBe(ctx.itemBlobByHash.get(lazyItem.contentHash));
+    expect(l.blobForUrl(ctx, resolve('chunks/lazy.js'))).toBe(ctx.itemBlobByHash.get(lazyItem.contentHash));
     // Second resolution costs nothing.
     const afterFirst = calls.length;
     await l.resolveDependent(ctx, 'chunks/lazy.js', resolve);
@@ -201,11 +201,11 @@ describe('SharedDepListLoader', () => {
     await new Promise((r) => setTimeout(r, 20));
     // The importer text is fetched once, minted once per directory.
     expect(calls.filter((c) => c === resolve(impP.location))).toHaveLength(1);
-    const blobP = l.blobForKey(ctx, impP.location)!;
-    const blobQ = l.blobForKey(ctx, impQ.location)!;
+    const blobP = l.blobForUrl(ctx, resolve(impP.location))!;
+    const blobQ = l.blobForUrl(ctx, resolve(impQ.location))!;
     expect(blobP).not.toBe(blobQ);
-    expect(bodies.get(blobP)).toContain(l.blobForKey(ctx, sibP.location)!);
-    expect(bodies.get(blobQ)).toContain(l.blobForKey(ctx, sibQ.location)!);
+    expect(bodies.get(blobP)).toContain(l.blobForUrl(ctx, resolve(sibP.location))!);
+    expect(bodies.get(blobQ)).toContain(l.blobForUrl(ctx, resolve(sibQ.location))!);
   });
 
   describe('twin units that mint per directory', () => {
@@ -247,8 +247,8 @@ describe('SharedDepListLoader', () => {
       } finally {
         restore();
       }
-      expect(ctx.specifierToBlob.get('pkg-p')).toBe(l.blobForKey(ctx, impP.location));
-      expect(ctx.specifierToBlob.get('pkg-q')).toBe(l.blobForKey(ctx, impQ.location));
+      expect(ctx.specifierToBlob.get('pkg-p')).toBe(l.blobForUrl(ctx, resolve(impP.location)));
+      expect(ctx.specifierToBlob.get('pkg-q')).toBe(l.blobForUrl(ctx, resolve(impQ.location)));
       expect(ctx.specifierToBlob.get('pkg-p')).not.toBe(ctx.specifierToBlob.get('pkg-q'));
     });
 
@@ -261,19 +261,19 @@ describe('SharedDepListLoader', () => {
         await l.loadList(ctx, listOf([impP, sibP]), resolve);
         await settle();
         // q's twin waits: nothing half-rewritten was minted for it.
-        expect(l.blobForKey(ctx, impQ.location)).toBeUndefined();
+        expect(l.blobForUrl(ctx, resolve(impQ.location))).toBeUndefined();
         expect(ctx.specifierToBlob.has('pkg-q')).toBe(false);
-        const first = l.blobForKey(ctx, impP.location)!;
-        expect(bodies.get(first)).toContain(l.blobForKey(ctx, sibP.location)!);
+        const first = l.blobForUrl(ctx, resolve(impP.location))!;
+        expect(bodies.get(first)).toContain(l.blobForUrl(ctx, resolve(sibP.location))!);
 
         await l.loadList(ctx, listOf([impQ, sibQ]), resolve);
         await settle();
       } finally {
         restore();
       }
-      const second = l.blobForKey(ctx, impQ.location)!;
+      const second = l.blobForUrl(ctx, resolve(impQ.location))!;
       expect(second).toBeDefined();
-      expect(bodies.get(second)).toContain(l.blobForKey(ctx, sibQ.location)!);
+      expect(bodies.get(second)).toContain(l.blobForUrl(ctx, resolve(sibQ.location))!);
       expect(bodies.get(second)).not.toContain('./sib.js');
     });
   });
@@ -292,13 +292,20 @@ describe('SharedDepListLoader', () => {
     expect(second).toBe(0);
   });
 
-  it('resolves a relative specifier to the key a dependent list is held under', () => {
-    const record = { item: item2('chunks/main.js', 'x', [], []), text: 'x' };
-    const l = new SharedDepListLoader(async () => '', 'e', new Map<string, Promise<string>>());
-    const ctx = l.createContext([], {}, resolve);
-    ctx.dependentLists.set('chunks/lazy.js', { units: [], ownChunks: [] });
-    const target = SharedLazyTarget.resolve('./lazy.js', resolve(record.item.location), BASE);
-    expect('key' in target && ctx.dependentLists.has(target.key)).toBe(true);
+  it('resolves the list held under the key a relative specifier computes, and mints its target', async () => {
+    const main = item2('chunks/main.js', 'export const m=1;', ['pkg-main']);
+    const lazyItem = item2('chunks/lazy.js', 'export const l=1;', ['pkg-lazy']);
+    const { fetchText, calls } = fetchSpy(new Map([[resolve(lazyItem.location), 'export const l=1;']]));
+    const l = new SharedDepListLoader(fetchText, 'e', new Map<string, Promise<string>>());
+    const lists = { main: listOf([], { lazy: ['chunks/lazy.js'] }), 'chunks/lazy.js': listOf([lazyItem]) };
+    const ctx = l.createContext([main, lazyItem], lists, resolve);
+    l.registerList(ctx, lists.main);
+    const target = SharedLazyTarget.resolve('./lazy.js', resolve(main.location), BASE);
+    if (!('key' in target)) throw new Error(`refused: ${JSON.stringify(target)}`);
+    expect(target).toEqual({ url: resolve(lazyItem.location), key: 'chunks/lazy.js' });
+    await l.resolveDependent(ctx, target.key, resolve);
+    expect(calls).toEqual([resolve(lazyItem.location)]);
+    expect(l.blobForUrl(ctx, target.url)).toBe(ctx.itemBlobByHash.get(lazyItem.contentHash));
   });
 
   it('holds a lazy list under its key as written only, never under another spelling', () => {
@@ -308,6 +315,15 @@ describe('SharedDepListLoader', () => {
     l.registerList(ctx, { units: [], ownChunks: [], lazy: ['chunks/lazy.js', 'chunks/dangling.js'] });
     expect([...ctx.dependentLists.keys()]).toEqual(['chunks/lazy.js']);
     expect(ctx.dependentLists.get('chunks/lazy.js')).toBe(nested);
+  });
+
+  it('holds no list under a key only the object prototype answers', () => {
+    const l = new SharedDepListLoader(async () => '', 'e', new Map<string, Promise<string>>());
+    const keys = ['toString', 'constructor', '__proto__', 'valueOf', 'hasOwnProperty'];
+    const ctx = l.createContext([], {}, resolve);
+    l.registerList(ctx, { units: [], ownChunks: [], lazy: keys, patterns: keys });
+    expect([...ctx.dependentLists.keys()]).toEqual([]);
+    for (const key of keys) expect(SharedDepListLoader.listUnder({}, key)).toBeUndefined();
   });
 
   describe('own chunks', () => {

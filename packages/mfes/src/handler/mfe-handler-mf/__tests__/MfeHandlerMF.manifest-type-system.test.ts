@@ -189,14 +189,14 @@ describe('MfeHandlerMF — manifest lookup by entry', () => {
     }
 
     it('registers the provided manifest and loads with it when none is registered', async () => {
-      const provide = vi.fn().mockResolvedValue(serving('provided'));
+      const provide = vi.fn().mockResolvedValue(serving(`${MANIFEST_TYPE_ID}provided`));
       const { handler, registerSpy } = registeringHandler(provide);
       const fetchSpy = stubNetworkFailure();
 
       await expect(handler.load(entry, 'ext-provide')).rejects.toThrow(MfeLoadError);
 
       expect(provide).toHaveBeenCalledWith(ENTRY_ID);
-      expect(registerSpy).toHaveBeenCalledWith(expect.objectContaining({ id: 'provided' }), { replace: false });
+      expect(registerSpy).toHaveBeenCalledWith(expect.objectContaining({ id: `${MANIFEST_TYPE_ID}provided` }), { replace: false });
       expect(fetchedUrls(fetchSpy)).toContain(`${PUBLIC_PATH}assets/lifecycle.js`);
       fetchSpy.mockRestore();
     });
@@ -224,7 +224,7 @@ describe('MfeHandlerMF — manifest lookup by entry', () => {
         p.then(() => null, (e: unknown) => e)
       );
       await Promise.resolve();
-      release(serving('provided'));
+      release(serving(`${MANIFEST_TYPE_ID}provided`));
       const errors = await Promise.all(loads);
 
       expect(provide).toHaveBeenCalledTimes(1);
@@ -234,19 +234,19 @@ describe('MfeHandlerMF — manifest lookup by entry', () => {
     });
 
     it('fails when the provided manifest does not serve the entry', async () => {
-      const wrong = manifestOf('wrong', { './x': { entries: ['mock.mfe.entry.v1~other'], module: 'x.js' } });
+      const wrong = manifestOf(`${MANIFEST_TYPE_ID}wrong`, { './x': { entries: ['mock.mfe.entry.v1~other'], module: 'x.js' } });
       const { handler, registerSpy, registered } = registeringHandler(vi.fn().mockResolvedValue(wrong));
       const fetchSpy = vi.spyOn(globalThis, 'fetch');
 
       await expect(handler.load(entry, 'ext-wrong')).rejects.toThrow(/does not serve the entry/);
       expect(registerSpy).not.toHaveBeenCalled();
-      expect(registered.has('wrong')).toBe(false);
+      expect(registered.has(`${MANIFEST_TYPE_ID}wrong`)).toBe(false);
       expect(fetchSpy).not.toHaveBeenCalled();
       fetchSpy.mockRestore();
     });
 
     it('fails a provided manifest naming the entry under two records without registering it, and calls the provider again later', async () => {
-      const twice = manifestOf('twice', {
+      const twice = manifestOf(`${MANIFEST_TYPE_ID}twice`, {
         './a': { entries: [ENTRY_ID], module: 'assets/a.js' },
         './b': { entries: [ENTRY_ID], module: 'assets/b.js' },
       });
@@ -256,7 +256,7 @@ describe('MfeHandlerMF — manifest lookup by entry', () => {
 
       await expect(handler.load(entry, 'ext-twice-1')).rejects.toThrow(/under 2 exposes records/);
       expect(registerSpy).not.toHaveBeenCalled();
-      expect(registered.has('twice')).toBe(false);
+      expect(registered.has(`${MANIFEST_TYPE_ID}twice`)).toBe(false);
       expect(fetchSpy).not.toHaveBeenCalled();
 
       await expect(handler.load(entry, 'ext-twice-2')).rejects.toThrow(/under 2 exposes records/);
@@ -269,14 +269,14 @@ describe('MfeHandlerMF — manifest lookup by entry', () => {
       const otherEntry: MfeEntryMF = { ...entry, id: otherEntryId };
       // N serves entry Y; the provider for entry X returns M, which serves only Y.
       const n = serving('n');
-      const m = serving('m', RIVAL_PUBLIC_PATH);
+      const m = serving(`${MANIFEST_TYPE_ID}m`, RIVAL_PUBLIC_PATH);
       const provide = vi.fn(async (entryId: string) => (entryId === otherEntryId ? m : n));
       const { handler, registerSpy, registered } = registeringHandler(provide, new Map([['n', n]]));
       const fetchSpy = stubNetworkFailure();
 
       await expect(handler.load(otherEntry, 'ext-x')).rejects.toThrow(/does not serve the entry/);
       expect(registerSpy).not.toHaveBeenCalled();
-      expect(registered.has('m')).toBe(false);
+      expect(registered.has(`${MANIFEST_TYPE_ID}m`)).toBe(false);
 
       fetchSpy.mockClear();
       const error = await handler.load(entry, 'ext-y').then(() => null, (e: unknown) => e);
@@ -285,6 +285,28 @@ describe('MfeHandlerMF — manifest lookup by entry', () => {
       expect((error as MfeLoadError).message).not.toMatch(/ambiguous/);
       expect(fetchedUrls(fetchSpy)).toContain(`${PUBLIC_PATH}assets/lifecycle.js`);
       expect(fetchedUrls(fetchSpy).some((url) => url.startsWith(RIVAL_PUBLIC_PATH))).toBe(false);
+      fetchSpy.mockRestore();
+    });
+
+    it.each([
+      ['another manifest type', 'mock.mfe.other_manifest.v1~acme.provided.v1'],
+      ['the manifest type itself, shifted by one character', 'mock.mfe.mf_manifest.v1provided'],
+      ['no id', undefined],
+    ])('fails a provided manifest with %s without registering it, and calls the provider again later', async (_case, id) => {
+      const foreign = { ...serving('placeholder'), id } as unknown as MfManifest;
+      const provide = vi.fn().mockResolvedValue(foreign);
+      const { handler, registerSpy, registered } = registeringHandler(provide);
+      const fetchSpy = vi.spyOn(globalThis, 'fetch');
+
+      await expect(handler.load(entry, `ext-foreign-1-${String(id)}`)).rejects.toThrow(
+        `which is not a manifest of type ${MANIFEST_TYPE_ID}`
+      );
+      expect(registerSpy).not.toHaveBeenCalled();
+      expect(registered.size).toBe(0);
+      expect(fetchSpy).not.toHaveBeenCalled();
+
+      await expect(handler.load(entry, `ext-foreign-2-${String(id)}`)).rejects.toThrow(MfeLoadError);
+      expect(provide).toHaveBeenCalledTimes(2);
       fetchSpy.mockRestore();
     });
 
@@ -324,7 +346,7 @@ describe('MfeHandlerMF — manifest lookup by entry', () => {
 
       await expect(handler.load(entry, 'ext-hang-1')).rejects.toThrow(MfeLoadError);
       await new Promise((resolve) => setTimeout(resolve, 60));
-      pending[0](serving('late'));
+      pending[0](serving(`${MANIFEST_TYPE_ID}late`));
       await new Promise((resolve) => setTimeout(resolve, 0));
       expect(registerSpy).not.toHaveBeenCalled();
 
@@ -333,7 +355,7 @@ describe('MfeHandlerMF — manifest lookup by entry', () => {
     });
 
     it('registers the provided manifest without replacing a registered one', async () => {
-      const manifest = serving('fresh');
+      const manifest = serving(`${MANIFEST_TYPE_ID}fresh`);
       const { handler, registerSpy } = registeringHandler(vi.fn().mockResolvedValue(manifest));
 
       await handler.load(entry, 'ext-fresh').catch(() => undefined);
@@ -342,7 +364,7 @@ describe('MfeHandlerMF — manifest lookup by entry', () => {
     });
 
     it('fails when registration of the provided manifest throws', async () => {
-      const { handler, registerSpy } = registeringHandler(vi.fn().mockResolvedValue(serving('dup')));
+      const { handler, registerSpy } = registeringHandler(vi.fn().mockResolvedValue(serving(`${MANIFEST_TYPE_ID}dup`)));
       registerSpy.mockImplementation(() => {
         throw new Error('already registered');
       });

@@ -42,8 +42,9 @@ export class UnitDynamicImportRewriter {
 
   /**
    * The argument a rewritten call passes for a path requested by the unit
-   * `caller`: the caller's location (against the base it resolves against)
-   * and the path, which the resolver splits apart again.
+   * `caller`: the caller's location and the path, which the resolver splits
+   * apart again; the path resolves against the URL of the calling chunk or
+   * unit (`inst-lai-resolve-relative-path`).
    */
   static callerArgument(caller: string, path: string): string {
     return `${UnitDynamicImportRewriter.callerPrefix(caller)}${path}`;
@@ -170,8 +171,9 @@ export class UnitDynamicImportRewriter {
    * The lines that give a compiled chunk of this load its `__frontx_lazy`
    * binding: the per-load loader stub imported under a name no identifier
    * of the chunk spells, and a `__frontx_lazy` function that tags every
-   * call with the chunk's own `caller` location, so the resolver resolves
-   * the path against the base that chunk resolves against.
+   * call with the chunk's own `caller` location, so the path resolves
+   * against the URL of the calling chunk or unit
+   * (`inst-lai-resolve-relative-path`).
    */
   static callerBinding(source: string, stubUrl: string, caller: string): string {
     const stub = UnitDynamicImportRewriter.freeName(source, '__frontx_lazy_stub');

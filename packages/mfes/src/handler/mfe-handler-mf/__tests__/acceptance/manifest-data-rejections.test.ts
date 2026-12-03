@@ -88,7 +88,39 @@ describe('acceptance: a manifest that names lists refuses what they cannot deliv
     expect(router.calls).toEqual([]);
   });
 
+  it.each(['http://', 'https://['])(
+    'refuses an ownChunks entry %s that resolves to no URL, naming it and the entry, before any request',
+    async (location) => {
+      const router = route('export default {};');
+      const manifest = buildManifest({
+        units: [REACT],
+        lists: { './lifecycle': listOf([REACT], { lazy: { 'assets/lazy.js': listOf([], { ownChunks: [location] }) } }) },
+      });
+      const error = await load(manifest, `ext-own-url-${location}`).catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(MfeLoadError);
+      const message = String((error as Error).message);
+      expect(message).toContain(`ownChunks entry "${location}"`);
+      expect(message).toContain('does not resolve to a URL');
+      expect(message).toContain('mock.mfe.entry.v1~test.entry.v1');
+      expect(error).not.toBeInstanceOf(RetryableLoadError);
+      expect(router.calls).toEqual([]);
+    },
+  );
 
+  it('refuses an exposes module that resolves to no URL, naming it and the entry, before any request', async () => {
+    const router = route('export default {};');
+    const manifest = buildManifest({ units: [REACT], lists: { './lifecycle': listOf([REACT]) } });
+    const error = await newHandler(ENTRY_BASE_ID, { retries: 0 })
+      .load(buildEntry(manifest, './lifecycle', { module: 'http://' }), 'ext-module-url')
+      .catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(MfeLoadError);
+    const message = String((error as Error).message);
+    expect(message).toContain('exposes.module "http://"');
+    expect(message).toContain('does not resolve to a URL');
+    expect(message).toContain('mock.mfe.entry.v1~test.entry.v1');
+    expect(error).not.toBeInstanceOf(RetryableLoadError);
+    expect(router.calls).toEqual([]);
+  });
 });
 
 describe('acceptance: a declared specifier that survives a rewrite fails the load', () => {

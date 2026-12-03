@@ -96,6 +96,8 @@ async function load(
   list: Partial<NestedList>,
   options: {
     units?: SharedDepUnit[];
+    /** Table units the exposed module's list also names, each answered with its text in the load's round. */
+    round?: ReadonlyArray<readonly [SharedDepUnit, string]>;
     metaData?: Partial<MfManifest['metaData']>;
     entry?: string;
     module?: string;
@@ -104,10 +106,12 @@ async function load(
 ): Promise<Loaded> {
   const register = vi.spyOn(LazyLoaderRegistry.prototype, 'register');
   const metaData = options.metaData ?? { sharedBase: './shared/' };
+  const round = options.round ?? [];
+  const roundUnits = round.map(([unit]) => unit);
   const manifest = buildManifest({
     metaData,
-    units: [CALLER, ...(options.units ?? [])],
-    lists: { './lifecycle': listOf([CALLER], list) },
+    units: [CALLER, ...roundUnits, ...(options.units ?? [])],
+    lists: { './lifecycle': listOf([CALLER, ...roundUnits], list) },
   });
   options.edit?.(manifest);
   const module = options.module ?? 'assets/lifecycle.js';
@@ -118,8 +122,10 @@ async function load(
   const sharedBase = new URL(metaData.sharedBase ?? '', metaData.publicPath ?? PUBLIC_PATH).href;
   const callerUrl = new URL(CALLER.location, sharedBase).href;
   const entryUrl = new URL(module, metaData.publicPath ?? PUBLIC_PATH).href;
-  await issuedAll(net, [entryUrl, callerUrl]);
+  const roundUrls = roundUnits.map((unit) => new URL(unit.location, sharedBase).href);
+  await issuedAll(net, [entryUrl, callerUrl, ...roundUrls]);
   net.ok(callerUrl, CALLER_TEXT);
+  round.forEach(([, text], i) => net.ok(roundUrls[i]!, text));
   net.ok(entryUrl, options.entry ?? entrySource('./x.js'));
   await loading;
   const resolvers = register.mock.calls.map((call) => call[0]);
@@ -279,16 +285,22 @@ describe('acceptance: a lazy call finds the list held under the key it computes'
   });
 
   it('resolves ./b.js from a shared unit located outside the shared base against its own URL and finds the list under the target\'s absolute href', async () => {
-    const callerLocation = 'https://cdn.example/lib/a.js';
+    // A table unit the exposed module's list names, located by an absolute URL outside the shared base.
+    const outsideText = "export const c = 1;\nexport const go = () => import('./b.js');\n";
+    const OUTSIDE = unitOf('https://cdn.example/lib/a.js', outsideText, ['cdn-a']);
     const target = 'https://cdn.example/lib/b.js';
     const T = unitOf(target, unitText('t'));
     const net = controlledFetch();
     const { unitResolver } = await load(
       net,
       { lazy: { [target]: listOf([T]) } },
-      { units: [T], metaData: { sharedBase: 'https://app.example/shared/' } },
+      {
+        units: [T],
+        round: [[OUTSIDE, outsideText]],
+        metaData: { sharedBase: 'https://app.example/shared/' },
+      },
     );
-    await resolvesIn(net, unitResolver, CALLER_ARG('./b.js', callerLocation), [[target, unitText('t')]]);
+    await resolvesIn(net, unitResolver, CALLER_ARG('./b.js', OUTSIDE.location), [[target, unitText('t')]]);
   });
 
   it('tells a bare argument from a relative one of the same form: lazy-kit/sub and ./lazy-kit/sub from assets/entry.js', async () => {
@@ -422,6 +434,74 @@ describe('acceptance: a shared unit\'s location argument is held to the shared-u
       );
       await refused(net, unitResolver, argument);
       await resolvesIn(net, unitResolver, CALLER_ARG('./b.js'), [[shared('lib/b.js'), unitText('b')]]);
+    },
+  );
+});
+
+describe('acceptance: a shared unit\'s argument outside the rules or the grammar finds no list', () => {
+  it('resolves /x.js from a shared unit under a shared base that is the origin root', async () => {
+    const X = unitOf('x.js', unitText('x'));
+    const net = controlledFetch();
+    const { unitResolver } = await load(
+      net,
+      { lazy: { 'x.js': listOf([X]) } },
+      { units: [X], metaData: { sharedBase: '/' } },
+    );
+    await resolvesIn(net, unitResolver, CALLER_ARG('/x.js'), [[url('x.js'), unitText('x')]]);
+  });
+
+  it('fails an argument that resolves to no URL as a target with no list, and the loaded MFE keeps working', async () => {
+    const B = unitOf('lib/b.js', unitText('b'));
+    const net = controlledFetch();
+    const { unitResolver } = await load(net, { lazy: { 'lib/b.js': listOf([B]) } }, { units: [B] });
+    await findsNoList(net, unitResolver, CALLER_ARG('https://[/x.js'), 'https://[/x.js');
+    await resolvesIn(net, unitResolver, CALLER_ARG('./b.js'), [[shared('lib/b.js'), unitText('b')]]);
+  });
+
+  it('fails ./b.js?v=1 and ./a[1].js, whose keys fall outside the grammar, despite lists under lib/b.js and lib/a%5B1%5D.js', async () => {
+    const B = unitOf('lib/b.js', unitText('b'));
+    const net = controlledFetch();
+    const { unitResolver } = await load(
+      net,
+      { lazy: { 'lib/b.js': listOf([B]), 'lib/a%5B1%5D.js': listOf([]) } },
+      { units: [B] },
+    );
+    await findsNoList(net, unitResolver, CALLER_ARG('./b.js?v=1'), 'lib/b.js?v=1');
+    await findsNoList(net, unitResolver, CALLER_ARG('./a[1].js'), 'lib/a[1].js');
+    await resolvesIn(net, unitResolver, CALLER_ARG('./b.js'), [[shared('lib/b.js'), unitText('b')]]);
+  });
+
+  it('fails a bare argument no unit of the table answers, with no request, even with a list held under it', async () => {
+    const B = unitOf('lib/b.js', unitText('b'));
+    const net = controlledFetch();
+    const { unitResolver } = await load(net, { lazy: { foo: listOf([B]) } }, { units: [B] });
+    await findsNoList(net, unitResolver, CALLER_ARG('foo'), 'foo');
+    // A later call is refused the same way, still with no request.
+    await findsNoList(net, unitResolver, CALLER_ARG('foo'), 'foo');
+  });
+});
+
+describe('acceptance: a lazy entry only the object prototype answers names no list', () => {
+  it.each(['toString', 'constructor', '__proto__', 'valueOf', 'hasOwnProperty'])(
+    'proceeds with a load whose lists name %s, and fails a call computing that key',
+    async (key) => {
+      const P = unitOf('lib/p.js', unitText('p'), [key]);
+      const net = controlledFetch();
+      const { ownResolver, unitResolver } = await load(
+        net,
+        { lazy: { 'assets/ok.js': listOf([]) } },
+        {
+          units: [P],
+          edit: (manifest) => {
+            const list = manifest.lists['./lifecycle']!;
+            list.lazy!.push(key);
+            list.patterns = [key];
+          },
+        },
+      );
+      await findsNoList(net, ownResolver, `rel:lifecycle.js\n${key}`, key);
+      await findsNoList(net, unitResolver, CALLER_ARG(key), key);
+      await resolvesIn(net, ownResolver, './ok.js', [[url('assets/ok.js'), OWN]]);
     },
   );
 });
