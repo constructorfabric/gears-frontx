@@ -3,8 +3,9 @@
  * `cpt-frontx-dod-mfe-loading-lazy-abi-isolation`): a lazy target's own
  * chunk, its list's missing units and its list's own chunks go out in one
  * round ahead of any mint, distinct targets download in parallel, every
- * literal and bounded-pattern import of a shared unit reaches the ABI, and
- * a target without a list follows the no-list rule.
+ * literal and bounded-pattern import of a shared unit reaches the ABI, an
+ * own pattern call resolves through its pattern list, and a target without
+ * a list fails, whoever makes the call.
  */
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
 import { stubbedDynamicModuleOps } from '../helpers/blob-module-stub';
@@ -139,16 +140,19 @@ async function loadFetchListMfe(
   await loading;
 }
 
-/** The no-list warnings among `warn`'s calls (the load diagnostic is not one). */
-const noListWarnings = (warn: { mock: { calls: unknown[][] } }): string[] =>
-  warn.mock.calls
-    .map((call) => String(call[0]))
-    .filter((message) => message.includes('lazy-target fetch list'));
-
 const lazyAbiArguments = (source: string): string[] =>
   [...source.matchAll(/__frontx_lazy(?:_\d+)?\(("(?:[^"\\]|\\.)*")/g)].map(
     (m) => JSON.parse(m[1]!) as string,
   );
+
+/** The `__frontx_lazy` binding a compiled chunk of the load was given, as its tag prefix. */
+const chunkTag = (sources: string[], marker: string): string => {
+  const source = sources.find((s) => s.includes(marker));
+  if (source === undefined) throw new Error(`no minted source carries ${marker}`);
+  const match = /const __frontx_lazy=\(p\)=>\w+\(("(?:[^"\\]|\\.)*")\+p\)/.exec(source);
+  if (match === null) throw new Error('no caller-tagged binding in the minted source');
+  return JSON.parse(match[1]!) as string;
+};
 
 describe('acceptance: lazy target first use on a fetch-list load', () => {
   it('requests the target\'s own chunk in one round, with no list document', async () => {
@@ -230,7 +234,6 @@ describe('acceptance: lazy target first use on a fetch-list load', () => {
     });
     const net = controlledFetch();
     const register = vi.spyOn(LazyLoaderRegistry.prototype, 'register');
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     await loadFetchListMfe(net, [sharedUnit, deepUnit], list, entrySource('./lazy.js'), {
       metaData: { sharedBase: './shared/' },
       items: [[url('shared/react/index.abc.js'), sharedText]],
@@ -242,12 +245,11 @@ describe('acceptance: lazy target first use on a fetch-list load', () => {
     const ownResolving = own('./lazy.js');
     await issuedAll(net, [url('assets/lazy.js')]);
     net.ok(url('assets/lazy.js'), 'export const z = 1;\n');
-    await ownResolving;
+    expect(await ownResolving).toMatch(/^blob:/);
     const unitResolving = unitResolver(unitArgument);
     await issuedAll(net, [url('shared/react/deep.js')]);
     net.ok(url('shared/react/deep.js'), deepText);
     expect(await unitResolving).toMatch(/^blob:/);
-    expect(noListWarnings(warn)).toEqual([]);
   });
 
   it('downloads two distinct lazy targets in parallel and mints their units one at a time', async () => {
@@ -305,27 +307,81 @@ describe('acceptance: lazy target first use on a fetch-list load', () => {
     expect(sources.filter((s) => s === 'export const a=1;\n')).toHaveLength(1);
   });
 
-  it('warns once per handler for an own lazy chunk with no list, naming chunk and entry, and loads it', async () => {
+  it('fails an own lazy call whose target matches no list, naming target and entry, requesting and minting nothing', async () => {
     const net = controlledFetch();
     const register = vi.spyOn(LazyLoaderRegistry.prototype, 'register');
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    await loadFetchListMfe(net, [REACT], baseList(), entrySource('./nolist.js', './other.js'));
+    const page = 'export const page = (n) => __frontx_lazy(`./pages/${n}.js`);\n';
+    await loadFetchListMfe(net, [REACT], baseList(), page + entrySource('./nolist.js'));
     const [resolve] = registeredResolvers(register);
+    const tag = chunkTag(await minted.sources(), 'page = (n)');
+    const issuedBefore = net.issued.length;
+    const mintedBefore = (await minted.sources()).length;
+    // A literal target and the file an own pattern call names, neither listed.
+    for (const [argument, target] of [
+      ['./nolist.js', 'assets/nolist.js'],
+      [`${tag}./pages/home.js`, 'assets/pages/home.js'],
+    ] as const) {
+      const error = await resolve!(argument).then(
+        () => undefined,
+        (e: unknown) => e,
+      );
+      expect(error).toBeInstanceOf(MfeLoadError);
+      const message = (error as Error).message;
+      expect(message).toContain(`'${target}'`);
+      expect(message).toContain(ENTRY_ID);
+      expect(message).not.toContain('./lifecycle');
+    }
+    expect(net.issued).toHaveLength(issuedBefore);
+    expect((await minted.sources()).length).toBe(mintedBefore);
+  });
+
+  it('loads an own pattern call\'s file through its pattern list in one round, its split-out helper included', async () => {
+    const helper = 'assets/helper.js';
+    const list = baseList({
+      patterns: { 'assets/pages/home.js': listOf([], { ownChunks: [helper] }) },
+    });
+    const net = controlledFetch();
+    const register = vi.spyOn(LazyLoaderRegistry.prototype, 'register');
+    const page = 'export const page = (n) => __frontx_lazy(`./pages/${n}.js`);\n';
+    await loadFetchListMfe(net, [REACT], list, page + entrySource());
+    const [resolve] = registeredResolvers(register);
+    const tag = chunkTag(await minted.sources(), 'page = (n)');
+    expect(tag).toBe('rel:assets/lifecycle.js\n');
     const before = net.issued.length;
-    const resolving = resolve!('./nolist.js');
-    await issuedAll(net, [url('assets/nolist.js')]);
+    // The path the pattern call computes at run time.
+    const resolving = resolve!(`${tag}./pages/home.js`);
+    await issuedAll(net, [url('assets/pages/home.js'), url(helper)]);
     await settleTurn();
-    // No fetch-list round: only the chunk itself is requested.
-    expect(net.issued.slice(before)).toEqual([url('assets/nolist.js')]);
-    net.ok(url('assets/nolist.js'), 'export const n = 1;\n');
+    // One round: the file and the helper its list names, nothing else.
+    expect([...net.issued.slice(before)].sort()).toEqual(
+      [url('assets/pages/home.js'), url(helper)].sort(),
+    );
+    net.ok(url(helper), 'export const h = 1;\n');
+    net.ok(url('assets/pages/home.js'), 'import { h } from "../helper.js";\nexport const home = h;\n');
     expect(await resolving).toMatch(/^blob:/);
-    expect(noListWarnings(warn)).toHaveLength(1);
-    const message = noListWarnings(warn)[0]!;
-    expect(message).toContain('assets/nolist.js');
-    expect(message).toContain(ENTRY_ID);
-    // The same chunk again is answered from the load: still one warning.
-    await resolve!('./nolist.js');
-    expect(noListWarnings(warn)).toHaveLength(1);
+    expect(net.issued).toHaveLength(before + 2);
+  });
+
+  it('names the pattern list key when a pattern-matching file reaches an own chunk its list omits', async () => {
+    const list = baseList({ patterns: { 'assets/pages/a.js': listOf([]) } });
+    const net = controlledFetch();
+    const register = vi.spyOn(LazyLoaderRegistry.prototype, 'register');
+    const page = 'export const page = (n) => __frontx_lazy(`./pages/${n}.js`);\n';
+    await loadFetchListMfe(net, [REACT], list, page + entrySource());
+    const [resolve] = registeredResolvers(register);
+    const tag = chunkTag(await minted.sources(), 'page = (n)');
+    const outcome = resolve!(`${tag}./pages/a.js`).then(
+      () => undefined,
+      (e: unknown) => e,
+    );
+    await issuedAll(net, [url('assets/pages/a.js')]);
+    net.ok(url('assets/pages/a.js'), 'import "./unlisted.js";\nexport const a = 1;\n');
+    const error = await outcome;
+    expect(error).toBeInstanceOf(MfeLoadError);
+    expect(String((error as Error).message)).toMatch(
+      /list 'assets\/pages\/a\.js' of manifest '[^']+' omits own chunk assets\/pages\/unlisted\.js, reached from assets\/pages\/a\.js/,
+    );
+    expect(net.count(url('assets/pages/unlisted.js'))).toBe(0);
   });
 
   it('fails a shared unit\'s lazy call with no list naming target and entry, minting and fetching nothing', async () => {
@@ -378,10 +434,11 @@ describe('acceptance: lazy target first use on a fetch-list load', () => {
 
   it('fails a lazily reached unit\'s import without blocking a later independent lazy import', async () => {
     const badUnit = unit('shared/bad.js', 'export const bad=1;\n', ['pkg-bad']);
-    const list = baseList({ lazy: { 'assets/bad.js': listOf([badUnit]) } });
+    const list = baseList({
+      lazy: { 'assets/bad.js': listOf([badUnit]), 'assets/good.js': listOf([]) },
+    });
     const net = controlledFetch();
     const register = vi.spyOn(LazyLoaderRegistry.prototype, 'register');
-    vi.spyOn(console, 'warn').mockImplementation(() => {});
     await loadFetchListMfe(net, [REACT, badUnit], list, entrySource('./bad.js', './good.js'));
     const [resolve] = registeredResolvers(register);
     const bad = resolve!('./bad.js').then(
@@ -398,15 +455,6 @@ describe('acceptance: lazy target first use on a fetch-list load', () => {
     expect(await good).toMatch(/^blob:/);
   });
 });
-
-/** The `__frontx_lazy` binding a compiled chunk of the load was given, as its tag prefix. */
-const chunkTag = (sources: string[], marker: string): string => {
-  const source = sources.find((s) => s.includes(marker));
-  if (source === undefined) throw new Error(`no minted source carries ${marker}`);
-  const match = /const __frontx_lazy=\(p\)=>\w+\(("(?:[^"\\]|\\.)*")\+p\)/.exec(source);
-  if (match === null) throw new Error('no caller-tagged binding in the minted source');
-  return JSON.parse(match[1]!) as string;
-};
 
 describe('acceptance: the calling chunk\'s base and the load\'s retained state', () => {
   it('resolves an own chunk\'s lazy call against that chunk\'s directory, not the entry\'s', async () => {
@@ -466,7 +514,7 @@ describe('acceptance: the calling chunk\'s base and the load\'s retained state',
     expect(net.count(sharedOwn)).toBe(1);
   });
 
-  it('does not flag a lazy target\'s own static chunk its list names, and names the lazy list when one is omitted', async () => {
+  it('does not flag a lazy target\'s own static chunk its list names', async () => {
     const list = baseList({
       lazy: { 'assets/a.js': listOf([], { ownChunks: ['assets/a-dep.js'] }) },
     });

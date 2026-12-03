@@ -152,20 +152,17 @@ describe('acceptance: bare lazy argument resolves through the list under the spe
     expect(net.issued).toHaveLength(before);
   });
 
-  it('treats the microfrontend\'s own bare call with no list as an own chunk, warning once', async () => {
+  it('takes the microfrontend\'s own bare call with no list and no minted unit as an own chunk, which with no list of its own fails, requesting nothing', async () => {
     const net = controlledFetch();
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const resolvers = await load(net, {}, entry('kit'));
     const before = net.issued.length;
-    const resolving = resolvers.at(-1)!('kit');
-    await issuedAll(net, [url('assets/kit')]);
-    await settleTurn();
-    expect(net.issued.slice(before)).toEqual([url('assets/kit')]);
-    net.ok(url('assets/kit'), 'export const o = 1;\n');
-    expect(await resolving).toMatch(/^blob:/);
-    expect(
-      warn.mock.calls.filter((c) => String(c[0]).includes('lazy-target fetch list')),
-    ).toHaveLength(1);
+    const error = await resolvers.at(-1)!('kit').then(
+      () => undefined,
+      (e: unknown) => e,
+    );
+    expect(error).toBeInstanceOf(MfeLoadError);
+    expect((error as Error).message).toContain("'assets/kit'");
+    expect(net.issued).toHaveLength(before);
   });
 
   it('shares one fetch batch between two concurrent bare calls for the same key', async () => {
@@ -221,9 +218,9 @@ describe('acceptance: bare lazy argument resolves through the list under the spe
     net.ok(ABS, ABS_TEXT);
     expect(await resolving).toMatch(/^blob:/);
   });
-  it('resolves an own bare call keyed without ./ as the own chunk when no unit answers it', async () => {
+  it('resolves an own bare call keyed without ./ as the own chunk, through its list, when no unit answers it', async () => {
     const net = controlledFetch();
-    const resolvers = await load(net, { 'lazy.js': listOf([]) }, entry('lazy.js'));
+    const resolvers = await load(net, { 'assets/lazy.js': listOf([]) }, entry('lazy.js'));
     const before = net.issued.length;
     const resolving = resolvers.at(-1)!('lazy.js');
     await issuedAll(net, [url('assets/lazy.js')]);

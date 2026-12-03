@@ -28,6 +28,7 @@ import {
   buildEntry,
   buildManifest,
   ENTRY_BASE_ID,
+  listOf,
 } from '../helpers/manifest-builder';
 import { jsResponse } from '../helpers/fetch-router';
 import { stubSuccessfulImport } from '../helpers/blob-module-stub';
@@ -74,7 +75,11 @@ describe('attempt ledger retention', () => {
 
     const handler = newHandler(ENTRY_BASE_ID, { retries: 0 });
     await handler.load(
-      buildEntry(buildManifest()),
+      buildEntry(
+        buildManifest({
+          lists: { './lifecycle': listOf([], { lazy: { 'assets/lazy.js': listOf([]) } }) },
+        }),
+      ),
       'ext-ledger-retention',
     );
 
