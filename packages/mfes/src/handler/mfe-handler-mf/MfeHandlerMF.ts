@@ -1390,12 +1390,32 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
               : undefined
           );
           gate?.seal();
-          return lifecycle.mount(container, bridge, mountContext);
+          const mounted = lifecycle.mount(container, bridge, mountContext);
+          // A mount whose returned promise rejects cancels its attempt the
+          // same way a throwing one does. The rejection is observed on a
+          // side branch so it does not surface as an unhandled rejection,
+          // while the caller still receives the original result and its
+          // rejection unchanged.
+          if (typeof mounted === 'object' && mounted !== null) {
+            mounted.then(undefined, () => {
+              // The removal only happens while this mount's attempt is
+              // still the container's current one: a rejection that arrives
+              // after a later mount replaced the attempt must not remove
+              // anything of that later mount. A container without a gate
+              // attempt keeps its elements: there is no attempt to compare
+              // against, so a later mount cannot be told apart there.
+              if (gate !== undefined && stylesheetGateAttempts.get(container) === gate) {
+                this.removeInjectedStylesheets(container);
+              }
+            });
+          }
+          return mounted;
         } catch (error) {
           // A mount that throws leaves nothing of its gate attempt behind:
           // the same cancellation the unmount runs removes the listeners,
           // the frame check, the timer and the injected elements, so they
-          // do not live on until the bound.
+          // do not live on until the bound. The same holds for a mount
+          // whose returned promise rejects, handled on the branch above.
           this.removeInjectedStylesheets(container);
           throw error;
         }

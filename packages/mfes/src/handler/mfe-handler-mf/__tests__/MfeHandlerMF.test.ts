@@ -2070,6 +2070,100 @@ describe('MfeHandlerMF - stylesheet wrapper keeps the mount contract', () => {
     }
   });
 
+  it('cancels the pending gate attempt when the wrapper mount rejects asynchronously and the caller receives the same rejection', async () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const frames = stubAnimationFrames();
+    try {
+      const mountFailure = new Error('mount rejected');
+      const lifecycle = await loadStyledLifecycle(
+        'ext-styled-gate-mount-rejects',
+        [],
+        PUBLIC_PATH,
+        () => {},
+        ['assets/style-a.css'],
+        () => Promise.reject(mountFailure)
+      );
+      // The load writes its own diagnostic line; the gate's warnings are counted from here.
+      warnSpy.mockClear();
+      const shadowRoot = document
+        .createElement('div')
+        .attachShadow({ mode: 'open' });
+      vi.useFakeTimers();
+
+      // The gate attempt exists by now: the gate element is in the shadow
+      // root, the frame loop is scheduled and the 10 s bound is running, all
+      // while the microfrontend's own mount promise is still pending.
+      let rejected: unknown;
+      try {
+        await lifecycle.mount(shadowRoot, new InertBridge());
+      } catch (error) {
+        rejected = error;
+      }
+
+      expect(rejected).toBe(mountFailure);
+      expect(shadowRoot.querySelector('style')).toBeNull();
+      expect(shadowRoot.querySelectorAll('link')).toHaveLength(0);
+      // Nothing of the attempt is left waiting: no frame callback, no timer
+      // warning at the bound.
+      expect(frames.pendingFrameCount()).toBe(0);
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(warnSpy).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+      warnSpy.mockRestore();
+    }
+  });
+
+  it('leaves the later mount attempt in place when a replaced mount rejects asynchronously', async () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const staleFailure = new Error('stale mount rejected');
+      // Only the first mount of this lifecycle rejects; the later mount is
+      // the container's current attempt while the stale rejection arrives.
+      let mountCount = 0;
+      const lifecycle = await loadStyledLifecycle(
+        'ext-styled-gate-stale-rejection',
+        [],
+        PUBLIC_PATH,
+        () => {},
+        ['assets/style-a.css'],
+        () => {
+          mountCount += 1;
+          if (mountCount === 1) {
+            return Promise.reject(staleFailure);
+          }
+          return undefined;
+        }
+      );
+      // The load writes its own diagnostic line; the gate's warnings are counted from here.
+      warnSpy.mockClear();
+      const shadowRoot = document
+        .createElement('div')
+        .attachShadow({ mode: 'open' });
+      vi.useFakeTimers();
+
+      const stale = lifecycle.mount(shadowRoot, new InertBridge());
+      const staleRejection = expect(stale).rejects.toBe(staleFailure);
+      // A later mount into the same container without an unmount cancels the
+      // first attempt and opens its own; the first mount's rejection arrives
+      // only after that replacement.
+      await lifecycle.mount(shadowRoot, new InertBridge());
+
+      await staleRejection;
+      // Nothing of the later mount is removed: its gate element and its
+      // links are still there and its bound is still running.
+      expect(shadowRoot.querySelector('style')).not.toBeNull();
+      expect(shadowRoot.querySelectorAll('link')).toHaveLength(1);
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(warnSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+      warnSpy.mockRestore();
+    }
+  });
+
   it('replaces a kept link with a sheet whose href changed on a later mount so the new gate watches the new load', async () => {
     const lifecycle = await loadStyledLifecycle(
       'ext-styled-gate-reused-link-old-href',
