@@ -22,14 +22,35 @@ describe('SharedLazyTarget.resolve', () => {
     [`${BASE}lib/c.js`, IN_BASE, { url: `${BASE}lib/c.js`, key: 'lib/c.js' }],
     ['./b.js', 'https://cdn.example/lib/a.js', { url: 'https://cdn.example/lib/b.js', key: 'https://cdn.example/lib/b.js' }],
     ['../../b.js', 'https://cdn.example/lib/a.js', { url: 'https://cdn.example/b.js', key: 'https://cdn.example/b.js' }],
+    ['/shared/lib/b.js', IN_BASE, { url: `${BASE}lib/b.js`, key: 'lib/b.js' }],
+    ['/x.js', 'https://cdn.example/lib/a.js', { url: 'https://cdn.example/x.js', key: 'https://cdn.example/x.js' }],
   ])('resolves %s from %s', (argument, caller, expected) => {
     expect(SharedLazyTarget.resolve(argument, caller, BASE)).toEqual(expected);
   });
 
+  it('resolves a leading / inside a shared base that is the origin root', () => {
+    const root = 'https://app.example/';
+    expect(SharedLazyTarget.resolve('/x.js', `${root}lib/a.js`, root)).toEqual({
+      url: `${root}x.js`,
+      key: 'x.js',
+    });
+  });
+
+  it.each(['https://[/x.js', 'http://', 'https://:80/x.js'])(
+    'finds that %s resolves to no URL, which no key names',
+    (argument) => {
+      expect(SharedLazyTarget.resolve(argument, IN_BASE, BASE)).toEqual({
+        unresolvable: 'does not parse as a URL',
+      });
+    },
+  );
+
   it.each([
     ['../../b.js', IN_BASE, 'climbs out of the shared base'],
     ['../../shared-evil/b.js', IN_BASE, 'climbs out of the shared base'],
-    ['/x.js', IN_BASE, 'leading /'],
+    ['/x.js', IN_BASE, 'climbs out of the shared base'],
+    ['/shared/b.js/', IN_BASE, 'names a directory'],
+    ['https:cdn.example/a.js', IN_BASE, 'has no // after its http(s) scheme'],
     ['//h/x.js', IN_BASE, 'protocol-relative'],
     ['./a b.js', IN_BASE, 'backslash, a space or a control character'],
     ['./a\\b.js', IN_BASE, 'backslash, a space or a control character'],

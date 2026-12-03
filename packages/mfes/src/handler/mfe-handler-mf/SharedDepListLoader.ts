@@ -182,14 +182,27 @@ export class SharedDepListLoader {
     };
   }
 
+  /**
+   * The list `lists` holds under `key` as its own property, or `undefined`:
+   * a key only the object prototype answers (`toString`, `constructor`,
+   * `__proto__`) names no list.
+   */
+  static listUnder(
+    lists: Readonly<Record<string, SharedDepFetchList>>,
+    key: string,
+  ): SharedDepFetchList | undefined {
+    return Object.prototype.hasOwnProperty.call(lists, key) ? lists[key] : undefined;
+  }
+
   /** Register the lazy and pattern lists `list` names, by key, on `ctx`. */
   registerList(ctx: SharedDepListContext, list: SharedDepFetchList): void {
     for (const keys of [list.lazy, list.patterns]) {
       for (const key of keys ?? []) {
         // @cpt-begin:cpt-frontx-algo-unit-format-contract-fetch-list-schema:p1:inst-emit-lazy-chunk-keys
         // A list is held under its key as written, never normalized; a key
-        // naming no list is a producer omission a lookup finds nothing for.
-        const nested = ctx.lists[key];
+        // naming no list is a producer omission a lookup finds nothing for,
+        // and so is a key only the object prototype answers (`toString`).
+        const nested = SharedDepListLoader.listUnder(ctx.lists, key);
         if (nested !== undefined && !ctx.dependentLists.has(key)) {
           ctx.dependentLists.set(key, nested);
         }
@@ -324,9 +337,9 @@ export class SharedDepListLoader {
 
   /**
    * Resolve a dependent-list key — a `lazy` or `patterns` record key, the
-   * exact key a lazy call computed for its target — on first use: fetch in one flat batch the units
-   * its list names that are missing and mint them inside the same
-   * load. The round is issued in this call, never behind
+   * exact key a lazy call computed for its target — on first use: fetch in
+   * one flat batch the units its list names that are missing and mint them
+   * inside the same load. The round is issued in this call, never behind
    * another target's rounds, so distinct targets download in parallel; a
    * mint is one synchronous step, so minting never overlaps. Concurrent
    * resolutions of one key share one in-flight batch; a rejected batch is
@@ -372,16 +385,10 @@ export class SharedDepListLoader {
   }
 
   /**
-   * The blob URL answering a dependent-list resolution: after
-   * {@link resolveDependent} settles, the target chunk's item — the one
-   * located at `key` — has been minted; its blob is the answer a
-   * `__frontx_lazy` resolver returns.
+   * The blob URL of the item whose location resolves to `url`, once minted:
+   * after {@link resolveDependent} settles, the target unit's item has been
+   * minted, and its blob is the answer a `__frontx_lazy` resolver returns.
    */
-  blobForKey(ctx: SharedDepListContext, key: string): string | undefined {
-    return this.blobForUrl(ctx, ctx.resolveUrl(key));
-  }
-
-  /** The blob URL of the item whose location resolves to `url`, once minted. */
   blobForUrl(ctx: SharedDepListContext, url: string): string | undefined {
     const item = ctx.itemByUrl.get(url);
     return item === undefined

@@ -5,11 +5,12 @@
  * `inst-lai-resolve-relative-path`, `inst-lai-find-target-list`).
  *
  * The argument is a shared-unit location and is held to the location rules
- * of `inst-md-resolve-location`, their character checks applied to the raw
- * argument as written. A relative argument resolves against the URL of the
- * calling unit; one from a unit inside the shared base must not reach a
- * target outside it. The key is the target's serialized URL relative to the
- * shared base directory when it lies under it, else its absolute `href`.
+ * of `inst-md-resolve-location` (`SharedLocationRule`), a leading `/`
+ * included, their character checks applied to the raw argument as written.
+ * A relative argument resolves against the URL of the calling unit; one
+ * from a unit inside the shared base must not reach a target outside it.
+ * The key is the target's serialized URL relative to the shared base
+ * directory when it lies under it, else its absolute `href`.
  *
  * One class per file (`runtime_style`); every member is static.
  *
@@ -17,13 +18,16 @@
  * @internal
  */
 
-import { AssetBaseUrl } from './AssetBaseUrl';
-import { SharedAssetUrlResolver } from './SharedAssetUrlResolver';
+import { SharedLocationRule } from './SharedLocationRule';
 
-/** A resolved target — its URL and its list key — or the reason it is refused. */
+/**
+ * A resolved target — its URL and its list key —, the reason it is refused,
+ * or the reason it resolves to no URL and so cannot be keyed.
+ */
 export type SharedLazyTargetResolution =
   | { readonly url: string; readonly key: string }
-  | { readonly refusal: string };
+  | { readonly refusal: string }
+  | { readonly unresolvable: string };
 
 export class SharedLazyTarget {
   protected constructor() {}
@@ -40,44 +44,16 @@ export class SharedLazyTarget {
     sharedBase: string,
   ): SharedLazyTargetResolution {
     // @cpt-begin:cpt-frontx-algo-mfe-loading-lazy-import-abi:p1:inst-lai-resolve-relative-path
-    // The character checks of the location rules read the argument as
-    // written, before URL parsing encodes or drops anything.
-    if (AssetBaseUrl.hasUnsafeCharacter(argument)) {
-      return { refusal: 'carries a backslash, a space or a control character' };
-    }
-    if (/%2e/i.test(argument)) {
-      return { refusal: 'carries a percent-encoded dot' };
-    }
-    if (argument.startsWith('//')) {
-      return { refusal: 'is protocol-relative' };
-    }
-    if (argument.startsWith('/')) {
-      return { refusal: 'has a leading /' };
-    }
-    let url: string;
-    if (AssetBaseUrl.hasScheme(argument)) {
-      // An absolute URL resolves to itself under the shared-unit location
-      // rules, exempt only from the stay-inside-the-base test.
-      try {
-        url = SharedAssetUrlResolver.resolve(argument, sharedBase, '');
-      } catch {
-        return { refusal: 'names a scheme other than http(s) or names a directory' };
-      }
-    } else {
-      const target = AssetBaseUrl.parse(argument, callerUrl);
-      if (target === undefined) {
-        return { refusal: 'does not resolve to a URL' };
-      }
-      if (target.pathname.endsWith('/')) {
-        return { refusal: 'names a directory rather than a file' };
-      }
-      // Containment holds only for a caller inside the shared base; a unit
-      // located by an absolute URL outside it resolves against its own URL.
-      if (callerUrl.startsWith(sharedBase) && !target.href.startsWith(sharedBase)) {
-        return { refusal: 'climbs out of the shared base' };
-      }
-      url = target.href;
-    }
+    // Containment holds only for a caller inside the shared base; a unit
+    // located by an absolute URL outside it resolves against its own URL.
+    const judged = SharedLocationRule.judge(
+      argument,
+      callerUrl,
+      sharedBase,
+      callerUrl.startsWith(sharedBase),
+    );
+    if (!('url' in judged)) return judged;
+    const url = judged.url.href;
     // @cpt-end:cpt-frontx-algo-mfe-loading-lazy-import-abi:p1:inst-lai-resolve-relative-path
     // @cpt-begin:cpt-frontx-algo-mfe-loading-lazy-import-abi:p1:inst-lai-find-target-list
     return { url, key: SharedLazyTarget.keyOf(url, sharedBase) };

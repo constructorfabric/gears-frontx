@@ -219,15 +219,35 @@ interface SharedDepListLoadContext {
   /**
    * Requests one own chunk named by a list's `ownChunks` through the
    * handler source-text cache, by location against the asset base; the
-   * text never enters the realm cache.
+   * text never enters the realm cache. A chunk the load already minted is
+   * not requested.
    */
   readonly fetchOwnChunk: (location: string) => Promise<unknown>;
+  /**
+   * The text of one own chunk, by location against the asset base, through
+   * the handler source-text cache: joined when the load already holds a
+   * request for it, refused once the load or its attempt has failed. The
+   * chain build obtains through it a named chunk whose prefetched text a
+   * failed build consumed or dropped.
+   */
+  readonly requestOwnChunk: (location: string) => Promise<string>;
   /**
    * The load's prefetched own-chunk text promises by absolute URL, held
    * until the chain build takes each one (so the shared handler cache's
    * eviction cannot cost a second request) and then dropped.
    */
   readonly ownChunkTexts: Map<string, Promise<string>>;
+  /**
+   * The absolute URLs of the own chunks named by the `ownChunks` of every
+   * list the load delivered — the exposed module's list and every lazy and
+   * pattern list whose round succeeded. Unlike {@link ownChunkTexts}, which
+   * a build consumes, this record lasts as long as the load, so a chunk a
+   * failed build consumed is still a named one, never an omitted one
+   * (`inst-md-own-chunk-omitted`).
+   */
+  readonly namedOwnChunks: Set<string>;
+  /** Records the `ownChunks` of a list whose round succeeded as named. */
+  readonly deliverList: (list: SharedDepFetchList | undefined) => void;
   /**
    * Whether the load has minted the own chunk at a location; bound once
    * the load's state exists, so a later list naming a minted chunk issues
@@ -764,6 +784,14 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
         entryId
       );
     }
+    if (AssetBaseUrl.parse(exposeChunkFilename, baseUrl) === undefined) {
+      throw MfeHandlerMF.manifestDataRejection(
+        `Cannot resolve expose chunk for '${exposeKey}': exposes.module ` +
+          `"${exposeChunkFilename}" does not resolve to a URL against the ` +
+          `asset base location "${baseUrl}"`,
+        entryId
+      );
+    }
     // @cpt-end:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-read-expose-chunk
 
     // The entry module's identity is its resolved URL, as for every chunk of
@@ -1139,8 +1167,10 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
       // @cpt-end:cpt-frontx-flow-mfe-isolation-load:p1:inst-manifest-unresolved-raise
       await this.obtainManifest(entry.id, this.provideManifest, this.typeSystem);
       serving = this.findServingManifests(entry.id);
-      // Defensive: `obtainManifest` refuses a provided manifest that does not
-      // serve the entry before registering it, so this is not reached.
+      // `obtainManifest` registered a manifest of the handler's manifest
+      // type that serves the entry, so a conforming type system answers the
+      // query with it; this guards a type system that does not hold what it
+      // registered.
       if (serving.length === 0) {
         throw MfeHandlerMF.manifestDataRejection(
           `provideManifest for entry ${entry.id} returned a manifest that does not serve the entry`,
@@ -1165,7 +1195,7 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
   /** The registered manifests whose `exposes[*].entries` hold `entryId`. */
   // @cpt-begin:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-find-manifest
   private findServingManifests(entryId: string): MfManifest[] {
-    const ids = this.typeSystem?.query(`${this.manifestTypeId}*`) ?? [];
+    const ids = this.typeSystem?.query(this.manifestQuery()) ?? [];
     const found: MfManifest[] = [];
     for (const id of ids) {
       const schema = this.typeSystem?.getSchema(id);
@@ -1173,6 +1203,21 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
       if (MfeHandlerMF.serves(schema, entryId)) found.push(schema);
     }
     return found;
+  }
+
+  /**
+   * The query pattern of the handler's manifest type: its type id followed
+   * by `*`, which the type-substrate port matches against every registered
+   * id that begins with that type id.
+   */
+  private manifestQuery(): string {
+    return `${this.manifestTypeId}*`;
+  }
+
+  /** Whether {@link manifestQuery} matches `id`, by the port's reading of it. */
+  private isOfManifestType(id: unknown): boolean {
+    const pattern = this.manifestQuery();
+    return typeof id === 'string' && id.startsWith(pattern.slice(0, -1));
   }
 
   private static serves(manifest: MfManifest, entryId: string): boolean {
@@ -1221,8 +1266,18 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
           Promise.resolve().then(() => provide(entryId))
         );
         // @cpt-begin:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-provide-serves-entry
-        // Exactly one `exposes` record names the entry, as the registered
-        // manifest is read: a manifest refused here is never registered.
+        // A manifest of the handler's manifest type, which the lookup of
+        // `inst-md-find-manifest` would find, whose `exposes` name the entry
+        // under exactly one record, as the registered manifest is read: a
+        // manifest refused here is never registered.
+        const providedId: unknown = (provided as Partial<MfManifest> | null | undefined)?.id;
+        if (!this.isOfManifestType(providedId)) {
+          throw MfeHandlerMF.manifestDataRejection(
+            `provideManifest for entry ${entryId} returned manifest '${String(providedId)}', ` +
+              `which is not a manifest of type ${this.manifestTypeId}`,
+            entryId
+          );
+        }
         const naming = MfeHandlerMF.exposeKeysNaming(provided, entryId);
         if (naming.length === 0) {
           throw MfeHandlerMF.manifestDataRejection(
@@ -1327,7 +1382,7 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
   }> {
     // @cpt-begin:cpt-frontx-algo-unit-format-contract-fetch-list-schema:p1:inst-return-contract-output
     // @cpt-begin:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-read-unit-fields
-    const entryList = manifest.lists[exposeKey];
+    const entryList = SharedDepListLoader.listUnder(manifest.lists ?? {}, exposeKey);
     // @cpt-end:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-read-unit-fields
     // @cpt-begin:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-if-fetch-list
     // A manifest names every list its entries load: an exposed module
@@ -1405,7 +1460,7 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
     // every lazy and pattern list it reaches, is held by the unit table: a
     // list naming one the table lacks is refused before any request of the
     // load.
-    MfeHandlerMF.assertListUnitsHeld(manifest, entryList, entryId);
+    MfeHandlerMF.assertListUnitsHeld(manifest, entryList, baseUrl, entryId);
     // @cpt-begin:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-fetch-entry-concurrent
     // The entry module's source is requested in the same round as the
     // list's units and own chunks: every location is known from the
@@ -1457,7 +1512,7 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
     const ownChunkMinted: { has: (location: string) => boolean } = {
       has: () => false,
     };
-    const fetchOwnChunk = (location: string): Promise<unknown> => {
+    const requestOwnChunk = (location: string): Promise<string> => {
       if (typeof location !== 'string') {
         return Promise.reject(
           new MfeLoadError(
@@ -1474,10 +1529,8 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
       if (ledger?.hasFailed === true) {
         return Promise.reject(MfeHandlerMF.endedAttempt(location, entryId));
       }
-      // A chunk the load already minted needs no text, and one already
-      // requested for it is joined rather than requested again; the two
-      // spellings of one URL name one chunk.
-      if (ownChunkMinted.has(location)) return Promise.resolve(undefined);
+      // A request the load already holds for the chunk is joined rather
+      // than issued again; the two spellings of one URL name one chunk.
       const url = MfeHandlerMF.resolveChunkUrl(baseUrl, location);
       const inFlight = ownChunkTexts.get(url);
       if (inFlight !== undefined) return inFlight;
@@ -1491,6 +1544,19 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
       });
       return text;
     };
+    // A chunk the load already minted needs no text.
+    const fetchOwnChunk = (location: string): Promise<unknown> =>
+      typeof location === 'string' && ownChunkMinted.has(location)
+        ? Promise.resolve(undefined)
+        : requestOwnChunk(location);
+    // @cpt-begin:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-own-chunk-omitted
+    const namedOwnChunks = new Set<string>();
+    const deliverList = (list: SharedDepFetchList | undefined): void => {
+      for (const location of list?.ownChunks ?? []) {
+        namedOwnChunks.add(MfeHandlerMF.resolveChunkUrl(baseUrl, location));
+      }
+    };
+    // @cpt-end:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-own-chunk-omitted
     const ctx = loader.createContext(
       manifest.units ?? [],
       manifest.lists ?? {},
@@ -1507,7 +1573,10 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
       assetBase,
       resolveAssetUrl,
       fetchOwnChunk,
+      requestOwnChunk,
       ownChunkTexts,
+      namedOwnChunks,
+      deliverList,
       ownChunkMinted,
       dynamicImports: {
         loaderUrl: () => {
@@ -1535,6 +1604,7 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
         fetchOwnChunk
       )
     );
+    deliverList(entryList);
     // @cpt-begin:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-load-diagnostic
     this.loadDiagnostics.summarize(
       manifest.id,
@@ -1549,15 +1619,17 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
    * Refuse, before any request of the load, a fetch list reachable from
    * `entryList` — through the keys of its `lazy` and `patterns` arrays —
    * that names a content identity the manifest's unit table does not hold
-   * or an own-chunk location that is not a non-empty string
+   * or an own-chunk location that is not a non-empty string resolving to a
+   * URL against the asset base `baseUrl`
    * (`cpt-frontx-flow-mfe-loading-on-demand-load`, `inst-if-manifest-invalid`).
    * List keys are not re-checked: the type system enforced their forms at
-   * registration, and a key naming no list is a lazy target a lookup does
-   * not find.
+   * registration, and a key naming no list — one only the object prototype
+   * answers among them — is a lazy target a lookup does not find.
    */
   private static assertListUnitsHeld(
     manifest: MfManifest,
     entryList: SharedDepFetchList,
+    baseUrl: string,
     entryId: string
   ): void {
     const held = new Set((manifest.units ?? []).map((unit) => unit.contentHash));
@@ -1590,6 +1662,14 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
             entryId
           );
         }
+        if (AssetBaseUrl.parse(location, baseUrl) === undefined) {
+          throw MfeHandlerMF.manifestDataRejection(
+            `a fetch list of manifest "${manifest.id}" has ownChunks entry ` +
+              `"${location}", which does not resolve to a URL against the ` +
+              `asset base location "${baseUrl}".`,
+            entryId
+          );
+        }
       }
       // @cpt-end:cpt-frontx-algo-unit-format-contract-fetch-list-schema:p1:inst-emit-own-chunks
       // @cpt-begin:cpt-frontx-algo-unit-format-contract-fetch-list-schema:p1:inst-emit-lazy-lists
@@ -1598,7 +1678,7 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
         // form: a target location or a bare specifier.
         // @cpt-begin:cpt-frontx-algo-unit-format-contract-fetch-list-schema:p1:inst-emit-bare-lazy-keys
         // @cpt-begin:cpt-frontx-algo-unit-format-contract-fetch-list-schema:p1:inst-emit-pattern-lists
-        const nested = lists[key];
+        const nested = SharedDepListLoader.listUnder(lists, key);
         if (nested !== undefined) pending.push(nested);
         // @cpt-end:cpt-frontx-algo-unit-format-contract-fetch-list-schema:p1:inst-emit-pattern-lists
         // @cpt-end:cpt-frontx-algo-unit-format-contract-fetch-list-schema:p1:inst-emit-bare-lazy-keys
@@ -1610,9 +1690,11 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
   /**
    * The resolver behind every `__frontx_lazy(...)` call minted into a
    * list item of this load: the argument names the calling item's
-   * location and the requested path. A bare path is its own key; a
+   * location and the requested path. A bare path a unit of the table
+   * answers is its own key, and any other bare path names no list; a
    * location path is held to the shared-unit location rules and resolves
-   * to the target's URL, keyed against the shared base
+   * to the target's URL, keyed against the shared base, and one that
+   * resolves to no URL names no list
    * (`inst-lai-resolve-relative-path`, `inst-lai-find-target-list`).
    */
   // @cpt-begin:cpt-frontx-algo-mfe-loading-lazy-import-abi:p1:inst-lai-when-exercised
@@ -1629,6 +1711,12 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
       return fail(`__frontx_lazy: unresolvable argument '${argument}'`);
     }
     const { caller, path } = split;
+    const noList = (target: string): Promise<string> =>
+      fail(
+        `__frontx_lazy: '${target}', imported by shared unit '${caller}', ` +
+          `matches no lazy-target or pattern fetch list of the load for ` +
+          `'${entryId}'; a lazy target with no list cannot be loaded.`
+      );
     const bare = MfeHandlerMF.isBareSpecifier(path);
     // A bare specifier is its own key and no base applies to it. A location
     // names a shared unit: a refused one fails only this lazy import, before
@@ -1647,10 +1735,18 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
             `${target.refusal}; the lazy import is refused for '${entryId}'.`
         );
       }
+      // An argument that resolves to no URL cannot be keyed.
+      if ('unresolvable' in target) return noList(path);
       key = target.key;
       targetUrl = target.url;
     }
     // @cpt-end:cpt-frontx-algo-mfe-loading-lazy-import-abi:p1:inst-lai-resolve-relative-path
+    // @cpt-begin:cpt-frontx-algo-mfe-loading-lazy-import-abi:p1:inst-lai-resolve-bare-specifier
+    // A bare argument resolves as a bare specifier only when a unit of the
+    // table answers it, as for the microfrontend's own code; any other one
+    // names no list, and no request is issued for it.
+    if (bare && !ctx.declaredSpecifiers.has(path)) return noList(path);
+    // @cpt-end:cpt-frontx-algo-mfe-loading-lazy-import-abi:p1:inst-lai-resolve-bare-specifier
     // @cpt-begin:cpt-frontx-algo-mfe-loading-lazy-import-abi:p1:inst-lai-if-cached
     // @cpt-begin:cpt-frontx-algo-mfe-loading-lazy-import-abi:p1:inst-lai-return-cached
     // @cpt-begin:cpt-frontx-algo-mfe-loading-lazy-import-abi:p1:inst-lai-bare-cached
@@ -1669,13 +1765,7 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
     // @cpt-end:cpt-frontx-algo-mfe-loading-lazy-import-abi:p1:inst-lai-find-target-list
     // @cpt-begin:cpt-frontx-algo-mfe-loading-lazy-import-abi:p1:inst-lai-if-no-list
     // @cpt-begin:cpt-frontx-algo-mfe-loading-lazy-import-abi:p1:inst-lai-no-list-fail
-    if (!hasList) {
-      return fail(
-        `__frontx_lazy: '${key}', imported by shared unit '${caller}', ` +
-          `matches no lazy-target or pattern fetch list of the load for ` +
-          `'${entryId}'; a lazy target with no list cannot be loaded.`
-      );
-    }
+    if (!hasList) return noList(key);
     // @cpt-end:cpt-frontx-algo-mfe-loading-lazy-import-abi:p1:inst-lai-no-list-fail
     // @cpt-end:cpt-frontx-algo-mfe-loading-lazy-import-abi:p1:inst-lai-if-no-list
     // A shared-unit target requests no own chunk: its unit joins the
@@ -1688,15 +1778,12 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
 
   /**
    * The URL of the calling list item, against which its relative lazy
-   * argument resolves; the load resolved every unit location before its
-   * first request, so a refusal here cannot occur for a table unit.
+   * argument resolves. The caller is a unit of the table — the minted call
+   * names the item's own location — and the load resolved every unit
+   * location before its first request, so this resolution is not refused.
    */
   private static callerUrl(ctx: SharedDepListContext, caller: string): string {
-    try {
-      return ctx.resolveUrl(caller);
-    } catch {
-      return caller;
-    }
+    return ctx.resolveUrl(caller);
   }
 
   /**
@@ -1723,6 +1810,7 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
       )
       // @cpt-end:cpt-frontx-algo-mfe-loading-lazy-import-abi:p1:inst-lai-fetch-lazy-chunk
       .then(() => {
+        sharedDepLists.deliverList(ctx.dependentLists.get(key));
         const blob =
           targetUrl === undefined
             ? ctx.specifierToBlob.get(key)
@@ -2064,11 +2152,16 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
           : undefined;
       if (seeded !== undefined) loadState.entrySource = undefined;
       // An own chunk the list's `ownChunks` prefetched is taken from the
-      // load's own map, not looked up in the shared handler cache.
-      const prefetchedTexts = loadState.sharedDepLists?.ownChunkTexts;
-      const prefetched = prefetchedTexts?.get(chunkUrl);
-      if (prefetched !== undefined) prefetchedTexts?.delete(chunkUrl);
-      const taken = seeded ?? prefetched;
+      // load's own map, not looked up in the shared handler cache. A named
+      // chunk whose prefetched text an earlier, failed build consumed or
+      // dropped is obtained again through the handler source-text cache,
+      // under the load's request gates.
+      const shared = loadState.sharedDepLists;
+      const taken =
+        seeded ??
+        shared?.ownChunkTexts.get(chunkUrl) ??
+        shared?.requestOwnChunk(chunkUrl);
+      shared?.ownChunkTexts.delete(chunkUrl);
       source =
         taken !== undefined
           ? await taken
@@ -2116,10 +2209,10 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
     const childAncestors = new Set(ancestors);
     childAncestors.add(filename);
     // @cpt-begin:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-own-chunk-omitted
-    // A static own-chunk import neither requested in the load's round (its
-    // text is held by `ownChunkTexts`) nor already built or being built was
-    // omitted by the list: the load fails as manifest data, before any
-    // request is issued for it.
+    // A static own-chunk import neither named by a list the load delivered
+    // (`namedOwnChunks`) nor already built or being built was omitted by the
+    // list: the load fails as manifest data, before any request is issued
+    // for it.
     const omitted = this.findOmittedOwnChunk(loadState, deps);
     if (omitted !== undefined) {
       build.failed = true;
@@ -2280,22 +2373,26 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
   }
 
   /**
-   * The first dependency of a chunk, in declaration order, that the load's
-   * one round did not request and no branch has built or started: an own
-   * chunk its list omits. Applies on the fetch-list path only.
+   * The first dependency of a chunk, in declaration order, that no list the
+   * load delivered names and no branch has built or started: an own chunk
+   * its list omits. The record of named chunks lasts as long as the load, so
+   * a chunk whose text a failed build consumed is still a named one. Applies
+   * on the fetch-list path only.
    */
   private findOmittedOwnChunk(
     loadState: LoadBlobState,
     deps: readonly string[]
   ): string | undefined {
-    const texts = loadState.sharedDepLists?.ownChunkTexts;
-    if (texts === undefined || loadState.listOrigin === undefined) return undefined;
+    // @cpt-begin:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-own-chunk-omitted
+    const named = loadState.sharedDepLists?.namedOwnChunks;
+    if (named === undefined || loadState.listOrigin === undefined) return undefined;
     return deps.find(
       (dep) =>
         !loadState.blobUrlMap.has(dep) &&
         !loadState.inFlight.has(dep) &&
-        !texts.has(MfeHandlerMF.resolveChunkUrl(loadState.baseUrl, dep))
+        !named.has(MfeHandlerMF.resolveChunkUrl(loadState.baseUrl, dep))
     );
+    // @cpt-end:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-own-chunk-omitted
   }
 
   // ---- Lazy-import ABI runtime resolver (ADR-0022) ----
@@ -2383,9 +2480,8 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
   ): Promise<string> {
     // A call made by a compiled chunk of this load names that chunk
     // (`UnitDynamicImportRewriter.callerBinding`), and its path resolves
-    // against the base the chunk resolves against — `publicPath` for the
-    // microfrontend's own code — whatever directory the chunk sits in
-    // (`inst-lai-resolve-relative-path`). A bare path names no caller and
+    // against the URL of the calling chunk or unit
+    // (`inst-lai-resolve-relative-path`). An argument that names no caller
     // is the entry chunk's.
     const split = UnitDynamicImportRewriter.splitCallerArgument(argument);
     const caller = split?.caller ?? loadState.entryChunkFilename;
@@ -2441,7 +2537,12 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
   /** A path that is neither relative, rooted nor an absolute URL. */
   private static isBareSpecifier(path: string): boolean {
     // @cpt-begin:cpt-frontx-algo-mfe-loading-lazy-import-abi:p1:inst-lai-resolve-relative-path
-    return !/^(\.\.?\/|\/|[a-zA-Z][a-zA-Z\d+.-]*:)/.test(path);
+    return !(
+      path.startsWith('./') ||
+      path.startsWith('../') ||
+      path.startsWith('/') ||
+      AssetBaseUrl.hasScheme(path)
+    );
     // @cpt-end:cpt-frontx-algo-mfe-loading-lazy-import-abi:p1:inst-lai-resolve-relative-path
   }
 
@@ -2567,6 +2668,9 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
       shared.ownChunkTexts.delete(MfeHandlerMF.resolveChunkUrl(loadState.baseUrl, filename));
       throw failure.reason;
     }
+    // @cpt-begin:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-own-chunk-omitted
+    shared.deliverList(shared.ctx.dependentLists.get(key));
+    // @cpt-end:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-own-chunk-omitted
   }
 
   /**
