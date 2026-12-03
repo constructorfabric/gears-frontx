@@ -161,10 +161,10 @@ interface LoadBlobState {
   readonly attemptLedger?: AttemptSourceTextLedger;
   /**
    * Shared-dep list context for lazy-target lists
-   * (`inst-lai-lazy-roots`): present only when the load took the
-   * fetch-list path, so a lazy chunk resolving through this state can
-   * fetch and mint the items its dependent list carries and extend
-   * `sharedDepBlobUrls`.
+   * (`inst-lai-lazy-roots`), so a lazy chunk resolving through this state
+   * can fetch and mint the items its dependent list carries and extend
+   * `sharedDepBlobUrls`. Every load sets it; it is absent only from a state
+   * built outside a load (a hand-built one in tests).
    */
   readonly sharedDepLists?: SharedDepListLoadContext;
   /**
@@ -279,7 +279,8 @@ class ChainBuildState {
     private readonly ledger?: AttemptSourceTextLedger,
     /**
      * The key of the list whose `ownChunks` this build's own chunks were
-     * requested by: a lazy resolution's build names its lazy list.
+     * requested by: a lazy resolution's build names its lazy or pattern
+     * list; the exposed module's build names none and is named by `K`.
      */
     readonly listKey?: string
   ) {}
@@ -1642,17 +1643,15 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
     const hasList = ctx.dependentLists.has(key);
     // @cpt-end:cpt-frontx-algo-mfe-loading-lazy-import-abi:p1:inst-lai-find-target-list
     // @cpt-begin:cpt-frontx-algo-mfe-loading-lazy-import-abi:p1:inst-lai-if-no-list
-    // @cpt-begin:cpt-frontx-algo-mfe-loading-lazy-import-abi:p1:inst-lai-if-shared-caller
-    // @cpt-begin:cpt-frontx-algo-mfe-loading-lazy-import-abi:p1:inst-lai-shared-no-list-fail
+    // @cpt-begin:cpt-frontx-algo-mfe-loading-lazy-import-abi:p1:inst-lai-no-list-fail
     if (!hasList) {
       return fail(
         `__frontx_lazy: '${key}', imported by shared unit '${caller}', ` +
-          `matches no lazy-target fetch list of the load for '${entryId}'; ` +
-          'a shared unit cannot load a target it has no list for.'
+          `matches no lazy-target or pattern fetch list of the load for ` +
+          `'${entryId}'; a lazy target with no list cannot be loaded.`
       );
     }
-    // @cpt-end:cpt-frontx-algo-mfe-loading-lazy-import-abi:p1:inst-lai-shared-no-list-fail
-    // @cpt-end:cpt-frontx-algo-mfe-loading-lazy-import-abi:p1:inst-lai-if-shared-caller
+    // @cpt-end:cpt-frontx-algo-mfe-loading-lazy-import-abi:p1:inst-lai-no-list-fail
     // @cpt-end:cpt-frontx-algo-mfe-loading-lazy-import-abi:p1:inst-lai-if-no-list
     // A shared-unit target requests no own chunk: its unit joins the
     // list's round.
@@ -2429,11 +2428,11 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
     // MFE — each call here gets its own token instead of sharing one on
     // `loadState`.
     // @cpt-begin:cpt-frontx-state-mfe-isolation-load-blob-state:p1:inst-blob-lazy-failed
+    // The target's list — found above, or the load fails — is the list
+    // whose `ownChunks` requested this build's own chunks.
     const build = createChainBuildState(
       undefined,
-      loadState.sharedDepLists?.ctx.dependentLists.has(filename) === true
-        ? filename
-        : undefined
+      shared !== undefined ? filename : undefined
     );
     // @cpt-end:cpt-frontx-state-mfe-isolation-load-blob-state:p1:inst-blob-lazy-failed
 
@@ -2459,11 +2458,11 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
   }
 
   /**
-   * The one round of a lazy target of the microfrontend's own code: the
-   * target's own chunk, the units its list names that are missing and the
-   * list's own chunks are all requested together, before any response
-   * arrives. A target matching no list loads with the units the per-load
-   * map already holds, after one warning per handler.
+   * The one round of a lazy target of the microfrontend's own code — a
+   * literal target or a file a pattern call names: the target's own chunk,
+   * the units its list names that are missing and the list's own chunks are
+   * all requested together, before any response arrives. A target matching
+   * no lazy or pattern list fails, with no request.
    */
   private async fetchLazyTargetLists(
     filename: string,
@@ -2477,22 +2476,17 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
     const hasList = shared.ctx.dependentLists.has(key);
     // @cpt-end:cpt-frontx-algo-mfe-loading-lazy-import-abi:p1:inst-lai-find-target-list
     // @cpt-begin:cpt-frontx-algo-mfe-loading-lazy-import-abi:p1:inst-lai-if-no-list
-    // @cpt-begin:cpt-frontx-algo-mfe-loading-lazy-import-abi:p1:inst-lai-else-own-caller
+    // @cpt-begin:cpt-frontx-algo-mfe-loading-lazy-import-abi:p1:inst-lai-no-list-fail
     if (!hasList) {
-      // @cpt-begin:cpt-frontx-algo-mfe-loading-lazy-import-abi:p1:inst-lai-no-list-warning
-      this.loadDiagnostics.warnOnce(
-        `lazy-no-list:${loadState.entryId}:${filename}`,
-        `[MfeHandlerMF] lazy chunk '${filename}' of '${loadState.entryId}' ` +
-          'matches no lazy-target fetch list of the load; it loads with ' +
-          'the shared units the load already holds, and any shared unit ' +
-          'it needs beyond them is not fetched.'
+      throw new MfeLoadError(
+        `__frontx_lazy: '${filename}', imported by the microfrontend's own ` +
+          'code, matches no lazy-target or pattern fetch list of the load ' +
+          `for '${loadState.entryId}'; a lazy target with no list cannot ` +
+          'be loaded.',
+        loadState.entryId
       );
-      // @cpt-end:cpt-frontx-algo-mfe-loading-lazy-import-abi:p1:inst-lai-no-list-warning
-      // @cpt-begin:cpt-frontx-algo-mfe-loading-lazy-import-abi:p1:inst-lai-return-no-list
-      return;
-      // @cpt-end:cpt-frontx-algo-mfe-loading-lazy-import-abi:p1:inst-lai-return-no-list
     }
-    // @cpt-end:cpt-frontx-algo-mfe-loading-lazy-import-abi:p1:inst-lai-else-own-caller
+    // @cpt-end:cpt-frontx-algo-mfe-loading-lazy-import-abi:p1:inst-lai-no-list-fail
     // @cpt-end:cpt-frontx-algo-mfe-loading-lazy-import-abi:p1:inst-lai-if-no-list
     // @cpt-begin:cpt-frontx-algo-mfe-loading-lazy-import-abi:p1:inst-lai-fetch-lazy-chunk
     // One round: the own chunk, the list's missing shared units and its

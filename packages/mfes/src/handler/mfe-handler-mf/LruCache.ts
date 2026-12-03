@@ -67,15 +67,3 @@ export class LruCache<K, V> {
     return this.map.has(key);
   }
 }
-
-/**
- * Max entries of a once-per-pair notice ledger (the adoption notice keyed by
- * `name@version` plus the declaring manifest's id, and the deduplicated
- * warnings of the diagnostics accumulator).
- *
- * Entries are bounded by the distinct pairs a host actually observes, which
- * stays small; the bound only keeps a long-running host from retaining one
- * string per pair for the handler's entire lifetime. Eviction means a pair
- * may be noticed again later; it never affects the correctness of a load.
- */
-export const SHARED_DEP_ADOPTION_NOTICE_CACHE_CAPACITY = 64;
