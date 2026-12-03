@@ -10,7 +10,10 @@
     "exposes": {
       "type": "object",
       "minProperties": 1,
-      "description": "The modules the microfrontend exposes, keyed by exposed module name (e.g. './lifecycle').",
+      "description": "The modules the microfrontend exposes, keyed by exposed module name (e.g. './lifecycle') in the key form of cpt-frontx-algo-unit-format-contract-fetch-list-schema, inst-emit-lazy-chunk-keys.",
+      "propertyNames": {
+        "pattern": "^\\./"
+      },
       "additionalProperties": {
         "type": "object",
         "additionalProperties": false,
@@ -122,7 +125,10 @@
     },
     "lists": {
       "type": "object",
-      "description": "Every fetch list, held once: keyed by the exposed module name (e.g. './lifecycle', a key of exposes), by the target's chunk location for a lazy target's or pattern-import matching file's list, or, for a lazy target reached by a bare dynamic import of a shared package, by that target's bare specifier. See cpt-frontx-adr-shared-dep-reuse.",
+      "description": "Every fetch list, held once under its canonical key (cpt-frontx-algo-unit-format-contract-fetch-list-schema, inst-emit-lazy-chunk-keys): the exposed module name (a key of exposes), the key of a lazy target or pattern-import matching file, or the bare specifier of a lazy target reached by a bare dynamic import of a shared package. See cpt-frontx-adr-shared-dep-reuse.",
+      "propertyNames": {
+        "pattern": "^(?:\\./[\\s\\S]*|(?:(?:(?:\\.|%2E)|(?:[A-Za-z0-9_~!$&'()*+,;=@-]|%(?:[013-9A-F][0-9A-F]|2[0-9A-DF])))*(?:[A-Za-z0-9_~!$&'()*+,;=@-]|%(?:[013-9A-F][0-9A-F]|2[0-9A-DF]))(?:(?:\\.|%2E)|(?:[A-Za-z0-9_~!$&'()*+,;=@-]|%(?:[013-9A-F][0-9A-F]|2[0-9A-DF])))*|(?:\\.|%2E){3,})(?:/(?:(?:(?:\\.|%2E)|(?:[A-Za-z0-9_~!$&'()*+,;=:@-]|%(?:[013-9A-F][0-9A-F]|2[0-9A-DF])))*(?:[A-Za-z0-9_~!$&'()*+,;=:@-]|%(?:[013-9A-F][0-9A-F]|2[0-9A-DF]))(?:(?:\\.|%2E)|(?:[A-Za-z0-9_~!$&'()*+,;=:@-]|%(?:[013-9A-F][0-9A-F]|2[0-9A-DF])))*|(?:\\.|%2E){3,}))*|https?://[a-z0-9.-]+(?::[0-9]+)?/(?:(?:(?:(?:\\.|%2E)|(?:[A-Za-z0-9_~!$&'()*+,;=:@-]|%(?:[013-9A-F][0-9A-F]|2[0-9A-DF])))*(?:[A-Za-z0-9_~!$&'()*+,;=:@-]|%(?:[013-9A-F][0-9A-F]|2[0-9A-DF]))(?:(?:\\.|%2E)|(?:[A-Za-z0-9_~!$&'()*+,;=:@-]|%(?:[013-9A-F][0-9A-F]|2[0-9A-DF])))*|(?:\\.|%2E){3,})(?:/(?:(?:(?:\\.|%2E)|(?:[A-Za-z0-9_~!$&'()*+,;=:@-]|%(?:[013-9A-F][0-9A-F]|2[0-9A-DF])))*(?:[A-Za-z0-9_~!$&'()*+,;=:@-]|%(?:[013-9A-F][0-9A-F]|2[0-9A-DF]))(?:(?:\\.|%2E)|(?:[A-Za-z0-9_~!$&'()*+,;=:@-]|%(?:[013-9A-F][0-9A-F]|2[0-9A-DF])))*|(?:\\.|%2E){3,}))*)?)$"
+      },
       "additionalProperties": {
         "type": "object",
         "additionalProperties": false,
@@ -147,18 +153,18 @@
           },
           "lazy": {
             "type": "array",
-            "description": "Keys in lists of the lazy targets this list reaches: each the target's chunk location relative to the base that chunk resolves against, or, for a lazy target reached by a bare dynamic import of a shared package, the bare specifier of that target.",
+            "description": "Keys in lists of the lazy targets this list reaches, each a canonical key that is never an exposes key (cpt-frontx-algo-unit-format-contract-fetch-list-schema, inst-emit-lazy-chunk-keys).",
             "items": {
               "type": "string",
-              "minLength": 1
+              "pattern": "^(?:(?:(?:(?:\\.|%2E)|(?:[A-Za-z0-9_~!$&'()*+,;=@-]|%(?:[013-9A-F][0-9A-F]|2[0-9A-DF])))*(?:[A-Za-z0-9_~!$&'()*+,;=@-]|%(?:[013-9A-F][0-9A-F]|2[0-9A-DF]))(?:(?:\\.|%2E)|(?:[A-Za-z0-9_~!$&'()*+,;=@-]|%(?:[013-9A-F][0-9A-F]|2[0-9A-DF])))*|(?:\\.|%2E){3,})(?:/(?:(?:(?:\\.|%2E)|(?:[A-Za-z0-9_~!$&'()*+,;=:@-]|%(?:[013-9A-F][0-9A-F]|2[0-9A-DF])))*(?:[A-Za-z0-9_~!$&'()*+,;=:@-]|%(?:[013-9A-F][0-9A-F]|2[0-9A-DF]))(?:(?:\\.|%2E)|(?:[A-Za-z0-9_~!$&'()*+,;=:@-]|%(?:[013-9A-F][0-9A-F]|2[0-9A-DF])))*|(?:\\.|%2E){3,}))*|https?://[a-z0-9.-]+(?::[0-9]+)?/(?:(?:(?:(?:\\.|%2E)|(?:[A-Za-z0-9_~!$&'()*+,;=:@-]|%(?:[013-9A-F][0-9A-F]|2[0-9A-DF])))*(?:[A-Za-z0-9_~!$&'()*+,;=:@-]|%(?:[013-9A-F][0-9A-F]|2[0-9A-DF]))(?:(?:\\.|%2E)|(?:[A-Za-z0-9_~!$&'()*+,;=:@-]|%(?:[013-9A-F][0-9A-F]|2[0-9A-DF])))*|(?:\\.|%2E){3,})(?:/(?:(?:(?:\\.|%2E)|(?:[A-Za-z0-9_~!$&'()*+,;=:@-]|%(?:[013-9A-F][0-9A-F]|2[0-9A-DF])))*(?:[A-Za-z0-9_~!$&'()*+,;=:@-]|%(?:[013-9A-F][0-9A-F]|2[0-9A-DF]))(?:(?:\\.|%2E)|(?:[A-Za-z0-9_~!$&'()*+,;=:@-]|%(?:[013-9A-F][0-9A-F]|2[0-9A-DF])))*|(?:\\.|%2E){3,}))*)?)$"
             }
           },
           "patterns": {
             "type": "array",
-            "description": "Keys in lists of the pattern-import matching files this list reaches, under the same base rule as lazy.",
+            "description": "Keys in lists of the pattern-import matching files this list reaches, each a canonical key that is never an exposes key (cpt-frontx-algo-unit-format-contract-fetch-list-schema, inst-emit-lazy-chunk-keys).",
             "items": {
               "type": "string",
-              "minLength": 1
+              "pattern": "^(?:(?:(?:(?:\\.|%2E)|(?:[A-Za-z0-9_~!$&'()*+,;=@-]|%(?:[013-9A-F][0-9A-F]|2[0-9A-DF])))*(?:[A-Za-z0-9_~!$&'()*+,;=@-]|%(?:[013-9A-F][0-9A-F]|2[0-9A-DF]))(?:(?:\\.|%2E)|(?:[A-Za-z0-9_~!$&'()*+,;=@-]|%(?:[013-9A-F][0-9A-F]|2[0-9A-DF])))*|(?:\\.|%2E){3,})(?:/(?:(?:(?:\\.|%2E)|(?:[A-Za-z0-9_~!$&'()*+,;=:@-]|%(?:[013-9A-F][0-9A-F]|2[0-9A-DF])))*(?:[A-Za-z0-9_~!$&'()*+,;=:@-]|%(?:[013-9A-F][0-9A-F]|2[0-9A-DF]))(?:(?:\\.|%2E)|(?:[A-Za-z0-9_~!$&'()*+,;=:@-]|%(?:[013-9A-F][0-9A-F]|2[0-9A-DF])))*|(?:\\.|%2E){3,}))*|https?://[a-z0-9.-]+(?::[0-9]+)?/(?:(?:(?:(?:\\.|%2E)|(?:[A-Za-z0-9_~!$&'()*+,;=:@-]|%(?:[013-9A-F][0-9A-F]|2[0-9A-DF])))*(?:[A-Za-z0-9_~!$&'()*+,;=:@-]|%(?:[013-9A-F][0-9A-F]|2[0-9A-DF]))(?:(?:\\.|%2E)|(?:[A-Za-z0-9_~!$&'()*+,;=:@-]|%(?:[013-9A-F][0-9A-F]|2[0-9A-DF])))*|(?:\\.|%2E){3,})(?:/(?:(?:(?:\\.|%2E)|(?:[A-Za-z0-9_~!$&'()*+,;=:@-]|%(?:[013-9A-F][0-9A-F]|2[0-9A-DF])))*(?:[A-Za-z0-9_~!$&'()*+,;=:@-]|%(?:[013-9A-F][0-9A-F]|2[0-9A-DF]))(?:(?:\\.|%2E)|(?:[A-Za-z0-9_~!$&'()*+,;=:@-]|%(?:[013-9A-F][0-9A-F]|2[0-9A-DF])))*|(?:\\.|%2E){3,}))*)?)$"
             }
           }
         },

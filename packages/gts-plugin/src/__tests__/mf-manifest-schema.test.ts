@@ -245,11 +245,11 @@ describe('lists', () => {
     rejects(manifest({ lists: { './a': listOf({ units: ['A'.repeat(64)] }) } }), PATTERN);
   });
 
-  it('rejects an empty location, in a unit or in a list', () => {
+  it('rejects an empty location, in a unit or in a list, and an empty lazy or patterns key', () => {
     rejects(manifest({ units: [unitOf({ location: '' })] }), MIN_LENGTH);
     rejects(manifest({ lists: { './a': listOf({ ownChunks: [''] }) } }), MIN_LENGTH);
-    rejects(manifest({ lists: { './a': listOf({ lazy: [''] }) } }), MIN_LENGTH);
-    rejects(manifest({ lists: { './a': listOf({ patterns: [''] }) } }), MIN_LENGTH);
+    rejects(manifest({ lists: { './a': listOf({ lazy: [''] }) } }), PATTERN);
+    rejects(manifest({ lists: { './a': listOf({ patterns: [''] }) } }), PATTERN);
   });
 
   it('rejects a value that is not an object, lists that are not keyed, and lazy or patterns that are not arrays of keys', () => {

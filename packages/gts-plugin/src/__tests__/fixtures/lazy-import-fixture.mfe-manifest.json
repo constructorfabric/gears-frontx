@@ -1,0 +1,98 @@
+{
+  "id": "gts.frontx.mfes.mfe.mf_manifest.v1~frontx.lazyimport.fixture.manifest.v1",
+  "exposes": {
+    "./lifecycle": {
+      "entries": [
+        "gts.frontx.mfes.mfe.entry.v1~frontx.mfes.mfe.entry_mf.v1~frontx.lazyimport.fixture.home.v1"
+      ],
+      "module": "assets/lifecycle-DAGZqRt9.js",
+      "css": []
+    }
+  },
+  "metaData": {
+    "publicPath": "auto",
+    "sharedBase": "./shared/"
+  },
+  "units": [
+    {
+      "location": "lazy-host-kit@1.0.0/index.4a27d68311c15336fba25265ffa9dc031893b123380e1b1a04f15093dbfa20e7.js",
+      "contentHash": "4a27d68311c15336fba25265ffa9dc031893b123380e1b1a04f15093dbfa20e7",
+      "answers": [
+        "lazy-host-kit",
+        "lazy-host-kit/index.js"
+      ],
+      "imports": []
+    },
+    {
+      "location": "lazy-leaf-kit@1.0.0/sub.ebca8a55daed8e4908f45e1d75da4ad0e2fe2d031b2a8d2403983fa7cb5d1627.js",
+      "contentHash": "ebca8a55daed8e4908f45e1d75da4ad0e2fe2d031b2a8d2403983fa7cb5d1627",
+      "answers": [
+        "lazy-leaf-kit/sub",
+        "lazy-leaf-kit/sub.js"
+      ],
+      "imports": []
+    },
+    {
+      "location": "lazy-own-kit@1.0.0/index.d8796d6b7e295fe9e879c74383b838c8514e323582ea0eee547ce7040cbd0c7c.js",
+      "contentHash": "d8796d6b7e295fe9e879c74383b838c8514e323582ea0eee547ce7040cbd0c7c",
+      "answers": [
+        "lazy-own-kit",
+        "lazy-own-kit/index.js"
+      ],
+      "imports": []
+    }
+  ],
+  "lists": {
+    "assets/_virtual_mf-localSharedImportMap___mfe_internal__lazyImportFixture__mf_owner__1-CU2tP-iO.js": {
+      "units": [],
+      "ownChunks": [
+        "assets/index-BEDcFE4N.js"
+      ]
+    },
+    "lazy-leaf-kit/sub": {
+      "units": [
+        "ebca8a55daed8e4908f45e1d75da4ad0e2fe2d031b2a8d2403983fa7cb5d1627"
+      ],
+      "ownChunks": []
+    },
+    "assets/lifecycle-DAGZqRt9.js": {
+      "units": [],
+      "ownChunks": [],
+      "lazy": [
+        "lazy-leaf-kit/sub"
+      ]
+    },
+    "assets/virtualExposes-V00xOV5F.js": {
+      "units": [],
+      "ownChunks": []
+    },
+    "lazy-own-kit": {
+      "units": [
+        "d8796d6b7e295fe9e879c74383b838c8514e323582ea0eee547ce7040cbd0c7c"
+      ],
+      "ownChunks": []
+    },
+    "remoteEntry.js": {
+      "units": [],
+      "ownChunks": [
+        "assets/index-BEDcFE4N.js"
+      ]
+    },
+    "./lifecycle": {
+      "units": [
+        "4a27d68311c15336fba25265ffa9dc031893b123380e1b1a04f15093dbfa20e7"
+      ],
+      "ownChunks": [
+        "assets/vite-preload-helper-bFjQlsqE.js"
+      ],
+      "lazy": [
+        "assets/_virtual_mf-localSharedImportMap___mfe_internal__lazyImportFixture__mf_owner__1-CU2tP-iO.js",
+        "assets/lifecycle-DAGZqRt9.js",
+        "assets/virtualExposes-V00xOV5F.js",
+        "lazy-leaf-kit/sub",
+        "lazy-own-kit",
+        "remoteEntry.js"
+      ]
+    }
+  }
+}

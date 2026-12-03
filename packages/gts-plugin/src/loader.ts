@@ -80,7 +80,14 @@ export function loadSchemas(): JSONSchema[] {
     // @cpt-begin:cpt-frontx-algo-gts-type-provider-manifest-entry-types:p1:inst-me-formats
     // @cpt-begin:cpt-frontx-algo-unit-format-contract-fetch-list-schema:p1:inst-validate-manifest-units-lists
     // @cpt-begin:cpt-frontx-algo-unit-format-contract-fetch-list-schema:p1:inst-value-formats
+    // @cpt-begin:cpt-frontx-algo-unit-format-contract-fetch-list-schema:p1:inst-emit-lazy-chunk-keys
+    // @cpt-begin:cpt-frontx-algo-unit-format-contract-fetch-list-schema:p1:inst-emit-lazy-key-validation
+    // The key forms are value formats of the manifest type: a pattern on the
+    // `exposes` and `lists` property names and on each `lazy` and `patterns`
+    // entry refuses a non-canonical key at registration.
     manifestSchema as JSONSchema,
+    // @cpt-end:cpt-frontx-algo-unit-format-contract-fetch-list-schema:p1:inst-emit-lazy-key-validation
+    // @cpt-end:cpt-frontx-algo-unit-format-contract-fetch-list-schema:p1:inst-emit-lazy-chunk-keys
     // @cpt-end:cpt-frontx-algo-unit-format-contract-fetch-list-schema:p1:inst-value-formats
     // @cpt-end:cpt-frontx-algo-unit-format-contract-fetch-list-schema:p1:inst-validate-manifest-units-lists
     // @cpt-end:cpt-frontx-algo-gts-type-provider-manifest-entry-types:p1:inst-me-formats
