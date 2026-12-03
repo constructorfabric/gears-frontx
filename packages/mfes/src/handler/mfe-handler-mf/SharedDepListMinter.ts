@@ -89,22 +89,6 @@ export class SharedDepListMinter {
   protected constructor() {}
 
   /**
-   * Resolve a relative specifier against the importing item's `location`
-   * to the shared-base-relative location of the item that supplies it —
-   * the key the list's `lazy` / `patterns` records are keyed by.
-   */
-  static resolveLocation(fromLocation: string, specifier: string): string {
-    // An absolute item location resolves to an absolute location, the form
-    // an absolute list location is keyed by.
-    if (/^https?:/i.test(fromLocation)) {
-      return new URL(specifier, fromLocation).href;
-    }
-    const syntheticBase = 'http://r/';
-    const from = new URL(fromLocation, syntheticBase);
-    return new URL(specifier, from).pathname.slice(1);
-  }
-
-  /**
    * Mint one blob URL per record, leaves first, and publish each minted
    * item into `maps.itemBlobByHash` and its `answers` specifiers into
    * `maps.specifierToBlob` — extended, never replaced. `items` is the

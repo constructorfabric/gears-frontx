@@ -6,8 +6,8 @@
  * Every literal `import('<specifier>')` and every statically bounded
  * pattern `import(`prefix${expr}suffix`)` becomes a `__frontx_lazy` call
  * whose argument names the calling unit and the requested path, so the
- * per-load resolver resolves the path against the base the calling unit
- * resolves against and finds the target's fetch list
+ * per-load resolver resolves the path against the calling unit's URL
+ * and finds the target's fetch list
  * at run time (ADR-0022). A literal passes its specifier; a pattern
  * passes its runtime-computed path. The unit's fetched and cached bytes
  * are never touched. A fully opaque `import(expr)` — neither a literal

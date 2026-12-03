@@ -96,26 +96,6 @@ describe('SharedDepListMinter.mint', () => {
   });
 });
 
-describe('SharedDepListMinter.resolveLocation', () => {
-  it('resolves a relative specifier against a relative item location', () => {
-    expect(
-      SharedDepListMinter.resolveLocation('shared/react/index.js', './deep.js'),
-    ).toBe('shared/react/deep.js');
-    expect(
-      SharedDepListMinter.resolveLocation('shared/react/index.js', '../x.js'),
-    ).toBe('shared/x.js');
-  });
-
-  it('resolves against an absolute item location to an absolute location, the form the unit format allows an item location to take', () => {
-    expect(
-      SharedDepListMinter.resolveLocation(
-        'https://cdn.test/shared/react/index.js',
-        './deep.js',
-      ),
-    ).toBe('https://cdn.test/shared/react/deep.js');
-  });
-});
-
 describe('SharedDepListMinter.mint — relative edges and bare specifiers', () => {
   it('resolves each relative import against the importing item\'s own location, so a nested unit binds its own siblings', () => {
     const sibling = item('pkg@1/dist/sub/s.js', 2);

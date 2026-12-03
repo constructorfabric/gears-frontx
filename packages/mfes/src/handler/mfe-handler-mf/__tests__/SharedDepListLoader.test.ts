@@ -11,7 +11,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { createHash } from 'node:crypto';
 
 import { SharedDepListLoader } from '../SharedDepListLoader';
-import { SharedDepListMinter } from '../SharedDepListMinter';
+import { SharedLazyTarget } from '../SharedLazyTarget';
 import type {
   SharedDepFetchList,
   SharedDepUnit,
@@ -292,13 +292,22 @@ describe('SharedDepListLoader', () => {
     expect(second).toBe(0);
   });
 
-  it('resolves a relative specifier to the location a dependent list is keyed by', () => {
+  it('resolves a relative specifier to the key a dependent list is held under', () => {
     const record = { item: item2('chunks/main.js', 'x', [], []), text: 'x' };
     const l = new SharedDepListLoader(async () => '', 'e', new Map<string, Promise<string>>());
     const ctx = l.createContext([], {}, resolve);
     ctx.dependentLists.set('chunks/lazy.js', { units: [], ownChunks: [] });
-    const token = SharedDepListMinter.resolveLocation(record.item.location, './lazy.js');
-    expect(ctx.dependentLists.has(token)).toBe(true);
+    const target = SharedLazyTarget.resolve('./lazy.js', resolve(record.item.location), BASE);
+    expect('key' in target && ctx.dependentLists.has(target.key)).toBe(true);
+  });
+
+  it('holds a lazy list under its key as written only, never under another spelling', () => {
+    const l = new SharedDepListLoader(async () => '', 'e', new Map<string, Promise<string>>());
+    const nested = { units: [], ownChunks: [] };
+    const ctx = l.createContext([], { 'chunks/lazy.js': nested }, resolve);
+    l.registerList(ctx, { units: [], ownChunks: [], lazy: ['chunks/lazy.js', 'chunks/dangling.js'] });
+    expect([...ctx.dependentLists.keys()]).toEqual(['chunks/lazy.js']);
+    expect(ctx.dependentLists.get('chunks/lazy.js')).toBe(nested);
   });
 
   describe('own chunks', () => {

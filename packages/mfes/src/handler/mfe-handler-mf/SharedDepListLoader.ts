@@ -76,18 +76,11 @@ export interface SharedDepListContext {
   /** The URL a unit location resolves to (the shared asset URL rules). */
   readonly resolveUrl: (location: string) => string;
   /**
-   * Dependent-list lookup keyed by the `lazy`/`patterns` record key —
-   * the nested list of that lazy target or pattern match.
+   * Dependent-list lookup keyed by the `lazy`/`patterns` record key, as
+   * written — the nested list of that lazy target or pattern match. A
+   * lookup matches a key by exact string equality, never normalized.
    */
   readonly dependentLists: Map<string, SharedDepFetchList>;
-  /**
-   * The keys a record key is held under in `dependentLists`: the raw key (a
-   * bare specifier is looked up by it) and, for a location, the location
-   * identity a lookup computes
-   * (`cpt-frontx-algo-unit-format-contract-fetch-list-schema`,
-   * `inst-location-identity`).
-   */
-  readonly listKeysOf: (key: string) => readonly string[];
   /** One in-flight resolution per dependent-list key. */
   readonly pending: Map<string, Promise<void>>;
 }
@@ -133,7 +126,6 @@ export class SharedDepListLoader {
     units: readonly SharedDepUnit[],
     lists: Readonly<Record<string, SharedDepFetchList>>,
     resolveUrl: (location: string) => string,
-    listKeysOf: (key: string) => readonly string[] = (key) => [key],
   ): SharedDepListContext {
     const itemByHash = new Map<string, SharedDepUnit>();
     const itemByUrl = new Map<string, SharedDepUnit>();
@@ -186,7 +178,6 @@ export class SharedDepListLoader {
       itemByUrl,
       resolveUrl,
       dependentLists: new Map(),
-      listKeysOf,
       pending: new Map(),
     };
   }
@@ -195,11 +186,12 @@ export class SharedDepListLoader {
   registerList(ctx: SharedDepListContext, list: SharedDepFetchList): void {
     for (const keys of [list.lazy, list.patterns]) {
       for (const key of keys ?? []) {
-        const nested = ctx.lists[key];
-        if (nested === undefined) continue;
         // @cpt-begin:cpt-frontx-algo-unit-format-contract-fetch-list-schema:p1:inst-emit-lazy-chunk-keys
-        for (const heldKey of ctx.listKeysOf(key)) {
-          if (!ctx.dependentLists.has(heldKey)) ctx.dependentLists.set(heldKey, nested);
+        // A list is held under its key as written, never normalized; a key
+        // naming no list is a producer omission a lookup finds nothing for.
+        const nested = ctx.lists[key];
+        if (nested !== undefined && !ctx.dependentLists.has(key)) {
+          ctx.dependentLists.set(key, nested);
         }
         // @cpt-end:cpt-frontx-algo-unit-format-contract-fetch-list-schema:p1:inst-emit-lazy-chunk-keys
       }
@@ -331,9 +323,8 @@ export class SharedDepListLoader {
   }
 
   /**
-   * Resolve a dependent-list key — a `lazy` or `patterns` record key, a
-   * lazy target's chunk location relative to the base that chunk resolves
-   * against — on first use: fetch in one flat batch the units
+   * Resolve a dependent-list key — a `lazy` or `patterns` record key, the
+   * exact key a lazy call computed for its target — on first use: fetch in one flat batch the units
    * its list names that are missing and mint them inside the same
    * load. The round is issued in this call, never behind
    * another target's rounds, so distinct targets download in parallel; a
@@ -387,7 +378,12 @@ export class SharedDepListLoader {
    * `__frontx_lazy` resolver returns.
    */
   blobForKey(ctx: SharedDepListContext, key: string): string | undefined {
-    const item = ctx.itemByUrl.get(ctx.resolveUrl(key));
+    return this.blobForUrl(ctx, ctx.resolveUrl(key));
+  }
+
+  /** The blob URL of the item whose location resolves to `url`, once minted. */
+  blobForUrl(ctx: SharedDepListContext, url: string): string | undefined {
+    const item = ctx.itemByUrl.get(url);
     return item === undefined
       ? undefined
       : ctx.itemBlobByHash.get(

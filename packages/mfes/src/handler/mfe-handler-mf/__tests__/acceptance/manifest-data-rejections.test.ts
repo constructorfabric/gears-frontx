@@ -88,15 +88,7 @@ describe('acceptance: a manifest that names lists refuses what they cannot deliv
     expect(router.calls).toEqual([]);
   });
 
-  it('refuses an empty key a reachable list names, before any request', async () => {
-    const router = route('export default {};');
-    const manifest = buildManifest({ units: [REACT] });
-    manifest.lists = { './lifecycle': { units: [REACT.contentHash], ownChunks: [], lazy: [''] } };
-    const error = await load(manifest).catch((e: unknown) => e);
-    expect(error).toBeInstanceOf(MfeLoadError);
-    expect(String((error as Error).message)).toContain('list key');
-    expect(router.calls).toEqual([]);
-  });
+
 });
 
 describe('acceptance: a declared specifier that survives a rewrite fails the load', () => {

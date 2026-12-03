@@ -76,8 +76,8 @@ export interface SharedDepUnit {
  * One flat fetch list — an exposed module's or a lazy target's. The
  * exposed module's list names every shared unit the module reaches; each
  * literal dynamic-import target and each pattern-import match has a list
- * of its own, held once in the manifest's `lists` under the target's chunk
- * location and holding only what the target needs beyond its parent
+ * of its own, held once in the manifest's `lists` under the target's
+ * canonical key and holding only what the target needs beyond its parent
  * chain's lists. A list names the lazy and pattern lists it reaches by
  * those keys.
  */
@@ -100,15 +100,15 @@ export interface SharedDepFetchList {
   /**
    * Lazy-target lists: for every literal dynamic-import target in the
    * code this list covers, the key in the manifest's `lists` of the
-   * target's own list — the target's chunk location relative to the base
-   * that chunk resolves against: `metaData.publicPath` for an own chunk,
-   * the shared base for a shared unit.
+   * target's own list — a canonical key, never an `exposes` key
+   * (`cpt-frontx-algo-unit-format-contract-fetch-list-schema`,
+   * `inst-emit-lazy-chunk-keys`).
    */
   lazy?: string[];
   /**
    * Pattern-import lists: for a dynamic import whose argument is a
    * statically bounded pattern, the keys in `lists` of one list per file
-   * matching the pattern, under the same base rule as `lazy`.
+   * matching the pattern, canonical keys as in `lazy`.
    */
   patterns?: string[];
 }
