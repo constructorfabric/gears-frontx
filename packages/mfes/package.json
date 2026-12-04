@@ -1,6 +1,6 @@
 {
   "name": "@gears-frontx/mfes",
-  "version": "0.8.0",
+  "version": "0.8.1",
   "description": "MFE runtime substrate for FrontX — registration, loading, extension-domain governance, mediation, and isolation",
   "type": "module",
   "main": "./dist/index.cjs",
@@ -43,7 +43,7 @@
   ],
   "sideEffects": false,
   "peerDependencies": {
-    "@gears-frontx/gts-plugin": "^0.8.0"
+    "@gears-frontx/gts-plugin": "^0.8.1"
   },
   "peerDependenciesMeta": {
     "@gears-frontx/gts-plugin": {
