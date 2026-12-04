@@ -2448,8 +2448,11 @@ describe('MfeHandlerMF - stylesheet wrapper keeps the mount contract', () => {
     const fetchSpy = vi
       .spyOn(globalThis, 'fetch')
       .mockImplementation(fetchStub as typeof fetch);
+    // Declared here so the `finally` can settle it even when an assertion
+    // throws before the body reaches its own release.
+    let loading: Promise<unknown> = Promise.resolve();
     try {
-      const loading = newHandler(ENTRY_BASE_ID, { retries: 0 }).load(
+      loading = newHandler(ENTRY_BASE_ID, { retries: 0 }).load(
         entry,
         'ext-styled-preload-pending'
       );
@@ -2470,6 +2473,13 @@ describe('MfeHandlerMF - stylesheet wrapper keeps the mount contract', () => {
       releaseEntry();
       await expect(loading).resolves.toBeDefined();
     } finally {
+      // A failed assertion must not leave the load pending: with the mocks
+      // restored under it, it would only reject later on its own timeout
+      // with no handler left and add an unrelated failure beside the one
+      // the body reported. Release the entry and let the load settle here,
+      // swallowing its outcome; the happy path has already asserted on it.
+      releaseEntry();
+      await loading.catch(() => {});
       blobModuleStub.current = undefined;
       fetchSpy.mockRestore();
     }
