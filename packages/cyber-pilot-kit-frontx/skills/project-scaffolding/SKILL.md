@@ -291,7 +291,7 @@ that waiting step when a reply continues the waiting work, every other request
 being routed independently; on that turn read the bundles and provenance again,
 hand control to each declared step in the same order as before, and let each
 step's own content answer from its own record whether it has already finished - a
-finished step returns control at once without running again - and realize only
+finished step returns control at once, with the result it returned before, without running again - and realize only
 when every declared step has returned control. What enters the stated intent for a
 unit from a step is only the result the step explicitly returns when it hands
 control back, subject to the person's request. A request for a prerequisite to
