@@ -2625,6 +2625,28 @@ describe('MfeHandlerMF - stylesheet wrapper keeps the mount contract', () => {
     expect(ownPreloads[0]!.href).toBe(`${PUBLIC_PATH}assets/style.css`);
   });
 
+  it('does not let a preload whose type is malformed suppress the style preload', async () => {
+    const malformed = document.createElement('link');
+    malformed.setAttribute('rel', 'preload');
+    malformed.setAttribute('as', 'style');
+    // A non-empty `type` without a valid MIME essence, such as a bare
+    // parameter, is rejected by the browser and must not suppress the
+    // handler's own preload.
+    malformed.setAttribute('type', '; charset=utf-8');
+    malformed.setAttribute('href', `${PUBLIC_PATH}assets/style.css`);
+    document.head.appendChild(malformed);
+
+    await loadStyledLifecycle('ext-styled-preload-type-malformed', []);
+
+    const ownPreloads = Array.from(
+      document.head.querySelectorAll<HTMLLinkElement>(
+        'link[rel="preload"][as="style"]:not([type])'
+      )
+    );
+    expect(ownPreloads).toHaveLength(1);
+    expect(ownPreloads[0]!.href).toBe(`${PUBLIC_PATH}assets/style.css`);
+  });
+
   it('still dedupes against a compatible preload whose type is text/css', async () => {
     const compatible = document.createElement('link');
     compatible.setAttribute('rel', 'preload');
