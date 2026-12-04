@@ -2339,6 +2339,80 @@ describe('MfeHandlerMF - stylesheet wrapper keeps the mount contract', () => {
     expect(host.getAttribute('style')).toBeNull();
   });
 
+  /**
+   * An observer over a shadow root, started before the mount it watches:
+   * child and subtree, the options both gate-insert checks share. Started
+   * before the mount, so an insert that a later removal undoes is still
+   * recorded: the final DOM alone cannot tell those apart.
+   */
+  function observeShadowRoot(shadowRoot: ShadowRoot): MutationObserver {
+    const observer = new MutationObserver(() => {});
+    observer.observe(shadowRoot, { childList: true, subtree: true });
+    return observer;
+  }
+
+  /** The gate inserts the observer has recorded so far, drained at once. */
+  function gateInsertsOf(observer: MutationObserver): HTMLElement[] {
+    return observer
+      .takeRecords()
+      .flatMap((record) => Array.from(record.addedNodes))
+      .filter(
+        (node): node is HTMLElement =>
+          node instanceof HTMLElement &&
+          node.id === '__frontx-mfe-style-gate'
+      );
+  }
+
+  it('never inserts a gate element into the shadow root when the entry declares no stylesheets', async () => {
+    const observations: MountObservation[] = [];
+    const lifecycle = await loadStyledLifecycle(
+      'ext-unstyled-no-gate-observer',
+      observations,
+      PUBLIC_PATH,
+      () => {},
+      []
+    );
+    const host = document.createElement('div');
+    const shadowRoot = host.attachShadow({ mode: 'open' });
+    const observer = observeShadowRoot(shadowRoot);
+
+    // No await before takeRecords: the wrapper's mount is synchronous, and
+    // the observer's callback would drain the record queue at the first
+    // microtask checkpoint, hiding an insert a later removal undid. The
+    // styled twin of this test below records the gate insert on the same
+    // observer setup, so an empty record list here is evidence of no
+    // insert, not of a blind observer.
+    const pending = lifecycle.mount(shadowRoot, new InertBridge());
+    const inserted = gateInsertsOf(observer);
+    await pending;
+    expect(inserted).toEqual([]);
+    observer.disconnect();
+  });
+
+  it('records exactly one gate element insert for a styled entry on the same observer', async () => {
+    const observations: MountObservation[] = [];
+    const lifecycle = await loadStyledLifecycle(
+      'ext-styled-gate-observer',
+      observations,
+      PUBLIC_PATH,
+      () => {},
+      ['assets/style.css']
+    );
+    const host = document.createElement('div');
+    const shadowRoot = host.attachShadow({ mode: 'open' });
+    const observer = observeShadowRoot(shadowRoot);
+
+    // The same synchronous mount, the same takeRecords: the insert of the
+    // gate style element the no-stylesheets test above expects to be absent
+    // is present and single here, so that test's empty list is meaningful.
+    const pending = lifecycle.mount(shadowRoot, new InertBridge());
+    const inserted = gateInsertsOf(observer);
+    await pending;
+    expect(inserted).toHaveLength(1);
+    expect(inserted[0]!.id).toBe('__frontx-mfe-style-gate');
+    observer.disconnect();
+  });
+
   // The preloads live in the document head, outside any shadow root: left
   // behind, one test's links would surface in a later test as duplicates.
   afterEach(() => {
