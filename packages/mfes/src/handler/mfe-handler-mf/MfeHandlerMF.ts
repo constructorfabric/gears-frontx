@@ -71,6 +71,357 @@ import { LoadDiagnosticsAccumulator } from './LoadDiagnosticsAccumulator';
 
 const RUNTIME_STYLE_ID_PREFIX = '__frontx-mfe-runtime-style-';
 
+// Distinct from `RUNTIME_STYLE_ID_PREFIX` on purpose: the prefix-based
+// cleanup selects injected links and styles by index, and the gate must not
+// match that selection. The gate is removed through its own id and by the
+// unmount cleanup.
+const STYLESHEET_GATE_STYLE_ID = '__frontx-mfe-style-gate';
+
+// A site-side guard with a 3000 ms bound was measured to give up while a
+// slow stylesheet was still on its way (a stylesheet held 6 s left the
+// screen unstyled for 2.4 to 3.2 s), and on a 1.6 Mbit/s link a screen's
+// stylesheet took up to about 350 ms. 10000 ms sits well above any measured
+// load and still bounds the wait. The gate always reveals on the bound: a
+// screen shown without one stylesheet is better than a screen left hidden.
+const STYLESHEET_GATE_TIMEOUT_MS = 10000;
+
+// One rule on the host while the stylesheets are pending: `visibility`
+// hides the content and keeps it out of the accessibility tree and out of
+// focus; `opacity` keeps a descendant that opts back into
+// `visibility: visible` from painting; `pointer-events` takes the hidden
+// host's pointer input away, which `visibility` alone does not. Known
+// limit: a descendant that itself declares both `visibility: visible` and
+// `pointer-events: auto` stays a pointer target, and closing that would
+// need an attribute on the host element, which the gate instruction rules
+// out. The gate element alone carries the hiding: nothing is written on
+// the host itself.
+const STYLESHEET_GATE_CSS =
+  ':host { visibility: hidden !important; opacity: 0 !important; pointer-events: none !important; }';
+
+/**
+ * The pending gate attempt per container, shared by every `MfeHandlerMF`
+ * instance of the realm: a handler is constructed by the host application
+ * and a host can hold several of them, and a container can receive mounts
+ * from more than one instance, so the gate belongs to the container and not
+ * to the handler that opened it. A container holds at most one, and an
+ * unmount or a later mount, from any instance, cancels and replaces it.
+ */
+const stylesheetGateAttempts = new WeakMap<
+  Element | ShadowRoot,
+  StylesheetGateAttempt
+>();
+
+/**
+ * The links a wrapper created whose `load` or `error` event has fired, held
+ * by the element itself and shared by every `MfeHandlerMF` instance of the
+ * realm. Chromium attaches `link.sheet` before the sheet's `@import`s
+ * arrive, so a link whose sheet is attached but unreadable, its own sheet
+ * or one it imports, can still be loading, and an import the browser never
+ * fetches, one whose `supports()` condition is false for example, keeps its
+ * rule's `styleSheet` null for ever. Once a link's event has been seen it
+ * counts as ready whatever its sheet's import tree shows, whoever created
+ * it and whichever mount asks ({@link sheetReportsReady}).
+ */
+const reportedLinks = new WeakSet<HTMLLinkElement>();
+
+/**
+ * What one walk over a sheet's import tree found:
+ *  - `pending`: an import rule anywhere in the tree is still without its
+ *    own sheet;
+ *  - `unreadable`: no such pending import, but a sheet in the tree, the
+ *    walked one or one it imports at any depth, refuses its rules to a
+ *    `cssRules` read, a cross-origin one;
+ *  - `clear`: every sheet in the tree is readable and attached and holds
+ *    no pending import.
+ *
+ * A pending import wins over an unreadable sheet: the walk keeps going
+ * past an unreadable sheet's siblings and deeper imports, and only an
+ * unreadable sheet with no pending import found anywhere yields
+ * `unreadable`.
+ */
+type SheetImportScan = 'pending' | 'unreadable' | 'clear';
+
+/**
+ * Walk one sheet's import tree: every import rule of the sheet's own rule
+ * list and, recursively, every import rule of every attached imported
+ * sheet. Chromium attaches a sheet before it parses the file and tracks
+ * loading separately, so a slow `@import` leaves `sheet` non-null while
+ * the imported sheet is still on its way: the import rule's `styleSheet`
+ * is null until that sheet arrives, and no rule of the imported file is
+ * applied. A probe on Chromium measured such a page (the imported file
+ * answered after 2 s): `link.sheet` non-null and the import rule's
+ * `styleSheet` null at 54 ms after the append, the `load` event and the
+ * applied rules only at 2051 ms.
+ *
+ * An unreadable sheet is a finding, not an end of the walk: reading
+ * `cssRules` of a cross-origin sheet throws, and such a sheet can be
+ * attached while its own imports are still arriving, so it proves nothing
+ * either way and the walk answers `unreadable` unless a pending import
+ * elsewhere in the tree wins. Whether that counts as ready for a link is
+ * {@link sheetReportsReady}'s decision, which knows whether the link has
+ * reported.
+ */
+function scanSheetImports(sheet: CSSStyleSheet): SheetImportScan {
+  let rules: CSSRuleList;
+  try {
+    rules = sheet.cssRules;
+  } catch {
+    return 'unreadable';
+  }
+  let unreadable = false;
+  for (let index = 0; index < rules.length; index += 1) {
+    const rule = rules[index];
+    if (rule === null || !('styleSheet' in rule)) {
+      continue;
+    }
+    const imported = (rule as CSSImportRule).styleSheet;
+    if (imported === null) {
+      return 'pending';
+    }
+    switch (scanSheetImports(imported)) {
+      case 'pending':
+        return 'pending';
+      case 'unreadable':
+        unreadable = true;
+        break;
+      case 'clear':
+        break;
+    }
+  }
+  return unreadable ? 'unreadable' : 'clear';
+}
+
+/**
+ * Whether a link counts as ready. A link whose `load` or `error` event has
+ * already been seen (`reportedLinks`) is ready without any scan of its
+ * sheet: its event has fired, and `load` fires only after every import the
+ * browser decided to fetch has arrived. An import the browser never
+ * fetches, one whose `supports()` condition is false for example, keeps its
+ * rule's `styleSheet` null for ever, also after the link has loaded, so
+ * waiting on it would hold the gate until the bound on every later mount
+ * that reuses the link for a stylesheet that is in fact fully applied.
+ *
+ * A link that has not reported yet, whether the asking attempt created it
+ * or reuses it from an earlier mount, goes by one walk over the sheet's
+ * import tree:
+ *  - a pending import anywhere in the tree: not ready, the gate waits for
+ *    the link's `load` or `error` event as for a link without a sheet;
+ *  - an unreadable sheet anywhere in the tree, the link's own sheet or one
+ *    it imports at any depth: the sheet proves nothing, since it can be
+ *    attached while its imports are still arriving, so not ready either;
+ *  - everything in the tree readable and attached: ready.
+ */
+function sheetReportsReady(link: HTMLLinkElement): boolean {
+  if (link.sheet === null) {
+    return false;
+  }
+  if (reportedLinks.has(link)) {
+    return true;
+  }
+  return scanSheetImports(link.sheet) === 'clear';
+}
+
+/**
+ * One presentation gate attempt for one mount into a shadow root.
+ *
+ * The gate is a single `<style>` element the wrapper inserts before it calls
+ * the microfrontend's own `mount`; it hides the host until every stylesheet
+ * link the wrapper injected has settled (loaded, failed or found already
+ * applied) or the bound passes, so the microfrontend never paints without
+ * its styles. `visibility` keeps the layout and hides the content from
+ * assistive technology and focus; `opacity` covers a descendant that opts
+ * back into `visibility: visible`, and `pointer-events` takes pointer input
+ * away from such a descendant too. The gate element alone carries the
+ * hiding: the host
+ * element gets no attribute and no inline style, so after the reveal nothing
+ * of the gate is left.
+ *
+ * Each mount is its own attempt. A later mount into the same container or
+ * the unmount cancels the pending attempt: its listeners are removed, its
+ * timer is cleared, its frame check is unscheduled and a late `load` or
+ * `error` from it can never remove the gate of a newer attempt.
+ */
+// @cpt-begin:cpt-frontx-flow-mfe-isolation-load:p1:inst-wrap-gate-reveal
+class StylesheetGateAttempt {
+  private readonly settled = new Set<HTMLLinkElement>();
+  private readonly listeners = new AbortController();
+  private readonly gate: HTMLStyleElement;
+  private cancelled = false;
+  private sealed = false;
+  private timer: ReturnType<typeof setTimeout> | undefined;
+  private frameHandle: number | undefined;
+
+  constructor(shadowRoot: ShadowRoot, private readonly links: HTMLLinkElement[]) {
+    const gate = shadowRoot.ownerDocument.createElement('style');
+    gate.id = STYLESHEET_GATE_STYLE_ID;
+    gate.textContent = STYLESHEET_GATE_CSS;
+    shadowRoot.appendChild(gate);
+    this.gate = gate;
+    this.timer = setTimeout(() => {
+      this.timer = undefined;
+      if (this.cancelled || this.settled.size >= this.links.length) {
+        return;
+      }
+      const pending = this.links
+        .filter((link) => !this.settled.has(link))
+        .map((link) => link.href);
+      console.warn(
+        'a stylesheet injected for a microfrontend did not settle within ' +
+          `${STYLESHEET_GATE_TIMEOUT_MS} ms; showing the screen without it. ` +
+          `Stylesheets still pending: ${pending.join(', ')}`
+      );
+      this.reveal();
+    }, STYLESHEET_GATE_TIMEOUT_MS);
+  }
+
+  /**
+   * Register one injected link. Called before the link carries an `href` or
+   * is appended, so no `load` or `error` event can be missed. A link whose
+   * sheet is attached with nothing inside it still importing counts as
+   * settled, and so does a link whose `load` or `error` event has already
+   * been seen, whatever its sheet's import tree holds: both go by
+   * `sheetReportsReady`. A link
+   * that is not ready
+   * at once, a reused one that has not reported yet included, gets this
+   * attempt's `load` and `error` listeners, so its later event reaches this
+   * attempt.
+   */
+  trackLink(link: HTMLLinkElement): void {
+    if (this.cancelled || this.settled.has(link)) {
+      return;
+    }
+    if (sheetReportsReady(link)) {
+      this.markSettled(link);
+      return;
+    }
+    link.addEventListener(
+      'load',
+      () => this.markSettled(link),
+      { signal: this.listeners.signal }
+    );
+    link.addEventListener(
+      'error',
+      () => {
+        if (this.cancelled || this.settled.has(link)) {
+          return;
+        }
+        console.warn(
+          'a stylesheet injected for a microfrontend failed to load; ' +
+            `showing the screen without it: ${link.href}`
+        );
+        this.markSettled(link);
+      },
+      { signal: this.listeners.signal }
+    );
+  }
+
+  /** Close the injection; every link is registered, so the gate can reveal. */
+  seal(): void {
+    if (this.cancelled) {
+      return;
+    }
+    this.sealed = true;
+    if (this.settled.size >= this.links.length) {
+      this.reveal();
+      return;
+    }
+    // The loop starts at the seal, not at the construction: before the seal
+    // nothing can reveal the gate, so a frame scheduled during the
+    // injection window could not change the outcome.
+    this.startFrameLoop();
+  }
+
+  // @cpt-begin:cpt-frontx-flow-mfe-isolation-load:p1:inst-wrap-gate-frame-check
+  /**
+   * Ask the host for the next animation frame, whose callback runs before
+   * that frame is painted, so a reveal inside it still covers the frame.
+   * A host without `requestAnimationFrame` keeps the behaviour the gate had
+   * without the frame check: the load and error events and the timeout
+   * bound carry the reveal alone.
+   */
+  private startFrameLoop(): void {
+    if (this.frameHandle !== undefined || typeof requestAnimationFrame !== 'function') {
+      return;
+    }
+    this.frameHandle = requestAnimationFrame(() => this.revealAppliedStylesheets());
+  }
+
+  /**
+   * The frame body. A link whose `sheet` is attached and fully loaded, with
+   * no import inside it still waiting for its own sheet, already has its
+   * styles applied to the host, which is exactly what its `load` event would
+   * have meant, so it counts as settled the same way; measured on a return
+   * to a visited page the stylesheet comes from the memory cache and the
+   * sheet is attached a frame before the event is dispatched, and the check
+   * saves that blank frame. A link whose sheet carries a pending import
+   * stays pending here and keeps the frame loop alive until its `load` or
+   * `error` event or the bound. The same holds for a link whose sheet
+   * carries an unreadable sheet anywhere in its import tree, its own sheet
+   * or one it imports, that has not reported yet: such a sheet can be
+   * attached while its imports are still arriving, and its `load` and
+   * `error` events carry the reveal. A link whose event has
+   * already been seen counts as ready here like everywhere else, whatever
+   * its sheet's import tree holds. One loop
+   * per attempt: the callback re-arms itself until the attempt reveals or
+   * is cancelled, both of which unschedule it.
+   */
+  private revealAppliedStylesheets(): void {
+    this.frameHandle = undefined;
+    if (this.cancelled) {
+      return;
+    }
+    this.links.forEach((link) => {
+      if (!this.settled.has(link) && sheetReportsReady(link)) {
+        this.markSettled(link);
+      }
+    });
+    // `markSettled` may have revealed the attempt, and the reveal tears the
+    // loop down; asking for another frame after that would leak one.
+    if (!this.cancelled) {
+      this.startFrameLoop();
+    }
+  }
+  // @cpt-end:cpt-frontx-flow-mfe-isolation-load:p1:inst-wrap-gate-frame-check
+
+  /** Cancel the attempt: no listener, no timer, no gate of its own left. */
+  cancel(): void {
+    if (this.cancelled) {
+      return;
+    }
+    this.cancelled = true;
+    this.teardown();
+  }
+
+  private markSettled(link: HTMLLinkElement): void {
+    this.settled.add(link);
+    if (this.sealed && this.settled.size >= this.links.length) {
+      this.reveal();
+    }
+  }
+
+  private reveal(): void {
+    if (this.cancelled) {
+      return;
+    }
+    this.cancelled = true;
+    this.teardown();
+  }
+
+  private teardown(): void {
+    if (this.timer !== undefined) {
+      clearTimeout(this.timer);
+      this.timer = undefined;
+    }
+    if (this.frameHandle !== undefined) {
+      cancelAnimationFrame(this.frameHandle);
+      this.frameHandle = undefined;
+    }
+    this.listeners.abort();
+    this.gate.remove();
+  }
+}
+// @cpt-end:cpt-frontx-flow-mfe-isolation-load:p1:inst-wrap-gate-reveal
+
 /**
  * An in-progress {@link MfeHandlerMF.createBlobUrlChain} construction.
  *
@@ -799,7 +1150,33 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
     // base. Refused before any fetch, so no stylesheet that names no URL
     // reaches mount.
     MfeHandlerMF.assertStylesheetsResolve(expose.css, exposeKey, baseUrl, entryId);
+    // @cpt-begin:cpt-frontx-flow-mfe-loading-on-demand-load:p1:inst-collect-css
+    // Stylesheets of the exposed module, injected at mount; absent means none.
+    const stylesheetPaths = expose.css ?? [];
+    // @cpt-end:cpt-frontx-flow-mfe-loading-on-demand-load:p1:inst-collect-css
     // @cpt-end:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-read-css
+
+    // An exposed module without a list is refused in the chain build below,
+    // before any request of the load, so no stylesheet is requested for it.
+    const entryList = SharedDepListLoader.listUnder(manifest.lists ?? {}, exposeKey);
+    if (entryList !== undefined) {
+      // @cpt-begin:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-resolve-shared-base
+      // `sharedBase` is a manifest field: a value the handler refuses must
+      // fail the load before any request of the load, the stylesheet preloads
+      // below included. The same validation resolves the base directory for
+      // the list's units later.
+      const assetBase = this.resolveSharedBaseDirectory(manifest, baseUrl, entryId);
+      // @cpt-end:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-resolve-shared-base
+
+      // The list's unit locations and content identities are manifest fields
+      // too: refusing them here, before the preloads below, keeps every
+      // manifest refusal ahead of every request of the load.
+      this.assertListUnitsResolvable(manifest, assetBase, entryList, baseUrl, entryId);
+
+      // @cpt-begin:cpt-frontx-flow-mfe-loading-on-demand-load:p1:inst-preload-css
+      this.preloadStylesheets(stylesheetPaths, baseUrl);
+      // @cpt-end:cpt-frontx-flow-mfe-loading-on-demand-load:p1:inst-preload-css
+    }
 
     // The entry module's identity is its resolved URL, as for every chunk of
     // the load, however `exposes` spells it.
@@ -849,13 +1226,6 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
     // `ChainBuildState`) — scoped to this one expose-chunk build, not to
     // `loadState`, which lives for the whole page-lifetime load.
     const build = createChainBuildState(ledger);
-
-    // @cpt-begin:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-read-css
-    // @cpt-begin:cpt-frontx-flow-mfe-loading-on-demand-load:p1:inst-collect-css
-    // Stylesheets of the exposed module, injected at mount; absent means none.
-    const stylesheetPaths = expose.css ?? [];
-    // @cpt-end:cpt-frontx-flow-mfe-loading-on-demand-load:p1:inst-collect-css
-    // @cpt-end:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-read-css
 
     // Build blob URL chain for the expose chunk and all its static deps.
     // Bare specifiers within those chunks are rewritten to shared dep blob URLs.
@@ -1097,8 +1467,57 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
       // their loading is not awaited, so first paint does not wait on it.
       // @cpt-begin:cpt-frontx-flow-mfe-isolation-load:p1:inst-actor-mount
       mount: (container, bridge, mountContext) => {
-        this.injectRemoteStylesheets(container, stylesheetPaths, baseUrl);
-        return lifecycle.mount(container, bridge, mountContext);
+        // @cpt-begin:cpt-frontx-flow-mfe-isolation-load:p1:inst-wrap-mount-gate
+        const gateLinks: HTMLLinkElement[] = [];
+        const gate = this.beginStylesheetGate(container, gateLinks);
+        try {
+          this.injectRemoteStylesheets(
+            container,
+            stylesheetPaths,
+            baseUrl,
+            gate
+              ? (link) => {
+                  gateLinks.push(link);
+                  gate.trackLink(link);
+                }
+              : undefined
+          );
+          gate?.seal();
+          const mounted = lifecycle.mount(container, bridge, mountContext);
+          // A mount whose returned promise rejects cancels its attempt the
+          // same way a throwing one does. The rejection is observed on a
+          // side branch so it does not surface as an unhandled rejection,
+          // while the caller still receives the original result and its
+          // rejection unchanged. MFEs are untyped code loaded from blobs, so
+          // the branch attaches to a thenable only: a `mount` that returns a
+          // plain object, a React root handle for one, is handed back as it
+          // is and its attempt stays open.
+          const mountedThenable = mounted as PromiseLike<void> | null | undefined;
+          const then = mountedThenable?.then;
+          if (typeof then === 'function') {
+            then.call(mountedThenable, undefined, () => {
+              // The removal only happens while this mount's attempt is
+              // still the container's current one: a rejection that arrives
+              // after a later mount replaced the attempt must not remove
+              // anything of that later mount. A container without a gate
+              // attempt keeps its elements: there is no attempt to compare
+              // against, so a later mount cannot be told apart there.
+              if (gate !== undefined && stylesheetGateAttempts.get(container) === gate) {
+                this.removeInjectedStylesheets(container);
+              }
+            });
+          }
+          return mounted;
+        } catch (error) {
+          // A mount that throws leaves nothing of its gate attempt behind:
+          // the same cancellation the unmount runs removes the listeners,
+          // the frame check, the timer and the injected elements, so they
+          // do not live on until the bound. The same holds for a mount
+          // whose returned promise rejects, handled on the branch above.
+          this.removeInjectedStylesheets(container);
+          throw error;
+        }
+        // @cpt-end:cpt-frontx-flow-mfe-isolation-load:p1:inst-wrap-mount-gate
       },
       // @cpt-end:cpt-frontx-flow-mfe-isolation-load:p1:inst-actor-mount
       // @cpt-end:cpt-frontx-flow-mfe-isolation-load:p1:inst-wrap-mount-synchronous
@@ -1122,29 +1541,121 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
   }
   // @cpt-end:cpt-frontx-flow-mfe-isolation-load:p1:inst-cache-promise
 
+  // @cpt-begin:cpt-frontx-flow-mfe-isolation-load:p1:inst-wrap-gate-attempt
+  /**
+   * Open a gate attempt for this mount. A mount that is still pending in the
+   * same container, whichever handler instance opened it, is cancelled
+   * first, so exactly one gate per container survives and late events of the
+   * cancelled attempt reach nothing. A container that is not a shadow root
+   * gets no gate: the `:host` rule would mean nothing there.
+   */
+  private beginStylesheetGate(
+    container: Element | ShadowRoot,
+    links: HTMLLinkElement[]
+  ): StylesheetGateAttempt | undefined {
+    stylesheetGateAttempts.get(container)?.cancel();
+    stylesheetGateAttempts.delete(container);
+    if (!(container instanceof ShadowRoot)) {
+      return undefined;
+    }
+    const attempt = new StylesheetGateAttempt(container, links);
+    stylesheetGateAttempts.set(container, attempt);
+    return attempt;
+  }
+  // @cpt-end:cpt-frontx-flow-mfe-isolation-load:p1:inst-wrap-gate-attempt
+
+  /**
+   * The absolute URL the wrapper gives a stylesheet link: the path resolved
+   * against the asset base URL, itself resolved against the host document's
+   * base URL. The preload request names exactly this URL, so the browser
+   * reuses the preloaded response for the stylesheet link instead of
+   * fetching the file twice; both call sites go through this one helper.
+   */
+  private stylesheetHref(baseUrl: string, path: string): string {
+    return new URL(path, new URL(baseUrl, document.baseURI)).href;
+  }
+
+  /**
+   * Request every stylesheet of the expose as a preload as soon as the
+   * asset base URL and the stylesheet list are known, before any JavaScript
+   * of the load is fetched, so the stylesheet transfer overlaps the script
+   * transfer instead of starting after the last script has arrived. A
+   * preload is a hint only: nothing is awaited on it and no event of it is
+   * observed, and readiness stays with the load events of the links the
+   * mount injects into the shadow root. The links stay in the document:
+   * they are bounded by the number of distinct stylesheets of the
+   * registered microfrontends, and removing one could cancel a transfer in
+   * flight. One link per URL per document: a URL already preloaded by a
+   * link in the head that can serve the injected stylesheet link is not
+   * requested again.
+   */
+  private preloadStylesheets(stylesheetPaths: string[], baseUrl: string): void {
+    if (typeof document === 'undefined' || !document || !document.head) {
+      return;
+    }
+    // Only a preload whose request would be the one the stylesheet link
+    // reuses counts as done: the injected link sets no `crossorigin` and is
+    // a style, so a preload with another `as` or with a `crossorigin` of the
+    // same URL is a different request and must not suppress ours. The same
+    // holds for a preload with a `type` the browser does not accept for a
+    // style: the browser drops such a preload without fetching it, so it
+    // never becomes the response the stylesheet link reuses either. An
+    // absent or exactly empty `type` is accepted, and any other value must
+    // have the `text/css` essence, so a malformed value does not count.
+    const preloaded = new Set(
+      Array.from(
+        document.head.querySelectorAll<HTMLLinkElement>(
+          'link[rel="preload"][as="style"]:not([crossorigin])'
+        )
+      )
+        .filter((link) => {
+          const type = link.getAttribute('type');
+          if (type === null || type === '') return true;
+          return type.split(';')[0]!.trim().toLowerCase() === 'text/css';
+        })
+        .map((link) => link.href)
+    );
+    stylesheetPaths.forEach((path) => {
+      const href = this.stylesheetHref(baseUrl, path);
+      if (preloaded.has(href)) {
+        return;
+      }
+      preloaded.add(href);
+      const link = document.createElement('link');
+      // Plain attributes, no `crossorigin`: the request mode and the
+      // credentials must match the stylesheet link so the preloaded
+      // response is the one the stylesheet link reuses.
+      link.setAttribute('rel', 'preload');
+      link.setAttribute('as', 'style');
+      link.setAttribute('href', href);
+      document.head.appendChild(link);
+    });
+  }
+
   private injectRemoteStylesheets(
     container: Element | ShadowRoot,
     stylesheetPaths: string[],
-    baseUrl: string
+    baseUrl: string,
+    onLink?: (link: HTMLLinkElement) => void
   ): void {
-    // `baseUrl` is already absolute: `resolvePublicPath` resolved a relative
-    // publicPath against `document.baseURI` once, at load time, so the
-    // stylesheets name the same directory as the chunk fetches. Resolving it
-    // against `document.baseURI` again returns it unchanged.
-    const base = new URL(baseUrl, document.baseURI);
     stylesheetPaths.forEach((path, index) => {
       const targetId = `${RUNTIME_STYLE_ID_PREFIX}${index}`;
       this.upsertStyleElement(
         container,
-        { href: new URL(path, base).href },
-        targetId
+        { href: this.stylesheetHref(baseUrl, path) },
+        targetId,
+        onLink
       );
     });
   }
 
   private removeInjectedStylesheets(container: Element | ShadowRoot): void {
+    stylesheetGateAttempts.get(container)?.cancel();
+    stylesheetGateAttempts.delete(container);
     const injectedStyles = container.querySelectorAll<HTMLLinkElement | HTMLStyleElement>(
-      `link[id^="${RUNTIME_STYLE_ID_PREFIX}"], style[id^="${RUNTIME_STYLE_ID_PREFIX}"]`
+      `link[id^="${RUNTIME_STYLE_ID_PREFIX}"], ` +
+        `style[id^="${RUNTIME_STYLE_ID_PREFIX}"], ` +
+        `style[id="${STYLESHEET_GATE_STYLE_ID}"]`
     );
     injectedStyles.forEach((styleElement) => styleElement.remove());
   }
@@ -1152,7 +1663,8 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
   private upsertStyleElement(
     container: Element | ShadowRoot,
     stylesheet: { css?: string; href?: string },
-    id: string
+    id: string,
+    onLink?: (link: HTMLLinkElement) => void
   ): void {
     let styleElement: HTMLLinkElement | HTMLStyleElement | null = null;
     if ('getElementById' in container && typeof container.getElementById === 'function') {
@@ -1162,25 +1674,64 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
     }
 
     if (stylesheet.href) {
-      if (!styleElement || styleElement.tagName !== 'LINK') {
-        styleElement?.remove();
+      const existingLink =
+        styleElement?.tagName === 'LINK' ? (styleElement as HTMLLinkElement) : undefined;
+      // A link kept from an earlier mount is reused only when it still
+      // serves the wanted URL: one that has a sheet but points elsewhere
+      // would be reported to the gate as settled and then start a new load
+      // the gate does not watch, so it is replaced like a link without a
+      // sheet.
+      const reuseExisting =
+        !!existingLink?.sheet && existingLink.href === stylesheet.href;
+      if (!reuseExisting) {
         const linkElement = document.createElement('link');
+        // The report listeners go on before the link carries an href or is
+        // appended, so no load or error event can be missed. They belong to
+        // the link and not to any gate attempt: a link is created also when
+        // there is no gate, and once its event has fired it counts as ready
+        // for every later mount that asks (`sheetReportsReady`), whatever
+        // its sheet's import tree holds. A link kept from an earlier mount
+        // without its sheet fires no load or error again for an unchanged
+        // href, so it is replaced rather than kept.
+        linkElement.addEventListener('load', () => {
+          reportedLinks.add(linkElement);
+        });
+        linkElement.addEventListener('error', () => {
+          reportedLinks.add(linkElement);
+        });
+        onLink?.(linkElement);
         linkElement.id = id;
         linkElement.rel = 'stylesheet';
-        container.appendChild(linkElement);
-        styleElement = linkElement;
+        // The replacement takes the old element's place: appending it at the
+        // end would flip the cascade order between the entry's own
+        // stylesheets on a remount.
+        if (styleElement) {
+          styleElement.replaceWith(linkElement);
+        } else {
+          container.appendChild(linkElement);
+        }
+        linkElement.href = stylesheet.href;
+        return;
       }
-
-      const linkElement = styleElement as HTMLLinkElement;
-      linkElement.href = stylesheet.href;
+      // The link is reused from an earlier mount. Whether its unreadable
+      // sheet counts as ready is not decided here but by the link's own
+      // `load` or `error` report (`sheetReportsReady`): a reused link that
+      // has not reported yet waits for its event like a fresh one.
+      onLink?.(existingLink);
       return;
     }
 
     if (!styleElement || styleElement.tagName !== 'STYLE') {
-      styleElement?.remove();
       const inlineStyleElement = document.createElement('style');
       inlineStyleElement.id = id;
-      container.appendChild(inlineStyleElement);
+      // Same rule as the link branch: the replacement takes the old
+      // element's place so the cascade order between the entry's own
+      // stylesheets does not move.
+      if (styleElement) {
+        styleElement.replaceWith(inlineStyleElement);
+      } else {
+        container.appendChild(inlineStyleElement);
+      }
       styleElement = inlineStyleElement;
     }
 
@@ -1463,6 +2014,74 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
   }
 
   /**
+   * Resolve `metaData.sharedBase` against the resolved asset base directory,
+   * normalised to a directory, and require an http(s) URL. When the manifest
+   * declares no `sharedBase`, the shared base is the asset base. The
+   * refusal is pure parsing and issues no request, so a load runs it before
+   * any request of the load, the stylesheet preloads included.
+   */
+  private resolveSharedBaseDirectory(
+    manifest: MfManifest,
+    baseUrl: string,
+    entryId: string
+  ): string {
+    let assetBase = baseUrl;
+    const sharedBase = manifest.metaData.sharedBase;
+    // @cpt-begin:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-resolve-shared-base
+    if (sharedBase !== undefined) {
+      const resolvedBase =
+        typeof sharedBase === 'string' &&
+        !sharedBase.startsWith('//') &&
+        !AssetBaseUrl.hasUnsafeCharacter(sharedBase)
+          ? AssetBaseUrl.parse(sharedBase, baseUrl)
+          : undefined;
+      if (resolvedBase === undefined || !/^https?:$/i.test(resolvedBase.protocol)) {
+        throw MfeHandlerMF.manifestDataRejection(
+          `manifest.metaData.sharedBase "${String(sharedBase)}" does not ` +
+            'resolve to an http(s) URL: shared-file locations cannot be ' +
+            'resolved against it.',
+          entryId
+        );
+      }
+      assetBase = AssetBaseUrl.directory(resolvedBase);
+    }
+    // @cpt-end:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-resolve-shared-base
+    return assetBase;
+  }
+
+  /**
+   * Refuse, before any request of the load, the manifest data the fetch-list
+   * round depends on: every unit location must resolve to a URL against the
+   * shared base directory, and the exposed module's list, every lazy and
+   * pattern list it reaches included, must name only content identities the
+   * unit table holds and own-chunk locations that resolve against the asset
+   * base. Pure parsing of the manifest: the caller runs it after
+   * `resolveSharedBaseDirectory` and before `preloadStylesheets`, so a
+   * manifest the handler refuses issues no request of the load, the
+   * stylesheet preloads included.
+   */
+  private assertListUnitsResolvable(
+    manifest: MfManifest,
+    assetBase: string,
+    entryList: SharedDepFetchList,
+    baseUrl: string,
+    entryId: string
+  ): void {
+    // @cpt-begin:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-resolve-location
+    // Every unit location is a manifest field: a refused one fails the load
+    // before any request of it.
+    for (const unit of manifest.units ?? []) {
+      SharedAssetUrlResolver.resolve(unit.location, assetBase, entryId);
+    }
+    // @cpt-end:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-resolve-location
+    // Every content identity the exposed module's list names, and those of
+    // every lazy and pattern list it reaches, is held by the unit table: a
+    // list naming one the table lacks is refused before any request of the
+    // load.
+    MfeHandlerMF.assertListUnitsHeld(manifest, entryList, baseUrl, entryId);
+  }
+
+  /**
    * The fetch-list path: the exposed module's list is read from the
    * registered manifest, and in one round the entry chunk's source, every
    * list unit missing from the realm text cache and the list's own chunks
@@ -1483,39 +2102,15 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
     sharedDepLists: SharedDepListLoadContext;
     entrySource: Promise<string>;
   }> {
-    let assetBase = baseUrl;
-    const sharedBase = manifest.metaData.sharedBase;
-    // @cpt-begin:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-resolve-shared-base
-    if (sharedBase !== undefined) {
-      const resolvedBase =
-        typeof sharedBase === 'string' &&
-        !sharedBase.startsWith('//') &&
-        !AssetBaseUrl.hasUnsafeCharacter(sharedBase)
-          ? AssetBaseUrl.parse(sharedBase, baseUrl)
-          : undefined;
-      if (resolvedBase === undefined || !/^https?:$/i.test(resolvedBase.protocol)) {
-        throw MfeHandlerMF.manifestDataRejection(
-          `manifest.metaData.sharedBase "${String(sharedBase)}" does not ` +
-            'resolve to an http(s) URL — shared-file locations cannot be ' +
-            'resolved against it.',
-          entryId
-        );
-      }
-      assetBase = AssetBaseUrl.directory(resolvedBase);
-    }
-    // @cpt-end:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-resolve-shared-base
+    const assetBase = this.resolveSharedBaseDirectory(manifest, baseUrl, entryId);
     // @cpt-begin:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-resolve-location
+    // The resolver of the round: every shared-unit location of the list is
+    // resolved through it, against the shared base directory. A refused
+    // location has already failed the load in
+    // `assertListUnitsResolvable`, before any request of it.
     const resolveAssetUrl = (location: string): string =>
       SharedAssetUrlResolver.resolve(location, assetBase, entryId);
-    // Every unit location is a manifest field: a refused one fails the load
-    // before any request of it.
-    for (const unit of manifest.units ?? []) resolveAssetUrl(unit.location);
     // @cpt-end:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-resolve-location
-    // Every content identity the exposed module's list names, and those of
-    // every lazy and pattern list it reaches, is held by the unit table: a
-    // list naming one the table lacks is refused before any request of the
-    // load.
-    MfeHandlerMF.assertListUnitsHeld(manifest, entryList, baseUrl, entryId);
     // @cpt-begin:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-fetch-entry-concurrent
     // The entry module's source is requested in the same round as the
     // list's units and own chunks: every location is known from the

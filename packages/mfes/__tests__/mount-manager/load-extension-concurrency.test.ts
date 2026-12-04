@@ -435,6 +435,142 @@ describe('DefaultMountManager.mountExtension concurrency', () => {
   });
 });
 
+/**
+ * The failure a failed `preloadExtension` remembers is the mount path's to
+ * take. The record is keyed by extension only, and `loadExtension` has
+ * callers outside the mount path (the `load_ext` action serializes through
+ * `OperationSerializer` but not through the occupancy queue), so the mount
+ * path alone must consume the record: `mountExtension` fails with the
+ * remembered error instead of starting the load again, while a direct
+ * `loadExtension` call starts a real load. The through-the-queue behaviour
+ * is pinned end-to-end in
+ * `src/runtime/__tests__/mount-ext-prologue-integration.test.ts` ("a failed
+ * preparation is not the request's outcome").
+ */
+describe('DefaultMountManager remembered preparation failure', () => {
+  const LOAD_FAILURE = new Error('preload of the extension failed');
+
+  /** A handler whose first load fails until `allowLoad` runs, counting its calls. */
+  class FlakyLoadHandler extends MfeHandler {
+    readonly bridgeFactory = new MfeBridgeFactoryDefault();
+    loadCalls = 0;
+    private failing = true;
+
+    constructor() {
+      super(ENTRY);
+    }
+
+    allowLoad(): void {
+      this.failing = false;
+    }
+
+    async load(): Promise<MfeEntryLifecycle<ChildMfeBridge>> {
+      this.loadCalls += 1;
+      if (this.failing) {
+        throw LOAD_FAILURE;
+      }
+      return { mount: () => {}, unmount: () => {} };
+    }
+  }
+
+  function makeRegistry(handler: MfeHandler): DefaultMfeRegistry {
+    const entries = new Map<string, MfeEntry>([[ENTRY, makeEntry(ENTRY)]]);
+    const registry = new DefaultMfeRegistry({
+      typeSystem: createMockPlugin(entries),
+      mfeHandlers: [handler],
+    });
+    registry.registerDomain(makeDomain(DOMAIN), new GenericDomainFactory());
+    return registry;
+  }
+
+  function mountManagerOf(registry: DefaultMfeRegistry): DefaultMountManager {
+    return (registry as unknown as { mountManager: DefaultMountManager })
+      .mountManager;
+  }
+
+  it('a direct loadExtension call after a failed preparation starts a real load instead of taking the remembered error', async () => {
+    const handler = new FlakyLoadHandler();
+    const registry = makeRegistry(handler);
+    await registry.registerExtension(makeExtension(EXT, DOMAIN, ENTRY));
+    const manager = mountManagerOf(registry);
+
+    const preparationError = await manager
+      .preloadExtension(EXT)
+      .then(() => null, (error: unknown) => error);
+    expect(preparationError).toBe(LOAD_FAILURE);
+    expect(handler.loadCalls).toBe(1);
+
+    // The download is healthy now; the direct caller must see a real load,
+    // not the remembered failure.
+    handler.allowLoad();
+    await expect(manager.loadExtension(EXT)).resolves.toBeUndefined();
+    expect(handler.loadCalls).toBe(2);
+  });
+
+  it('joins a load started after the failed preparation instead of failing with the remembered error', async () => {
+    // The record stands only while the failed preparation is the
+    // extension's last load attempt. A `load_ext` after the failed
+    // preparation starts a real load; a mount arriving while that load is
+    // still in flight must join it, not fail with the stale error.
+    let releaseLoad!: () => void;
+    const loadGate = new Promise<void>((resolve) => {
+      releaseLoad = resolve;
+    });
+
+    class GatedHealthyHandler extends MfeHandler {
+      readonly bridgeFactory = new MfeBridgeFactoryDefault();
+      loadCalls = 0;
+
+      constructor() {
+        super(ENTRY);
+      }
+
+      async load(): Promise<MfeEntryLifecycle<ChildMfeBridge>> {
+        this.loadCalls += 1;
+        if (this.loadCalls === 1) {
+          throw LOAD_FAILURE;
+        }
+        await loadGate;
+        return { mount: () => {}, unmount: () => {} };
+      }
+    }
+
+    const handler = new GatedHealthyHandler();
+    const registry = makeRegistry(handler);
+    await registry.registerExtension(makeExtension(EXT, DOMAIN, ENTRY));
+    const manager = mountManagerOf(registry);
+
+    await expect(manager.preloadExtension(EXT)).rejects.toBe(LOAD_FAILURE);
+    expect(handler.loadCalls).toBe(1);
+
+    // A newer load attempt starts and is held pending by the gate.
+    const load = manager.loadExtension(EXT);
+    const mount = manager.mountExtension(EXT, document.createElement('div'));
+
+    releaseLoad();
+    await expect(load).resolves.toBeUndefined();
+
+    const bridge = await mount;
+    expect(bridge).toBeDefined();
+    expect(handler.loadCalls).toBe(2);
+  });
+
+  it('mountExtension after a failed preparation fails with the remembered error and starts no second load', async () => {
+    const handler = new FlakyLoadHandler();
+    const registry = makeRegistry(handler);
+    await registry.registerExtension(makeExtension(EXT, DOMAIN, ENTRY));
+    const manager = mountManagerOf(registry);
+
+    await expect(manager.preloadExtension(EXT)).rejects.toBe(LOAD_FAILURE);
+    expect(handler.loadCalls).toBe(1);
+
+    await expect(
+      manager.mountExtension(EXT, document.createElement('div'))
+    ).rejects.toBe(LOAD_FAILURE);
+    expect(handler.loadCalls).toBe(1);
+  });
+});
+
 // A second concurrent `mount()` call for the same extension id with a
 // different container is a hard invariant violation (see
 // `DefaultExtensionMounter.mount`), not a coalescing race, so it is not

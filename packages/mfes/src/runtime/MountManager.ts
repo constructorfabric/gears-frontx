@@ -26,6 +26,16 @@ export type LifecycleTrigger = (extensionId: string, stageId: string) => void;
 export abstract class MountManager {
   abstract loadExtension(extensionId: string): Promise<void>;
   abstract preloadExtension(extensionId: string): Promise<void>;
+
+  /**
+   * Drops the failure remembered for a failed `preloadExtension` of an
+   * extension, if one is kept. The mount-ext prologue calls this when its
+   * turn ends, so a remembered failure never outlives the turn whose
+   * preparation failed. A fresh load attempt of the same extension drops
+   * the record earlier: the record stands only while that failed
+   * preparation is the extension's last load attempt.
+   */
+  abstract forgetPreparationFailure(extensionId: string): void;
   abstract mountExtension(extensionId: string, container: Element): Promise<ParentMfeBridge>;
   abstract unmountExtension(extensionId: string): Promise<void>;
   /**

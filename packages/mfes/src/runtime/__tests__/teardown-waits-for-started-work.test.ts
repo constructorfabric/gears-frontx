@@ -26,6 +26,7 @@
  * entry's fallback is observed while the teardown is still held back.
  */
 import { afterEach, describe, it, expect } from 'vitest';
+import { mountedIn } from './helpers/mounted-in';
 import {
   ACTION_MOUNT_EXT, ACTION_UNMOUNT_EXT, BARRIER_SUBJECT, addProbeDomain, dispatch, domainFactory, makeDomain,
   makeExtension, mountSettled, setup,
@@ -380,4 +381,74 @@ describe('registering a domain once disposal began', () => {
     void doneA;
     expect(f.handler.mountEntries('X')).toBe(0);
   });
+});
+
+describe('preparation in flight inside the running entry', () => {
+  for (const strategy of ['optional', 'exclusive'] as const) {
+    it(`${strategy}: unregistration waits for the running entry's preparation, and the mounted extension stays mounted until the load settles`, async () => {
+      // inst-me-queue-prepare-at-turn, inst-me-queue-domain-unregister
+      const d = `d-prepare-unregister-${strategy}`;
+      const probes = `${d}-probes`;
+      const f = await make(strategy, d, ['A', 'B']);
+      addProbeDomain(f.registry, probes);
+      await mountSettled(f, 'A');
+
+      // The incoming extension's code download is held open, so the running
+      // entry sits inside its preparation.
+      f.handler.holdLoad('B');
+      const doneB = dispatch(f.registry, d, ACTION_MOUNT_EXT, { subject: 'B', history: 'none' }, { probeDomainId: probes });
+      await f.handler.loadStarted('B');
+
+      // The mounted extension is untouched while the incoming one loads.
+      expect(mountedIn(f.registry, d)).toEqual(['A']);
+
+      recordReleases(f);
+      let unregistered = false;
+      const unregistration = f.registry.unregisterDomain(d).then(() => {
+        unregistered = true;
+        f.handler.events.push('unregistered');
+      });
+
+      f.handler.events.push('load-released:B');
+      f.handler.releaseLoad('B');
+
+      expect(await doneB).toBe('next');
+      await unregistration;
+      expect(unregistered).toBe(true);
+      expectOrder(
+        f.handler.events,
+        'load-entered:B', 'load-released:B', 'unmount-entered:A', 'mount-entered:B', 'unmount-entered:B', 'unregistered'
+      );
+    });
+
+    it(`${strategy}: disposal waits for the running entry's preparation, and the mounted extension stays mounted until the load settles`, async () => {
+      // inst-me-queue-prepare-at-turn, inst-me-registry-dispose-wait
+      const d = `d-prepare-dispose-${strategy}`;
+      const f = await make(strategy, d, ['A', 'B']);
+      await mountSettled(f, 'A');
+
+      f.handler.holdLoad('B');
+      const doneB = dispatch(f.registry, d, ACTION_MOUNT_EXT, { subject: 'B', history: 'none' });
+      await f.handler.loadStarted('B');
+
+      expect(mountedIn(f.registry, d)).toEqual(['A']);
+
+      recordReleases(f);
+      const disposed = f.registry.dispose();
+
+      f.handler.events.push('load-released:B');
+      f.handler.releaseLoad('B');
+
+      // The running entry is not interrupted by disposal: it finishes with
+      // its own outcome, and teardown runs only after it settled.
+      await f.handler.mountCompleted('B');
+      await disposed;
+      expect(await doneB).toBe('next');
+      expect(f.handler.mountEntries('B')).toBe(1);
+      expectOrder(
+        f.handler.events,
+        'load-entered:B', 'load-released:B', 'unmount-entered:A', 'mount-entered:B', 'releaseExtension:B'
+      );
+    });
+  }
 });

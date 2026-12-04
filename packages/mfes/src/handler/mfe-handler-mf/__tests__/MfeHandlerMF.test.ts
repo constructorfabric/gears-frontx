@@ -17,6 +17,8 @@
  *  - the stylesheet-injecting lifecycle wrapper staying transparent to the
  *    mount contract (mount context, synchronous rendezvous window) and
  *    keeping the stylesheets until the MFE's own unmount settles;
+ *  - the gate revealing in the animation frame in which the injected
+ *    stylesheets are found applied, with no `load` event needed.
  *  - `LruCache` capacity eviction and MRU re-insertion.
  *
  * On the `publicPath` guard specifically: Module Federation emits
@@ -61,7 +63,7 @@ vi.mock('../mf-dynamic-module-ops', async (importOriginal) => {
 
 import { MfeHandlerMF } from '../MfeHandlerMF';
 import { newHandler } from './helpers/registered-manifest';
-import { buildEntry as sharedBuildEntry } from './helpers/manifest-builder';
+import { buildEntry as sharedBuildEntry, sha256Hex } from './helpers/manifest-builder';
 import { LruCache } from '../LruCache';
 import { MfeLoadError } from '../../../errors';
 import type { MfeEntryMF } from '../../../types/mfe-entry-mf';
@@ -1669,6 +1671,7 @@ describe('MfeHandlerMF - stylesheet wrapper keeps the mount contract', () => {
     mountContext: MfeMountContext | undefined;
     adoptedLink: InboundBridgeLink | undefined;
     stylesheetHrefs: string[];
+    styleRules: string[];
   }
 
   // `extensionId` keys the handler's class-wide load cache, so each test
@@ -1677,32 +1680,44 @@ describe('MfeHandlerMF - stylesheet wrapper keeps the mount contract', () => {
     extensionId: string,
     observations: MountObservation[],
     publicPath: string = PUBLIC_PATH,
-    unmount: () => void | Promise<void> = () => {}
+    unmount: () => void | Promise<void> = () => {},
+    cssPaths: string[] = ['assets/style.css'],
+    // An MFE is untyped code loaded from a blob: its `mount` can return
+    // anything, a plain handle object included, so the override is not held
+    // to the lifecycle's own `void | Promise<void>`.
+    mountOverride?: () => unknown
   ) {
-    const entry = buildEntry(buildManifest(publicPath), undefined, ['assets/style.css']);
+    const entry = buildEntry(buildManifest(publicPath), undefined, cssPaths);
     const { fetchImpl } = createFetchRouter({
       'lifecycle.js': { body: 'export default {};' },
     });
     const fetchSpy = vi
       .spyOn(globalThis, 'fetch')
       .mockImplementation(fetchImpl as typeof fetch);
+    const observeMount = (
+      container: Element | ShadowRoot,
+      _bridge: ChildMfeBridge,
+      mountContext?: MfeMountContext
+    ): void => {
+      observations.push({
+        mountContext,
+        // What a `DefaultMfeRegistry` constructed inside this mount reads.
+        adoptedLink: adoptAmbientInboundBridgeLink(() => {}),
+        stylesheetHrefs: Array.from(
+          container.querySelectorAll('link'),
+          (link) => link.href
+        ),
+        // What the container hides or shows at the moment the MFE's
+        // own mount body runs.
+        styleRules: Array.from(
+          container.querySelectorAll('style'),
+          (style) => style.textContent ?? ''
+        ),
+      });
+    };
     blobModuleStub.current = {
       default: {
-        mount: (
-          container: Element | ShadowRoot,
-          _bridge: ChildMfeBridge,
-          mountContext?: MfeMountContext
-        ): void => {
-          observations.push({
-            mountContext,
-            // What a `DefaultMfeRegistry` constructed inside this mount reads.
-            adoptedLink: adoptAmbientInboundBridgeLink(() => {}),
-            stylesheetHrefs: Array.from(
-              container.querySelectorAll('link'),
-              (link) => link.href
-            ),
-          });
-        },
+        mount: mountOverride ?? observeMount,
         unmount,
       },
     };
@@ -1766,6 +1781,11 @@ describe('MfeHandlerMF - stylesheet wrapper keeps the mount contract', () => {
     expect(observations[0].stylesheetHrefs).toEqual([
       `${PUBLIC_PATH}assets/style.css`,
     ]);
+    // The presentation gate is already in the shadow root when the MFE's
+    // own mount body runs, so nothing of the MFE paints before it.
+    expect(observations[0].styleRules).toHaveLength(1);
+    expect(observations[0].styleRules[0]).toContain(':host');
+    expect(observations[0].styleRules[0]).toContain('visibility: hidden');
   });
 
   it('resolves stylesheet hrefs against the host document when publicPath is root-relative', async () => {
@@ -1825,5 +1845,1699 @@ describe('MfeHandlerMF - stylesheet wrapper keeps the mount contract', () => {
 
     await expect(unmounting).rejects.toBe(unmountFailure);
     expect(shadowRoot.querySelectorAll('link')).toHaveLength(0);
+  });
+
+  it('hides the host until every stylesheet settles and reveals it with nothing left behind', async () => {
+    const observations: MountObservation[] = [];
+    const lifecycle = await loadStyledLifecycle(
+      'ext-styled-gate-reveal',
+      observations,
+      PUBLIC_PATH,
+      () => {},
+      ['assets/style-a.css', 'assets/style-b.css']
+    );
+    const host = document.createElement('div');
+    const attributesBeforeMount = host.getAttributeNames();
+    const shadowRoot = host.attachShadow({ mode: 'open' });
+
+    await lifecycle.mount(shadowRoot, new InertBridge());
+
+    expect(observations).toHaveLength(1);
+    expect(observations[0].styleRules).toHaveLength(1);
+    expect(observations[0].styleRules[0]).toContain(':host');
+    expect(observations[0].styleRules[0]).toContain('visibility: hidden');
+    expect(observations[0].styleRules[0]).toContain('opacity: 0');
+    // A descendant that opts back into `visibility: visible` stays behind
+    // the host's opacity, but without this declaration it would remain a
+    // pointer target while the stylesheets are pending.
+    expect(observations[0].styleRules[0]).toContain(
+      'pointer-events: none !important'
+    );
+
+    const links = Array.from(shadowRoot.querySelectorAll('link'));
+    expect(links).toHaveLength(2);
+    // One stylesheet down, one still on its way: the host stays hidden.
+    links[0].dispatchEvent(new Event('load'));
+    expect(shadowRoot.querySelector('style')).not.toBeNull();
+
+    links[1].dispatchEvent(new Event('load'));
+    expect(shadowRoot.querySelector('style')).toBeNull();
+    expect(host.getAttributeNames()).toEqual(attributesBeforeMount);
+    expect(host.getAttribute('style')).toBeNull();
+  });
+
+  it('reveals the gate and warns once naming the URL when a stylesheet errors', async () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const observations: MountObservation[] = [];
+      const lifecycle = await loadStyledLifecycle(
+        'ext-styled-gate-error',
+        observations,
+        PUBLIC_PATH,
+        () => {},
+        ['assets/style-a.css', 'assets/style-b.css']
+      );
+      // The load writes its own diagnostic line; the gate's warnings are counted from here.
+      warnSpy.mockClear();
+      const shadowRoot = document
+        .createElement('div')
+        .attachShadow({ mode: 'open' });
+
+      await lifecycle.mount(shadowRoot, new InertBridge());
+
+      const links = Array.from(shadowRoot.querySelectorAll('link'));
+      links[0].dispatchEvent(new Event('load'));
+      links[1].dispatchEvent(new Event('error'));
+
+      expect(shadowRoot.querySelector('style')).toBeNull();
+      expect(warnSpy).toHaveBeenCalledTimes(1);
+      expect(String(warnSpy.mock.calls[0][0])).toContain(
+        `${PUBLIC_PATH}assets/style-b.css`
+      );
+    } finally {
+      warnSpy.mockRestore();
+    }
+  });
+
+  it('reveals the gate and warns once naming the pending links when the bound passes', async () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const lifecycle = await loadStyledLifecycle(
+        'ext-styled-gate-bound',
+        [],
+        PUBLIC_PATH,
+        () => {},
+        ['assets/style-a.css', 'assets/style-b.css']
+      );
+      // The load writes its own diagnostic line; the gate's warnings are counted from here.
+      warnSpy.mockClear();
+      const shadowRoot = document
+        .createElement('div')
+        .attachShadow({ mode: 'open' });
+
+      vi.useFakeTimers();
+      await lifecycle.mount(shadowRoot, new InertBridge());
+
+      expect(shadowRoot.querySelector('style')).not.toBeNull();
+      await vi.advanceTimersByTimeAsync(10_000);
+
+      expect(shadowRoot.querySelector('style')).toBeNull();
+      expect(warnSpy).toHaveBeenCalledTimes(1);
+      const message = String(warnSpy.mock.calls[0][0]);
+      expect(message).toContain('assets/style-a.css');
+      expect(message).toContain('assets/style-b.css');
+    } finally {
+      vi.useRealTimers();
+      warnSpy.mockRestore();
+    }
+  });
+
+  it('ignores the stylesheet events of an attempt a later mount replaced', async () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const lifecycle = await loadStyledLifecycle(
+        'ext-styled-gate-attempt',
+        [],
+        PUBLIC_PATH,
+        () => {},
+        ['assets/style-a.css', 'assets/style-b.css']
+      );
+      // The load writes its own diagnostic line; the gate's warnings are counted from here.
+      warnSpy.mockClear();
+      const shadowRoot = document
+        .createElement('div')
+        .attachShadow({ mode: 'open' });
+
+      await lifecycle.mount(shadowRoot, new InertBridge());
+      const firstAttemptLinks = Array.from(shadowRoot.querySelectorAll('link'));
+
+      await lifecycle.unmount(shadowRoot);
+      await lifecycle.mount(shadowRoot, new InertBridge());
+
+      const secondGate = shadowRoot.querySelector('style');
+      expect(secondGate).not.toBeNull();
+
+      // The first attempt is cancelled: its late events remove nothing and
+      // warn about nothing.
+      firstAttemptLinks[0].dispatchEvent(new Event('load'));
+      firstAttemptLinks[1].dispatchEvent(new Event('error'));
+      expect(shadowRoot.querySelector('style')).toBe(secondGate);
+      expect(warnSpy).not.toHaveBeenCalled();
+
+      const secondAttemptLinks = Array.from(
+        shadowRoot.querySelectorAll('link')
+      );
+      secondAttemptLinks.forEach((link) => link.dispatchEvent(new Event('load')));
+      expect(shadowRoot.querySelector('style')).toBeNull();
+    } finally {
+      warnSpy.mockRestore();
+    }
+  });
+
+  it('replaces a reused link without a sheet on a later mount so its load can settle the new gate', async () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const lifecycle = await loadStyledLifecycle(
+        'ext-styled-gate-remount-failed',
+        [],
+        PUBLIC_PATH,
+        () => {},
+        ['assets/style-a.css']
+      );
+      // The load writes its own diagnostic line; the gate's warnings are counted from here.
+      warnSpy.mockClear();
+      const shadowRoot = document
+        .createElement('div')
+        .attachShadow({ mode: 'open' });
+
+      await lifecycle.mount(shadowRoot, new InertBridge());
+      const firstLinks = Array.from(shadowRoot.querySelectorAll('link'));
+      firstLinks[0]!.dispatchEvent(new Event('error'));
+      expect(shadowRoot.querySelector('style')).toBeNull();
+
+      // A later mount into the same container without an unmount: a link
+      // whose load already failed never fires again, so it must not be kept.
+      await lifecycle.mount(shadowRoot, new InertBridge());
+
+      const secondLinks = Array.from(shadowRoot.querySelectorAll('link'));
+      expect(secondLinks).toHaveLength(1);
+      expect(secondLinks[0]).not.toBe(firstLinks[0]);
+      expect(secondLinks[0].href).toBe(firstLinks[0].href);
+      expect(shadowRoot.querySelector('style')).not.toBeNull();
+
+      secondLinks[0]!.dispatchEvent(new Event('load'));
+      expect(shadowRoot.querySelector('style')).toBeNull();
+      expect(warnSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      warnSpy.mockRestore();
+    }
+  });
+
+  it('cancels the pending gate attempt when the wrapper mount throws and rethrows the error', async () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const frames = stubAnimationFrames();
+    try {
+      const mountFailure = new Error('mount failed');
+      const lifecycle = await loadStyledLifecycle(
+        'ext-styled-gate-mount-throws',
+        [],
+        PUBLIC_PATH,
+        () => {},
+        ['assets/style-a.css'],
+        () => {
+          throw mountFailure;
+        }
+      );
+      // The load writes its own diagnostic line; the gate's warnings are counted from here.
+      warnSpy.mockClear();
+      const shadowRoot = document
+        .createElement('div')
+        .attachShadow({ mode: 'open' });
+      vi.useFakeTimers();
+
+      // The gate attempt exists by now: the gate element is in the shadow
+      // root, the frame loop is scheduled and the 10 s bound is running.
+      let thrown: unknown;
+      try {
+        lifecycle.mount(shadowRoot, new InertBridge());
+      } catch (error) {
+        thrown = error;
+      }
+
+      expect(thrown).toBe(mountFailure);
+      expect(shadowRoot.querySelector('style')).toBeNull();
+      expect(shadowRoot.querySelectorAll('link')).toHaveLength(0);
+      // Nothing of the attempt is left waiting: no frame callback, no timer
+      // warning at the bound.
+      expect(frames.pendingFrameCount()).toBe(0);
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(warnSpy).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+      warnSpy.mockRestore();
+    }
+  });
+
+  it('cancels the pending gate attempt when the wrapper mount rejects asynchronously and the caller receives the same rejection', async () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const frames = stubAnimationFrames();
+    try {
+      const mountFailure = new Error('mount rejected');
+      const lifecycle = await loadStyledLifecycle(
+        'ext-styled-gate-mount-rejects',
+        [],
+        PUBLIC_PATH,
+        () => {},
+        ['assets/style-a.css'],
+        () => Promise.reject(mountFailure)
+      );
+      // The load writes its own diagnostic line; the gate's warnings are counted from here.
+      warnSpy.mockClear();
+      const shadowRoot = document
+        .createElement('div')
+        .attachShadow({ mode: 'open' });
+      vi.useFakeTimers();
+
+      // The gate attempt exists by now: the gate element is in the shadow
+      // root, the frame loop is scheduled and the 10 s bound is running, all
+      // while the microfrontend's own mount promise is still pending.
+      let rejected: unknown;
+      try {
+        await lifecycle.mount(shadowRoot, new InertBridge());
+      } catch (error) {
+        rejected = error;
+      }
+
+      expect(rejected).toBe(mountFailure);
+      expect(shadowRoot.querySelector('style')).toBeNull();
+      expect(shadowRoot.querySelectorAll('link')).toHaveLength(0);
+      // Nothing of the attempt is left waiting: no frame callback, no timer
+      // warning at the bound.
+      expect(frames.pendingFrameCount()).toBe(0);
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(warnSpy).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+      warnSpy.mockRestore();
+    }
+  });
+
+  it('leaves the later mount attempt in place when a replaced mount rejects asynchronously', async () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const staleFailure = new Error('stale mount rejected');
+      // Only the first mount of this lifecycle rejects; the later mount is
+      // the container's current attempt while the stale rejection arrives.
+      let mountCount = 0;
+      const lifecycle = await loadStyledLifecycle(
+        'ext-styled-gate-stale-rejection',
+        [],
+        PUBLIC_PATH,
+        () => {},
+        ['assets/style-a.css'],
+        () => {
+          mountCount += 1;
+          if (mountCount === 1) {
+            return Promise.reject(staleFailure);
+          }
+          return undefined;
+        }
+      );
+      // The load writes its own diagnostic line; the gate's warnings are counted from here.
+      warnSpy.mockClear();
+      const shadowRoot = document
+        .createElement('div')
+        .attachShadow({ mode: 'open' });
+      vi.useFakeTimers();
+
+      const stale = lifecycle.mount(shadowRoot, new InertBridge());
+      const staleRejection = expect(stale).rejects.toBe(staleFailure);
+      // A later mount into the same container without an unmount cancels the
+      // first attempt and opens its own; the first mount's rejection arrives
+      // only after that replacement.
+      await lifecycle.mount(shadowRoot, new InertBridge());
+
+      await staleRejection;
+      // Nothing of the later mount is removed: its gate element and its
+      // links are still there and its bound is still running.
+      expect(shadowRoot.querySelector('style')).not.toBeNull();
+      expect(shadowRoot.querySelectorAll('link')).toHaveLength(1);
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(warnSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+      warnSpy.mockRestore();
+    }
+  });
+
+  it('returns a plain-object mount result unchanged and keeps the injected stylesheets', async () => {
+    const mountResult: { handle: string } = { handle: 'react-root' };
+    const lifecycle = await loadStyledLifecycle(
+      'ext-styled-mount-plain-object',
+      [],
+      PUBLIC_PATH,
+      () => {},
+      ['assets/style-a.css'],
+      () => mountResult
+    );
+    const shadowRoot = document
+      .createElement('div')
+      .attachShadow({ mode: 'open' });
+
+    // A plain object is not a thenable: attaching a rejection branch to it
+    // threw a TypeError here and the catch removed the stylesheets of a
+    // mount that had succeeded. The wrapper must hand the value back
+    // unchanged and leave its attempt alone.
+    const outcome: unknown = lifecycle.mount(shadowRoot, new InertBridge());
+
+    expect(outcome).toBe(mountResult);
+    // The attempt is still open: the gate is in place and the link waits
+    // for its load event, which settles the attempt as a browser would.
+    expect(shadowRoot.querySelector('style')).not.toBeNull();
+    shadowRoot.querySelector('link')!.dispatchEvent(new Event('load'));
+    expect(shadowRoot.querySelector('style')).toBeNull();
+    expect(shadowRoot.querySelectorAll('link')).toHaveLength(1);
+  });
+
+  it('replaces a kept link with a sheet whose href changed on a later mount so the new gate watches the new load', async () => {
+    const lifecycle = await loadStyledLifecycle(
+      'ext-styled-gate-reused-link-old-href',
+      [],
+      PUBLIC_PATH,
+      () => {},
+      ['assets/style-a.css']
+    );
+    const shadowRoot = document
+      .createElement('div')
+      .attachShadow({ mode: 'open' });
+    await lifecycle.mount(shadowRoot, new InertBridge());
+    const firstLinks = Array.from(shadowRoot.querySelectorAll('link'));
+    applyStylesheet(firstLinks[0]!);
+    // The first attempt settles before the remount: the sheet is applied
+    // and its load event reveals that attempt's gate, so the only gate the
+    // rest of the test can see is the remount's own.
+    firstLinks[0]!.dispatchEvent(new Event('load'));
+    expect(shadowRoot.querySelector('style')).toBeNull();
+
+    // A later mount into the same container wants a different stylesheet in
+    // the same slot: the kept link has a sheet, but it serves the old URL.
+    const remounted = await loadStyledLifecycle(
+      'ext-styled-gate-reused-link-new-href',
+      [],
+      PUBLIC_PATH,
+      () => {},
+      ['assets/style-b.css']
+    );
+    await remounted.mount(shadowRoot, new InertBridge());
+
+    const secondLinks = Array.from(shadowRoot.querySelectorAll('link'));
+    expect(secondLinks).toHaveLength(1);
+    expect(secondLinks[0]).not.toBe(firstLinks[0]);
+    expect(secondLinks[0]!.href).toBe(`${PUBLIC_PATH}assets/style-b.css`);
+    // The gate waits for the new link: the kept one's sheet must not settle
+    // the new attempt.
+    expect(shadowRoot.querySelector('style')).not.toBeNull();
+    secondLinks[0]!.dispatchEvent(new Event('load'));
+    expect(shadowRoot.querySelector('style')).toBeNull();
+  });
+
+  it('puts a replaced link in the place of the old one so the kept stylesheets stay in manifest order', async () => {
+    const lifecycle = await loadStyledLifecycle(
+      'ext-styled-replaced-link-keeps-order',
+      [],
+      PUBLIC_PATH,
+      () => {},
+      ['assets/style-a.css', 'assets/style-b.css']
+    );
+    const shadowRoot = document
+      .createElement('div')
+      .attachShadow({ mode: 'open' });
+    await lifecycle.mount(shadowRoot, new InertBridge());
+    const firstLinks = Array.from(shadowRoot.querySelectorAll('link'));
+    expect(firstLinks.map((link) => link.href)).toEqual([
+      `${PUBLIC_PATH}assets/style-a.css`,
+      `${PUBLIC_PATH}assets/style-b.css`,
+    ]);
+    // The first kept link serves no sheet any more, the second still does:
+    // only the first one has to be replaced on the remount.
+    applyStylesheet(firstLinks[1]!);
+
+    await lifecycle.mount(shadowRoot, new InertBridge());
+
+    const secondLinks = Array.from(shadowRoot.querySelectorAll('link'));
+    expect(secondLinks.map((link) => link.href)).toEqual([
+      `${PUBLIC_PATH}assets/style-a.css`,
+      `${PUBLIC_PATH}assets/style-b.css`,
+    ]);
+    expect(secondLinks[0]).not.toBe(firstLinks[0]);
+    expect(secondLinks[1]).toBe(firstLinks[1]);
+  });
+
+  it('removes the gate on unmount while links are pending and leaves no timer behind', async () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const lifecycle = await loadStyledLifecycle(
+        'ext-styled-gate-unmount',
+        [],
+        PUBLIC_PATH,
+        () => {},
+        ['assets/style-a.css']
+      );
+      // The load writes its own diagnostic line; the gate's warnings are counted from here.
+      warnSpy.mockClear();
+      const shadowRoot = document
+        .createElement('div')
+        .attachShadow({ mode: 'open' });
+
+      vi.useFakeTimers();
+      await lifecycle.mount(shadowRoot, new InertBridge());
+      expect(shadowRoot.querySelector('style')).not.toBeNull();
+
+      await lifecycle.unmount(shadowRoot);
+
+      expect(shadowRoot.querySelector('style')).toBeNull();
+      expect(shadowRoot.querySelectorAll('link')).toHaveLength(0);
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(warnSpy).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+      warnSpy.mockRestore();
+    }
+  });
+
+  it('injects no gate into a container that is not a shadow root', async () => {
+    const observations: MountObservation[] = [];
+    const lifecycle = await loadStyledLifecycle(
+      'ext-styled-gate-plain-container',
+      observations
+    );
+    const container = document.createElement('div');
+
+    await lifecycle.mount(container, new InertBridge());
+
+    expect(observations).toHaveLength(1);
+    expect(observations[0].styleRules).toEqual([]);
+    expect(container.querySelectorAll('style')).toHaveLength(0);
+    expect(container.querySelectorAll('link')).toHaveLength(1);
+  });
+
+  it('injects no gate and no stylesheet when the entry declares none', async () => {
+    const observations: MountObservation[] = [];
+    const lifecycle = await loadStyledLifecycle(
+      'ext-unstyled-no-gate',
+      observations,
+      PUBLIC_PATH,
+      () => {},
+      []
+    );
+    const host = document.createElement('div');
+    const shadowRoot = host.attachShadow({ mode: 'open' });
+
+    await lifecycle.mount(shadowRoot, new InertBridge());
+
+    expect(observations).toHaveLength(1);
+    expect(shadowRoot.querySelector('style')).toBeNull();
+    expect(shadowRoot.querySelectorAll('link')).toHaveLength(0);
+    expect(host.getAttributeNames()).toEqual([]);
+    expect(host.getAttribute('style')).toBeNull();
+  });
+
+  /**
+   * An observer over a shadow root, started before the mount it watches:
+   * child and subtree, the options both gate-insert checks share. Started
+   * before the mount, so an insert that a later removal undoes is still
+   * recorded: the final DOM alone cannot tell those apart.
+   */
+  function observeShadowRoot(shadowRoot: ShadowRoot): MutationObserver {
+    const observer = new MutationObserver(() => {});
+    observer.observe(shadowRoot, { childList: true, subtree: true });
+    return observer;
+  }
+
+  /** The gate inserts the observer has recorded so far, drained at once. */
+  function gateInsertsOf(observer: MutationObserver): HTMLElement[] {
+    return observer
+      .takeRecords()
+      .flatMap((record) => Array.from(record.addedNodes))
+      .filter(
+        (node): node is HTMLElement =>
+          node instanceof HTMLElement &&
+          node.id === '__frontx-mfe-style-gate'
+      );
+  }
+
+  it('never inserts a gate element into the shadow root when the entry declares no stylesheets', async () => {
+    const observations: MountObservation[] = [];
+    const lifecycle = await loadStyledLifecycle(
+      'ext-unstyled-no-gate-observer',
+      observations,
+      PUBLIC_PATH,
+      () => {},
+      []
+    );
+    const host = document.createElement('div');
+    const shadowRoot = host.attachShadow({ mode: 'open' });
+    const observer = observeShadowRoot(shadowRoot);
+
+    // No await before takeRecords: the wrapper's mount is synchronous, and
+    // the observer's callback would drain the record queue at the first
+    // microtask checkpoint, hiding an insert a later removal undid. The
+    // styled twin of this test below records the gate insert on the same
+    // observer setup, so an empty record list here is evidence of no
+    // insert, not of a blind observer.
+    const pending = lifecycle.mount(shadowRoot, new InertBridge());
+    const inserted = gateInsertsOf(observer);
+    await pending;
+    expect(inserted).toEqual([]);
+    observer.disconnect();
+  });
+
+  it('records exactly one gate element insert for a styled entry on the same observer', async () => {
+    const observations: MountObservation[] = [];
+    const lifecycle = await loadStyledLifecycle(
+      'ext-styled-gate-observer',
+      observations,
+      PUBLIC_PATH,
+      () => {},
+      ['assets/style.css']
+    );
+    const host = document.createElement('div');
+    const shadowRoot = host.attachShadow({ mode: 'open' });
+    const observer = observeShadowRoot(shadowRoot);
+
+    // The same synchronous mount, the same takeRecords: the insert of the
+    // gate style element the no-stylesheets test above expects to be absent
+    // is present and single here, so that test's empty list is meaningful.
+    const pending = lifecycle.mount(shadowRoot, new InertBridge());
+    const inserted = gateInsertsOf(observer);
+    await pending;
+    expect(inserted).toHaveLength(1);
+    expect(inserted[0]!.id).toBe('__frontx-mfe-style-gate');
+    observer.disconnect();
+  });
+
+  // The preloads live in the document head, outside any shadow root: left
+  // behind, one test's links would surface in a later test as duplicates.
+  afterEach(() => {
+    document.head
+      .querySelectorAll('link[rel="preload"]')
+      .forEach((link) => link.remove());
+  });
+
+  const headPreloadHrefs = (): string[] =>
+    Array.from(
+      document.head.querySelectorAll<HTMLLinkElement>('link[rel="preload"]'),
+      (link) => link.href
+    );
+
+  it('puts a preload link for every stylesheet in the document head while the load still waits for its JavaScript', async () => {
+    const entry = buildEntry(buildManifest(PUBLIC_PATH), undefined, ['assets/style.css']);
+    let releaseEntry: () => void = () => {};
+    const entryRequested = new Promise<void>((resolve) => {
+      releaseEntry = resolve;
+    });
+    let headPreloadHrefsAtFirstFetch: string[] | undefined;
+    const fetchStub = (input: string | URL | Request): Promise<Response> => {
+      const url = String(input);
+      if (url.endsWith('assets/lifecycle.js')) {
+        // The snapshot is taken when the load's first fetch is dispatched,
+        // not when the test later reads the head: a preload inserted after
+        // the dispatch must not count as "there before the JavaScript".
+        headPreloadHrefsAtFirstFetch ??= headPreloadHrefs();
+        return entryRequested.then(() => jsResponse('export default {};'));
+      }
+      return Promise.reject(new TypeError(`unmocked fetch: ${url}`));
+    };
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockImplementation(fetchStub as typeof fetch);
+    // Declared here so the `finally` can settle it even when an assertion
+    // throws before the body reaches its own release.
+    let loading: Promise<unknown> = Promise.resolve();
+    try {
+      loading = newHandler(ENTRY_BASE_ID, { retries: 0 }).load(
+        entry,
+        'ext-styled-preload-pending'
+      );
+
+      // The entry chunk request is the first fetch of the load and it is
+      // held unresolved; the preloads must already be in the head.
+      await vi.waitFor(() => expect(fetchSpy).toHaveBeenCalled());
+      expect(headPreloadHrefs()).toEqual([`${PUBLIC_PATH}assets/style.css`]);
+      // The same, as the head looked at the moment the first fetch was
+      // dispatched.
+      expect(headPreloadHrefsAtFirstFetch).toEqual([
+        `${PUBLIC_PATH}assets/style.css`,
+      ]);
+
+      blobModuleStub.current = {
+        default: { mount: (): void => {}, unmount: (): void => {} },
+      };
+      releaseEntry();
+      await expect(loading).resolves.toBeDefined();
+    } finally {
+      // A failed assertion must not leave the load pending: with the mocks
+      // restored under it, it would only reject later on its own timeout
+      // with no handler left and add an unrelated failure beside the one
+      // the body reported. Release the entry and let the load settle here,
+      // swallowing its outcome; the happy path has already asserted on it.
+      releaseEntry();
+      await loading.catch(() => {});
+      blobModuleStub.current = undefined;
+      fetchSpy.mockRestore();
+    }
+  });
+
+  it('preloads exactly the stylesheet URLs the mount later injects as stylesheet links', async () => {
+    const observations: MountObservation[] = [];
+    const lifecycle = await loadStyledLifecycle(
+      'ext-styled-preload-hrefs',
+      observations,
+      PUBLIC_PATH,
+      () => {},
+      ['assets/style-a.css', 'assets/style-b.css']
+    );
+    const preloaded = headPreloadHrefs();
+
+    const shadowRoot = document.createElement('div').attachShadow({ mode: 'open' });
+    await lifecycle.mount(shadowRoot, new InertBridge());
+
+    expect(preloaded).toEqual([
+      `${PUBLIC_PATH}assets/style-a.css`,
+      `${PUBLIC_PATH}assets/style-b.css`,
+    ]);
+    expect(preloaded).toEqual(observations[0]!.stylesheetHrefs);
+  });
+
+  it('resolves the preload of a root-relative publicPath against the host document like the stylesheet link', async () => {
+    const observations: MountObservation[] = [];
+    const lifecycle = await loadStyledLifecycle(
+      'ext-styled-preload-root-relative',
+      observations,
+      '/'
+    );
+    const preloaded = headPreloadHrefs();
+
+    const shadowRoot = document.createElement('div').attachShadow({ mode: 'open' });
+    await lifecycle.mount(shadowRoot, new InertBridge());
+
+    expect(preloaded).toEqual([`${window.location.origin}/assets/style.css`]);
+    expect(preloaded).toEqual(observations[0]!.stylesheetHrefs);
+  });
+
+  it('adds one preload link per URL when the same entry loads twice and two entries name the same stylesheet', async () => {
+    await loadStyledLifecycle('ext-styled-preload-dedupe-same', [], PUBLIC_PATH);
+    await loadStyledLifecycle('ext-styled-preload-dedupe-again', [], PUBLIC_PATH);
+    // A publicPath without the trailing slash normalises to the same
+    // directory, so the stylesheet URL is the same one.
+    await loadStyledLifecycle('ext-styled-preload-dedupe-absolute', [], 'http://localhost:3099');
+
+    const preloads = Array.from(
+      document.head.querySelectorAll<HTMLLinkElement>('link[rel="preload"]')
+    );
+    expect(preloads).toHaveLength(1);
+    expect(preloads[0]!.href).toBe(`${PUBLIC_PATH}assets/style.css`);
+  });
+
+  it('does not let a preload that cannot serve a stylesheet suppress the style preload of the same URL', async () => {
+    const asScript = document.createElement('link');
+    asScript.setAttribute('rel', 'preload');
+    // jsdom does not reflect the `as` property; the tests go through
+    // `setAttribute`, which the selectors read.
+    asScript.setAttribute('as', 'script');
+    asScript.setAttribute('href', `${PUBLIC_PATH}assets/style.css`);
+    document.head.appendChild(asScript);
+
+    await loadStyledLifecycle('ext-styled-preload-as-script', []);
+
+    const stylePreloads = Array.from(
+      document.head.querySelectorAll<HTMLLinkElement>(
+        'link[rel="preload"][as="style"]'
+      )
+    );
+    expect(stylePreloads).toHaveLength(1);
+    expect(stylePreloads[0]!.href).toBe(`${PUBLIC_PATH}assets/style.css`);
+  });
+
+  it('does not let a crossorigin preload of the same URL suppress the style preload', async () => {
+    const crossOrigin = document.createElement('link');
+    crossOrigin.setAttribute('rel', 'preload');
+    crossOrigin.setAttribute('as', 'style');
+    crossOrigin.setAttribute('crossorigin', 'anonymous');
+    crossOrigin.setAttribute('href', `${PUBLIC_PATH}assets/style.css`);
+    document.head.appendChild(crossOrigin);
+
+    await loadStyledLifecycle('ext-styled-preload-crossorigin', []);
+
+    const stylePreloads = Array.from(
+      document.head.querySelectorAll<HTMLLinkElement>(
+        'link[rel="preload"][as="style"]'
+      )
+    );
+    expect(stylePreloads).toHaveLength(2);
+    // The injected link sets no `crossorigin`: only a preload with the same
+    // credentials mode can be the response it reuses.
+    expect(stylePreloads.filter((link) => !link.hasAttribute('crossorigin')))
+      .toHaveLength(1);
+  });
+
+  it('still dedupes against a compatible preload of the same URL', async () => {
+    const compatible = document.createElement('link');
+    compatible.setAttribute('rel', 'preload');
+    compatible.setAttribute('as', 'style');
+    compatible.setAttribute('href', `${PUBLIC_PATH}assets/style.css`);
+    document.head.appendChild(compatible);
+
+    await loadStyledLifecycle('ext-styled-preload-compatible', []);
+
+    const stylePreloads = Array.from(
+      document.head.querySelectorAll<HTMLLinkElement>(
+        'link[rel="preload"][as="style"]'
+      )
+    );
+    expect(stylePreloads).toHaveLength(1);
+  });
+
+  it('does not let a preload whose type the browser rejects for styles suppress the style preload', async () => {
+    const typed = document.createElement('link');
+    typed.setAttribute('rel', 'preload');
+    typed.setAttribute('as', 'style');
+    // A preload with a `type` the browser does not accept for a style is
+    // never fetched as one, so it cannot serve the stylesheet link and must
+    // not suppress the handler's own preload.
+    typed.setAttribute('type', 'image/png');
+    typed.setAttribute('href', `${PUBLIC_PATH}assets/style.css`);
+    document.head.appendChild(typed);
+
+    await loadStyledLifecycle('ext-styled-preload-type-image', []);
+
+    // The handler's own preload never sets a `type`, so the links without
+    // one are exactly the ones it added.
+    const ownPreloads = Array.from(
+      document.head.querySelectorAll<HTMLLinkElement>(
+        'link[rel="preload"][as="style"]:not([type])'
+      )
+    );
+    expect(ownPreloads).toHaveLength(1);
+    expect(ownPreloads[0]!.href).toBe(`${PUBLIC_PATH}assets/style.css`);
+  });
+
+  it('does not let a preload whose type is malformed suppress the style preload', async () => {
+    const malformed = document.createElement('link');
+    malformed.setAttribute('rel', 'preload');
+    malformed.setAttribute('as', 'style');
+    // A non-empty `type` without a valid MIME essence, such as a bare
+    // parameter, is rejected by the browser and must not suppress the
+    // handler's own preload.
+    malformed.setAttribute('type', '; charset=utf-8');
+    malformed.setAttribute('href', `${PUBLIC_PATH}assets/style.css`);
+    document.head.appendChild(malformed);
+
+    await loadStyledLifecycle('ext-styled-preload-type-malformed', []);
+
+    const ownPreloads = Array.from(
+      document.head.querySelectorAll<HTMLLinkElement>(
+        'link[rel="preload"][as="style"]:not([type])'
+      )
+    );
+    expect(ownPreloads).toHaveLength(1);
+    expect(ownPreloads[0]!.href).toBe(`${PUBLIC_PATH}assets/style.css`);
+  });
+
+  it('still dedupes against a compatible preload whose type is text/css', async () => {
+    const compatible = document.createElement('link');
+    compatible.setAttribute('rel', 'preload');
+    compatible.setAttribute('as', 'style');
+    compatible.setAttribute('type', 'text/css');
+    compatible.setAttribute('href', `${PUBLIC_PATH}assets/style.css`);
+    document.head.appendChild(compatible);
+
+    await loadStyledLifecycle('ext-styled-preload-type-css', []);
+
+    const stylePreloads = Array.from(
+      document.head.querySelectorAll<HTMLLinkElement>(
+        'link[rel="preload"][as="style"]'
+      )
+    );
+    expect(stylePreloads).toHaveLength(1);
+  });
+
+  it('still dedupes against a compatible preload whose type is text/css with a charset', async () => {
+    const compatible = document.createElement('link');
+    compatible.setAttribute('rel', 'preload');
+    compatible.setAttribute('as', 'style');
+    // Browsers compare the MIME essence, so a `type` with parameters is
+    // still a style preload the stylesheet link can reuse.
+    compatible.setAttribute('type', 'text/css; charset=utf-8');
+    compatible.setAttribute('href', `${PUBLIC_PATH}assets/style.css`);
+    document.head.appendChild(compatible);
+
+    await loadStyledLifecycle('ext-styled-preload-type-css-charset', []);
+
+    const stylePreloads = Array.from(
+      document.head.querySelectorAll<HTMLLinkElement>(
+        'link[rel="preload"][as="style"]'
+      )
+    );
+    expect(stylePreloads).toHaveLength(1);
+  });
+
+  it('adds no preload link when the entry declares no stylesheets', async () => {
+    const observations: MountObservation[] = [];
+    await loadStyledLifecycle(
+      'ext-styled-preload-none',
+      observations,
+      PUBLIC_PATH,
+      () => {},
+      []
+    );
+
+    expect(document.head.querySelectorAll('link[rel="preload"]')).toHaveLength(0);
+  });
+
+  it('marks each preload link with rel=preload, as=style and no crossorigin', async () => {
+    await loadStyledLifecycle('ext-styled-preload-attrs', [], PUBLIC_PATH);
+
+    const links = Array.from(
+      document.head.querySelectorAll<HTMLLinkElement>('link[rel="preload"]')
+    );
+    expect(links).toHaveLength(1);
+    const link = links[0]!;
+    expect(link.getAttribute('rel')).toBe('preload');
+    expect(link.getAttribute('as')).toBe('style');
+    expect(link.hasAttribute('crossorigin')).toBe(false);
+  });
+
+  it('rejects a protocol-relative sharedBase before any stylesheet preload reaches the document', async () => {
+    // The manifest carries a list with one unit for the exposed module.
+    const unit = {
+      location: 'shared/react/index.abc.js',
+      contentHash: sha256Hex('export const r = 1;\n'),
+      answers: ['react'],
+      imports: [],
+    };
+    const manifest = buildManifest(PUBLIC_PATH);
+    manifest.metaData.sharedBase = '//evil.example.com/shared/';
+    manifest.units = [unit];
+    manifest.lists = {
+      './lifecycle': { units: [unit.contentHash], ownChunks: [] },
+    };
+    const entry = buildEntry(manifest, undefined, ['assets/style.css']);
+
+    const appendSpy = vi.spyOn(document.head, 'appendChild');
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockRejectedValue(new TypeError('no fetch of the load is expected'));
+    try {
+      const outcome = await newHandler(ENTRY_BASE_ID, { retries: 0 })
+        .load(entry, 'ext-preload-sharedbase-invalid')
+        .then(() => null, (error: unknown) => error);
+
+      expect(outcome).toBeInstanceOf(MfeLoadError);
+      expect((outcome as MfeLoadError).message).toContain('sharedBase');
+      // The sharedBase is a manifest field the handler refuses: the refusal
+      // must come before any request of the load, and a preload link in the
+      // document head is one.
+      expect(
+        document.head.querySelectorAll('link[rel="preload"]')
+      ).toHaveLength(0);
+      const appendedLinks = appendSpy.mock.calls
+        .map((call) => call[0] as Element)
+        .filter((node) => node?.tagName === 'LINK');
+      expect(appendedLinks).toEqual([]);
+    } finally {
+      appendSpy.mockRestore();
+      fetchSpy.mockRestore();
+    }
+  });
+
+  it('rejects a protocol-relative unit location before any stylesheet preload reaches the document', async () => {
+    const unit = {
+      location: '//evil.example.com/shared/react/index.abc.js',
+      contentHash: sha256Hex('export const r = 1;\n'),
+      answers: ['react'],
+      imports: [],
+    };
+    const manifest = buildManifest(PUBLIC_PATH);
+    manifest.units = [unit];
+    manifest.lists = {
+      './lifecycle': { units: [unit.contentHash], ownChunks: [] },
+    };
+    const entry = buildEntry(manifest, undefined, ['assets/style.css']);
+
+    const appendSpy = vi.spyOn(document.head, 'appendChild');
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockRejectedValue(new TypeError('no fetch of the load is expected'));
+    try {
+      const outcome = await newHandler(ENTRY_BASE_ID, { retries: 0 })
+        .load(entry, 'ext-preload-unit-location-invalid')
+        .then(() => null, (error: unknown) => error);
+
+      expect(outcome).toBeInstanceOf(MfeLoadError);
+      expect((outcome as MfeLoadError).message).toContain('shared-file location');
+      // The unit location is a manifest field the handler refuses: the
+      // refusal must come before any request of the load, and a preload
+      // link in the document head is one.
+      expect(
+        document.head.querySelectorAll('link[rel="preload"]')
+      ).toHaveLength(0);
+      const appendedLinks = appendSpy.mock.calls
+        .map((call) => call[0] as Element)
+        .filter((node) => node?.tagName === 'LINK');
+      expect(appendedLinks).toEqual([]);
+    } finally {
+      appendSpy.mockRestore();
+      fetchSpy.mockRestore();
+    }
+  });
+
+  it('rejects a list naming a content identity the units lack before any stylesheet preload reaches the document', async () => {
+    const manifest = buildManifest(PUBLIC_PATH);
+    manifest.units = [
+      {
+        location: 'shared/react/index.abc.js',
+        contentHash: sha256Hex('export const r = 1;\n'),
+        answers: ['react'],
+        imports: [],
+      },
+    ];
+    manifest.lists = {
+      './lifecycle': {
+        units: [sha256Hex('export const missing = 1;\n')],
+        ownChunks: [],
+      },
+    };
+    const entry = buildEntry(manifest, undefined, ['assets/style.css']);
+
+    const appendSpy = vi.spyOn(document.head, 'appendChild');
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockRejectedValue(new TypeError('no fetch of the load is expected'));
+    try {
+      const outcome = await newHandler(ENTRY_BASE_ID, { retries: 0 })
+        .load(entry, 'ext-preload-list-units-invalid')
+        .then(() => null, (error: unknown) => error);
+
+      expect(outcome).toBeInstanceOf(MfeLoadError);
+      expect((outcome as MfeLoadError).message).toContain('does not hold');
+      // The list's content identities are manifest data the handler
+      // refuses: the refusal must come before any request of the load, and
+      // a preload link in the document head is one.
+      expect(
+        document.head.querySelectorAll('link[rel="preload"]')
+      ).toHaveLength(0);
+      const appendedLinks = appendSpy.mock.calls
+        .map((call) => call[0] as Element)
+        .filter((node) => node?.tagName === 'LINK');
+      expect(appendedLinks).toEqual([]);
+    } finally {
+      appendSpy.mockRestore();
+      fetchSpy.mockRestore();
+    }
+  });
+
+  it('refuses a manifest without the exposed module\'s list and requests no stylesheet for it', async () => {
+    const manifest = buildManifest(PUBLIC_PATH);
+    manifest.lists = {};
+    const entry = buildEntry(manifest, undefined, ['assets/style.css']);
+
+    const appendSpy = vi.spyOn(document.head, 'appendChild');
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockRejectedValue(new TypeError('no fetch of the load is expected'));
+    try {
+      const outcome = await newHandler(ENTRY_BASE_ID, { retries: 0 })
+        .load(entry, 'ext-preload-list-missing')
+        .then(() => null, (error: unknown) => error);
+
+      expect(outcome).toBeInstanceOf(MfeLoadError);
+      expect((outcome as MfeLoadError).message).toContain('lists["./lifecycle"] is missing');
+      expect(fetchSpy).not.toHaveBeenCalled();
+      expect(
+        document.head.querySelectorAll('link[rel="preload"]')
+      ).toHaveLength(0);
+      const appendedLinks = appendSpy.mock.calls
+        .map((call) => call[0] as Element)
+        .filter((node) => node?.tagName === 'LINK');
+      expect(appendedLinks).toEqual([]);
+    } finally {
+      appendSpy.mockRestore();
+      fetchSpy.mockRestore();
+    }
+  });
+
+  /**
+   * A controllable `requestAnimationFrame` / `cancelAnimationFrame` pair.
+   *
+   * jsdom does not implement `requestAnimationFrame`, so the stub is always
+   * installed explicitly: callbacks collect in a queue and run only when
+   * `runAnimationFrames` is called, which keeps the test in charge of which
+   * animation frame the gate check runs in. Cancellation removes a queued
+   * callback, so `pendingFrameCount` doubles as the observable "does the
+   * gate still ask for frames" answer.
+   */
+  function stubAnimationFrames(): {
+    pendingFrameCount: () => number;
+    runAnimationFrames: () => void;
+    cancelledHandles: () => number[];
+  } {
+    const pending = new Map<number, FrameRequestCallback>();
+    const cancelled: number[] = [];
+    let nextHandle = 1;
+    const request = vi.fn((callback: FrameRequestCallback): number => {
+      const handle = nextHandle;
+      nextHandle += 1;
+      pending.set(handle, callback);
+      return handle;
+    });
+    const cancel = vi.fn((handle: number): void => {
+      cancelled.push(handle);
+      pending.delete(handle);
+    });
+    vi.stubGlobal('requestAnimationFrame', request);
+    vi.stubGlobal('cancelAnimationFrame', cancel);
+    return {
+      pendingFrameCount: () => pending.size,
+      runAnimationFrames: () => {
+        const callbacks = Array.from(pending.values());
+        pending.clear();
+        callbacks.forEach((callback) => callback(0));
+      },
+      cancelledHandles: () => Array.from(cancelled),
+    };
+  }
+
+  // jsdom never attaches a stylesheet to a link element, so the getter
+  // stands in for a browser that serves the stylesheet from its memory
+  // cache: the styles are applied, the sheet is attached and fully parsed
+  // (an empty rule list, no import waiting on its own sheet) while the
+  // `load` event has yet to be dispatched.
+  function applyStylesheet(link: HTMLLinkElement): void {
+    Object.defineProperty(link, 'sheet', {
+      configurable: true,
+      get: () => ({ cssRules: [] }),
+    });
+  }
+
+  it('reveals the host in the animation frame in which every injected stylesheet has a sheet, without a load event', async () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const frames = stubAnimationFrames();
+    try {
+      const lifecycle = await loadStyledLifecycle(
+        'ext-styled-gate-frame-reveal',
+        [],
+        PUBLIC_PATH,
+        () => {},
+        ['assets/style-a.css', 'assets/style-b.css']
+      );
+      // The load writes its own diagnostic line; the gate's warnings are counted from here.
+      warnSpy.mockClear();
+      const shadowRoot = document
+        .createElement('div')
+        .attachShadow({ mode: 'open' });
+
+      await lifecycle.mount(shadowRoot, new InertBridge());
+
+      const links = Array.from(shadowRoot.querySelectorAll('link'));
+      expect(links).toHaveLength(2);
+      expect(shadowRoot.querySelector('style')).not.toBeNull();
+      // Sealing the attempt scheduled exactly one frame check.
+      expect(frames.pendingFrameCount()).toBe(1);
+
+      links.forEach(applyStylesheet);
+      frames.runAnimationFrames();
+
+      expect(shadowRoot.querySelector('style')).toBeNull();
+      expect(frames.pendingFrameCount()).toBe(0);
+      expect(warnSpy).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+      warnSpy.mockRestore();
+    }
+  });
+
+  it('keeps the host hidden across animation frames while one stylesheet has no sheet and reveals it in the frame the sheet appears', async () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const frames = stubAnimationFrames();
+    try {
+      const lifecycle = await loadStyledLifecycle(
+        'ext-styled-gate-frame-partial',
+        [],
+        PUBLIC_PATH,
+        () => {},
+        ['assets/style-a.css', 'assets/style-b.css']
+      );
+      // The load writes its own diagnostic line; the gate's warnings are counted from here.
+      warnSpy.mockClear();
+      const shadowRoot = document
+        .createElement('div')
+        .attachShadow({ mode: 'open' });
+      await lifecycle.mount(shadowRoot, new InertBridge());
+
+      const links = Array.from(shadowRoot.querySelectorAll('link'));
+      applyStylesheet(links[0]!);
+      frames.runAnimationFrames();
+
+      // One stylesheet applied, the other not: the host stays hidden and
+      // the attempt asks for the next frame.
+      expect(shadowRoot.querySelector('style')).not.toBeNull();
+      expect(frames.pendingFrameCount()).toBe(1);
+
+      applyStylesheet(links[1]!);
+      frames.runAnimationFrames();
+
+      expect(shadowRoot.querySelector('style')).toBeNull();
+      expect(frames.pendingFrameCount()).toBe(0);
+      expect(warnSpy).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+      warnSpy.mockRestore();
+    }
+  });
+
+  // Chromium attaches a link's sheet before it parses it and tracks loading
+  // separately, so a slow `@import` inside the file leaves the sheet attached
+  // while the import rule's `styleSheet` is still null and no rule of the
+  // imported file is applied. A probe on Chromium 143 measured on such a page
+  // (the imported file answered after 2 s): the sheet non-null at 54 ms, the
+  // import rule's `styleSheet` null at 54 ms, the `load` event and the
+  // applied rules only at 2051 ms.
+  function applyPartialImport(link: HTMLLinkElement): void {
+    Object.defineProperty(link, 'sheet', {
+      configurable: true,
+      get: () => ({ cssRules: [{ styleSheet: null }] }),
+    });
+  }
+
+  it('keeps the host hidden while the sheet is attached but an import inside it is still loading', async () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const frames = stubAnimationFrames();
+    try {
+      const lifecycle = await loadStyledLifecycle(
+        'ext-styled-gate-import-pending',
+        [],
+        PUBLIC_PATH,
+        () => {},
+        ['assets/style-a.css']
+      );
+      // The load writes its own diagnostic line; the gate's warnings are counted from here.
+      warnSpy.mockClear();
+      const shadowRoot = document
+        .createElement('div')
+        .attachShadow({ mode: 'open' });
+      await lifecycle.mount(shadowRoot, new InertBridge());
+
+      const links = Array.from(shadowRoot.querySelectorAll('link'));
+      applyPartialImport(links[0]!);
+      frames.runAnimationFrames();
+
+      // The sheet is attached, the imported sheet is not there: the gate
+      // keeps waiting and keeps asking for frames.
+      expect(shadowRoot.querySelector('style')).not.toBeNull();
+      expect(frames.pendingFrameCount()).toBe(1);
+
+      links[0]!.dispatchEvent(new Event('load'));
+      expect(shadowRoot.querySelector('style')).toBeNull();
+      expect(warnSpy).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+      warnSpy.mockRestore();
+    }
+  });
+
+  // A cross-origin sheet answers the `cssRules` read with a throw, and
+  // Chromium attaches the sheet before it parses the file, so the sheet can
+  // be non-null while the link's `@import`s are still on their way.
+  function applyCrossOriginSheet(link: HTMLLinkElement): void {
+    const crossOriginSheet = {
+      get cssRules(): CSSRuleList {
+        throw new TypeError('Failed to read cssRules: cross-origin sheet');
+      },
+    } as unknown as CSSStyleSheet;
+    Object.defineProperty(link, 'sheet', {
+      configurable: true,
+      get: () => crossOriginSheet,
+    });
+  }
+
+  it('keeps a fresh link whose sheet is unreadable pending until its load event', async () => {
+    const frames = stubAnimationFrames();
+    try {
+      const lifecycle = await loadStyledLifecycle(
+        'ext-styled-gate-cross-origin-fresh',
+        [],
+        PUBLIC_PATH,
+        () => {},
+        ['assets/style-a.css']
+      );
+      const shadowRoot = document
+        .createElement('div')
+        .attachShadow({ mode: 'open' });
+      await lifecycle.mount(shadowRoot, new InertBridge());
+
+      const links = Array.from(shadowRoot.querySelectorAll('link'));
+      applyCrossOriginSheet(links[0]!);
+      frames.runAnimationFrames();
+
+      // The sheet is attached but its rules cannot be read and the link has
+      // not reported yet: that is not readiness, since its imports may
+      // still be arriving. The gate stays until the link reports.
+      expect(shadowRoot.querySelector('style')).not.toBeNull();
+
+      links[0]!.dispatchEvent(new Event('load'));
+      expect(shadowRoot.querySelector('style')).toBeNull();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('counts a link whose load event has fired as ready on a later mount', async () => {
+    const lifecycle = await loadStyledLifecycle(
+      'ext-styled-gate-cross-origin-reused',
+      [],
+      PUBLIC_PATH,
+      () => {},
+      ['assets/style-a.css']
+    );
+    const shadowRoot = document
+      .createElement('div')
+      .attachShadow({ mode: 'open' });
+    await lifecycle.mount(shadowRoot, new InertBridge());
+    const firstLinks = Array.from(shadowRoot.querySelectorAll('link'));
+    applyCrossOriginSheet(firstLinks[0]!);
+
+    // The link reports during the first mount: its load event fires and the
+    // unreadable sheet has been seen reported since. An already loaded link
+    // fires no load or error event again, so a later mount counts the same
+    // link ready by that report and the new gate reveals at once.
+    firstLinks[0]!.dispatchEvent(new Event('load'));
+
+    await lifecycle.mount(shadowRoot, new InertBridge());
+
+    const secondLinks = Array.from(shadowRoot.querySelectorAll('link'));
+    expect(secondLinks[0]).toBe(firstLinks[0]);
+    expect(shadowRoot.querySelector('style')).toBeNull();
+  });
+
+  it('keeps a reused link that has not reported yet pending until its load event', async () => {
+    const frames = stubAnimationFrames();
+    try {
+      const lifecycle = await loadStyledLifecycle(
+        'ext-styled-gate-cross-origin-unreported',
+        [],
+        PUBLIC_PATH,
+        () => {},
+        ['assets/style-a.css']
+      );
+      const shadowRoot = document
+        .createElement('div')
+        .attachShadow({ mode: 'open' });
+      await lifecycle.mount(shadowRoot, new InertBridge());
+      const firstLinks = Array.from(shadowRoot.querySelectorAll('link'));
+      applyCrossOriginSheet(firstLinks[0]!);
+
+      // The first mount's link has attached its sheet but has fired no load
+      // or error event, so it has not reported yet. A second mount into the
+      // same container reuses that link, and its gate waits: an unreadable
+      // sheet counts as applied only for a link whose load or error event
+      // has already been seen.
+      await lifecycle.mount(shadowRoot, new InertBridge());
+
+      const secondLinks = Array.from(shadowRoot.querySelectorAll('link'));
+      expect(secondLinks[0]).toBe(firstLinks[0]);
+      frames.runAnimationFrames();
+      expect(shadowRoot.querySelector('style')).not.toBeNull();
+
+      firstLinks[0]!.dispatchEvent(new Event('load'));
+      expect(shadowRoot.querySelector('style')).toBeNull();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('counts a reused link whose load event has fired as ready even when an import inside its sheet has no sheet', async () => {
+    const frames = stubAnimationFrames();
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const lifecycle = await loadStyledLifecycle(
+        'ext-styled-gate-unfetched-import-reused',
+        [],
+        PUBLIC_PATH,
+        () => {},
+        ['assets/style-a.css']
+      );
+      const shadowRoot = document
+        .createElement('div')
+        .attachShadow({ mode: 'open' });
+      await lifecycle.mount(shadowRoot, new InertBridge());
+
+      const firstLinks = Array.from(shadowRoot.querySelectorAll('link'));
+      // An import the browser decided never to fetch, one whose `supports()`
+      // condition is false for example, keeps its rule's `styleSheet` null
+      // for the link's whole life, also after the link has loaded.
+      applyPartialImport(firstLinks[0]!);
+      frames.runAnimationFrames();
+
+      // Before the link reports, the import without its own sheet keeps the
+      // gate up, as for any unreported link.
+      expect(shadowRoot.querySelector('style')).not.toBeNull();
+
+      firstLinks[0]!.dispatchEvent(new Event('load'));
+      expect(shadowRoot.querySelector('style')).toBeNull();
+
+      warnSpy.mockClear();
+
+      // A second mount into the same container reuses the link. The import
+      // inside its sheet still has no sheet of its own and will never grow
+      // one, but the link's load event has already been seen: the gate is
+      // removed without any new event and without waiting for the bound,
+      // so no timeout warning is logged either.
+      await lifecycle.mount(shadowRoot, new InertBridge());
+      frames.runAnimationFrames();
+
+      const secondLinks = Array.from(shadowRoot.querySelectorAll('link'));
+      expect(secondLinks[0]).toBe(firstLinks[0]);
+      expect(shadowRoot.querySelector('style')).toBeNull();
+      expect(warnSpy).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+      warnSpy.mockRestore();
+    }
+  });
+
+  // A readable sheet that imports a cross-origin one: the link's own rule
+  // list answers, the imported sheet's `cssRules` read throws. What holds
+  // for an unreadable top-level sheet holds for this one too, at any depth
+  // of the import tree.
+  function applyReadableSheetWithUnreadableImport(link: HTMLLinkElement): void {
+    const importedSheet = {
+      get cssRules(): CSSRuleList {
+        throw new TypeError('Failed to read cssRules: cross-origin sheet');
+      },
+    } as unknown as CSSStyleSheet;
+    Object.defineProperty(link, 'sheet', {
+      configurable: true,
+      get: () => ({ cssRules: [{ styleSheet: importedSheet }] }),
+    });
+  }
+
+  it('keeps a fresh link whose readable sheet imports an unreadable sheet pending until its load event', async () => {
+    const frames = stubAnimationFrames();
+    try {
+      const lifecycle = await loadStyledLifecycle(
+        'ext-styled-gate-nested-cross-origin-fresh',
+        [],
+        PUBLIC_PATH,
+        () => {},
+        ['assets/style-a.css']
+      );
+      const shadowRoot = document
+        .createElement('div')
+        .attachShadow({ mode: 'open' });
+      await lifecycle.mount(shadowRoot, new InertBridge());
+
+      const links = Array.from(shadowRoot.querySelectorAll('link'));
+      applyReadableSheetWithUnreadableImport(links[0]!);
+      frames.runAnimationFrames();
+
+      // The link's own sheet reads, but the sheet it imports cannot be
+      // read and the link has not reported yet: the imported sheet may
+      // still be bringing its own imports in, so this is not readiness.
+      // The gate stays until the link reports.
+      expect(shadowRoot.querySelector('style')).not.toBeNull();
+
+      links[0]!.dispatchEvent(new Event('load'));
+      expect(shadowRoot.querySelector('style')).toBeNull();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('counts a reused link whose readable sheet imports an unreadable sheet as ready on a later mount', async () => {
+    const lifecycle = await loadStyledLifecycle(
+      'ext-styled-gate-nested-cross-origin-reused',
+      [],
+      PUBLIC_PATH,
+      () => {},
+      ['assets/style-a.css']
+    );
+    const shadowRoot = document
+      .createElement('div')
+      .attachShadow({ mode: 'open' });
+    await lifecycle.mount(shadowRoot, new InertBridge());
+    const firstLinks = Array.from(shadowRoot.querySelectorAll('link'));
+    applyReadableSheetWithUnreadableImport(firstLinks[0]!);
+
+    // The link reports during the first mount: its load event fires. An
+    // already loaded link fires no load or error event again, so a later
+    // mount counts the same link ready by that report, its unreadable
+    // nested import included, and the new gate reveals at once.
+    firstLinks[0]!.dispatchEvent(new Event('load'));
+
+    await lifecycle.mount(shadowRoot, new InertBridge());
+
+    const secondLinks = Array.from(shadowRoot.querySelectorAll('link'));
+    expect(secondLinks[0]).toBe(firstLinks[0]);
+    expect(shadowRoot.querySelector('style')).toBeNull();
+  });
+
+  it('reveals the host when a later mount from another handler instance loads its stylesheet into the same container', async () => {
+    // Two handler instances are exactly what a host that registers handlers
+    // of its own can hold (`MfeHandler.ts`: a handler is constructed by the
+    // host application long before any registry exists), and a container can
+    // host extensions of different entry types over time, so a later mount
+    // into one container can come from another instance.
+    const first = await loadStyledLifecycle(
+      'ext-styled-gate-cross-handler-first',
+      [],
+      PUBLIC_PATH,
+      () => {},
+      ['assets/style-a.css']
+    );
+    const second = await loadStyledLifecycle(
+      'ext-styled-gate-cross-handler-second',
+      [],
+      PUBLIC_PATH,
+      () => {},
+      ['assets/style-a.css']
+    );
+    const shadowRoot = document
+      .createElement('div')
+      .attachShadow({ mode: 'open' });
+
+    await first.mount(shadowRoot, new InertBridge());
+    expect(shadowRoot.querySelector('style')).not.toBeNull();
+
+    // The second instance mounts into the same container while the first
+    // stylesheet is still pending. Its gate attempt replaces the pending
+    // link of the first mount, so the first attempt can never settle on its
+    // own and its gate must not hold the host hidden once the second
+    // stylesheet has loaded.
+    await second.mount(shadowRoot, new InertBridge());
+    const secondLinks = Array.from(shadowRoot.querySelectorAll('link'));
+    secondLinks[0]!.dispatchEvent(new Event('load'));
+
+    expect(shadowRoot.querySelector('style')).toBeNull();
+  });
+
+  it('does not settle a kept link whose sheet still loads an import on a later mount', async () => {
+    const lifecycle = await loadStyledLifecycle(
+      'ext-styled-gate-import-kept',
+      [],
+      PUBLIC_PATH,
+      () => {},
+      ['assets/style-a.css']
+    );
+    const shadowRoot = document
+      .createElement('div')
+      .attachShadow({ mode: 'open' });
+    await lifecycle.mount(shadowRoot, new InertBridge());
+    const firstLinks = Array.from(shadowRoot.querySelectorAll('link'));
+    applyPartialImport(firstLinks[0]!);
+
+    // A later mount into the same container: the kept link still serves the
+    // URL and its sheet is attached, though the import inside it is pending.
+    await lifecycle.mount(shadowRoot, new InertBridge());
+
+    const secondLinks = Array.from(shadowRoot.querySelectorAll('link'));
+    expect(secondLinks[0]).toBe(firstLinks[0]);
+    expect(shadowRoot.querySelector('style')).not.toBeNull();
+    secondLinks[0]!.dispatchEvent(new Event('load'));
+    expect(shadowRoot.querySelector('style')).toBeNull();
+  });
+
+  it('stops asking for animation frames once the reveal has happened', async () => {
+    const frames = stubAnimationFrames();
+    try {
+      const lifecycle = await loadStyledLifecycle(
+        'ext-styled-gate-frame-stops-reveal',
+        [],
+        PUBLIC_PATH,
+        () => {},
+        ['assets/style-a.css', 'assets/style-b.css']
+      );
+      const shadowRoot = document
+        .createElement('div')
+        .attachShadow({ mode: 'open' });
+
+      await lifecycle.mount(shadowRoot, new InertBridge());
+      const links = Array.from(shadowRoot.querySelectorAll('link'));
+      expect(frames.pendingFrameCount()).toBe(1);
+
+      links.forEach(applyStylesheet);
+      frames.runAnimationFrames();
+      expect(shadowRoot.querySelector('style')).toBeNull();
+      expect(frames.pendingFrameCount()).toBe(0);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('cancels the pending frame check when the microfrontend unmounts', async () => {
+    const frames = stubAnimationFrames();
+    try {
+      const lifecycle = await loadStyledLifecycle(
+        'ext-styled-gate-frame-stops-unmount',
+        [],
+        PUBLIC_PATH,
+        () => {},
+        ['assets/style-a.css', 'assets/style-b.css']
+      );
+      const shadowRoot = document
+        .createElement('div')
+        .attachShadow({ mode: 'open' });
+
+      await lifecycle.mount(shadowRoot, new InertBridge());
+      expect(frames.pendingFrameCount()).toBe(1);
+
+      await lifecycle.unmount(shadowRoot);
+
+      expect(shadowRoot.querySelector('style')).toBeNull();
+      expect(frames.pendingFrameCount()).toBe(0);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('cancels the pending frame check of the attempt a later mount supersedes', async () => {
+    const frames = stubAnimationFrames();
+    try {
+      const lifecycle = await loadStyledLifecycle(
+        'ext-styled-gate-frame-stops-supersede',
+        [],
+        PUBLIC_PATH,
+        () => {},
+        ['assets/style-a.css', 'assets/style-b.css']
+      );
+      const shadowRoot = document
+        .createElement('div')
+        .attachShadow({ mode: 'open' });
+
+      await lifecycle.mount(shadowRoot, new InertBridge());
+      expect(frames.pendingFrameCount()).toBe(1);
+
+      await lifecycle.mount(shadowRoot, new InertBridge());
+
+      // The superseded attempt's callback is out of the queue, the new
+      // attempt's is in it: exactly one callback pending.
+      expect(frames.cancelledHandles()).toHaveLength(1);
+      expect(frames.pendingFrameCount()).toBe(1);
+      expect(shadowRoot.querySelector('style')).not.toBeNull();
+
+      const links = Array.from(shadowRoot.querySelectorAll('link'));
+      links.forEach(applyStylesheet);
+      frames.runAnimationFrames();
+      expect(shadowRoot.querySelector('style')).toBeNull();
+      expect(frames.pendingFrameCount()).toBe(0);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('changes nothing and warns nothing for a load or error event that arrives after a frame-check reveal', async () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const frames = stubAnimationFrames();
+    try {
+      const lifecycle = await loadStyledLifecycle(
+        'ext-styled-gate-frame-late-events',
+        [],
+        PUBLIC_PATH,
+        () => {},
+        ['assets/style-a.css', 'assets/style-b.css']
+      );
+      // The load writes its own diagnostic line; the gate's warnings are counted from here.
+      warnSpy.mockClear();
+      const shadowRoot = document
+        .createElement('div')
+        .attachShadow({ mode: 'open' });
+      await lifecycle.mount(shadowRoot, new InertBridge());
+
+      const links = Array.from(shadowRoot.querySelectorAll('link'));
+      links.forEach(applyStylesheet);
+      frames.runAnimationFrames();
+      expect(shadowRoot.querySelector('style')).toBeNull();
+
+      links[0]!.dispatchEvent(new Event('load'));
+      links[1]!.dispatchEvent(new Event('error'));
+
+      expect(shadowRoot.querySelector('style')).toBeNull();
+      expect(warnSpy).not.toHaveBeenCalled();
+      expect(frames.pendingFrameCount()).toBe(0);
+    } finally {
+      vi.unstubAllGlobals();
+      warnSpy.mockRestore();
+    }
+  });
+
+  it('works without requestAnimationFrame and still reveals on the load events', async () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.stubGlobal('requestAnimationFrame', undefined);
+    vi.stubGlobal('cancelAnimationFrame', undefined);
+    try {
+      const lifecycle = await loadStyledLifecycle(
+        'ext-styled-gate-frame-no-raf-events',
+        [],
+        PUBLIC_PATH,
+        () => {},
+        ['assets/style-a.css', 'assets/style-b.css']
+      );
+      // The load writes its own diagnostic line; the gate's warnings are counted from here.
+      warnSpy.mockClear();
+      const shadowRoot = document
+        .createElement('div')
+        .attachShadow({ mode: 'open' });
+      await lifecycle.mount(shadowRoot, new InertBridge());
+
+      const links = Array.from(shadowRoot.querySelectorAll('link'));
+      expect(shadowRoot.querySelector('style')).not.toBeNull();
+      links[0]!.dispatchEvent(new Event('load'));
+      expect(shadowRoot.querySelector('style')).not.toBeNull();
+      links[1]!.dispatchEvent(new Event('load'));
+
+      expect(shadowRoot.querySelector('style')).toBeNull();
+      expect(warnSpy).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+      warnSpy.mockRestore();
+    }
+  });
+
+  it('works without requestAnimationFrame and still reveals on the timeout bound with the pending-link warning', async () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const lifecycle = await loadStyledLifecycle(
+      'ext-styled-gate-frame-no-raf-bound',
+      [],
+      PUBLIC_PATH,
+      () => {},
+      ['assets/style-a.css']
+    );
+    // The load writes its own diagnostic line; the gate's warnings are counted from here.
+    warnSpy.mockClear();
+    vi.stubGlobal('requestAnimationFrame', undefined);
+    vi.stubGlobal('cancelAnimationFrame', undefined);
+    vi.useFakeTimers();
+    try {
+      const shadowRoot = document
+        .createElement('div')
+        .attachShadow({ mode: 'open' });
+      await lifecycle.mount(shadowRoot, new InertBridge());
+      expect(shadowRoot.querySelector('style')).not.toBeNull();
+
+      await vi.advanceTimersByTimeAsync(10_000);
+
+      expect(shadowRoot.querySelector('style')).toBeNull();
+      expect(warnSpy).toHaveBeenCalledTimes(1);
+      expect(String(warnSpy.mock.calls[0][0])).toContain(
+        'assets/style-a.css'
+      );
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+      warnSpy.mockRestore();
+    }
   });
 });

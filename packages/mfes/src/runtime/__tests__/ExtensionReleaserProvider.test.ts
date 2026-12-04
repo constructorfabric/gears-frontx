@@ -129,6 +129,7 @@ describe('release() — in-flight entry published before unmount() is invoked', 
 class FakeMountManagerForReleaser extends MountManager {
   async loadExtension(_extensionId: string): Promise<void> {}
   async preloadExtension(_extensionId: string): Promise<void> {}
+  forgetPreparationFailure(_extensionId: string): void {}
 
   async mountExtension(extensionId: string, _container: Element): Promise<ParentMfeBridge> {
     return { instanceId: extensionId, dispose: () => {} };
