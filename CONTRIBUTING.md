@@ -173,6 +173,9 @@ npm run lint
 # Architecture checks
 npm run arch:check
 npm run arch:deps
+
+# Studio kit validation (spec-coverage marker chain)
+cfs validate
 ```
 
 ### Unit tests
