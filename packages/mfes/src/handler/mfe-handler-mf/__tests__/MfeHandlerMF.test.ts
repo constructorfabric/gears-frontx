@@ -3117,6 +3117,56 @@ describe('MfeHandlerMF - stylesheet wrapper keeps the mount contract', () => {
     }
   });
 
+  it('counts a reused link whose load event has fired as ready even when an import inside its sheet has no sheet', async () => {
+    const frames = stubAnimationFrames();
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const lifecycle = await loadStyledLifecycle(
+        'ext-styled-gate-unfetched-import-reused',
+        [],
+        PUBLIC_PATH,
+        () => {},
+        ['assets/style-a.css']
+      );
+      const shadowRoot = document
+        .createElement('div')
+        .attachShadow({ mode: 'open' });
+      await lifecycle.mount(shadowRoot, new InertBridge());
+
+      const firstLinks = Array.from(shadowRoot.querySelectorAll('link'));
+      // An import the browser decided never to fetch, one whose `supports()`
+      // condition is false for example, keeps its rule's `styleSheet` null
+      // for the link's whole life, also after the link has loaded.
+      applyPartialImport(firstLinks[0]!);
+      frames.runAnimationFrames();
+
+      // Before the link reports, the import without its own sheet keeps the
+      // gate up, as for any unreported link.
+      expect(shadowRoot.querySelector('style')).not.toBeNull();
+
+      firstLinks[0]!.dispatchEvent(new Event('load'));
+      expect(shadowRoot.querySelector('style')).toBeNull();
+
+      warnSpy.mockClear();
+
+      // A second mount into the same container reuses the link. The import
+      // inside its sheet still has no sheet of its own and will never grow
+      // one, but the link's load event has already been seen: the gate is
+      // removed without any new event and without waiting for the bound,
+      // so no timeout warning is logged either.
+      await lifecycle.mount(shadowRoot, new InertBridge());
+      frames.runAnimationFrames();
+
+      const secondLinks = Array.from(shadowRoot.querySelectorAll('link'));
+      expect(secondLinks[0]).toBe(firstLinks[0]);
+      expect(shadowRoot.querySelector('style')).toBeNull();
+      expect(warnSpy).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+      warnSpy.mockRestore();
+    }
+  });
+
   // A readable sheet that imports a cross-origin one: the link's own rule
   // list answers, the imported sheet's `cssRules` read throws. What holds
   // for an unreadable top-level sheet holds for this one too, at any depth
