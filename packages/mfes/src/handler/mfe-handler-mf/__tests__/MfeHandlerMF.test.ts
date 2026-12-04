@@ -2585,6 +2585,48 @@ describe('MfeHandlerMF - stylesheet wrapper keeps the mount contract', () => {
     expect(stylePreloads).toHaveLength(1);
   });
 
+  it('does not let a preload whose type the browser rejects for styles suppress the style preload', async () => {
+    const typed = document.createElement('link');
+    typed.setAttribute('rel', 'preload');
+    typed.setAttribute('as', 'style');
+    // A preload with a `type` the browser does not accept for a style is
+    // never fetched as one, so it cannot serve the stylesheet link and must
+    // not suppress the handler's own preload.
+    typed.setAttribute('type', 'image/png');
+    typed.setAttribute('href', `${PUBLIC_PATH}assets/style.css`);
+    document.head.appendChild(typed);
+
+    await loadStyledLifecycle('ext-styled-preload-type-image', []);
+
+    // The handler's own preload never sets a `type`, so the links without
+    // one are exactly the ones it added.
+    const ownPreloads = Array.from(
+      document.head.querySelectorAll<HTMLLinkElement>(
+        'link[rel="preload"][as="style"]:not([type])'
+      )
+    );
+    expect(ownPreloads).toHaveLength(1);
+    expect(ownPreloads[0]!.href).toBe(`${PUBLIC_PATH}assets/style.css`);
+  });
+
+  it('still dedupes against a compatible preload whose type is text/css', async () => {
+    const compatible = document.createElement('link');
+    compatible.setAttribute('rel', 'preload');
+    compatible.setAttribute('as', 'style');
+    compatible.setAttribute('type', 'text/css');
+    compatible.setAttribute('href', `${PUBLIC_PATH}assets/style.css`);
+    document.head.appendChild(compatible);
+
+    await loadStyledLifecycle('ext-styled-preload-type-css', []);
+
+    const stylePreloads = Array.from(
+      document.head.querySelectorAll<HTMLLinkElement>(
+        'link[rel="preload"][as="style"]'
+      )
+    );
+    expect(stylePreloads).toHaveLength(1);
+  });
+
   it('adds no preload link when the entry declares no stylesheets', async () => {
     const observations: MountObservation[] = [];
     await loadStyledLifecycle(
