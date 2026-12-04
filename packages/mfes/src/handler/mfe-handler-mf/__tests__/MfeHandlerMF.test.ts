@@ -1867,6 +1867,12 @@ describe('MfeHandlerMF - stylesheet wrapper keeps the mount contract', () => {
     expect(observations[0].styleRules[0]).toContain(':host');
     expect(observations[0].styleRules[0]).toContain('visibility: hidden');
     expect(observations[0].styleRules[0]).toContain('opacity: 0');
+    // A descendant that opts back into `visibility: visible` stays behind
+    // the host's opacity, but without this declaration it would remain a
+    // pointer target while the stylesheets are pending.
+    expect(observations[0].styleRules[0]).toContain(
+      'pointer-events: none !important'
+    );
 
     const links = Array.from(shadowRoot.querySelectorAll('link'));
     expect(links).toHaveLength(2);
