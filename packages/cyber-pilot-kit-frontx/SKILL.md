@@ -12,9 +12,11 @@ a FrontX request to the capability that serves it.
 
 ## Request Routing
 
-Read this before answering a FrontX request. Decide from the request itself and
-from whether the working directory already holds applied templates - a
-`.frontx/provenance.json` with records means it does.
+Read this before answering a FrontX request. Decide from the request itself and from
+whether the target project the request concerns already holds applied templates - a
+`.frontx/provenance.json` with records under that project's root means it does. The
+working directory decides nothing on its own: a request whose target directory differs
+from it is classified by the target's provenance, not by the working directory's.
 
 | The request is to | Served by |
 |---|---|
@@ -24,40 +26,40 @@ from whether the working directory already holds applied templates - a
 | Move an applied template to a newer version | `frontx upgrade <projectRoot> <targetVersion>` directly, or its `--json` form, which emits the change set for review and reads a decision back before anything is applied |
 | Understand the ecosystem - runtime substrate, type system, API surface, package boundaries | This document and the guidelines it ships with |
 | Check that a template is publishable | The `frontx` executable directly - `frontx validate <templateDir>` |
-| See how a new page or screen will look before it is built, or choose among drawn options for it | The route above that builds it - `frontx_project_scaffolding` first for a new project or a new unit - with the page proposal step below, where it applies, taken before that page is built, with no further ask. The base kit draws no proposal itself |
 
 If the request matches none of these, say so and name the capabilities above.
 Do not route it to the closest one; a capability applied to a request it does
 not serve produces a confident wrong answer.
 
-The page proposal step is a skill in an applied template's bundle under
-`.frontx/ai/<template-identity>/`, read from disk - a bundle scaffolding has just
-applied counts, activated or not. It builds nothing and never replaces or precedes
-the route that builds: it applies when a new page or screen is about to be built,
-on whatever route builds it. That means a page built from the applied bundles'
-skills. A page a template writes while it is applied - by `frontx seed` or `frontx
-add` - is that template's shipped content and gets no proposal and no offer;
-tell a person who asked to see it first that it comes ready from the template,
-when the plan is presented, before any command that writes files is run, but
-only when the template's description shows that it writes that page - the plan
-must not claim a page comes ready when the description does not show it. A page
-whose readiness no description shows is reported as soon as realization finds
-it already written by a template, before any unit is built. When no
-applied bundle offers the step, build without it; tell a person who asked to see
-the page first that this project offers no drawn proposal, then build. That line
-answers the person and is not an error: do not report the absence as a missing
-capability or as an unmatched request. A person who asked to see the page or
-options first gets the step with no further ask. Otherwise, for new pages or
-screens whose look the person has neither seen nor described, offer it once, in
-one short line covering them all, in the person's own language - every text the
-step shows them is in that language too; never offer again for a screen already
-offered or declined. The offer ends your turn: build no page or unit after it. A
-reply that accepts takes the step. Any other reply (a refusal, a wish to build
-at once, or one that ignores the offer) means build now, with no second ask. Make
-no offer when the person already gave a design, a mockup or an exact
-description, or when the change is small - a fix, one more field, a text
-change. Only the person
-chooses an option; never pick one for them. Build that page from what they chose.
+An applied template's bundle may declare a step that runs before the base realizes a
+unit: a `skills` or `workflows` entry of an applied bundle's `extension.json` carrying
+`"stage": "before-build"`. Which entries count, the order the surviving steps run in,
+and the rule that all declared steps finish before any unit is realized are the
+declared-step rule of the scaffolding feature's routing flow (step
+`inst-rr-carry-before-build` of `cpt-frontx-flow-ai-project-scaffolding-route-request`);
+this document does not restate them. The base reads bundles and provenance from the
+target project directory the request concerns
+(`<targetDir>/.frontx/ai/<template-identity>/` and
+`<targetDir>/.frontx/provenance.json`), not from the working directory, so a bundle
+applied earlier in the same session counts; the in-session read applies the same
+per-entry validation and the same collision rule the extension scan applies, so
+malformed and superseded entries are excluded. A request for a prerequisite to realizing
+a unit follows that unit's route only as far as authorized; delegate to declared steps,
+and if the requested prerequisite remains unmet, explain the limitation and ask how to
+proceed without realizing the unit. The base states nothing about when a step applies,
+what it shows, or how it ends: that is the step's own content, and whether the unit it
+precedes is a page, a sketch or anything else is decided there. If no step is declared,
+the base realizes the units as before, and the absence is reported neither as a missing
+capability nor as an unmatched request. A step may end the turn. When one does, the base
+builds nothing else in that turn, and the turn's earlier writes stay as written. A reply
+that continues the waiting work returns to the step's own content, which recovers its
+own state from where it wrote it in the project; the base holds no copy of that state
+and no knowledge of the step's policy, and every other request is routed independently.
+Finished steps do not run again; after the waiting step returns control, the remaining
+declared steps run, and only then does realization start or continue. What enters the
+intent stated for a unit from a step is only the result the step explicitly returns to
+the base when it hands control back, subject to the person's request; unselected
+alternatives, diagnostics and rejected revisions do not.
 
 <!-- frontx:routing:end -->
 

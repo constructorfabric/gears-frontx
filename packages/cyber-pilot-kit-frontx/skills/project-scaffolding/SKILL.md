@@ -194,11 +194,6 @@ Show the developer, and do not proceed past a refusal:
 - each identity dropped as already applied;
 - the units to be realized inside the applied ground, and which template owns
   the ground each falls in;
-- each page the person asked to see first that a template's description shows
-  the template writes on apply: it comes ready from that template and gets no
-  drawn proposal; a page whose readiness no description shows is not named
-  here, and is reported as soon as realization finds it already written by a
-  template, before any unit is built;
 - the residual intent nothing covers.
 
 ## Step 5 - Apply, through the executable only
@@ -256,6 +251,9 @@ Do not wait for the framework's extension host to activate them. That activation
 pass runs on the framework's *next* invocation and makes the same capabilities
 available as activated resources from then on - it has not run in this session,
 and the flow does not need it to have run. What you need is on disk.
+The read still applies the same per-entry structural validation and the same
+collision rule the extension scan applies, so malformed entries are excluded from
+what you read and superseded entries (same category and id) do not run.
 
 **Realize the units one after another, here.** Finish each unit before starting
 the next, and hand none of them to a background agent to work alongside the
@@ -280,17 +278,25 @@ as the first. A filesystem-wide search issued from outside the project tree is a
 defect, not a search strategy: a run that reached for `find / -iname` was hunting
 a type that sat in `node_modules/@gears-frontx/api/dist/` the whole time.
 
-**Before the first unit is built, apply the page proposal rule of the Request
-Routing section in the kit's top-level document** to each new page or screen
-among these units, then take or offer the step once for the pages it applies to.
-If you offer it, or once you take it, end your turn here with no unit built -
-the turn already holds the apply commands of Step 5, and what the templates
-wrote while being applied stays as applied; the step draws the page and waits
-for the person's choice, so the turn ends with no unit built whether the step
-was offered or taken. Resume here with the
-first unit only when the person has answered the offer without accepting it, or
-has chosen in the step; what the person chose in the step is part of
-the stated intent for that page.
+**Before the first unit of this request is built, hand the build to every step an
+applied bundle declares for that point.** Apply the declared-step rule of the
+Request Routing section in the kit's top-level document (the routing flow's step
+`inst-rr-carry-before-build`): it says which entries count (a `skills` or
+`workflows` entry whose `extension.json` declaration carries
+`"stage": "before-build"`, kept only when it passes the same per-entry checks the
+extension scan applies and survives the collision rule that leaves one entry per
+category and id), the order the surviving steps run in, and that all declared
+steps finish before the first unit is realized. If a step ends its turn, end yours
+here with no unit built - the turn already holds the apply commands of Step 5, and
+what the templates wrote while being applied stays as applied - and resume from
+that waiting step when a reply continues the waiting work, every other request
+being routed independently; then run the remaining steps, and only then realize.
+What enters the stated intent for a unit from a step is only the result the step
+explicitly returns when it hands control back, subject to the person's request. If
+no step is declared, build on; the absence is not an error. A request for a
+prerequisite to realizing a unit follows that unit's route only as far as
+authorized; delegate to declared steps, and if the requested prerequisite remains
+unmet, explain the limitation and ask how to proceed without realizing the unit.
 
 For each unit from step 3.11, in plan order:
 
