@@ -75,6 +75,21 @@ describe('install-discover-activate leg', () => {
     expect(result.composed.get('skills')?.has('broken')).toBe(false);
   });
 
+  it('a staged entry on install composes with the stage present', () => {
+    const bundle = [{ id: 'skill-1', category: 'skills', path: 'skills/skill-1', stage: 'before-build' }];
+    const result = discoverAndActivateForInstalledTemplate(bundle, emptyBase(), 0);
+    expect(result.errors).toHaveLength(0);
+    expect(result.composed.get('skills')?.get('skill-1')?.entry.stage).toBe('before-build');
+  });
+
+  it('an out-of-set stage on install is a structural error naming the entry and is not activated', () => {
+    const bundle = [{ id: 'bad-stage', category: 'skills', path: 'skills/bad-stage', stage: 'before-launch' }];
+    const result = discoverAndActivateForInstalledTemplate(bundle, emptyBase(), 0);
+    expect(result.errors).toHaveLength(1);
+    expect(result.errors[0].entryId).toBe('bad-stage');
+    expect(result.composed.get('skills')?.has('bad-stage')).toBe(false);
+  });
+
   it('discovery is parameterized over the contract: any conforming bundle is found regardless of namespace', () => {
     const bundleA = [{ id: 'acme-skill', category: 'skills', path: 'skills/acme-skill.md' }];
     const bundleB = [{ id: 'other-vendor-skill', category: 'skills', path: 'skills/other-vendor-skill.md' }];

@@ -50,4 +50,76 @@ describe('closed-set extension contract', () => {
     const result = validateExtensionEntry('not-an-object');
     expect(result.ok).toBe(false);
   });
+
+  it('an entry with a conforming stage validates and is returned with the field', () => {
+    const result = validateExtensionEntry({ id: 'ext-1', category: 'skills', path: 'skills/ext-1', stage: 'before-build' });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.entry).toEqual({ id: 'ext-1', category: 'skills', path: 'skills/ext-1', stage: 'before-build' });
+  });
+
+  it('an entry without the stage field validates and is returned without it', () => {
+    const result = validateExtensionEntry({ id: 'ext-1', category: 'skills', path: 'skills/ext-1' });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.entry).toEqual({ id: 'ext-1', category: 'skills', path: 'skills/ext-1' });
+    expect('stage' in result.entry).toBe(false);
+  });
+
+  it('rejects a stage value outside the closed set, naming the closed set', () => {
+    const result = validateExtensionEntry({ id: 'ext-1', category: 'skills', path: 'skills/ext-1', stage: 'before-launch' });
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.error.slot).toBe('skills');
+    expect(result.error.entryId).toBe('ext-1');
+    expect(result.error.message).toMatch(/outside the closed set/);
+  });
+
+  it('rejects a null stage', () => {
+    const result = validateExtensionEntry({ id: 'ext-1', category: 'skills', path: 'skills/ext-1', stage: null });
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.error.entryId).toBe('ext-1');
+  });
+
+  it('rejects a non-string stage', () => {
+    const result = validateExtensionEntry({ id: 'ext-1', category: 'workflows', path: 'workflows/ext-1.md', stage: 42 });
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.error.slot).toBe('workflows');
+    expect(result.error.entryId).toBe('ext-1');
+  });
+
+  it('rejects a stage on a guidelines entry, carrying the entry id', () => {
+    const result = validateExtensionEntry({
+      id: 'guide-1',
+      category: 'guidelines',
+      path: 'guidelines/guide-1.md',
+      stage: 'before-build',
+    });
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.error.slot).toBe('guidelines');
+    expect(result.error.entryId).toBe('guide-1');
+  });
+
+  it('rejects a stage on a reference_artifacts entry, carrying the entry id', () => {
+    const result = validateExtensionEntry({
+      id: 'ref-1',
+      category: 'reference_artifacts',
+      path: 'reference-artifacts/ref-1.yaml',
+      stage: 'before-build',
+    });
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.error.slot).toBe('reference_artifacts');
+    expect(result.error.entryId).toBe('ref-1');
+  });
+
+  it('an entry for a slot that cannot carry a stage validates when it declares no stage', () => {
+    const result = validateExtensionEntry({ id: 'guide-1', category: 'guidelines', path: 'guidelines/guide-1.md' });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.entry).toEqual({ id: 'guide-1', category: 'guidelines', path: 'guidelines/guide-1.md' });
+  });
 });

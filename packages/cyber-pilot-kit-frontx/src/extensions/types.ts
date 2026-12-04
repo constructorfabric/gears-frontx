@@ -12,6 +12,11 @@ export const EXTENSION_CATEGORIES = ['skills', 'workflows', 'guidelines', 'refer
 
 export type ExtensionCategory = (typeof EXTENSION_CATEGORIES)[number];
 
+/** The closed set of build stages at which the base hands the build over to an entry's content. */
+export const EXTENSION_STAGES = ['before-build'] as const;
+
+export type ExtensionStage = (typeof EXTENSION_STAGES)[number];
+
 /**
  * One declared entry in a template's AI-extension bundle, targeting a single
  * named typed slot of the closed-set contract.
@@ -23,6 +28,8 @@ export interface AiExtensionEntry {
   category: ExtensionCategory;
   /** Path to the entry's content, relative to the template's bundle root. */
   path: string;
+  /** Optional build stage at which the base hands the build over to this entry's content (skills and workflows entries only). */
+  stage?: ExtensionStage;
 }
 
 /** A template's declared AI-extension bundle — an array of entries, any of which may be malformed. */
