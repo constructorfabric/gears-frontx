@@ -33,33 +33,44 @@ not serve produces a confident wrong answer.
 
 An applied template's bundle may declare a step that runs before the base realizes a
 unit: a `skills` or `workflows` entry of an applied bundle's `extension.json` carrying
-`"stage": "before-build"`. Which entries count, the order the surviving steps run in,
-and the rule that all declared steps finish before any unit is realized are the
-declared-step rule of the scaffolding feature's routing flow (step
-`inst-rr-carry-before-build` of `cpt-frontx-flow-ai-project-scaffolding-route-request`);
-this document does not restate them. The base reads bundles and provenance from the
+`"stage": "before-build"`. Only an entry that passes the per-entry checks below and
+survives the collision rule counts. The surviving steps run in the order their
+templates' records stand in `<targetDir>/.frontx/provenance.json`, first applied first,
+and within one bundle in the order its `extension.json` declares them. All declared
+steps finish before any unit is realized. The base reads bundles and provenance from the
 target project directory the request concerns
 (`<targetDir>/.frontx/ai/<template-identity>/` and
 `<targetDir>/.frontx/provenance.json`), not from the working directory, so a bundle
-applied earlier in the same session counts; the in-session read applies the same
-per-entry validation and the same collision rule the extension scan applies, so
-malformed and superseded entries are excluded. A request for a prerequisite to realizing
-a unit follows that unit's route only as far as authorized; delegate to declared steps,
-and if the requested prerequisite remains unmet, explain the limitation and ask how to
-proceed without realizing the unit. The base states nothing about when a step applies,
-what it shows, or how it ends: that is the step's own content, and whether the unit it
-precedes is a page, a sketch or anything else is decided there. If no step is declared,
-the base realizes the units as before, and the absence is reported neither as a missing
-capability nor as an unmatched request. A step may end the turn. When one does, the base
-builds nothing else in that turn, and the turn's earlier writes stay as written. A reply
-that continues the waiting work returns to the step's own content, which recovers its
-own state from where it wrote it in the project; the base holds no copy of that state
-and no knowledge of the step's policy, and every other request is routed independently.
-Finished steps do not run again; after the waiting step returns control, the remaining
-declared steps run, and only then does realization start or continue. What enters the
-intent stated for a unit from a step is only the result the step explicitly returns to
-the base when it hands control back, subject to the person's request; unselected
-alternatives, diagnostics and rejected revisions do not.
+applied earlier in the same session counts; the in-session read judges each entry as the
+extension scan does. A staged entry counts only when its `category` is `skills` or
+`workflows`, its `stage` is exactly the string `before-build`, and its content is on
+disk in its slot's shape (a `skills` entry is a directory holding `SKILL.md`, a
+`workflows` entry a single Markdown file); an entry with any other `stage` value, or
+with a `stage` in another slot, is malformed and is not run at all, staged or not. When
+entries of several applied bundles share category and id, one survives: the entry of the
+bundle whose template identity sorts last, the same one the extension scan leaves; the
+others do not run even when they carry the stage. A request for a prerequisite to
+realizing a unit follows that unit's route only as far as authorized; delegate to
+declared steps, and if the requested prerequisite remains unmet, explain the limitation
+and ask how to proceed without realizing the unit. The base states nothing about when a
+step applies, what it shows, or how it ends: that is the step's own content, and what
+kind of unit it precedes is decided there. If no step is declared, the base realizes the
+units as before, unless the request itself asked for a prerequisite that remains unmet,
+in which case the prerequisite rule applies and no unit is realized, and the absence is
+reported neither as a missing capability nor as an unmatched request. A step may end the
+turn. When one does, the base builds nothing else in that turn, and the turn's earlier
+writes stay as written. A reply that continues the waiting work returns to the step's
+own content, which recovers its own state from where it wrote it in the project; the
+base holds no copy of that state and no knowledge of the step's policy, and every other
+request is routed independently. The base keeps no progress record of its own. On each
+turn that continues the work it reads the applied bundles and provenance again, lists
+the declared steps in the same order, and hands control to each in turn; a step's own
+content answers from its own record in the project whether it has already finished, and
+a finished step returns control at once without running again. When every declared step
+has returned control, realization starts or continues with the units of the request that
+is being continued. What enters the intent stated for a unit from a step is only the
+result the step explicitly returns to the base when it hands control back, subject to
+the person's request.
 
 <!-- frontx:routing:end -->
 
