@@ -85,8 +85,18 @@ const STYLESHEET_GATE_STYLE_ID = '__frontx-mfe-style-gate';
 // screen shown without one stylesheet is better than a screen left hidden.
 const STYLESHEET_GATE_TIMEOUT_MS = 10000;
 
+// One rule on the host while the stylesheets are pending: `visibility`
+// hides the content and keeps it out of the accessibility tree and out of
+// focus; `opacity` keeps a descendant that opts back into
+// `visibility: visible` from painting; `pointer-events` takes the hidden
+// host's pointer input away, which `visibility` alone does not. Known
+// limit: a descendant that itself declares both `visibility: visible` and
+// `pointer-events: auto` stays a pointer target, and closing that would
+// need an attribute on the host element, which the gate instruction rules
+// out. The gate element alone carries the hiding: nothing is written on
+// the host itself.
 const STYLESHEET_GATE_CSS =
-  ':host { visibility: hidden !important; opacity: 0 !important; }';
+  ':host { visibility: hidden !important; opacity: 0 !important; pointer-events: none !important; }';
 
 /**
  * The pending gate attempt per container, shared by every `MfeHandlerMF`
@@ -220,10 +230,11 @@ function sheetReportsReady(link: HTMLLinkElement): boolean {
  * the microfrontend's own `mount`; it hides the host until every stylesheet
  * link the wrapper injected has settled (loaded, failed or found already
  * applied) or the bound passes, so the microfrontend never paints without
- * its styles. `visibility` keeps the layout, hides the content from
- * assistive technology and blocks focus and pointer input; `opacity` covers
- * a descendant that opts back into
- * `visibility: visible`. The gate element alone carries the hiding: the host
+ * its styles. `visibility` keeps the layout and hides the content from
+ * assistive technology and focus; `opacity` covers a descendant that opts
+ * back into `visibility: visible`, and `pointer-events` takes pointer input
+ * away from such a descendant too. The gate element alone carries the
+ * hiding: the host
  * element gets no attribute and no inline style, so after the reveal nothing
  * of the gate is left.
  *
