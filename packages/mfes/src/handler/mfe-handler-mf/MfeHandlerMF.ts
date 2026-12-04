@@ -1195,10 +1195,10 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
    * load of the entry is seen and an ambiguity it creates fails the load.
    * Schema validation is the type system plugin's responsibility.
    */
-  private async resolveManifest(entry: MfeEntryMF): Promise<ServingManifest> {
+  private resolveManifest(entry: MfeEntryMF): ServingManifest | Promise<ServingManifest> {
     // @cpt-begin:cpt-frontx-flow-mfe-isolation-load:p1:inst-manifest-by-id
     // @cpt-begin:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-find-manifest
-    let serving = this.findServingManifests(entry.id);
+    const serving = this.findServingManifests(entry.id);
     // @cpt-end:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-find-manifest
     // @cpt-end:cpt-frontx-flow-mfe-isolation-load:p1:inst-manifest-by-id
 
@@ -1213,20 +1213,37 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
       }
       // @cpt-end:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-no-provider-fail
       // @cpt-end:cpt-frontx-flow-mfe-isolation-load:p1:inst-manifest-unresolved-raise
-      await this.obtainManifest(entry.id, this.provideManifest, this.typeSystem);
-      serving = this.findServingManifests(entry.id);
-      // `obtainManifest` registered a manifest of the handler's manifest
-      // type that serves the entry, so a conforming type system answers the
-      // query with it; this guards a type system that does not hold what it
-      // registered.
-      if (serving.length === 0) {
-        throw MfeHandlerMF.manifestDataRejection(
-          `provideManifest for entry ${entry.id} returned a manifest that does not serve the entry`,
-          entry.id
-        );
-      }
+      return this.obtainManifest(
+        entry.id,
+        this.provideManifest,
+        this.typeSystem,
+        () => this.servingAfterObtain(entry)
+      );
     }
+    return MfeHandlerMF.exactlyOneServing(serving, entry);
+  }
 
+  /**
+   * The lookup that follows an obtained manifest. `obtainManifest` registered
+   * a manifest of the handler's manifest type that serves the entry, so a
+   * conforming type system answers the query with it; this guards a type
+   * system that does not hold what it registered.
+   */
+  private servingAfterObtain(entry: MfeEntryMF): ServingManifest {
+    // @cpt-begin:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-find-manifest
+    const serving = this.findServingManifests(entry.id);
+    // @cpt-end:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-find-manifest
+    if (serving.length === 0) {
+      throw MfeHandlerMF.manifestDataRejection(
+        `provideManifest for entry ${entry.id} returned a manifest that does not serve the entry`,
+        entry.id
+      );
+    }
+    return MfeHandlerMF.exactlyOneServing(serving, entry);
+  }
+
+  /** The one serving manifest's expose record, or a refusal when several serve the entry. */
+  private static exactlyOneServing(serving: MfManifest[], entry: MfeEntryMF): ServingManifest {
     // @cpt-begin:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-exactly-one
     if (serving.length > 1) {
       throw MfeHandlerMF.manifestDataRejection(
@@ -1293,98 +1310,133 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
   // @cpt-end:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-find-manifest
 
   /**
-   * Obtain a manifest from `provideManifest` and register it. Concurrent
-   * calls for one entry share one provider call. With a positive `timeout`,
-   * a call that has not settled within it fails, its record is dropped so a
-   * later load calls the provider again, and its late result is never
-   * registered.
+   * Obtain a manifest from `provideManifest` and register it, then run
+   * `after` for the load. Concurrent calls for one entry share one provider
+   * call. With a positive `timeout`, a call that has not settled within it
+   * fails, its record is dropped so a later load calls the provider again,
+   * and its late result is never registered.
+   *
+   * Every step between the provider's answer and the load's own request is
+   * a hop of the microtask queue, and a load that waits behind the other
+   * loads' work at every hop pays that work once per hop. The load that
+   * starts the provider call therefore registers the answer and runs `after`
+   * in the one turn that receives it. Another load of the entry that joins
+   * the call runs `after` once the registration is settled.
    */
-  private obtainManifest(
+  private obtainManifest<T>(
     entryId: string,
     provide: (entryId: string) => Promise<MfManifest>,
-    typeSystem: NonNullable<MfeHandlerMF['typeSystem']>
-  ): Promise<MfManifest> {
+    typeSystem: NonNullable<MfeHandlerMF['typeSystem']>,
+    after: () => T
+  ): Promise<T> {
     // @cpt-begin:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-provide-dedupe
     const inFlight = this.providing.get(entryId);
-    if (inFlight) return inFlight;
+    if (inFlight) return inFlight.then(after);
     // @cpt-end:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-provide-dedupe
 
     // @cpt-begin:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-provide-manifest
-    // `finally` drops the in-flight record only while it is still this call.
-    const own: { call?: Promise<MfManifest> } = {};
-    const call = (async (): Promise<MfManifest> => {
-      try {
-        // Started from a microtask so a provider that throws before its
-        // first await still settles after the call is recorded in
-        // `providing`, and the failed call is dropped for a later retry.
-        const provided = await this.withProvisionTimeout(
-          Promise.resolve().then(() => provide(entryId))
-        );
-        // @cpt-begin:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-provide-serves-entry
-        // A manifest of the handler's manifest type, which the lookup of
-        // `inst-md-find-manifest` would find, whose `exposes` name the entry
-        // under exactly one record, as the registered manifest is read: a
-        // manifest refused here is never registered.
-        const providedId: unknown = (provided as Partial<MfManifest> | null | undefined)?.id;
-        if (!this.isOfManifestType(providedId)) {
-          throw MfeHandlerMF.manifestDataRejection(
-            `provideManifest for entry ${entryId} returned manifest '${String(providedId)}', ` +
-              `which is not a manifest of type ${this.manifestTypeId}`,
-            entryId
-          );
-        }
-        const naming = MfeHandlerMF.exposeKeysNaming(provided, entryId);
-        if (naming.length === 0) {
-          throw MfeHandlerMF.manifestDataRejection(
-            `provideManifest for entry ${entryId} returned a manifest that does not serve the entry`,
-            entryId
-          );
-        }
-        if (naming.length > 1) {
-          throw MfeHandlerMF.entryNamedAmbiguously(provided.id, entryId, naming);
-        }
-        // @cpt-end:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-provide-serves-entry
-        // @cpt-begin:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-provide-register
-        typeSystem.register(provided, { replace: false });
-        // @cpt-end:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-provide-register
-        return provided;
-      } catch (error) {
+    let registered!: (manifest: MfManifest) => void;
+    let refused!: (error: unknown) => void;
+    const call = new Promise<MfManifest>((resolve, reject) => {
+      registered = resolve;
+      refused = reject;
+    });
+    this.providing.set(entryId, call);
+    // The record is dropped from a branch of its own, once the call settles
+    // and only while the record is still this call, so a provider that fails
+    // before its first await is dropped after it is recorded and a later load
+    // calls the provider again. The branch is registered before any load's
+    // own wait, so the record is gone when that wait resumes.
+    const drop = (): void => {
+      if (this.providing.get(entryId) === call) this.providing.delete(entryId);
+    };
+    call.then(drop, drop);
+
+    return new Promise<T>((resolve, reject) => {
+      let settled = false;
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const fail = (error: unknown): void => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
         // @cpt-begin:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-provide-fail
-        throw MfeHandlerMF.manifestDataRejection(
+        const failure = MfeHandlerMF.manifestDataRejection(
           `provideManifest for entry ${entryId} failed: ${
             error instanceof Error ? error.message : String(error)
           }`,
           entryId
         );
         // @cpt-end:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-provide-fail
-      } finally {
-        if (this.providing.get(entryId) === own.call) this.providing.delete(entryId);
+        refused(failure);
+        reject(failure);
+      };
+
+      // @cpt-begin:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-provide-timeout
+      // The first of the provider's answer and the timer settles the call;
+      // an answer after expiry finds it settled and is never registered.
+      const timeoutMs = this.config.timeout;
+      if (timeoutMs > 0) {
+        timer = setTimeout(() => fail(new Error(`no manifest within ${timeoutMs}ms`)), timeoutMs);
       }
-    })();
-    own.call = call;
-    this.providing.set(entryId, call);
-    return call;
+      // @cpt-end:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-provide-timeout
+
+      const accept = (provided: MfManifest): void => {
+        if (settled) return;
+        try {
+          // @cpt-begin:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-provide-serves-entry
+          // A manifest of the handler's manifest type, which the lookup of
+          // `inst-md-find-manifest` would find, whose `exposes` name the entry
+          // under exactly one record, as the registered manifest is read: a
+          // manifest refused here is never registered.
+          const providedId: unknown = (provided as Partial<MfManifest> | null | undefined)?.id;
+          if (!this.isOfManifestType(providedId)) {
+            throw MfeHandlerMF.manifestDataRejection(
+              `provideManifest for entry ${entryId} returned manifest '${String(providedId)}', ` +
+                `which is not a manifest of type ${this.manifestTypeId}`,
+              entryId
+            );
+          }
+          const naming = MfeHandlerMF.exposeKeysNaming(provided, entryId);
+          if (naming.length === 0) {
+            throw MfeHandlerMF.manifestDataRejection(
+              `provideManifest for entry ${entryId} returned a manifest that does not serve the entry`,
+              entryId
+            );
+          }
+          if (naming.length > 1) {
+            throw MfeHandlerMF.entryNamedAmbiguously(provided.id, entryId, naming);
+          }
+          // @cpt-end:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-provide-serves-entry
+          // @cpt-begin:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-provide-register
+          typeSystem.register(provided, { replace: false });
+          // @cpt-end:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-provide-register
+        } catch (error) {
+          fail(error);
+          return;
+        }
+        settled = true;
+        clearTimeout(timer);
+        registered(provided);
+        try {
+          resolve(after());
+        } catch (error) {
+          reject(error);
+        }
+      };
+
+      let provision: Promise<MfManifest>;
+      try {
+        provision = Promise.resolve(provide(entryId));
+      } catch (error) {
+        fail(error);
+        return;
+      }
+      // Both outcomes are handled, so a late rejection of an abandoned
+      // provision never surfaces as unhandled.
+      provision.then(accept, fail);
+    });
     // @cpt-end:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-provide-manifest
   }
-
-  /**
-   * Bound one `provideManifest` call by the loader `timeout` (none when it is
-   * not positive). The race abandons the provider's promise: a result that
-   * arrives after expiry is dropped, never registered.
-   */
-  // @cpt-begin:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-provide-timeout
-  private withProvisionTimeout(provision: Promise<MfManifest>): Promise<MfManifest> {
-    const timeoutMs = this.config.timeout;
-    if (timeoutMs <= 0) return provision;
-    let timer: ReturnType<typeof setTimeout>;
-    const timeout = new Promise<never>((_resolve, reject) => {
-      timer = setTimeout(() => reject(new Error(`no manifest within ${timeoutMs}ms`)), timeoutMs);
-    });
-    // A late rejection of the abandoned provision must not surface as unhandled.
-    provision.catch(() => undefined);
-    return Promise.race([provision, timeout]).finally(() => clearTimeout(timer));
-  }
-  // @cpt-end:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-provide-timeout
 
   /** The refusal of a manifest naming one entry under no or several records. */
   private static entryNamedAmbiguously(

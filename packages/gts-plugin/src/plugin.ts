@@ -42,7 +42,6 @@ import {
 } from './constants';
 import type { JSONSchema } from './types';
 import { loadSchemas, loadLifecycleStages } from './loader';
-import { copyContent } from './canonical';
 import { copyKeyInputs } from './copy-key';
 import {
   createPair,
@@ -219,9 +218,14 @@ export class GtsPlugin implements TypeSystemPlugin<JSONSchema> {
     if (!entity.content || typeof entity.content !== 'object') {
       return undefined;
     }
-    // A copy, so a caller's change never reaches a stored entity that other
-    // runtimes on the pair read. Non-JSON content cannot be copied and is returned as given.
-    return copyContent(entity.content);
+    // `store.get` hands out the library's own deep copy of the entity, made
+    // for this read, so a caller's change never reaches a stored entity that
+    // other runtimes on the pair read. That copy is the one the caller gets: a
+    // second copy here would cost a canonical walk and a serialize and parse
+    // of the whole content on every read, and the handler's lookup reads every
+    // registered manifest on every load. Content the library passes through
+    // unchanged, such as a callback, is returned as the library gives it.
+    return entity.content;
     // @cpt-end:cpt-frontx-flow-gts-type-provider-read-and-validate:p1:inst-rv-return
     // @cpt-end:cpt-frontx-algo-gts-type-provider-runtime-registration-v2:p1:inst-rrv2-get-schema
   }
