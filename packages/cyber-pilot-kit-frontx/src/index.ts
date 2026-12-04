@@ -14,9 +14,10 @@ export type {
 } from './types.js';
 
 // F16 Template AI-Extension Contract & Discovery/Activation
-export { EXTENSION_CATEGORIES, AiExtensionLifecycleState } from './extensions/types.js';
+export { EXTENSION_CATEGORIES, EXTENSION_STAGES, AiExtensionLifecycleState } from './extensions/types.js';
 export type {
   ExtensionCategory,
+  ExtensionStage,
   AiExtensionEntry,
   AiExtensionBundle,
   StructuralError,

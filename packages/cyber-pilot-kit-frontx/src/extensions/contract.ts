@@ -1,9 +1,53 @@
 // @cpt-dod:cpt-frontx-dod-template-ai-extensions-contract-conformance:p1
-import { EXTENSION_CATEGORIES, type AiExtensionEntry, type ExtensionCategory, type StructuralError } from './types.js';
+import {
+  EXTENSION_CATEGORIES,
+  EXTENSION_STAGES,
+  type AiExtensionEntry,
+  type ExtensionCategory,
+  type ExtensionStage,
+  type StructuralError,
+} from './types.js';
 
 /** Type guard: is this string one of the closed-set extension categories? */
 export function isExtensionCategory(value: unknown): value is ExtensionCategory {
   return typeof value === 'string' && (EXTENSION_CATEGORIES as readonly string[]).includes(value);
+}
+
+/**
+ * Check a declared entry's optional `stage` field against the closed-set
+ * stage contract. Shared by the in-memory validator and the on-disk shape
+ * check so both validators have one authority. `undefined` (no field) is
+ * conforming; a non-string value, a value outside the closed set, or a stage
+ * on a slot that cannot carry one is a structural error for that entry.
+ */
+export function checkStage(entryId: string, category: ExtensionCategory, stage: unknown): StructuralError | undefined {
+  if (stage === undefined) return undefined;
+
+  if (typeof stage !== 'string') {
+    return {
+      slot: category,
+      entryId,
+      message: `extension entry "${entryId}" for slot "${category}" declares a "stage" that is not a string`,
+    };
+  }
+
+  if (!(EXTENSION_STAGES as readonly string[]).includes(stage)) {
+    return {
+      slot: category,
+      entryId,
+      message: `extension entry "${entryId}" for slot "${category}" declares stage "${stage}" outside the closed set (${EXTENSION_STAGES.join(', ')})`,
+    };
+  }
+
+  if (category === 'guidelines' || category === 'reference_artifacts') {
+    return {
+      slot: category,
+      entryId,
+      message: `extension entry "${entryId}" for slot "${category}" cannot carry a "stage" (skills and workflows entries only)`,
+    };
+  }
+
+  return undefined;
 }
 
 /**
@@ -48,5 +92,12 @@ export function validateExtensionEntry(
     };
   }
 
-  return { ok: true, entry: { id, category, path } };
+  const stageError = checkStage(id, category, e.stage);
+  if (stageError) return { ok: false, error: stageError };
+
+  // checkStage has confirmed the value: absent, or a member of the closed set.
+  const stage = e.stage as ExtensionStage | undefined;
+  return stage === undefined
+    ? { ok: true, entry: { id, category, path } }
+    : { ok: true, entry: { id, category, path, stage } };
 }

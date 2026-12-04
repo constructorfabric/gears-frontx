@@ -16,6 +16,7 @@
  * usage supplies `createFsBundleReader()` from `fs-bundle-reader.ts`.
  */
 import type { AiExtensionBundle, ExtensionCategory, StructuralError } from './types.js';
+import { checkStage } from './contract.js';
 
 /** Injectable filesystem access for the AI-extension bundle scan. */
 export interface BundleFsReader {
@@ -90,6 +91,11 @@ function validateOnDiskShape(
   if (typeof path !== 'string' || !path.trim()) {
     return { ok: false, error: { slot: category, entryId: id, message: `entry "${id}" is missing a required "path"` } };
   }
+
+  // Same stage authority as the field-shape validator, so an on-disk bundle
+  // and an in-memory one are judged by the identical stage contract.
+  const stageError = checkStage(id, category, e.stage);
+  if (stageError) return { ok: false, error: stageError };
 
   if (category === 'skills') {
     const skillFile = joinPath(bundleRoot, path, 'SKILL.md');
