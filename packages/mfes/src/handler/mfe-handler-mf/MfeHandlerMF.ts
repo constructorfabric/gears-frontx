@@ -116,9 +116,11 @@ const stylesheetGateAttempts = new WeakMap<
  * by the element itself and shared by every `MfeHandlerMF` instance of the
  * realm. Chromium attaches `link.sheet` before the sheet's `@import`s
  * arrive, so a link whose sheet is attached but unreadable, its own sheet
- * or one it imports, can still be loading; whether an unreadable sheet
- * counts as ready is decided by this report, not by which mount created
- * the link ({@link sheetReportsReady}).
+ * or one it imports, can still be loading, and an import the browser never
+ * fetches, one whose `supports()` condition is false for example, keeps its
+ * rule's `styleSheet` null for ever. Once a link's event has been seen it
+ * counts as ready whatever its sheet's import tree shows, whoever created
+ * it and whichever mount asks ({@link sheetReportsReady}).
  */
 const reportedLinks = new WeakSet<HTMLLinkElement>();
 
@@ -190,37 +192,33 @@ function scanSheetImports(sheet: CSSStyleSheet): SheetImportScan {
 }
 
 /**
- * Whether a link counts as ready by its sheet alone. One walk over the
- * sheet's import tree decides it:
+ * Whether a link counts as ready. A link whose `load` or `error` event has
+ * already been seen (`reportedLinks`) is ready without any scan of its
+ * sheet: its event has fired, and `load` fires only after every import the
+ * browser decided to fetch has arrived. An import the browser never
+ * fetches, one whose `supports()` condition is false for example, keeps its
+ * rule's `styleSheet` null for ever, also after the link has loaded, so
+ * waiting on it would hold the gate until the bound on every later mount
+ * that reuses the link for a stylesheet that is in fact fully applied.
+ *
+ * A link that has not reported yet, whether the asking attempt created it
+ * or reuses it from an earlier mount, goes by one walk over the sheet's
+ * import tree:
  *  - a pending import anywhere in the tree: not ready, the gate waits for
  *    the link's `load` or `error` event as for a link without a sheet;
  *  - an unreadable sheet anywhere in the tree, the link's own sheet or one
- *    it imports at any depth, with no pending import found: the sheet
- *    proves nothing, since it can be attached while its imports are still
- *    arriving, so the link counts as ready only for one whose `load` or
- *    `error` event has already been seen (`reportedLinks`). A link that
- *    has not reported yet waits for its event, whether the asking attempt
- *    created it or reuses it from an earlier mount: a second mount into
- *    the same container can come before the first link's `load` event;
+ *    it imports at any depth: the sheet proves nothing, since it can be
+ *    attached while its imports are still arriving, so not ready either;
  *  - everything in the tree readable and attached: ready.
- *
- * A link that has reported counts as ready through an unreadable sheet:
- * an already loaded link fires no further event, so waiting on it would
- * hold the gate until its bound for a stylesheet that is in fact fully
- * applied.
  */
 function sheetReportsReady(link: HTMLLinkElement): boolean {
   if (link.sheet === null) {
     return false;
   }
-  switch (scanSheetImports(link.sheet)) {
-    case 'pending':
-      return false;
-    case 'unreadable':
-      return reportedLinks.has(link);
-    case 'clear':
-      return true;
+  if (reportedLinks.has(link)) {
+    return true;
   }
+  return scanSheetImports(link.sheet) === 'clear';
 }
 
 /**
@@ -280,9 +278,9 @@ class StylesheetGateAttempt {
    * Register one injected link. Called before the link carries an `href` or
    * is appended, so no `load` or `error` event can be missed. A link whose
    * sheet is attached with nothing inside it still importing counts as
-   * settled, and so does a link whose sheet carries an unreadable sheet
-   * anywhere in its import tree, its own or one it imports, after that link
-   * has already been seen reported: both go by `sheetReportsReady`. A link
+   * settled, and so does a link whose `load` or `error` event has already
+   * been seen, whatever its sheet's import tree holds: both go by
+   * `sheetReportsReady`. A link
    * that is not ready
    * at once, a reused one that has not reported yet included, gets this
    * attempt's `load` and `error` listeners, so its later event reaches this
@@ -362,7 +360,8 @@ class StylesheetGateAttempt {
    * or one it imports, that has not reported yet: such a sheet can be
    * attached while its imports are still arriving, and its `load` and
    * `error` events carry the reveal. A link whose event has
-   * already been seen counts as ready here like everywhere else. One loop
+   * already been seen counts as ready here like everywhere else, whatever
+   * its sheet's import tree holds. One loop
    * per attempt: the callback re-arms itself until the attempt reveals or
    * is cancelled, both of which unschedule it.
    */
@@ -1688,11 +1687,11 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
         // The report listeners go on before the link carries an href or is
         // appended, so no load or error event can be missed. They belong to
         // the link and not to any gate attempt: a link is created also when
-        // there is no gate, and once its event has fired its unreadable
-        // sheet counts as ready for every later mount that asks
-        // (`sheetReportsReady`). A link kept from an earlier mount without
-        // its sheet fires no load or error again for an unchanged href, so
-        // it is replaced rather than kept.
+        // there is no gate, and once its event has fired it counts as ready
+        // for every later mount that asks (`sheetReportsReady`), whatever
+        // its sheet's import tree holds. A link kept from an earlier mount
+        // without its sheet fires no load or error again for an unchanged
+        // href, so it is replaced rather than kept.
         linkElement.addEventListener('load', () => {
           reportedLinks.add(linkElement);
         });
