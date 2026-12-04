@@ -1599,9 +1599,11 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
     // same URL is a different request and must not suppress ours. The same
     // holds for a preload with a `type` the browser does not accept for a
     // style: the browser drops such a preload without fetching it, so it
-    // never becomes the response the stylesheet link reuses either. Only no
-    // `type` (or an empty one, which the browser treats the same way) or
-    // `text/css` itself serves a style.
+    // never becomes the response the stylesheet link reuses either. The
+    // browser compares the MIME essence, the part of the `type` before the
+    // first `;`, so parameters such as a `charset` do not change what the
+    // `type` accepts: only no `type` (or an empty one, which the browser
+    // treats the same way) or a `text/css` essence serves a style.
     const preloaded = new Set(
       Array.from(
         document.head.querySelectorAll<HTMLLinkElement>(
@@ -1609,7 +1611,10 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
         )
       )
         .filter((link) => {
-          const type = (link.getAttribute('type') ?? '').trim().toLowerCase();
+          const type = (link.getAttribute('type') ?? '')
+            .split(';')[0]!
+            .trim()
+            .toLowerCase();
           return type === '' || type === 'text/css';
         })
         .map((link) => link.href)
