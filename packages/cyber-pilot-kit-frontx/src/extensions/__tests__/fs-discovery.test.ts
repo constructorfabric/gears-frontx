@@ -263,4 +263,47 @@ describe('discoverExtensionBundlesFromFs (§1.5 id-scoped AI-Extension Bundle Co
     const bundles = discoverExtensionBundlesFromFs(PROJECT_ROOT, reader);
     expect(bundles).toHaveLength(0);
   });
+
+  it('an on-disk entry with a conforming stage passes the shape check and reaches the discovered bundle with the field', () => {
+    const reader = makeFakeReader({
+      [`${AI_ROOT}/my-template/extension.json`]: JSON.stringify({
+        id: 'bundle',
+        contractVersion: '1.0.0',
+        entries: [{ id: 'staged-skill', category: 'skills', path: 'skills/staged-skill', stage: 'before-build' }],
+      }),
+      [`${AI_ROOT}/my-template/skills/staged-skill/SKILL.md`]: '# Staged Skill',
+    });
+    const bundles = discoverExtensionBundlesFromFs(PROJECT_ROOT, reader);
+    expect(bundles).toHaveLength(1);
+    expect(bundles[0].structuralErrors).toHaveLength(0);
+    expect(bundles[0].bundle).toContainEqual({
+      id: 'staged-skill',
+      category: 'skills',
+      path: 'skills/staged-skill',
+      stage: 'before-build',
+    });
+  });
+
+  it('an out-of-set stage yields a structural error scoped to that bundle while its valid sibling entry still reaches discovery', () => {
+    const reader = makeFakeReader({
+      [`${AI_ROOT}/my-template/extension.json`]: JSON.stringify({
+        id: 'bundle',
+        contractVersion: '1.0.0',
+        entries: [
+          { id: 'broken-stage', category: 'skills', path: 'skills/broken-stage', stage: 'before-launch' },
+          { id: 'ok-skill', category: 'skills', path: 'skills/ok-skill' },
+        ],
+      }),
+      [`${AI_ROOT}/my-template/skills/broken-stage/SKILL.md`]: '# Broken Stage',
+      [`${AI_ROOT}/my-template/skills/ok-skill/SKILL.md`]: '# OK Skill',
+    });
+    const bundles = discoverExtensionBundlesFromFs(PROJECT_ROOT, reader);
+    expect(bundles).toHaveLength(1);
+    expect(bundles[0].structuralErrors).toHaveLength(1);
+    expect(bundles[0].structuralErrors[0].entryId).toBe('broken-stage');
+    expect(bundles[0].structuralErrors[0].slot).toBe('skills');
+    expect(bundles[0].structuralErrors[0].message).toMatch(/outside the closed set/);
+    expect(bundles[0].bundle).toHaveLength(1);
+    expect(bundles[0].bundle).toContainEqual({ id: 'ok-skill', category: 'skills', path: 'skills/ok-skill' });
+  });
 });
