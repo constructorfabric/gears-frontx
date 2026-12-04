@@ -2643,6 +2643,26 @@ describe('MfeHandlerMF - stylesheet wrapper keeps the mount contract', () => {
     expect(stylePreloads).toHaveLength(1);
   });
 
+  it('still dedupes against a compatible preload whose type is text/css with a charset', async () => {
+    const compatible = document.createElement('link');
+    compatible.setAttribute('rel', 'preload');
+    compatible.setAttribute('as', 'style');
+    // Browsers compare the MIME essence, so a `type` with parameters is
+    // still a style preload the stylesheet link can reuse.
+    compatible.setAttribute('type', 'text/css; charset=utf-8');
+    compatible.setAttribute('href', `${PUBLIC_PATH}assets/style.css`);
+    document.head.appendChild(compatible);
+
+    await loadStyledLifecycle('ext-styled-preload-type-css-charset', []);
+
+    const stylePreloads = Array.from(
+      document.head.querySelectorAll<HTMLLinkElement>(
+        'link[rel="preload"][as="style"]'
+      )
+    );
+    expect(stylePreloads).toHaveLength(1);
+  });
+
   it('adds no preload link when the entry declares no stylesheets', async () => {
     const observations: MountObservation[] = [];
     await loadStyledLifecycle(
