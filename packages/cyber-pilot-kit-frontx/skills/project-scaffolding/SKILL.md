@@ -251,9 +251,9 @@ Do not wait for the framework's extension host to activate them. That activation
 pass runs on the framework's *next* invocation and makes the same capabilities
 available as activated resources from then on - it has not run in this session,
 and the flow does not need it to have run. What you need is on disk.
-The read still applies the same per-entry structural validation and the same
-collision rule the extension scan applies, so malformed entries are excluded from
-what you read and superseded entries (same category and id) do not run.
+The read applies the per-entry checks and the collision winner the Request
+Routing section of the kit's top-level document states; entries they exclude are
+not read.
 
 **Realize the units one after another, here.** Finish each unit before starting
 the next, and hand none of them to a background agent to work alongside the
@@ -280,23 +280,27 @@ a type that sat in `node_modules/@gears-frontx/api/dist/` the whole time.
 
 **Before the first unit of this request is built, hand the build to every step an
 applied bundle declares for that point.** Apply the declared-step rule of the
-Request Routing section in the kit's top-level document (the routing flow's step
-`inst-rr-carry-before-build`): it says which entries count (a `skills` or
-`workflows` entry whose `extension.json` declaration carries
-`"stage": "before-build"`, kept only when it passes the same per-entry checks the
-extension scan applies and survives the collision rule that leaves one entry per
-category and id), the order the surviving steps run in, and that all declared
+Request Routing section in the kit's top-level document: it says which entries
+count (a `skills` or `workflows` entry whose `extension.json` declaration carries
+`"stage": "before-build"`, judged by the per-entry checks and the collision rule
+that section states), the order the surviving steps run in, and that all declared
 steps finish before the first unit is realized. If a step ends its turn, end yours
 here with no unit built - the turn already holds the apply commands of Step 5, and
 what the templates wrote while being applied stays as applied - and resume from
 that waiting step when a reply continues the waiting work, every other request
-being routed independently; then run the remaining steps, and only then realize.
-What enters the stated intent for a unit from a step is only the result the step
-explicitly returns when it hands control back, subject to the person's request. If
-no step is declared, build on; the absence is not an error. A request for a
-prerequisite to realizing a unit follows that unit's route only as far as
-authorized; delegate to declared steps, and if the requested prerequisite remains
-unmet, explain the limitation and ask how to proceed without realizing the unit.
+being routed independently; on that turn read the bundles and provenance again,
+hand control to each declared step in the same order as before, and let each
+step's own content answer from its own record whether it has already finished - a
+finished step returns control at once without running again - and realize only
+when every declared step has returned control. What enters the stated intent for a
+unit from a step is only the result the step explicitly returns when it hands
+control back, subject to the person's request. A request for a prerequisite to
+realizing a unit follows that unit's route only as far as authorized; delegate to
+declared steps, and if the requested prerequisite remains unmet, explain the
+limitation and ask how to proceed without realizing the unit. If no step is
+declared, build on, unless the request itself asked for a prerequisite that
+remains unmet, in which case the prerequisite rule applies and no unit is
+realized; the absence is not an error.
 
 For each unit from step 3.11, in plan order:
 
