@@ -1682,7 +1682,10 @@ describe('MfeHandlerMF - stylesheet wrapper keeps the mount contract', () => {
     publicPath: string = PUBLIC_PATH,
     unmount: () => void | Promise<void> = () => {},
     cssPaths: string[] = ['assets/style.css'],
-    mountOverride?: () => void
+    // An MFE is untyped code loaded from a blob: its `mount` can return
+    // anything, a plain handle object included, so the override is not held
+    // to the lifecycle's own `void | Promise<void>`.
+    mountOverride?: () => unknown
   ) {
     const entry = buildEntry(buildManifest(publicPath), undefined, cssPaths);
     const { fetchImpl } = createFetchRouter({
@@ -2162,6 +2165,35 @@ describe('MfeHandlerMF - stylesheet wrapper keeps the mount contract', () => {
       vi.unstubAllGlobals();
       warnSpy.mockRestore();
     }
+  });
+
+  it('returns a plain-object mount result unchanged and keeps the injected stylesheets', async () => {
+    const mountResult: { handle: string } = { handle: 'react-root' };
+    const lifecycle = await loadStyledLifecycle(
+      'ext-styled-mount-plain-object',
+      [],
+      PUBLIC_PATH,
+      () => {},
+      ['assets/style-a.css'],
+      () => mountResult
+    );
+    const shadowRoot = document
+      .createElement('div')
+      .attachShadow({ mode: 'open' });
+
+    // A plain object is not a thenable: attaching a rejection branch to it
+    // threw a TypeError here and the catch removed the stylesheets of a
+    // mount that had succeeded. The wrapper must hand the value back
+    // unchanged and leave its attempt alone.
+    const outcome: unknown = lifecycle.mount(shadowRoot, new InertBridge());
+
+    expect(outcome).toBe(mountResult);
+    // The attempt is still open: the gate is in place and the link waits
+    // for its load event, which settles the attempt as a browser would.
+    expect(shadowRoot.querySelector('style')).not.toBeNull();
+    shadowRoot.querySelector('link')!.dispatchEvent(new Event('load'));
+    expect(shadowRoot.querySelector('style')).toBeNull();
+    expect(shadowRoot.querySelectorAll('link')).toHaveLength(1);
   });
 
   it('replaces a kept link with a sheet whose href changed on a later mount so the new gate watches the new load', async () => {
