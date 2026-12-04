@@ -66,7 +66,7 @@ request is routed independently. The base keeps no progress record of its own. O
 turn that continues the work it reads the applied bundles and provenance again, lists
 the declared steps in the same order, and hands control to each in turn; a step's own
 content answers from its own record in the project whether it has already finished, and
-a finished step returns control at once without running again. When every declared step
+a finished step returns control at once, with the result it returned before, without running again. When every declared step
 has returned control, realization starts or continues with the units of the request that
 is being continued. What enters the intent stated for a unit from a step is only the
 result the step explicitly returns to the base when it hands control back, subject to
