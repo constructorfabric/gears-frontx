@@ -291,16 +291,16 @@ that waiting step when a reply continues the waiting work, every other request
 being routed independently; on that turn read the bundles and provenance again,
 hand control to each declared step in the same order as before, and let each
 step's own content answer from its own record whether it has already finished - a
-finished step returns control at once, with the result it returned before, without running again - and realize only
-when every declared step has returned control. What enters the stated intent for a
-unit from a step is only the result the step explicitly returns when it hands
-control back, subject to the person's request. A request for a prerequisite to
-realizing a unit follows that unit's route only as far as authorized; delegate to
-declared steps, and if the requested prerequisite remains unmet, explain the
-limitation and ask how to proceed without realizing the unit. If no step is
-declared, build on, unless the request itself asked for a prerequisite that
-remains unmet, in which case the prerequisite rule applies and no unit is
-realized; the absence is not an error.
+finished step returns control at once, with the result it returned before, without
+running again - and realize only when every declared step has returned control.
+What enters the stated intent for a unit from a step is only the result the step
+explicitly returns when it hands control back, subject to the person's request. A
+request for a prerequisite to realizing a unit follows that unit's route only as
+far as authorized; delegate to declared steps, and if the requested prerequisite
+remains unmet, explain the limitation and ask how to proceed without realizing the
+unit. If no step is declared, build on, unless the request itself asked for a
+prerequisite that remains unmet, in which case the prerequisite rule applies and
+no unit is realized; the absence is not an error.
 
 For each unit from step 3.11, in plan order:
 
