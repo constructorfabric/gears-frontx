@@ -35,6 +35,8 @@ const MANIFEST_TYPE_ID = 'mock.mfe.mf_manifest.v1~';
 const ENTRY_ID = `${ENTRY_BASE_ID}test.entry.v1`;
 const PUBLIC_PATH = 'http://localhost:3099/';
 const RIVAL_PUBLIC_PATH = 'http://localhost:4099/';
+/** The most microtask turns from the provider call to the entry fetch that the handler may take. */
+const TURN_BUDGET = 4;
 
 function manifestOf(
   id: string,
@@ -210,6 +212,41 @@ describe('MfeHandlerMF — manifest lookup by entry', () => {
 
       expect(provide).not.toHaveBeenCalled();
       fetchSpy.mockRestore();
+    });
+
+    it('reaches the entry fetch in few microtask turns after the provider is called, however much other work shares the queue', async () => {
+      // Other loads run their steps on the same microtask queue, so every hop
+      // between the provider's answer and the entry's request waits behind
+      // their work. A ticker that requeues itself on every turn stands for
+      // that work and counts the turns.
+      let turns = 0;
+      let counting = true;
+      const tick = (): void => {
+        if (!counting) return;
+        turns += 1;
+        queueMicrotask(tick);
+      };
+      let turnsAtProvider = -1;
+      let turnsAtFetch = -1;
+      const provide = vi.fn(async (): Promise<MfManifest> => {
+        turnsAtProvider = turns;
+        // A host that answers from a promise it already holds.
+        await Promise.resolve();
+        return serving(`${MANIFEST_TYPE_ID}provided`);
+      });
+      const { handler } = registeringHandler(provide);
+      vi.spyOn(globalThis, 'fetch').mockImplementation(() => {
+        counting = false;
+        turnsAtFetch = turns;
+        return Promise.reject(new TypeError('network error for test'));
+      });
+
+      queueMicrotask(tick);
+      await expect(handler.load(entry, 'ext-turns')).rejects.toThrow(MfeLoadError);
+
+      expect(turnsAtProvider).toBeGreaterThanOrEqual(0);
+      expect(turnsAtFetch).toBeGreaterThan(turnsAtProvider);
+      expect(turnsAtFetch - turnsAtProvider).toBeLessThanOrEqual(TURN_BUDGET);
     });
 
     it('calls the provider once for concurrent loads of one entry', async () => {
