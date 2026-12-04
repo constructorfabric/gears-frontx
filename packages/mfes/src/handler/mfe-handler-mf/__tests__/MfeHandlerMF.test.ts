@@ -2949,6 +2949,192 @@ describe('MfeHandlerMF - stylesheet wrapper keeps the mount contract', () => {
     }
   });
 
+  // A cross-origin sheet answers the `cssRules` read with a throw, and
+  // Chromium attaches the sheet before it parses the file, so the sheet can
+  // be non-null while the link's `@import`s are still on their way.
+  function applyCrossOriginSheet(link: HTMLLinkElement): void {
+    const crossOriginSheet = {
+      get cssRules(): CSSRuleList {
+        throw new TypeError('Failed to read cssRules: cross-origin sheet');
+      },
+    } as unknown as CSSStyleSheet;
+    Object.defineProperty(link, 'sheet', {
+      configurable: true,
+      get: () => crossOriginSheet,
+    });
+  }
+
+  it('keeps a fresh link whose sheet is unreadable pending until its load event', async () => {
+    const frames = stubAnimationFrames();
+    try {
+      const lifecycle = await loadStyledLifecycle(
+        'ext-styled-gate-cross-origin-fresh',
+        [],
+        PUBLIC_PATH,
+        () => {},
+        ['assets/style-a.css']
+      );
+      const shadowRoot = document
+        .createElement('div')
+        .attachShadow({ mode: 'open' });
+      await lifecycle.mount(shadowRoot, new InertBridge());
+
+      const links = Array.from(shadowRoot.querySelectorAll('link'));
+      applyCrossOriginSheet(links[0]!);
+      frames.runAnimationFrames();
+
+      // The sheet is attached but its rules cannot be read and the link has
+      // not reported yet: that is not readiness, since its imports may
+      // still be arriving. The gate stays until the link reports.
+      expect(shadowRoot.querySelector('style')).not.toBeNull();
+
+      links[0]!.dispatchEvent(new Event('load'));
+      expect(shadowRoot.querySelector('style')).toBeNull();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('counts a link whose load event has fired as ready on a later mount', async () => {
+    const lifecycle = await loadStyledLifecycle(
+      'ext-styled-gate-cross-origin-reused',
+      [],
+      PUBLIC_PATH,
+      () => {},
+      ['assets/style-a.css']
+    );
+    const shadowRoot = document
+      .createElement('div')
+      .attachShadow({ mode: 'open' });
+    await lifecycle.mount(shadowRoot, new InertBridge());
+    const firstLinks = Array.from(shadowRoot.querySelectorAll('link'));
+    applyCrossOriginSheet(firstLinks[0]!);
+
+    // The link reports during the first mount: its load event fires and the
+    // unreadable sheet has been seen reported since. An already loaded link
+    // fires no load or error event again, so a later mount counts the same
+    // link ready by that report and the new gate reveals at once.
+    firstLinks[0]!.dispatchEvent(new Event('load'));
+
+    await lifecycle.mount(shadowRoot, new InertBridge());
+
+    const secondLinks = Array.from(shadowRoot.querySelectorAll('link'));
+    expect(secondLinks[0]).toBe(firstLinks[0]);
+    expect(shadowRoot.querySelector('style')).toBeNull();
+  });
+
+  it('keeps a reused link that has not reported yet pending until its load event', async () => {
+    const frames = stubAnimationFrames();
+    try {
+      const lifecycle = await loadStyledLifecycle(
+        'ext-styled-gate-cross-origin-unreported',
+        [],
+        PUBLIC_PATH,
+        () => {},
+        ['assets/style-a.css']
+      );
+      const shadowRoot = document
+        .createElement('div')
+        .attachShadow({ mode: 'open' });
+      await lifecycle.mount(shadowRoot, new InertBridge());
+      const firstLinks = Array.from(shadowRoot.querySelectorAll('link'));
+      applyCrossOriginSheet(firstLinks[0]!);
+
+      // The first mount's link has attached its sheet but has fired no load
+      // or error event, so it has not reported yet. A second mount into the
+      // same container reuses that link, and its gate waits: an unreadable
+      // sheet counts as applied only for a link whose load or error event
+      // has already been seen.
+      await lifecycle.mount(shadowRoot, new InertBridge());
+
+      const secondLinks = Array.from(shadowRoot.querySelectorAll('link'));
+      expect(secondLinks[0]).toBe(firstLinks[0]);
+      frames.runAnimationFrames();
+      expect(shadowRoot.querySelector('style')).not.toBeNull();
+
+      firstLinks[0]!.dispatchEvent(new Event('load'));
+      expect(shadowRoot.querySelector('style')).toBeNull();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  // A readable sheet that imports a cross-origin one: the link's own rule
+  // list answers, the imported sheet's `cssRules` read throws. What holds
+  // for an unreadable top-level sheet holds for this one too, at any depth
+  // of the import tree.
+  function applyReadableSheetWithUnreadableImport(link: HTMLLinkElement): void {
+    const importedSheet = {
+      get cssRules(): CSSRuleList {
+        throw new TypeError('Failed to read cssRules: cross-origin sheet');
+      },
+    } as unknown as CSSStyleSheet;
+    Object.defineProperty(link, 'sheet', {
+      configurable: true,
+      get: () => ({ cssRules: [{ styleSheet: importedSheet }] }),
+    });
+  }
+
+  it('keeps a fresh link whose readable sheet imports an unreadable sheet pending until its load event', async () => {
+    const frames = stubAnimationFrames();
+    try {
+      const lifecycle = await loadStyledLifecycle(
+        'ext-styled-gate-nested-cross-origin-fresh',
+        [],
+        PUBLIC_PATH,
+        () => {},
+        ['assets/style-a.css']
+      );
+      const shadowRoot = document
+        .createElement('div')
+        .attachShadow({ mode: 'open' });
+      await lifecycle.mount(shadowRoot, new InertBridge());
+
+      const links = Array.from(shadowRoot.querySelectorAll('link'));
+      applyReadableSheetWithUnreadableImport(links[0]!);
+      frames.runAnimationFrames();
+
+      // The link's own sheet reads, but the sheet it imports cannot be
+      // read and the link has not reported yet: the imported sheet may
+      // still be bringing its own imports in, so this is not readiness.
+      // The gate stays until the link reports.
+      expect(shadowRoot.querySelector('style')).not.toBeNull();
+
+      links[0]!.dispatchEvent(new Event('load'));
+      expect(shadowRoot.querySelector('style')).toBeNull();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('counts a reused link whose readable sheet imports an unreadable sheet as ready on a later mount', async () => {
+    const lifecycle = await loadStyledLifecycle(
+      'ext-styled-gate-nested-cross-origin-reused',
+      [],
+      PUBLIC_PATH,
+      () => {},
+      ['assets/style-a.css']
+    );
+    const shadowRoot = document
+      .createElement('div')
+      .attachShadow({ mode: 'open' });
+    await lifecycle.mount(shadowRoot, new InertBridge());
+    const firstLinks = Array.from(shadowRoot.querySelectorAll('link'));
+    applyReadableSheetWithUnreadableImport(firstLinks[0]!);
+
+    // The link reports during the first mount: its load event fires. An
+    // already loaded link fires no load or error event again, so a later
+    // mount counts the same link ready by that report, its unreadable
+    // nested import included, and the new gate reveals at once.
+    firstLinks[0]!.dispatchEvent(new Event('load'));
+
+    await lifecycle.mount(shadowRoot, new InertBridge());
+
+    const secondLinks = Array.from(shadowRoot.querySelectorAll('link'));
+    expect(secondLinks[0]).toBe(firstLinks[0]);
+    expect(shadowRoot.querySelector('style')).toBeNull();
+  });
+
   it('reveals the host when a later mount from another handler instance loads its stylesheet into the same container', async () => {
     // Two handler instances are exactly what a host that registers handlers
     // of its own can hold (`MfeHandler.ts`: a handler is constructed by the
