@@ -1586,14 +1586,23 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
     // Only a preload whose request would be the one the stylesheet link
     // reuses counts as done: the injected link sets no `crossorigin` and is
     // a style, so a preload with another `as` or with a `crossorigin` of the
-    // same URL is a different request and must not suppress ours.
+    // same URL is a different request and must not suppress ours. The same
+    // holds for a preload with a `type` the browser does not accept for a
+    // style: the browser drops such a preload without fetching it, so it
+    // never becomes the response the stylesheet link reuses either. Only no
+    // `type` (or an empty one, which the browser treats the same way) or
+    // `text/css` itself serves a style.
     const preloaded = new Set(
       Array.from(
         document.head.querySelectorAll<HTMLLinkElement>(
           'link[rel="preload"][as="style"]:not([crossorigin])'
-        ),
-        (link) => link.href
+        )
       )
+        .filter((link) => {
+          const type = (link.getAttribute('type') ?? '').trim().toLowerCase();
+          return type === '' || type === 'text/css';
+        })
+        .map((link) => link.href)
     );
     stylesheetPaths.forEach((path) => {
       const href = this.stylesheetHref(baseUrl, path);
