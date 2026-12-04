@@ -155,7 +155,8 @@ describe('discoverAndActivateFromScaffoldedProject (live fs, id-scoped .frontx/a
 
     const result = discoverAndActivateFromScaffoldedProject(projectRoot, emptyBase(), 0);
 
-    expect(result.errors.some((e) => e.entryId === 'bad-stage')).toBe(true);
+    expect(result.errors).toHaveLength(1);
+    expect(result.errors[0].entryId).toBe('bad-stage');
     expect(result.composed.get('skills')?.has('bad-stage')).toBe(false);
     expect(result.composed.get('skills')?.get('plain')?.entry.id).toBe('plain');
   });
