@@ -1069,16 +1069,22 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
     // @cpt-end:cpt-frontx-flow-mfe-loading-on-demand-load:p1:inst-collect-css
     // @cpt-end:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-read-css
 
-    // An exposed module without a list is refused below, before any request
-    // of the load, so no stylesheet is requested for it.
-    if (SharedDepListLoader.listUnder(manifest.lists ?? {}, exposeKey) !== undefined) {
+    // An exposed module without a list is refused in the chain build below,
+    // before any request of the load, so no stylesheet is requested for it.
+    const entryList = SharedDepListLoader.listUnder(manifest.lists ?? {}, exposeKey);
+    if (entryList !== undefined) {
       // @cpt-begin:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-resolve-shared-base
       // `sharedBase` is a manifest field: a value the handler refuses must
       // fail the load before any request of the load, the stylesheet preloads
       // below included. The same validation resolves the base directory for
       // the list's units later.
-      this.resolveSharedBaseDirectory(manifest, baseUrl, entryId);
+      const assetBase = this.resolveSharedBaseDirectory(manifest, baseUrl, entryId);
       // @cpt-end:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-resolve-shared-base
+
+      // The list's unit locations and content identities are manifest fields
+      // too: refusing them here, before the preloads below, keeps every
+      // manifest refusal ahead of every request of the load.
+      this.assertListUnitsResolvable(manifest, assetBase, entryList, baseUrl, entryId);
 
       // @cpt-begin:cpt-frontx-flow-mfe-loading-on-demand-load:p1:inst-preload-css
       this.preloadStylesheets(stylesheetPaths, baseUrl);
@@ -1980,6 +1986,38 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
   }
 
   /**
+   * Refuse, before any request of the load, the manifest data the fetch-list
+   * round depends on: every unit location must resolve to a URL against the
+   * shared base directory, and the exposed module's list, every lazy and
+   * pattern list it reaches included, must name only content identities the
+   * unit table holds and own-chunk locations that resolve against the asset
+   * base. Pure parsing of the manifest: the caller runs it after
+   * `resolveSharedBaseDirectory` and before `preloadStylesheets`, so a
+   * manifest the handler refuses issues no request of the load, the
+   * stylesheet preloads included.
+   */
+  private assertListUnitsResolvable(
+    manifest: MfManifest,
+    assetBase: string,
+    entryList: SharedDepFetchList,
+    baseUrl: string,
+    entryId: string
+  ): void {
+    // @cpt-begin:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-resolve-location
+    // Every unit location is a manifest field: a refused one fails the load
+    // before any request of it.
+    for (const unit of manifest.units ?? []) {
+      SharedAssetUrlResolver.resolve(unit.location, assetBase, entryId);
+    }
+    // @cpt-end:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-resolve-location
+    // Every content identity the exposed module's list names, and those of
+    // every lazy and pattern list it reaches, is held by the unit table: a
+    // list naming one the table lacks is refused before any request of the
+    // load.
+    MfeHandlerMF.assertListUnitsHeld(manifest, entryList, baseUrl, entryId);
+  }
+
+  /**
    * The fetch-list path: the exposed module's list is read from the
    * registered manifest, and in one round the entry chunk's source, every
    * list unit missing from the realm text cache and the list's own chunks
@@ -2002,17 +2040,13 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
   }> {
     const assetBase = this.resolveSharedBaseDirectory(manifest, baseUrl, entryId);
     // @cpt-begin:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-resolve-location
+    // The resolver of the round: every shared-unit location of the list is
+    // resolved through it, against the shared base directory. A refused
+    // location has already failed the load in
+    // `assertListUnitsResolvable`, before any request of it.
     const resolveAssetUrl = (location: string): string =>
       SharedAssetUrlResolver.resolve(location, assetBase, entryId);
-    // Every unit location is a manifest field: a refused one fails the load
-    // before any request of it.
-    for (const unit of manifest.units ?? []) resolveAssetUrl(unit.location);
     // @cpt-end:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-resolve-location
-    // Every content identity the exposed module's list names, and those of
-    // every lazy and pattern list it reaches, is held by the unit table: a
-    // list naming one the table lacks is refused before any request of the
-    // load.
-    MfeHandlerMF.assertListUnitsHeld(manifest, entryList, baseUrl, entryId);
     // @cpt-begin:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-fetch-entry-concurrent
     // The entry module's source is requested in the same round as the
     // list's units and own chunks: every location is known from the
