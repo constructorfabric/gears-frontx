@@ -97,12 +97,16 @@ export class DefaultMountManager extends MountManager {
 
   /**
    * The error of a failed preparation (`preloadExtension`) for an extension,
-   * keyed by extension id. The mount path of the same turn reads it in
-   * `loadExtension`: that call consumes the record and fails with the
-   * remembered error instead of starting the load again. The mount-ext
-   * prologue drops the record when its turn ends
-   * (`forgetPreparationFailure`), so a failure is remembered only inside the
-   * turn whose preparation failed.
+   * keyed by extension id. The record means "the last load attempt of this
+   * extension was the failed preparation": `preloadExtension` sets it after
+   * its own load has failed, and any fresh load attempt started afterwards
+   * drops it. The mount path reads it in `mountExtension` when the extension
+   * is not loaded: that call consumes the record and fails with the
+   * remembered error instead of starting the load again; with no record it
+   * calls `loadExtension`, which joins an in-flight load. The mount-ext
+   * prologue drops the record when its turn ends too
+   * (`forgetPreparationFailure`), so a failure is remembered only while its
+   * preparation is the extension's last load attempt.
    */
   private readonly failedPreparationsByExtension = new Map<string, unknown>();
 
@@ -164,14 +168,6 @@ export class DefaultMountManager extends MountManager {
       return;
     }
 
-    // The mount path of a turn whose preparation failed receives the
-    // remembered error here at once and starts no load; the record is
-    // consumed, so exactly one load call sees it.
-    if (this.failedPreparationsByExtension.has(extensionId)) {
-      const preparationError = this.failedPreparationsByExtension.get(extensionId);
-      this.failedPreparationsByExtension.delete(extensionId);
-      throw preparationError;
-    }
     if (extensionState.loadState === 'loading') {
       const inFlight = this.inFlightLoadsByExtension.get(extensionId);
       if (inFlight) {
@@ -181,6 +177,13 @@ export class DefaultMountManager extends MountManager {
       // is tracked (should not happen via this class's own code paths). Fall
       // through and start a fresh load rather than returning prematurely.
     }
+
+    // A fresh load here means the failed preparation is no longer the
+    // extension's last load attempt: drop its remembered error so a mount
+    // arriving while this load is in flight joins it instead of failing
+    // with the stale error. An in-flight load is joined above without
+    // touching the record.
+    this.failedPreparationsByExtension.delete(extensionId);
 
     // @cpt-begin:cpt-frontx-state-mfe-loading-load-lifecycle:p1:inst-lt-idle-to-loading
     // @cpt-begin:cpt-frontx-state-mfe-loading-load-lifecycle:p1:inst-lt-error-to-loading
@@ -237,8 +240,11 @@ export class DefaultMountManager extends MountManager {
     try {
       return await this.loadExtension(extensionId);
     } catch (error) {
-      // Remembered for the mount path of the same turn: its `loadExtension`
-      // call fails with this error instead of starting the load again.
+      // Remembered for the mount path: while this failed preparation is
+      // still the extension's last load attempt, `mountExtension` fails
+      // with this error instead of starting the load again. A fresh load
+      // attempt drops the record (see `loadExtension`), and the mount-ext
+      // prologue drops it when its turn ends (`forgetPreparationFailure`).
       this.failedPreparationsByExtension.set(extensionId, error);
       throw error;
     }
@@ -299,6 +305,19 @@ export class DefaultMountManager extends MountManager {
 
       try {
         if (extensionState.loadState !== 'loaded') {
+          // The mount path of a turn whose preparation failed receives the
+          // remembered error here at once and starts no load; the record is
+          // consumed, so exactly one mount call sees it. The record means
+          // the last load attempt of this extension was the failed
+          // preparation, so a `load_ext` that started a newer load after
+          // the failure has already dropped it: this path then reaches
+          // `loadExtension` below and joins that in-flight load instead of
+          // failing with the stale error.
+          if (this.failedPreparationsByExtension.has(extensionId)) {
+            const preparationError = this.failedPreparationsByExtension.get(extensionId);
+            this.failedPreparationsByExtension.delete(extensionId);
+            throw preparationError;
+          }
           await this.loadExtension(extensionId);
         }
 
