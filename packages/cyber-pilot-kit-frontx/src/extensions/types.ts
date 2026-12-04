@@ -17,6 +17,9 @@ export const EXTENSION_STAGES = ['before-build'] as const;
 
 export type ExtensionStage = (typeof EXTENSION_STAGES)[number];
 
+/** The slots whose entries may declare a stage. */
+export const STAGE_CARRYING_CATEGORIES: readonly ExtensionCategory[] = ['skills', 'workflows'];
+
 /**
  * One declared entry in a template's AI-extension bundle, targeting a single
  * named typed slot of the closed-set contract.

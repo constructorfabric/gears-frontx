@@ -72,7 +72,7 @@ describe('closed-set extension contract', () => {
     if (result.ok) return;
     expect(result.error.slot).toBe('skills');
     expect(result.error.entryId).toBe('ext-1');
-    expect(result.error.message).toMatch(/outside the closed set/);
+    expect(result.error.message).toMatch(/outside the closed set \(before-build\)/);
   });
 
   it('rejects a null stage', () => {
@@ -101,6 +101,7 @@ describe('closed-set extension contract', () => {
     if (result.ok) return;
     expect(result.error.slot).toBe('guidelines');
     expect(result.error.entryId).toBe('guide-1');
+    expect(result.error.message).toMatch(/cannot carry a "stage"/);
   });
 
   it('rejects a stage on a reference_artifacts entry, carrying the entry id', () => {
@@ -114,6 +115,26 @@ describe('closed-set extension contract', () => {
     if (result.ok) return;
     expect(result.error.slot).toBe('reference_artifacts');
     expect(result.error.entryId).toBe('ref-1');
+    expect(result.error.message).toMatch(/cannot carry a "stage"/);
+  });
+
+  it('a workflows entry with a conforming stage validates and is returned with the field', () => {
+    const result = validateExtensionEntry({ id: 'wf-1', category: 'workflows', path: 'workflows/wf-1.md', stage: 'before-build' });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.entry).toEqual({ id: 'wf-1', category: 'workflows', path: 'workflows/wf-1.md', stage: 'before-build' });
+  });
+
+  it('a guidelines entry with an out-of-set stage is rejected for its slot, not for the value', () => {
+    const result = validateExtensionEntry({
+      id: 'guide-1',
+      category: 'guidelines',
+      path: 'guidelines/guide-1.md',
+      stage: 'before-launch',
+    });
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.error.message).toMatch(/cannot carry a "stage"/);
   });
 
   it('an entry for a slot that cannot carry a stage validates when it declares no stage', () => {
