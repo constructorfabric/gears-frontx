@@ -2548,6 +2548,92 @@ describe('MfeHandlerMF - stylesheet wrapper keeps the mount contract', () => {
     }
   });
 
+  it('rejects a protocol-relative unit location before any stylesheet preload reaches the document', async () => {
+    const unit = {
+      location: '//evil.example.com/shared/react/index.abc.js',
+      contentHash: sha256Hex('export const r = 1;\n'),
+      answers: ['react'],
+      imports: [],
+    };
+    const manifest = buildManifest(PUBLIC_PATH);
+    manifest.units = [unit];
+    manifest.lists = {
+      './lifecycle': { units: [unit.contentHash], ownChunks: [] },
+    };
+    const entry = buildEntry(manifest, undefined, ['assets/style.css']);
+
+    const appendSpy = vi.spyOn(document.head, 'appendChild');
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockRejectedValue(new TypeError('no fetch of the load is expected'));
+    try {
+      const outcome = await newHandler(ENTRY_BASE_ID, { retries: 0 })
+        .load(entry, 'ext-preload-unit-location-invalid')
+        .then(() => null, (error: unknown) => error);
+
+      expect(outcome).toBeInstanceOf(MfeLoadError);
+      expect((outcome as MfeLoadError).message).toContain('shared-file location');
+      // The unit location is a manifest field the handler refuses: the
+      // refusal must come before any request of the load, and a preload
+      // link in the document head is one.
+      expect(
+        document.head.querySelectorAll('link[rel="preload"]')
+      ).toHaveLength(0);
+      const appendedLinks = appendSpy.mock.calls
+        .map((call) => call[0] as Element)
+        .filter((node) => node?.tagName === 'LINK');
+      expect(appendedLinks).toEqual([]);
+    } finally {
+      appendSpy.mockRestore();
+      fetchSpy.mockRestore();
+    }
+  });
+
+  it('rejects a list naming a content identity the units lack before any stylesheet preload reaches the document', async () => {
+    const manifest = buildManifest(PUBLIC_PATH);
+    manifest.units = [
+      {
+        location: 'shared/react/index.abc.js',
+        contentHash: sha256Hex('export const r = 1;\n'),
+        answers: ['react'],
+        imports: [],
+      },
+    ];
+    manifest.lists = {
+      './lifecycle': {
+        units: [sha256Hex('export const missing = 1;\n')],
+        ownChunks: [],
+      },
+    };
+    const entry = buildEntry(manifest, undefined, ['assets/style.css']);
+
+    const appendSpy = vi.spyOn(document.head, 'appendChild');
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockRejectedValue(new TypeError('no fetch of the load is expected'));
+    try {
+      const outcome = await newHandler(ENTRY_BASE_ID, { retries: 0 })
+        .load(entry, 'ext-preload-list-units-invalid')
+        .then(() => null, (error: unknown) => error);
+
+      expect(outcome).toBeInstanceOf(MfeLoadError);
+      expect((outcome as MfeLoadError).message).toContain('does not hold');
+      // The list's content identities are manifest data the handler
+      // refuses: the refusal must come before any request of the load, and
+      // a preload link in the document head is one.
+      expect(
+        document.head.querySelectorAll('link[rel="preload"]')
+      ).toHaveLength(0);
+      const appendedLinks = appendSpy.mock.calls
+        .map((call) => call[0] as Element)
+        .filter((node) => node?.tagName === 'LINK');
+      expect(appendedLinks).toEqual([]);
+    } finally {
+      appendSpy.mockRestore();
+      fetchSpy.mockRestore();
+    }
+  });
+
   it('refuses a manifest without the exposed module\'s list and requests no stylesheet for it', async () => {
     const manifest = buildManifest(PUBLIC_PATH);
     manifest.lists = {};
