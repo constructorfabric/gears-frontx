@@ -1401,9 +1401,14 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
           // same way a throwing one does. The rejection is observed on a
           // side branch so it does not surface as an unhandled rejection,
           // while the caller still receives the original result and its
-          // rejection unchanged.
-          if (typeof mounted === 'object' && mounted !== null) {
-            mounted.then(undefined, () => {
+          // rejection unchanged. MFEs are untyped code loaded from blobs, so
+          // the branch attaches to a thenable only: a `mount` that returns a
+          // plain object, a React root handle for one, is handed back as it
+          // is and its attempt stays open.
+          const mountedThenable = mounted as PromiseLike<void> | null | undefined;
+          const then = mountedThenable?.then;
+          if (typeof then === 'function') {
+            then.call(mountedThenable, undefined, () => {
               // The removal only happens while this mount's attempt is
               // still the container's current one: a rejection that arrives
               // after a later mount replaced the attempt must not remove
