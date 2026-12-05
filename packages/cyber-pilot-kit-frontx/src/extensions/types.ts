@@ -72,9 +72,10 @@ export interface CapabilityContribution {
   /** 'base' for the framework's base kit; 'template' for an installed-template contribution. */
   source: 'base' | 'template';
   /**
-   * Installation order among template contributions, used to break ties when
-   * multiple installed templates contribute to the same slot (lower = installed
-   * earlier). Irrelevant for 'base' contributions.
+   * Caller-supplied value shared by every template contribution of one scan.
+   * For the same slot and id, a later entry with an equal or higher value
+   * replaces an earlier one. It is not a per-template application rank and is
+   * not read from provenance. Irrelevant for 'base' contributions.
    */
   installOrder: number;
 }

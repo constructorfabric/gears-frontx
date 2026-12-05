@@ -52,7 +52,7 @@ describe('scanAndComposeExtensions', () => {
     expect(composedEntry?.entry.path).toBe('template/shared-skill.md');
   });
 
-  it('among multiple templates, installation-order precedence determines the surviving entry', () => {
+  it('a later scan replaces supplied base entries with matching template entries', () => {
     const firstInstall = scanAndComposeExtensions(
       [{ id: 'shared-skill', category: 'skills', path: 'first/shared-skill.md' }],
       emptyBase(),
