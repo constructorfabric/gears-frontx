@@ -143,4 +143,39 @@ describe('closed-set extension contract', () => {
     if (!result.ok) return;
     expect(result.entry).toEqual({ id: 'guide-1', category: 'guidelines', path: 'guidelines/guide-1.md' });
   });
+
+  it.each([
+    ['/abs/x', 'is an absolute path'],
+    ['C:/x', 'carries a Windows drive prefix'],
+    ['C:x', 'carries a Windows drive prefix'],
+    ['a\\b', 'carries a backslash'],
+    ['\\\\host\\share', 'carries a backslash'],
+    ['a/../b', 'carries a "." or ".." path segment'],
+    ['../x', 'carries a "." or ".." path segment'],
+    ['..', 'carries a "." or ".." path segment'],
+    ['./a', 'carries a "." or ".." path segment'],
+    ['a/./b', 'carries a "." or ".." path segment'],
+    ['a//b', 'carries an empty path segment'],
+    ['a/', 'carries an empty path segment'],
+    ['a\0b', 'carries a NUL character'],
+  ])('rejects non-canonical or non-relative entry paths: %p', (path, rule) => {
+    const result = validateExtensionEntry({ id: 'ext-1', category: 'skills', path });
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.error.entryId).toBe('ext-1');
+    expect(result.error.slot).toBe('skills');
+    expect(result.error.message).toMatch(rule);
+  });
+
+  it.each([
+    ['skills/skill-1'],
+    ['workflows/a.b/c.md'],
+    ['first/shared skill.md'],
+    ['reference-artifacts/ref-1.yaml'],
+  ])('keeps a valid relative path unchanged: %p', (path) => {
+    const result = validateExtensionEntry({ id: 'ext-1', category: 'skills', path });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.entry.path).toBe(path);
+  });
 });

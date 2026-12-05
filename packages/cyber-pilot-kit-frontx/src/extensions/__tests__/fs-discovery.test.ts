@@ -306,4 +306,78 @@ describe('discoverExtensionBundlesFromFs (§1.5 id-scoped AI-Extension Bundle Co
     expect(bundles[0].bundle).toHaveLength(1);
     expect(bundles[0].bundle).toContainEqual({ id: 'ok-skill', category: 'skills', path: 'skills/ok-skill' });
   });
+
+  it('rejects an escaping path before reading content and keeps a valid sibling', () => {
+    // The escaped location holds readable content, so only the path rule —
+    // not a missing file — can be what rejects the entry. Directories are
+    // listed explicitly (a real fs never lists `..` as a directory entry).
+    const escapedReadPath = `${AI_ROOT}/my-template/../../secret.md`;
+    const files: Record<string, string> = {
+      [`${AI_ROOT}/my-template/extension.json`]: JSON.stringify({
+        id: 'bundle',
+        contractVersion: '1.0.0',
+        entries: [
+          { id: 'escaped-workflow', category: 'workflows', path: '../../secret.md' },
+          { id: 'ok-workflow', category: 'workflows', path: 'workflows/ok.md' },
+        ],
+      }),
+      [escapedReadPath]: 'readable secret content',
+      [`${AI_ROOT}/my-template/workflows/ok.md`]: '# OK Workflow',
+    };
+
+    const readPaths: string[] = [];
+    const recordingReader: BundleFsReader = {
+      readFile(path: string) {
+        readPaths.push(path);
+        return files[path];
+      },
+      listDir(path: string): string[] | undefined {
+        if (path === AI_ROOT) return ['my-template'];
+        if (path === `${AI_ROOT}/my-template`) return ['workflows'];
+        return undefined;
+      },
+    };
+
+    const bundles = discoverExtensionBundlesFromFs(PROJECT_ROOT, recordingReader);
+
+    expect(bundles).toHaveLength(1);
+    expect(bundles[0].structuralErrors).toHaveLength(1);
+    expect(bundles[0].structuralErrors[0].entryId).toBe('escaped-workflow');
+    expect(bundles[0].structuralErrors[0].slot).toBe('workflows');
+    expect(bundles[0].structuralErrors[0].message).toMatch(/"\." or "\.\." path segment/);
+    expect(bundles[0].bundle).toHaveLength(1);
+    expect(bundles[0].bundle).toContainEqual({ id: 'ok-workflow', category: 'workflows', path: 'workflows/ok.md' });
+    // The escaped path joined against the bundle root was never read, even
+    // though the fake reader holds readable content there.
+    expect(readPaths).not.toContain(escapedReadPath);
+    expect(readPaths).toContain(`${AI_ROOT}/my-template/workflows/ok.md`);
+  });
+
+  it('rejects content outside its category\'s slot subdirectory even when readable', () => {
+    const reader = makeFakeReader({
+      [`${AI_ROOT}/my-template/extension.json`]: JSON.stringify({
+        id: 'bundle',
+        contractVersion: '1.0.0',
+        entries: [
+          { id: 'wrong-slot-skill', category: 'skills', path: 'workflows/x' },
+          { id: 'other-dir-skill', category: 'skills', path: 'skills-other/x' },
+        ],
+      }),
+      // Both locations hold the full on-disk shape a `skills` entry needs,
+      // so only the slot-subdirectory rule can be what rejects them.
+      [`${AI_ROOT}/my-template/workflows/x/SKILL.md`]: '# Readable',
+      [`${AI_ROOT}/my-template/skills-other/x/SKILL.md`]: '# Readable',
+    });
+    const bundles = discoverExtensionBundlesFromFs(PROJECT_ROOT, reader);
+
+    expect(bundles).toHaveLength(1);
+    expect(bundles[0].bundle).toHaveLength(0);
+    const wrongSlot = bundles[0].structuralErrors.find((e) => e.entryId === 'wrong-slot-skill');
+    expect(wrongSlot).toBeDefined();
+    expect(wrongSlot?.slot).toBe('skills');
+    expect(wrongSlot?.message).toMatch(/"workflows\/x" outside its category's slot subdirectory "skills\/"/);
+    const otherDir = bundles[0].structuralErrors.find((e) => e.entryId === 'other-dir-skill');
+    expect(otherDir).toBeDefined();
+    expect(otherDir?.message).toMatch(/"skills-other\/x" outside its category's slot subdirectory "skills\/"/);
+  });
 });

@@ -58,6 +58,44 @@ export function checkStage(entryId: string, category: ExtensionCategory, stage: 
 }
 
 /**
+ * Check a declared entry's `path` field against the bundle-relative path
+ * contract. Shared by the in-memory validator and the on-disk shape check so
+ * both validators have one authority. Purely lexical: the path is judged on
+ * its own characters, never normalized and never resolved against the
+ * filesystem, so these checks establish nothing about containment through
+ * symbolic links. A path that is absolute, carries a Windows drive prefix,
+ * carries a backslash anywhere (which also excludes UNC paths), carries a
+ * NUL character, or carries an empty, `.` or `..` segment when split on `/`
+ * (which also excludes a leading `./`, a trailing `/` and `a//b`) is a
+ * structural error for that entry. Everything else conforms: nested ordinary
+ * segments, dotted names, spaces inside a name.
+ */
+export function checkPath(entryId: string, category: ExtensionCategory, path: string): StructuralError | undefined {
+  const reject = (rule: string): StructuralError => ({
+    slot: category,
+    entryId,
+    message: `extension entry "${entryId}" for slot "${category}" declares a "path" that ${rule}: "${path}"`,
+  });
+
+  if (path.startsWith('/')) return reject('is an absolute path');
+
+  if (/^[A-Za-z]:/.test(path.split('/')[0] ?? '')) return reject('carries a Windows drive prefix');
+
+  if (path.includes('\\')) return reject('carries a backslash');
+
+  if (path.includes('\0')) return reject('carries a NUL character');
+
+  const segments = path.split('/');
+  if (segments.some((segment) => segment.length === 0)) return reject('carries an empty path segment');
+
+  if (segments.some((segment) => segment === '.' || segment === '..')) {
+    return reject('carries a "." or ".." path segment');
+  }
+
+  return undefined;
+}
+
+/**
  * Validate a single raw bundle entry's structural shape against the closed-set
  * contract. Returns the conforming entry, or a StructuralError describing why
  * the entry is malformed / names a category outside the closed set.
@@ -98,6 +136,9 @@ export function validateExtensionEntry(
       },
     };
   }
+
+  const pathError = checkPath(id, category, path);
+  if (pathError) return { ok: false, error: pathError };
 
   const stageError = checkStage(id, category, e.stage);
   if (stageError) return { ok: false, error: stageError };
