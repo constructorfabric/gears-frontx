@@ -308,20 +308,23 @@ describe('discoverExtensionBundlesFromFs (§1.5 id-scoped AI-Extension Bundle Co
   });
 
   it('rejects an escaping path before reading content and keeps a valid sibling', () => {
-    // The escaped location holds readable content, so only the path rule —
-    // not a missing file — can be what rejects the entry. Directories are
+    // The escaped locations hold readable content, so only the path rule,
+    // not a missing file, can be what rejects the entries. Directories are
     // listed explicitly (a real fs never lists `..` as a directory entry).
     const escapedReadPath = `${AI_ROOT}/my-template/../../secret.md`;
+    const prefixedEscapedReadPath = `${AI_ROOT}/my-template/workflows/../../secret.md`;
     const files: Record<string, string> = {
       [`${AI_ROOT}/my-template/extension.json`]: JSON.stringify({
         id: 'bundle',
         contractVersion: '1.0.0',
         entries: [
           { id: 'escaped-workflow', category: 'workflows', path: '../../secret.md' },
+          { id: 'prefixed-escape', category: 'workflows', path: 'workflows/../../secret.md' },
           { id: 'ok-workflow', category: 'workflows', path: 'workflows/ok.md' },
         ],
       }),
       [escapedReadPath]: 'readable secret content',
+      [prefixedEscapedReadPath]: 'readable secret content',
       [`${AI_ROOT}/my-template/workflows/ok.md`]: '# OK Workflow',
     };
 
@@ -341,15 +344,21 @@ describe('discoverExtensionBundlesFromFs (§1.5 id-scoped AI-Extension Bundle Co
     const bundles = discoverExtensionBundlesFromFs(PROJECT_ROOT, recordingReader);
 
     expect(bundles).toHaveLength(1);
-    expect(bundles[0].structuralErrors).toHaveLength(1);
+    expect(bundles[0].structuralErrors).toHaveLength(2);
     expect(bundles[0].structuralErrors[0].entryId).toBe('escaped-workflow');
     expect(bundles[0].structuralErrors[0].slot).toBe('workflows');
     expect(bundles[0].structuralErrors[0].message).toMatch(/"\." or "\.\." path segment/);
+    // `workflows/../../secret.md` starts with the slot subdirectory, so the
+    // slot-prefix layout rule passes it; only the lexical path rule rejects it.
+    expect(bundles[0].structuralErrors[1].entryId).toBe('prefixed-escape');
+    expect(bundles[0].structuralErrors[1].slot).toBe('workflows');
+    expect(bundles[0].structuralErrors[1].message).toMatch(/"\." or "\.\." path segment/);
     expect(bundles[0].bundle).toHaveLength(1);
     expect(bundles[0].bundle).toContainEqual({ id: 'ok-workflow', category: 'workflows', path: 'workflows/ok.md' });
-    // The escaped path joined against the bundle root was never read, even
+    // The escaped paths joined against the bundle root were never read, even
     // though the fake reader holds readable content there.
     expect(readPaths).not.toContain(escapedReadPath);
+    expect(readPaths).not.toContain(prefixedEscapedReadPath);
     expect(readPaths).toContain(`${AI_ROOT}/my-template/workflows/ok.md`);
   });
 
