@@ -190,4 +190,49 @@ describe('install-discover-activate leg — FILESYSTEM realization (§1.5 id-sco
     expect(result.lifecycleResults.some((r) => r.state === AiExtensionLifecycleState.ACTIVATED)).toBe(true);
     expect(result.lifecycleResults.some((r) => r.state === AiExtensionLifecycleState.REJECTED)).toBe(true);
   });
+
+  it('among bundles sharing slot and id the entry of the identity that sorts last survives, and replaces the base entry', () => {
+    // The two bundles declare the same slot and id (`skills`/`shared`) and
+    // both entries are readable, so only the identity order can decide which
+    // entry survives; the ids are equal but the paths differ, which makes the
+    // winner observable without relying on the equal paths.
+    const alphaFiles = {
+      [`${AI_ROOT}/template-alpha/extension.json`]: JSON.stringify({
+        id: 'bundle-alpha',
+        contractVersion: '1.0.0',
+        entries: [{ id: 'shared', category: 'skills', path: 'skills/shared-alpha' }],
+      }),
+      [`${AI_ROOT}/template-alpha/skills/shared-alpha/SKILL.md`]: '# Alpha shared',
+      [`${AI_ROOT}/template-beta/extension.json`]: JSON.stringify({
+        id: 'bundle-beta',
+        contractVersion: '1.0.0',
+        entries: [{ id: 'shared', category: 'skills', path: 'skills/shared' }],
+      }),
+      [`${AI_ROOT}/template-beta/skills/shared/SKILL.md`]: '# Beta shared',
+    };
+    // The mirrored listing: the same files declared so the directory listing
+    // under `.frontx/ai/` returns `template-beta` before `template-alpha`.
+    const betaFirstFiles = {
+      [`${AI_ROOT}/template-beta/extension.json`]: alphaFiles[`${AI_ROOT}/template-beta/extension.json`],
+      [`${AI_ROOT}/template-beta/skills/shared/SKILL.md`]: '# Beta shared',
+      [`${AI_ROOT}/template-alpha/extension.json`]: alphaFiles[`${AI_ROOT}/template-alpha/extension.json`],
+      [`${AI_ROOT}/template-alpha/skills/shared-alpha/SKILL.md`]: '# Alpha shared',
+    };
+    const base: BaseCapabilities = new Map([
+      ['skills', [{ id: 'shared', category: 'skills', path: 'base/shared' }]],
+      ['workflows', []],
+      ['guidelines', []],
+      ['reference_artifacts', []],
+    ]);
+
+    for (const files of [alphaFiles, betaFirstFiles]) {
+      const result = discoverAndActivateFromInstalledTemplateFs(PROJECT_ROOT, makeFakeReader(files), base, 0);
+      expect(result.errors).toHaveLength(0);
+      const shared = result.composed.get('skills')?.get('shared');
+      // `template-alpha` < `template-beta` under `localeCompare`, so beta is
+      // scanned last and its entry survives, replacing the base entry.
+      expect(shared?.source).toBe('template');
+      expect(shared?.entry.path).toBe('skills/shared');
+    }
+  });
 });
