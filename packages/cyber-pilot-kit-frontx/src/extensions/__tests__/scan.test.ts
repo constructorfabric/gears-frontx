@@ -67,9 +67,10 @@ describe('scanAndComposeExtensions', () => {
     const secondInstall = scanAndComposeExtensions(
       [{ id: 'shared-skill', category: 'skills', path: 'second/shared-skill.md' }],
       baseAfterFirst,
-      1,
+      0,
     );
     expect(secondInstall.composed.get('skills')?.get('shared-skill')?.entry.path).toBe('second/shared-skill.md');
+    expect(secondInstall.composed.get('skills')?.get('shared-skill')?.source).toBe('template');
   });
 
   it('a malformed entry produces a structural error and is excluded from the discovered/composed set', () => {
