@@ -112,6 +112,9 @@ export function discoverAndActivateForInstalledTemplate(
  * on-disk slot shape) are scoped to their own bundle, merged with the scan's
  * own errors, and surfaced as REJECTED lifecycle results; a fs-level error
  * for one bundle's anchor means only that bundle contributes nothing.
+ *
+ * @param installOrder forwarded to the single scan shared by all discovered
+ * entries; it does not influence which colliding entry survives.
  */
 export function discoverAndActivateFromInstalledTemplateFs(
   contentRoot: string,
