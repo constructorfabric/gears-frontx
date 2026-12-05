@@ -3,8 +3,8 @@
 // `discoverAndActivateFromScaffoldedProject` — LIVE filesystem realization,
 // exercised against a REAL temp directory tree (via `createFsBundleReader`,
 // no fake reader), with >=2 disjoint per-template id-scoped subtrees under
-// `.frontx/ai/`, proving discovery + composition under installation-order
-// precedence and structural-error reporting for a malformed bundle.
+// `.frontx/ai/`, proving discovery, composition and structural-error
+// reporting for a malformed bundle.
 import { describe, it, expect, afterEach } from 'vitest';
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';

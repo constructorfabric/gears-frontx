@@ -35,8 +35,8 @@ An applied template's bundle may declare a step that runs before the base realiz
 unit: a `skills` or `workflows` entry of an applied bundle's `extension.json` carrying
 `"stage": "before-build"`. Only an entry that passes the per-entry checks below and
 survives the collision rule counts. The surviving steps run in the order their
-templates' records stand in `<targetDir>/.frontx/provenance.json`, first applied first,
-and within one bundle in the order its `extension.json` declares them. All declared
+templates' records stand in `<targetDir>/.frontx/provenance.json` and within one
+bundle in the order its `extension.json` declares them. All declared
 steps finish before any unit is realized. The base reads bundles and provenance from the
 target project directory the request concerns
 (`<targetDir>/.frontx/ai/<template-identity>/` and
