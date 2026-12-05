@@ -229,10 +229,51 @@ describe('install-discover-activate leg — FILESYSTEM realization (§1.5 id-sco
       const result = discoverAndActivateFromInstalledTemplateFs(PROJECT_ROOT, makeFakeReader(files), base, 0);
       expect(result.errors).toHaveLength(0);
       const shared = result.composed.get('skills')?.get('shared');
-      // `template-alpha` < `template-beta` under `localeCompare`, so beta is
+      // `template-alpha` < `template-beta` in code-unit order, so beta is
       // scanned last and its entry survives, replacing the base entry.
       expect(shared?.source).toBe('template');
       expect(shared?.entry.path).toBe('skills/shared');
+    }
+  });
+
+  it('the collision winner follows code-unit order for identities differing in punctuation', () => {
+    // `tpl-a` and `tpl_a` differ only in one character (`-` 0x2D < `_` 0x5F),
+    // and both entries are readable, so only the identity order can decide
+    // which entry survives; the paths make the winner observable. Under
+    // `localeCompare` the two compare as `_` first or as equal, depending on
+    // the locale, so that sort does not reliably leave this entry.
+    const hyphenFiles = {
+      [`${AI_ROOT}/tpl-a/extension.json`]: JSON.stringify({
+        id: 'bundle-hyphen',
+        contractVersion: '1.0.0',
+        entries: [{ id: 'shared', category: 'skills', path: 'skills/from-hyphen' }],
+      }),
+      [`${AI_ROOT}/tpl-a/skills/from-hyphen/SKILL.md`]: '# From hyphen',
+      [`${AI_ROOT}/tpl_a/extension.json`]: JSON.stringify({
+        id: 'bundle-underscore',
+        contractVersion: '1.0.0',
+        entries: [{ id: 'shared', category: 'skills', path: 'skills/from-underscore' }],
+      }),
+      [`${AI_ROOT}/tpl_a/skills/from-underscore/SKILL.md`]: '# From underscore',
+    };
+    // The mirrored listing: the same files declared so the directory listing
+    // under `.frontx/ai/` returns `tpl_a` before `tpl-a`.
+    const underscoreFirstFiles = {
+      [`${AI_ROOT}/tpl_a/extension.json`]: hyphenFiles[`${AI_ROOT}/tpl_a/extension.json`],
+      [`${AI_ROOT}/tpl_a/skills/from-underscore/SKILL.md`]: '# From underscore',
+      [`${AI_ROOT}/tpl-a/extension.json`]: hyphenFiles[`${AI_ROOT}/tpl-a/extension.json`],
+      [`${AI_ROOT}/tpl-a/skills/from-hyphen/SKILL.md`]: '# From hyphen',
+    };
+
+    for (const files of [hyphenFiles, underscoreFirstFiles]) {
+      const result = discoverAndActivateFromInstalledTemplateFs(PROJECT_ROOT, makeFakeReader(files), emptyBase(), 0);
+
+      expect(result.errors).toHaveLength(0);
+      const shared = result.composed.get('skills')?.get('shared');
+      expect(shared?.source).toBe('template');
+      // `tpl-a` < `tpl_a` in code-unit order, so `tpl_a` is scanned last and
+      // its entry survives whichever way the listing reported the two.
+      expect(shared?.entry.path).toBe('skills/from-underscore');
     }
   });
 });
