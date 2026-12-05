@@ -16,7 +16,7 @@
  * usage supplies `createFsBundleReader()` from `fs-bundle-reader.ts`.
  */
 import type { AiExtensionBundle, ExtensionCategory, StructuralError } from './types.js';
-import { checkStage } from './contract.js';
+import { checkPath, checkStage } from './contract.js';
 
 /** Injectable filesystem access for the AI-extension bundle scan. */
 export interface BundleFsReader {
@@ -90,6 +90,26 @@ function validateOnDiskShape(
 
   if (typeof path !== 'string' || !path.trim()) {
     return { ok: false, error: { slot: category, entryId: id, message: `entry "${id}" is missing a required "path"` } };
+  }
+
+  // Lexical bundle-relative check, shared with the field-shape validator, so
+  // an escaping path is rejected before any read is attempted.
+  const pathError = checkPath(id, category, path);
+  if (pathError) return { ok: false, error: pathError };
+
+  // On-disk layout only: a declared path must live inside its category's own
+  // slot subdirectory, so a `skills` entry cannot point at `workflows/x` or
+  // at a sibling-directory name however readable its content is.
+  const slotDir = SLOT_DIR_NAMES[category];
+  if (!path.startsWith(`${slotDir}/`)) {
+    return {
+      ok: false,
+      error: {
+        slot: category,
+        entryId: id,
+        message: `entry "${id}" declares path "${path}" outside its category's slot subdirectory "${slotDir}/"`,
+      },
+    };
   }
 
   // Same stage authority as the field-shape validator, so an on-disk bundle
