@@ -107,7 +107,7 @@ function validateOnDiskShape(
       error: {
         slot: category,
         entryId: id,
-        message: `entry "${id}" declares path "${path}" outside its category's slot subdirectory "${slotDir}/"`,
+        message: `entry "${id}" declares path ${JSON.stringify(path)} outside its category's slot subdirectory "${slotDir}/"`,
       },
     };
   }
