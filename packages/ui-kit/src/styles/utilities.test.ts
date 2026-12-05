@@ -33,7 +33,7 @@ function registeredInitialValue(name: string) {
 
 // Names the rule itself declares (e.g. `.shimmer-none` setting
 // `--shimmer-image: none`), which resolve like a fallback does.
-function declaredIn(rule: { selector: string; body: string }) {
+function namesSetIn(rule: { selector: string; body: string }) {
   return new Set(
     Array.from(rule.body.matchAll(/(--shimmer-[a-z0-9-]+)\s*:/g), (match) => match[1] ?? ''),
   );
@@ -43,7 +43,7 @@ function declaredIn(rule: { selector: string; body: string }) {
 // tokens.test.ts's undefined-variable guard uses: the `([,)])` capture says
 // whether a fallback follows the name.
 function missingFallbacks(rule: { selector: string; body: string }) {
-  const declared = declaredIn(rule);
+  const declared = namesSetIn(rule);
   return Array.from(
     rule.body.matchAll(/var\((--shimmer-[a-z0-9-]+)\s*([,)])/g),
     (match) => ({ name: match[1] ?? '', hasFallback: match[2] === ',' }),

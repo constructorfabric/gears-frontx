@@ -12,6 +12,14 @@ export const EXTENSION_CATEGORIES = ['skills', 'workflows', 'guidelines', 'refer
 
 export type ExtensionCategory = (typeof EXTENSION_CATEGORIES)[number];
 
+/** The closed set of build stages at which the base hands the build over to an entry's content. */
+export const EXTENSION_STAGES = ['before-build'] as const;
+
+export type ExtensionStage = (typeof EXTENSION_STAGES)[number];
+
+/** The slots whose entries may declare a stage. */
+export const STAGE_CARRYING_CATEGORIES: readonly ExtensionCategory[] = ['skills', 'workflows'];
+
 /**
  * One declared entry in a template's AI-extension bundle, targeting a single
  * named typed slot of the closed-set contract.
@@ -23,6 +31,8 @@ export interface AiExtensionEntry {
   category: ExtensionCategory;
   /** Path to the entry's content, relative to the template's bundle root. */
   path: string;
+  /** Optional build stage at which the base hands the build over to this entry's content (skills and workflows entries only). */
+  stage?: ExtensionStage;
 }
 
 /** A template's declared AI-extension bundle — an array of entries, any of which may be malformed. */
@@ -62,9 +72,10 @@ export interface CapabilityContribution {
   /** 'base' for the framework's base kit; 'template' for an installed-template contribution. */
   source: 'base' | 'template';
   /**
-   * Installation order among template contributions, used to break ties when
-   * multiple installed templates contribute to the same slot (lower = installed
-   * earlier). Irrelevant for 'base' contributions.
+   * Caller-supplied value shared by every template contribution of one scan.
+   * For the same slot and id, a later entry with an equal or higher value
+   * replaces an earlier one. It is not a per-template application rank and is
+   * not read from provenance. Irrelevant for 'base' contributions.
    */
   installOrder: number;
 }

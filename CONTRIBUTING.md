@@ -173,6 +173,11 @@ npm run lint
 # Architecture checks
 npm run arch:check
 npm run arch:deps
+
+# Studio validation: artifacts and the @cpt- traceability chain.
+# Needs the cfs version pinned in .cf-studio/version.toml and its runtime:
+#   cfs update -y --no-interactive --with-kits yes --version <pinned version>
+cfs validate
 ```
 
 ### Unit tests

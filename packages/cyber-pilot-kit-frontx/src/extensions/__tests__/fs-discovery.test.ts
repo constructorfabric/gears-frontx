@@ -263,4 +263,167 @@ describe('discoverExtensionBundlesFromFs (§1.5 id-scoped AI-Extension Bundle Co
     const bundles = discoverExtensionBundlesFromFs(PROJECT_ROOT, reader);
     expect(bundles).toHaveLength(0);
   });
+
+  it('an on-disk entry with a conforming stage passes the shape check and reaches the discovered bundle with the field', () => {
+    const reader = makeFakeReader({
+      [`${AI_ROOT}/my-template/extension.json`]: JSON.stringify({
+        id: 'bundle',
+        contractVersion: '1.0.0',
+        entries: [{ id: 'staged-skill', category: 'skills', path: 'skills/staged-skill', stage: 'before-build' }],
+      }),
+      [`${AI_ROOT}/my-template/skills/staged-skill/SKILL.md`]: '# Staged Skill',
+    });
+    const bundles = discoverExtensionBundlesFromFs(PROJECT_ROOT, reader);
+    expect(bundles).toHaveLength(1);
+    expect(bundles[0].structuralErrors).toHaveLength(0);
+    expect(bundles[0].bundle).toContainEqual({
+      id: 'staged-skill',
+      category: 'skills',
+      path: 'skills/staged-skill',
+      stage: 'before-build',
+    });
+  });
+
+  it('an out-of-set stage yields a structural error scoped to that bundle while its valid sibling entry still reaches discovery', () => {
+    const reader = makeFakeReader({
+      [`${AI_ROOT}/my-template/extension.json`]: JSON.stringify({
+        id: 'bundle',
+        contractVersion: '1.0.0',
+        entries: [
+          { id: 'broken-stage', category: 'skills', path: 'skills/broken-stage', stage: 'before-launch' },
+          { id: 'ok-skill', category: 'skills', path: 'skills/ok-skill' },
+        ],
+      }),
+      [`${AI_ROOT}/my-template/skills/broken-stage/SKILL.md`]: '# Broken Stage',
+      [`${AI_ROOT}/my-template/skills/ok-skill/SKILL.md`]: '# OK Skill',
+    });
+    const bundles = discoverExtensionBundlesFromFs(PROJECT_ROOT, reader);
+    expect(bundles).toHaveLength(1);
+    expect(bundles[0].structuralErrors).toHaveLength(1);
+    expect(bundles[0].structuralErrors[0].entryId).toBe('broken-stage');
+    expect(bundles[0].structuralErrors[0].slot).toBe('skills');
+    expect(bundles[0].structuralErrors[0].message).toMatch(/outside the closed set/);
+    expect(bundles[0].bundle).toHaveLength(1);
+    expect(bundles[0].bundle).toContainEqual({ id: 'ok-skill', category: 'skills', path: 'skills/ok-skill' });
+  });
+
+  it('rejects an escaping path before reading content and keeps a valid sibling', () => {
+    // The escaped locations hold readable content, so only the path rule,
+    // not a missing file, can be what rejects the entries. Directories are
+    // listed explicitly (a real fs never lists `..` as a directory entry).
+    const escapedReadPath = `${AI_ROOT}/my-template/../../secret.md`;
+    const prefixedEscapedReadPath = `${AI_ROOT}/my-template/workflows/../../secret.md`;
+    const files: Record<string, string> = {
+      [`${AI_ROOT}/my-template/extension.json`]: JSON.stringify({
+        id: 'bundle',
+        contractVersion: '1.0.0',
+        entries: [
+          { id: 'escaped-workflow', category: 'workflows', path: '../../secret.md' },
+          { id: 'prefixed-escape', category: 'workflows', path: 'workflows/../../secret.md' },
+          { id: 'ok-workflow', category: 'workflows', path: 'workflows/ok.md' },
+        ],
+      }),
+      [escapedReadPath]: 'readable secret content',
+      [prefixedEscapedReadPath]: 'readable secret content',
+      [`${AI_ROOT}/my-template/workflows/ok.md`]: '# OK Workflow',
+    };
+
+    const readPaths: string[] = [];
+    const recordingReader: BundleFsReader = {
+      readFile(path: string) {
+        readPaths.push(path);
+        return files[path];
+      },
+      listDir(path: string): string[] | undefined {
+        if (path === AI_ROOT) return ['my-template'];
+        if (path === `${AI_ROOT}/my-template`) return ['workflows'];
+        return undefined;
+      },
+    };
+
+    const bundles = discoverExtensionBundlesFromFs(PROJECT_ROOT, recordingReader);
+
+    expect(bundles).toHaveLength(1);
+    expect(bundles[0].structuralErrors).toHaveLength(2);
+    expect(bundles[0].structuralErrors[0].entryId).toBe('escaped-workflow');
+    expect(bundles[0].structuralErrors[0].slot).toBe('workflows');
+    expect(bundles[0].structuralErrors[0].message).toMatch(/"\." or "\.\." path segment/);
+    // `workflows/../../secret.md` starts with the slot subdirectory, so the
+    // slot-prefix layout rule passes it; only the lexical path rule rejects it.
+    expect(bundles[0].structuralErrors[1].entryId).toBe('prefixed-escape');
+    expect(bundles[0].structuralErrors[1].slot).toBe('workflows');
+    expect(bundles[0].structuralErrors[1].message).toMatch(/"\." or "\.\." path segment/);
+    expect(bundles[0].bundle).toHaveLength(1);
+    expect(bundles[0].bundle).toContainEqual({ id: 'ok-workflow', category: 'workflows', path: 'workflows/ok.md' });
+    // The escaped paths joined against the bundle root were never read, even
+    // though the fake reader holds readable content there.
+    expect(readPaths).not.toContain(escapedReadPath);
+    expect(readPaths).not.toContain(prefixedEscapedReadPath);
+    expect(readPaths).toContain(`${AI_ROOT}/my-template/workflows/ok.md`);
+  });
+
+  it('rejects content outside its category\'s slot subdirectory even when readable', () => {
+    const reader = makeFakeReader({
+      [`${AI_ROOT}/my-template/extension.json`]: JSON.stringify({
+        id: 'bundle',
+        contractVersion: '1.0.0',
+        entries: [
+          { id: 'wrong-slot-skill', category: 'skills', path: 'workflows/x' },
+          { id: 'other-dir-skill', category: 'skills', path: 'skills-other/x' },
+        ],
+      }),
+      // Both locations hold the full on-disk shape a `skills` entry needs,
+      // so only the slot-subdirectory rule can be what rejects them.
+      [`${AI_ROOT}/my-template/workflows/x/SKILL.md`]: '# Readable',
+      [`${AI_ROOT}/my-template/skills-other/x/SKILL.md`]: '# Readable',
+    });
+    const bundles = discoverExtensionBundlesFromFs(PROJECT_ROOT, reader);
+
+    expect(bundles).toHaveLength(1);
+    expect(bundles[0].bundle).toHaveLength(0);
+    const wrongSlot = bundles[0].structuralErrors.find((e) => e.entryId === 'wrong-slot-skill');
+    expect(wrongSlot).toBeDefined();
+    expect(wrongSlot?.slot).toBe('skills');
+    expect(wrongSlot?.message).toMatch(/"workflows\/x" outside its category's slot subdirectory "skills\/"/);
+    const otherDir = bundles[0].structuralErrors.find((e) => e.entryId === 'other-dir-skill');
+    expect(otherDir).toBeDefined();
+    expect(otherDir?.message).toMatch(/"skills-other\/x" outside its category's slot subdirectory "skills\/"/);
+  });
+
+  it('orders bundles by code unit of their identity, not by locale collation', () => {
+    // The order decides which entry survives an id collision, so it must hold
+    // on every machine. These four identities separate under UTF-16 code-unit
+    // order (`T` 0x54 < `t` 0x74, `-` 0x2D < `_` 0x5F) but reorder under the
+    // machine's locale collation, so the exact sequence pins the comparator.
+    const reader = makeFakeReader({
+      [`${AI_ROOT}/Template-B/extension.json`]: JSON.stringify({
+        id: 'bundle-b',
+        contractVersion: '1.0.0',
+        entries: [{ id: 'skill-b', category: 'skills', path: 'skills/skill-b' }],
+      }),
+      [`${AI_ROOT}/Template-B/skills/skill-b/SKILL.md`]: '# Skill B',
+      [`${AI_ROOT}/template-a/extension.json`]: JSON.stringify({
+        id: 'bundle-a',
+        contractVersion: '1.0.0',
+        entries: [{ id: 'skill-a', category: 'skills', path: 'skills/skill-a' }],
+      }),
+      [`${AI_ROOT}/template-a/skills/skill-a/SKILL.md`]: '# Skill A',
+      [`${AI_ROOT}/tpl-a/extension.json`]: JSON.stringify({
+        id: 'bundle-tpl-a',
+        contractVersion: '1.0.0',
+        entries: [{ id: 'skill-tpl-a', category: 'skills', path: 'skills/skill-tpl-a' }],
+      }),
+      [`${AI_ROOT}/tpl-a/skills/skill-tpl-a/SKILL.md`]: '# Skill Tpl A',
+      [`${AI_ROOT}/tpl_a/extension.json`]: JSON.stringify({
+        id: 'bundle-tpl-underscore',
+        contractVersion: '1.0.0',
+        entries: [{ id: 'skill-tpl-underscore', category: 'skills', path: 'skills/skill-tpl-underscore' }],
+      }),
+      [`${AI_ROOT}/tpl_a/skills/skill-tpl-underscore/SKILL.md`]: '# Skill Tpl Underscore',
+    });
+
+    const bundles = discoverExtensionBundlesFromFs(PROJECT_ROOT, reader);
+
+    expect(bundles.map((b) => b.identity)).toEqual(['Template-B', 'template-a', 'tpl-a', 'tpl_a']);
+  });
 });

@@ -52,7 +52,7 @@ describe('scanAndComposeExtensions', () => {
     expect(composedEntry?.entry.path).toBe('template/shared-skill.md');
   });
 
-  it('among multiple templates, installation-order precedence determines the surviving entry', () => {
+  it('a later scan replaces supplied base entries with matching template entries', () => {
     const firstInstall = scanAndComposeExtensions(
       [{ id: 'shared-skill', category: 'skills', path: 'first/shared-skill.md' }],
       emptyBase(),
@@ -67,9 +67,10 @@ describe('scanAndComposeExtensions', () => {
     const secondInstall = scanAndComposeExtensions(
       [{ id: 'shared-skill', category: 'skills', path: 'second/shared-skill.md' }],
       baseAfterFirst,
-      1,
+      0,
     );
     expect(secondInstall.composed.get('skills')?.get('shared-skill')?.entry.path).toBe('second/shared-skill.md');
+    expect(secondInstall.composed.get('skills')?.get('shared-skill')?.source).toBe('template');
   });
 
   it('a malformed entry produces a structural error and is excluded from the discovered/composed set', () => {
@@ -94,6 +95,30 @@ describe('scanAndComposeExtensions', () => {
     ];
     const result = scanAndComposeExtensions(bundle, emptyBase(), 0);
     expect(result.errors).toHaveLength(1);
+    expect(result.composed.get('skills')?.has('ok-skill')).toBe(true);
+  });
+
+  it('a bundle whose entry carries a stage composes with the stage present', () => {
+    const bundle = [{ id: 'skill-1', category: 'skills', path: 'skills/skill-1', stage: 'before-build' }];
+    const result = scanAndComposeExtensions(bundle, emptyBase(), 0);
+    expect(result.errors).toHaveLength(0);
+    expect(result.composed.get('skills')?.get('skill-1')?.entry).toEqual({
+      id: 'skill-1',
+      category: 'skills',
+      path: 'skills/skill-1',
+      stage: 'before-build',
+    });
+  });
+
+  it('a malformed stage produces a structural error naming the entry and excludes it from composition', () => {
+    const bundle = [
+      { id: 'bad-stage', category: 'skills', path: 'skills/bad-stage', stage: 'before-launch' },
+      { id: 'ok-skill', category: 'skills', path: 'skills/ok-skill.md' },
+    ];
+    const result = scanAndComposeExtensions(bundle, emptyBase(), 0);
+    expect(result.errors).toHaveLength(1);
+    expect(result.errors[0].entryId).toBe('bad-stage');
+    expect(result.composed.get('skills')?.has('bad-stage')).toBe(false);
     expect(result.composed.get('skills')?.has('ok-skill')).toBe(true);
   });
 });

@@ -16,6 +16,7 @@
  * usage supplies `createFsBundleReader()` from `fs-bundle-reader.ts`.
  */
 import type { AiExtensionBundle, ExtensionCategory, StructuralError } from './types.js';
+import { checkPath, checkStage } from './contract.js';
 
 /** Injectable filesystem access for the AI-extension bundle scan. */
 export interface BundleFsReader {
@@ -90,6 +91,31 @@ function validateOnDiskShape(
   if (typeof path !== 'string' || !path.trim()) {
     return { ok: false, error: { slot: category, entryId: id, message: `entry "${id}" is missing a required "path"` } };
   }
+
+  // Lexical bundle-relative check, shared with the field-shape validator, so
+  // an escaping path is rejected before any read is attempted.
+  const pathError = checkPath(id, category, path);
+  if (pathError) return { ok: false, error: pathError };
+
+  // On-disk layout only: a declared path must live inside its category's own
+  // slot subdirectory, so a `skills` entry cannot point at `workflows/x` or
+  // at a sibling-directory name however readable its content is.
+  const slotDir = SLOT_DIR_NAMES[category];
+  if (!path.startsWith(`${slotDir}/`)) {
+    return {
+      ok: false,
+      error: {
+        slot: category,
+        entryId: id,
+        message: `entry "${id}" declares path ${JSON.stringify(path)} outside its category's slot subdirectory "${slotDir}/"`,
+      },
+    };
+  }
+
+  // Same stage authority as the field-shape validator, so an on-disk bundle
+  // and an in-memory one are judged by the identical stage contract.
+  const stageError = checkStage(id, category, e.stage);
+  if (stageError) return { ok: false, error: stageError };
 
   if (category === 'skills') {
     const skillFile = joinPath(bundleRoot, path, 'SKILL.md');
@@ -185,6 +211,16 @@ function discoverSingleBundle(identity: string, bundleRoot: string, reader: Bund
 }
 
 /**
+ * Orders strings by UTF-16 code unit, independent of the machine's locale.
+ * For bundle identities this order decides the collision winner.
+ */
+function compareCodeUnits(a: string, b: string): number {
+  if (a < b) return -1;
+  if (a > b) return 1;
+  return 0;
+}
+
+/**
  * Resolves every per-template id-scoped bundle root directly under
  * `aiRoot`. A `<template-identity>` is the template's manifest identity
  * (`cpt-frontx-feature-template-manifest`), which for a scoped npm-style
@@ -196,12 +232,12 @@ function discoverSingleBundle(identity: string, bundleRoot: string, reader: Bund
  * still surfaces its structural error rather than being silently dropped.
  */
 function resolveBundleRoots(aiRoot: string, reader: BundleFsReader): { identity: string; root: string }[] {
-  const topNames = (reader.listDir(aiRoot) ?? []).slice().sort();
+  const topNames = (reader.listDir(aiRoot) ?? []).slice().sort(compareCodeUnits);
   const roots: { identity: string; root: string }[] = [];
   for (const name of topNames) {
     if (name.startsWith('@')) {
       const scopeDir = joinPath(aiRoot, name);
-      const childNames = (reader.listDir(scopeDir) ?? []).slice().sort();
+      const childNames = (reader.listDir(scopeDir) ?? []).slice().sort(compareCodeUnits);
       if (childNames.length === 0) {
         roots.push({ identity: name, root: scopeDir });
       } else {
@@ -235,7 +271,8 @@ export function discoverExtensionBundlesFromFs(contentRoot: string, reader: Bund
   // (`@scope/name`) to their two-segment bundle root as well as bare
   // one-segment identities; a bundle-root name that is not a real directory
   // simply is not returned by `listDir` and contributes nothing.
-  const bundleRoots = resolveBundleRoots(aiRoot, reader).sort((a, b) => a.identity.localeCompare(b.identity));
+  // The order decides which entry survives an id collision.
+  const bundleRoots = resolveBundleRoots(aiRoot, reader).sort((a, b) => compareCodeUnits(a.identity, b.identity));
   return bundleRoots.map(({ identity, root }) => discoverSingleBundle(identity, root, reader));
   // @cpt-end:cpt-frontx-flow-template-ai-extensions-bundle-publish-discover-activate:p1:inst-initiate-discovery
 }

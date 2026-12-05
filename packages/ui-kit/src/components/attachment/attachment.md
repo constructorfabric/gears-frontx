@@ -96,7 +96,7 @@ AttachmentGroup
 | `state`       | `'idle' \| 'uploading' \| 'processing' \| 'error' \| 'done'`  | `'done'`       | The upload state. Drives styling and the shimmer. |
 | `size`        | `'default' \| 'sm' \| 'xs'`                                   | `'default'`    | The attachment size.                              |
 | `orientation` | `'horizontal' \| 'vertical'`                                  | `'horizontal'` | Lay the media beside or above the content.        |
-| `className`   | `string`                                                       | —              | Merged after the variant classes.                 |
+| `className`   | `string`                                                       | -              | Merged after the variant classes.                 |
 
 All other props are native `<div>` props and are forwarded as-is.
 
@@ -105,7 +105,7 @@ All other props are native `<div>` props and are forwarded as-is.
 | Prop        | Type                | Default  | Description                          |
 | ----------- | ------------------- | -------- | --------------------------------------- |
 | `variant`   | `'icon' \| 'image'` | `'icon'` | Whether the media holds an icon or an `<img>`. |
-| `className` | `string`            | —        | Merged after the variant class.      |
+| `className` | `string`            | -        | Merged after the variant class.      |
 
 ### AttachmentTitle / AttachmentDescription / AttachmentContent / AttachmentActions
 
@@ -121,7 +121,7 @@ ancestor's upload state.
 | ---------- | --------------------------------------- | -------- | ------------------------------------------ |
 | `size`     | Kit `Button`'s `size` (`'default' \| 'sm' \| 'lg'`) | `'sm'`   | The button size — see the drift note below. |
 | `icon`     | Kit `Button`'s `icon` slot (`ReactNode`) | -        | The leading glyph; the slot sizes it. With no children and no `end` the button also turns square (`data-icon-only`). Pass the glyph here, not as children. |
-| `...props` | `ComponentProps<typeof Button>`        | —        | Props spread to the underlying kit `Button`. |
+| `...props` | `ComponentProps<typeof Button>`        | -        | Props spread to the underlying kit `Button`. |
 
 **Drift from upstream:** shadcn's `AttachmentAction` defaults to
 `size="icon-xs"` - a dedicated micro icon-only step this kit's `Button`
@@ -137,8 +137,8 @@ button (32px) than upstream's (24px), not a broken one.
 
 | Prop       | Type                              | Default | Description                                    |
 | ---------- | ---------------------------------- | ------- | ------------------------------------------------- |
-| `render`   | `ReactElement` — replaces the root `button` | —       | Render as a different element, such as a link. |
-| `...props` | native `<button>` props            | —       | Forwarded as-is.                                |
+| `render`   | `ReactElement` - replaces the root `button` | -       | Render as a different element, such as a link. |
+| `...props` | native `<button>` props            | -       | Forwarded as-is.                                |
 
 ### AttachmentGroup
 

@@ -75,6 +75,21 @@ describe('install-discover-activate leg', () => {
     expect(result.composed.get('skills')?.has('broken')).toBe(false);
   });
 
+  it('a staged entry on install composes with the stage present', () => {
+    const bundle = [{ id: 'skill-1', category: 'skills', path: 'skills/skill-1', stage: 'before-build' }];
+    const result = discoverAndActivateForInstalledTemplate(bundle, emptyBase(), 0);
+    expect(result.errors).toHaveLength(0);
+    expect(result.composed.get('skills')?.get('skill-1')?.entry.stage).toBe('before-build');
+  });
+
+  it('an out-of-set stage on install is a structural error naming the entry and is not activated', () => {
+    const bundle = [{ id: 'bad-stage', category: 'skills', path: 'skills/bad-stage', stage: 'before-launch' }];
+    const result = discoverAndActivateForInstalledTemplate(bundle, emptyBase(), 0);
+    expect(result.errors).toHaveLength(1);
+    expect(result.errors[0].entryId).toBe('bad-stage');
+    expect(result.composed.get('skills')?.has('bad-stage')).toBe(false);
+  });
+
   it('discovery is parameterized over the contract: any conforming bundle is found regardless of namespace', () => {
     const bundleA = [{ id: 'acme-skill', category: 'skills', path: 'skills/acme-skill.md' }];
     const bundleB = [{ id: 'other-vendor-skill', category: 'skills', path: 'skills/other-vendor-skill.md' }];
@@ -174,5 +189,91 @@ describe('install-discover-activate leg — FILESYSTEM realization (§1.5 id-sco
     expect(result.composed.get('skills')?.get('good-skill')?.source).toBe('template');
     expect(result.lifecycleResults.some((r) => r.state === AiExtensionLifecycleState.ACTIVATED)).toBe(true);
     expect(result.lifecycleResults.some((r) => r.state === AiExtensionLifecycleState.REJECTED)).toBe(true);
+  });
+
+  it('among bundles sharing slot and id the entry of the identity that sorts last survives, and replaces the base entry', () => {
+    // The two bundles declare the same slot and id (`skills`/`shared`) and
+    // both entries are readable, so only the identity order can decide which
+    // entry survives; the ids are equal but the paths differ, which makes the
+    // winner observable without relying on the equal paths.
+    const alphaFiles = {
+      [`${AI_ROOT}/template-alpha/extension.json`]: JSON.stringify({
+        id: 'bundle-alpha',
+        contractVersion: '1.0.0',
+        entries: [{ id: 'shared', category: 'skills', path: 'skills/shared-alpha' }],
+      }),
+      [`${AI_ROOT}/template-alpha/skills/shared-alpha/SKILL.md`]: '# Alpha shared',
+      [`${AI_ROOT}/template-beta/extension.json`]: JSON.stringify({
+        id: 'bundle-beta',
+        contractVersion: '1.0.0',
+        entries: [{ id: 'shared', category: 'skills', path: 'skills/shared' }],
+      }),
+      [`${AI_ROOT}/template-beta/skills/shared/SKILL.md`]: '# Beta shared',
+    };
+    // The mirrored listing: the same files declared so the directory listing
+    // under `.frontx/ai/` returns `template-beta` before `template-alpha`.
+    const betaFirstFiles = {
+      [`${AI_ROOT}/template-beta/extension.json`]: alphaFiles[`${AI_ROOT}/template-beta/extension.json`],
+      [`${AI_ROOT}/template-beta/skills/shared/SKILL.md`]: '# Beta shared',
+      [`${AI_ROOT}/template-alpha/extension.json`]: alphaFiles[`${AI_ROOT}/template-alpha/extension.json`],
+      [`${AI_ROOT}/template-alpha/skills/shared-alpha/SKILL.md`]: '# Alpha shared',
+    };
+    const base: BaseCapabilities = new Map([
+      ['skills', [{ id: 'shared', category: 'skills', path: 'base/shared' }]],
+      ['workflows', []],
+      ['guidelines', []],
+      ['reference_artifacts', []],
+    ]);
+
+    for (const files of [alphaFiles, betaFirstFiles]) {
+      const result = discoverAndActivateFromInstalledTemplateFs(PROJECT_ROOT, makeFakeReader(files), base, 0);
+      expect(result.errors).toHaveLength(0);
+      const shared = result.composed.get('skills')?.get('shared');
+      // `template-alpha` < `template-beta` in code-unit order, so beta is
+      // scanned last and its entry survives, replacing the base entry.
+      expect(shared?.source).toBe('template');
+      expect(shared?.entry.path).toBe('skills/shared');
+    }
+  });
+
+  it('the collision winner follows code-unit order for identities differing in punctuation', () => {
+    // `tpl-a` and `tpl_a` differ only in one character (`-` 0x2D < `_` 0x5F),
+    // and both entries are readable, so only the identity order can decide
+    // which entry survives; the paths make the winner observable. Under
+    // `localeCompare` the two compare as `_` first or as equal, depending on
+    // the locale, so that sort does not reliably leave this entry.
+    const hyphenFiles = {
+      [`${AI_ROOT}/tpl-a/extension.json`]: JSON.stringify({
+        id: 'bundle-hyphen',
+        contractVersion: '1.0.0',
+        entries: [{ id: 'shared', category: 'skills', path: 'skills/from-hyphen' }],
+      }),
+      [`${AI_ROOT}/tpl-a/skills/from-hyphen/SKILL.md`]: '# From hyphen',
+      [`${AI_ROOT}/tpl_a/extension.json`]: JSON.stringify({
+        id: 'bundle-underscore',
+        contractVersion: '1.0.0',
+        entries: [{ id: 'shared', category: 'skills', path: 'skills/from-underscore' }],
+      }),
+      [`${AI_ROOT}/tpl_a/skills/from-underscore/SKILL.md`]: '# From underscore',
+    };
+    // The mirrored listing: the same files declared so the directory listing
+    // under `.frontx/ai/` returns `tpl_a` before `tpl-a`.
+    const underscoreFirstFiles = {
+      [`${AI_ROOT}/tpl_a/extension.json`]: hyphenFiles[`${AI_ROOT}/tpl_a/extension.json`],
+      [`${AI_ROOT}/tpl_a/skills/from-underscore/SKILL.md`]: '# From underscore',
+      [`${AI_ROOT}/tpl-a/extension.json`]: hyphenFiles[`${AI_ROOT}/tpl-a/extension.json`],
+      [`${AI_ROOT}/tpl-a/skills/from-hyphen/SKILL.md`]: '# From hyphen',
+    };
+
+    for (const files of [hyphenFiles, underscoreFirstFiles]) {
+      const result = discoverAndActivateFromInstalledTemplateFs(PROJECT_ROOT, makeFakeReader(files), emptyBase(), 0);
+
+      expect(result.errors).toHaveLength(0);
+      const shared = result.composed.get('skills')?.get('shared');
+      expect(shared?.source).toBe('template');
+      // `tpl-a` < `tpl_a` in code-unit order, so `tpl_a` is scanned last and
+      // its entry survives whichever way the listing reported the two.
+      expect(shared?.entry.path).toBe('skills/from-underscore');
+    }
   });
 });

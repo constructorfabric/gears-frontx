@@ -59,9 +59,10 @@ function runEntryThroughScan(
  * records a structural error for any non-conforming entry (including entries
  * naming a category outside the closed set), and composes the conforming
  * entries with `baseCapabilities` under the explicit precedence rule:
- * template-contributed entries supersede base-kit entries for the same named
- * slot; `installOrder` breaks ties across multiple installed templates
- * (higher installOrder wins for the same slot+id).
+ * template entries supersede supplied base entries for the same slot and id;
+ * all template entries of the call share `installOrder`, so the later entry
+ * wins a collision; contributions passed in through `baseCapabilities` keep
+ * no earlier rank.
  */
 export function scanAndComposeExtensions(
   bundle: AiExtensionBundle,

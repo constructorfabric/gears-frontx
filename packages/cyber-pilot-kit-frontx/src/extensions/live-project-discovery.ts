@@ -17,7 +17,10 @@ import type { ScanAndActivateResult } from './types.js';
  * Scans the scaffolded project rooted at `projectRoot` for every per-template
  * id-scoped AI-extension bundle under its real, on-disk `.frontx/ai/`
  * (`inst-initiate-discovery`), composing all discovered bundles with
- * `baseCapabilities` under installation-order precedence
+ * `baseCapabilities` so any template entry replaces a base entry with the
+ * same slot and id, and among template entries the bundles are taken in
+ * code-unit order of their identity with the last entry for a slot and
+ * id winning
  * (`inst-compose-under-precedence`, `inst-activate-capabilities`,
  * `inst-return-activated`). Exported from `src/index.ts`.
  */

@@ -3,8 +3,8 @@
 // `discoverAndActivateFromScaffoldedProject` — LIVE filesystem realization,
 // exercised against a REAL temp directory tree (via `createFsBundleReader`,
 // no fake reader), with >=2 disjoint per-template id-scoped subtrees under
-// `.frontx/ai/`, proving discovery + composition under installation-order
-// precedence and structural-error reporting for a malformed bundle.
+// `.frontx/ai/`, proving discovery, composition and structural-error
+// reporting for a malformed bundle.
 import { describe, it, expect, afterEach } from 'vitest';
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -99,5 +99,65 @@ describe('discoverAndActivateFromScaffoldedProject (live fs, id-scoped .frontx/a
 
     expect(result.errors).toHaveLength(0);
     expect(result.composed.get('skills')?.size ?? 0).toBe(0);
+  });
+
+  it('a live on-disk bundle entry carrying a stage composes with the stage present', () => {
+    projectRoot = mkdtempSync(join(tmpdir(), 'frontx-ai-discovery-'));
+    const aiRoot = joinWithinRoot(projectRoot, '.frontx', 'ai');
+
+    const stagedRoot = joinWithinRoot(aiRoot, 'template-staged');
+    mkdirSync(joinWithinRoot(stagedRoot, 'skills', 'staged'), { recursive: true });
+    writeFileSync(joinWithinRoot(stagedRoot, 'skills', 'staged', 'SKILL.md'), '# staged skill');
+    writeFileSync(
+      joinWithinRoot(stagedRoot, 'extension.json'),
+      JSON.stringify({
+        id: 'template-staged',
+        entries: [{ id: 'staged', category: 'skills', path: 'skills/staged', stage: 'before-build' }],
+      }),
+    );
+
+    const result = discoverAndActivateFromScaffoldedProject(projectRoot, emptyBase(), 0);
+
+    expect(result.errors).toHaveLength(0);
+    expect(result.composed.get('skills')?.get('staged')?.entry).toEqual({
+      id: 'staged',
+      category: 'skills',
+      path: 'skills/staged',
+      stage: 'before-build',
+    });
+  });
+
+  it('a live on-disk entry with an out-of-set stage is a structural error naming the entry while a sibling conforming bundle still composes', () => {
+    projectRoot = mkdtempSync(join(tmpdir(), 'frontx-ai-discovery-'));
+    const aiRoot = joinWithinRoot(projectRoot, '.frontx', 'ai');
+
+    const badRoot = joinWithinRoot(aiRoot, 'template-bad-stage');
+    mkdirSync(joinWithinRoot(badRoot, 'skills', 'bad-stage'), { recursive: true });
+    writeFileSync(joinWithinRoot(badRoot, 'skills', 'bad-stage', 'SKILL.md'), '# bad stage');
+    writeFileSync(
+      joinWithinRoot(badRoot, 'extension.json'),
+      JSON.stringify({
+        id: 'template-bad-stage',
+        entries: [{ id: 'bad-stage', category: 'skills', path: 'skills/bad-stage', stage: 'before-launch' }],
+      }),
+    );
+
+    const okRoot = joinWithinRoot(aiRoot, 'template-ok');
+    mkdirSync(joinWithinRoot(okRoot, 'skills', 'plain'), { recursive: true });
+    writeFileSync(joinWithinRoot(okRoot, 'skills', 'plain', 'SKILL.md'), '# plain skill');
+    writeFileSync(
+      joinWithinRoot(okRoot, 'extension.json'),
+      JSON.stringify({
+        id: 'template-ok',
+        entries: [{ id: 'plain', category: 'skills', path: 'skills/plain' }],
+      }),
+    );
+
+    const result = discoverAndActivateFromScaffoldedProject(projectRoot, emptyBase(), 0);
+
+    expect(result.errors).toHaveLength(1);
+    expect(result.errors[0].entryId).toBe('bad-stage');
+    expect(result.composed.get('skills')?.has('bad-stage')).toBe(false);
+    expect(result.composed.get('skills')?.get('plain')?.entry.id).toBe('plain');
   });
 });
