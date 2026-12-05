@@ -389,4 +389,41 @@ describe('discoverExtensionBundlesFromFs (§1.5 id-scoped AI-Extension Bundle Co
     expect(otherDir).toBeDefined();
     expect(otherDir?.message).toMatch(/"skills-other\/x" outside its category's slot subdirectory "skills\/"/);
   });
+
+  it('orders bundles by code unit of their identity, not by locale collation', () => {
+    // The order decides which entry survives an id collision, so it must hold
+    // on every machine. These four identities separate under UTF-16 code-unit
+    // order (`T` 0x54 < `t` 0x74, `-` 0x2D < `_` 0x5F) but reorder under the
+    // machine's locale collation, so the exact sequence pins the comparator.
+    const reader = makeFakeReader({
+      [`${AI_ROOT}/Template-B/extension.json`]: JSON.stringify({
+        id: 'bundle-b',
+        contractVersion: '1.0.0',
+        entries: [{ id: 'skill-b', category: 'skills', path: 'skills/skill-b' }],
+      }),
+      [`${AI_ROOT}/Template-B/skills/skill-b/SKILL.md`]: '# Skill B',
+      [`${AI_ROOT}/template-a/extension.json`]: JSON.stringify({
+        id: 'bundle-a',
+        contractVersion: '1.0.0',
+        entries: [{ id: 'skill-a', category: 'skills', path: 'skills/skill-a' }],
+      }),
+      [`${AI_ROOT}/template-a/skills/skill-a/SKILL.md`]: '# Skill A',
+      [`${AI_ROOT}/tpl-a/extension.json`]: JSON.stringify({
+        id: 'bundle-tpl-a',
+        contractVersion: '1.0.0',
+        entries: [{ id: 'skill-tpl-a', category: 'skills', path: 'skills/skill-tpl-a' }],
+      }),
+      [`${AI_ROOT}/tpl-a/skills/skill-tpl-a/SKILL.md`]: '# Skill Tpl A',
+      [`${AI_ROOT}/tpl_a/extension.json`]: JSON.stringify({
+        id: 'bundle-tpl-underscore',
+        contractVersion: '1.0.0',
+        entries: [{ id: 'skill-tpl-underscore', category: 'skills', path: 'skills/skill-tpl-underscore' }],
+      }),
+      [`${AI_ROOT}/tpl_a/skills/skill-tpl-underscore/SKILL.md`]: '# Skill Tpl Underscore',
+    });
+
+    const bundles = discoverExtensionBundlesFromFs(PROJECT_ROOT, reader);
+
+    expect(bundles.map((b) => b.identity)).toEqual(['Template-B', 'template-a', 'tpl-a', 'tpl_a']);
+  });
 });
