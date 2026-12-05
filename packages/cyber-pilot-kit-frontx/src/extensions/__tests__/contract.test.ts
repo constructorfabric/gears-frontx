@@ -158,6 +158,11 @@ describe('closed-set extension contract', () => {
     ['a//b', 'carries an empty path segment'],
     ['a/', 'carries an empty path segment'],
     ['a\0b', 'carries a NUL character'],
+    ['a/.. /b', 'carries a path segment ending in "." or a space'],
+    ['a/.../b', 'carries a path segment ending in "." or a space'],
+    ['a/b.', 'carries a path segment ending in "." or a space'],
+    ['a/b ', 'carries a path segment ending in "." or a space'],
+    ['skills/x:stream', 'carries a ":" in a path segment'],
   ])('rejects non-canonical or non-relative entry paths: %p', (path, rule) => {
     const result = validateExtensionEntry({ id: 'ext-1', category: 'skills', path });
     expect(result.ok).toBe(false);
@@ -169,9 +174,11 @@ describe('closed-set extension contract', () => {
 
   it.each([
     ['skills/skill-1'],
-    ['workflows/a.b/c.md'],
-    ['first/shared skill.md'],
-    ['reference-artifacts/ref-1.yaml'],
+    ['skills/a.b/c.md'],
+    ['skills/shared skill.md'],
+    ['skills/a..b.md'],
+    ['skills/.hidden'],
+    ['skills/..x'],
   ])('keeps a valid relative path unchanged: %p', (path) => {
     const result = validateExtensionEntry({ id: 'ext-1', category: 'skills', path });
     expect(result.ok).toBe(true);

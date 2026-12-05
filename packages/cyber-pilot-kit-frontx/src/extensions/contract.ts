@@ -58,28 +58,33 @@ export function checkStage(entryId: string, category: ExtensionCategory, stage: 
 }
 
 /**
- * Check a declared entry's `path` field against the bundle-relative path
- * contract. Shared by the in-memory validator and the on-disk shape check so
- * both validators have one authority. Purely lexical: the path is judged on
- * its own characters, never normalized and never resolved against the
- * filesystem, so these checks establish nothing about containment through
- * symbolic links. A path that is absolute, carries a Windows drive prefix,
- * carries a backslash anywhere (which also excludes UNC paths), carries a
- * NUL character, or carries an empty, `.` or `..` segment when split on `/`
+ * The lexical entry-path rule shared by both validators: the in-memory
+ * field-shape validator and the on-disk shape check judge a declared `path`
+ * by this one authority. Purely lexical: the path is judged on its own
+ * characters, never normalized and never resolved against the filesystem,
+ * so these checks establish nothing about containment through symbolic
+ * links. A path that is absolute, carries a Windows drive prefix, carries a
+ * backslash anywhere (which also excludes UNC paths), carries a NUL
+ * character, or carries an empty, `.` or `..` segment when split on `/`
  * (which also excludes a leading `./`, a trailing `/` and `a//b`) is a
- * structural error for that entry. Everything else conforms: nested ordinary
- * segments, dotted names, spaces inside a name.
+ * structural error for that entry. So is a path that carries a segment
+ * ending in `.` or a space, or a `:` in a segment: Win32 drops trailing
+ * dots and spaces from a path component, so a segment `.. ` or `...` would
+ * resolve to `..`. The requirement to start with the category's slot
+ * subdirectory is an on-disk layout rule enforced only in
+ * `validateOnDiskShape`: an in-memory bundle has no layout. Reserved
+ * Windows device names (`CON`, `NUL`, ...) are not checked.
  */
 export function checkPath(entryId: string, category: ExtensionCategory, path: string): StructuralError | undefined {
   const reject = (rule: string): StructuralError => ({
     slot: category,
     entryId,
-    message: `extension entry "${entryId}" for slot "${category}" declares a "path" that ${rule}: "${path}"`,
+    message: `extension entry "${entryId}" for slot "${category}" declares a "path" that ${rule}: ${JSON.stringify(path)}`,
   });
 
   if (path.startsWith('/')) return reject('is an absolute path');
 
-  if (/^[A-Za-z]:/.test(path.split('/')[0] ?? '')) return reject('carries a Windows drive prefix');
+  if (/^[A-Za-z]:/.test(path)) return reject('carries a Windows drive prefix');
 
   if (path.includes('\\')) return reject('carries a backslash');
 
@@ -91,6 +96,12 @@ export function checkPath(entryId: string, category: ExtensionCategory, path: st
   if (segments.some((segment) => segment === '.' || segment === '..')) {
     return reject('carries a "." or ".." path segment');
   }
+
+  if (segments.some((segment) => segment.endsWith('.') || segment.endsWith(' '))) {
+    return reject('carries a path segment ending in "." or a space');
+  }
+
+  if (path.includes(':')) return reject('carries a ":" in a path segment');
 
   return undefined;
 }
