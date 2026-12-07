@@ -74,10 +74,9 @@ Parts of the capability belong to other members, each in its own PRD:
 
 | Member | What it owns |
 |---|---|
-| Microfrontend runtime | Telling the shell which microfrontend is sending, for `cpt-frontx-telemetry-fr-mfe-verified-attribution`; reporting load and mount to a telemetry contract it declares and calls |
-| AI tooling kit | What an agent adds for a flow, a dialog and a key action |
+| Microfrontend runtime | Reporting load and mount to a telemetry contract it declares and calls |
 | Protocol surface and routing | Reporting request timing and navigation to a telemetry contract they declare and call |
-| Templates, in their own repository | A telemetry template a project adds through the CLI, carrying the shell wiring and the place for the connector; UI-framework bindings such as an error boundary and a form binding; lint rules shipped to projects; reporting which flows and dialogs are not instrumented |
+| Templates, in their own repository | A telemetry template a project adds through the CLI, carrying the shell wiring and the place for the connector; UI-framework bindings such as an error boundary and a form binding; lint rules shipped to projects; reporting which flows and dialogs are not instrumented; in the templates' AI bundles, what an agent adds for a flow, a dialog and a key action |
 
 A member that reports what it sees does not expose it for the telemetry package to read. It declares an abstract telemetry contract of its own and calls it, the way the router declares the executor and the type system it needs, and it takes the implementation through one optional port. The telemetry package conforms to those contracts structurally and imports no member.
 
@@ -91,7 +90,7 @@ The CLI owns nothing here. A project gets telemetry by adding a template, which 
 * Good, because no analytics backend is named anywhere in the ecosystem's artifacts.
 * Bad, because the shipped model and the target model coexist for a time, and an application can use both ways to record and deliver.
 * Bad, because a deployment that runs a collector must write a connector for it, where the shipped package delivered to it directly.
-* Bad, because attribution of microfrontend records is declared by the microfrontend until the runtime supplies sender identity.
+* Bad, because attribution of microfrontend records is declared by the microfrontend and is not verified.
 * Bad, because the full capability is spread over several members' PRDs and one templates repository, so it cannot be read in one document; this record is the index.
 
 ### Confirmation
@@ -119,11 +118,11 @@ The CLI owns nothing here. A project gets telemetry by adding a template, which 
 
 * Good, because the target is reached at once.
 * Bad, because it breaks every application on the shipped package in a single release.
-* Bad, because it requires the microfrontend runtime, the AI tooling kit and the templates to change in step.
+* Bad, because it requires the microfrontend runtime and the templates to change in step.
 
 ## More Information
 
-A spike on the shipped runtime showed that records reach a handler in the shell through the runtime's existing host-microfrontend communication once their type is registered, that a microfrontend must hand over its pending records inside its own removal, and that the shell is not told who is sending. The first two shape the DESIGN; the third is why verified attribution depends on the runtime.
+A spike on the shipped runtime showed that records reach a handler in the shell through the runtime's existing host-microfrontend communication once their type is registered, that a microfrontend must hand over its pending records inside its own removal, and that the shell is not told who is sending. The first two shape the DESIGN. The third is the runtime's design and not a gap: `cpt-frontx-adr-action-dispatch-and-chaining` accepts that a handler receives the action type and payload with no authenticated sender identity, so attribution stays declared.
 
 ## Traceability
 
@@ -137,5 +136,5 @@ This decision directly addresses the following requirements or design elements:
 * `cpt-frontx-telemetry-fr-collector-endpoint` — its restriction to the collector destination is scoped to the shipped collector delivery, so delivery through connectors does not contradict it while both exist.
 * `cpt-frontx-telemetry-fr-consent-gate` and `cpt-frontx-telemetry-fr-identity-consent` — apply to connectors the application supplies and leave the shipped collector delivery as it is until it is retired.
 * `cpt-frontx-telemetry-fr-declared-events` — keeps undeclared recording working until the free-form part of `cpt-frontx-telemetry-fr-custom-events` is retired.
-* `cpt-frontx-telemetry-fr-mfe-declared-attribution` and `cpt-frontx-telemetry-fr-mfe-verified-attribution` — the declared and the verified stage of attribution. Verified attribution covers the extension admitted into the shell; the namespace of a microfrontend nested inside it stays declared.
+* `cpt-frontx-telemetry-fr-mfe-declared-attribution` — attribution of microfrontend records is declared by the microfrontend and presented as declared; verifying the sender is out of the PRD's scope.
 * `cpt-frontx-telemetry-nfr-standalone` — the reason UI-framework bindings are outside this package, and the reason other members call a contract they declare instead of being imported by it.
