@@ -10,6 +10,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `provideManifest` handler option: the handler obtains a manifest for an entry from the host, registers it through the registry's type system, and requires that it serve the entry. A call that does not settle within the loader `timeout` fails, and a later load calls the provider again.
+- `TypeSystemPlugin.register(entity, { replace: false })`: an optional second argument. An entity whose id is held with the same content is a no-op, and one held with different content is refused by an error naming the id, leaving the stored entity unchanged; omitted or `replace: true` replaces as before. The GTS plugin implements it, and the handler registers a provided manifest this way, so a provided manifest never replaces a registered one.
+- `TypeSystemPlugin.query(pattern)`: matches registered type ids against a pattern. The runtime sends a type id followed by `*` (prefix match), which every provider must support; the GTS plugin delegates to the GTS store.
+
 ### Changed
 
 - **Breaking — manifest references entries (#716).** A manifest now names the entries it serves in `exposes[K].entries`, and the MFE loader finds the one registered manifest serving an entry by querying the registered manifests on every load. An entry no longer carries a manifest reference or any build output: `entry_mf.v1` holds no `exposeAssets`, `exposedModule` or manifest field, and `mf_manifest.v1` is closed to `shared`, a top-level `name`, `remoteEntry` and the other retired build-output fields.
@@ -20,14 +26,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- **A first load that needs `provideManifest` reaches its entry request sooner.** The load that obtains a manifest from `provideManifest` now starts the provider call in the turn that finds no registered manifest, settles it without a race or a `finally`, and registers the answer and starts its own request in the turn that receives it, so it takes fewer turns of the microtask queue after the provider call. Every turn is spent behind the work of the other loads in flight, so a startup that loads several entries at once reached this load's request about 120 ms sooner. Contract unchanged: a timed-out call still fails the load and a later load calls the provider again, a late answer is never registered, and registration still does not replace.
-- **`GtsPlugin.getSchema` copies the content once.** It returned a second deep copy of the copy the GTS library already hands out on every read, so each read of a manifest cost a canonical walk and a serialize and parse on top of the library's copy. The caller still gets an object whose change never reaches the stored entity. The MFE loader reads every registered manifest on every load, so this halves the cost of the per-load lookup.
-
-### Added
-
-- `provideManifest` handler option: the handler obtains a manifest for an entry from the host, registers it through the registry's type system, and requires that it serve the entry. A call that does not settle within the loader `timeout` fails, and a later load calls the provider again.
-- `TypeSystemPlugin.register(entity, { replace: false })`: an optional second argument. An entity whose id is held with the same content is a no-op, and one held with different content is refused by an error naming the id, leaving the stored entity unchanged; omitted or `replace: true` replaces as before. The GTS plugin implements it, and the handler registers a provided manifest this way, so a provided manifest never replaces a registered one.
-- `TypeSystemPlugin.query(pattern)`: matches registered type ids against a pattern. The runtime sends a type id followed by `*` (prefix match), which every provider must support; the GTS plugin delegates to the GTS store.
+- **A provided manifest's first load reaches its file requests sooner.** The provider is called as soon as a load needs a manifest, and its answer is accepted at once. A timed-out provider call still fails the load, a later load calls the provider again, a late answer is never registered, and a registration never replaces.
+- **`GtsPlugin.getSchema` reads cost less.** It returns the GTS library's own per-read copy of the content instead of copying it again. The caller still gets an object whose change never reaches the stored entity.
 
 ### Notes
 
