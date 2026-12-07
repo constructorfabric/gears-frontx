@@ -85,18 +85,35 @@ const STYLESHEET_GATE_STYLE_ID = '__frontx-mfe-style-gate';
 // screen shown without one stylesheet is better than a screen left hidden.
 const STYLESHEET_GATE_TIMEOUT_MS = 10000;
 
-// One rule on the host while the stylesheets are pending: `visibility`
-// hides the content and keeps it out of the accessibility tree and out of
-// focus; `opacity` keeps a descendant that opts back into
-// `visibility: visible` from painting; `pointer-events` takes the hidden
-// host's pointer input away, which `visibility` alone does not. Known
-// limit: a descendant that itself declares both `visibility: visible` and
-// `pointer-events: auto` stays a pointer target, and closing that would
-// need an attribute on the host element, which the gate instruction rules
-// out. The gate element alone carries the hiding: nothing is written on
-// the host itself.
-const STYLESHEET_GATE_CSS =
-  ':host { visibility: hidden !important; opacity: 0 !important; pointer-events: none !important; }';
+// Five rules while the stylesheets are pending. `opacity` on the host
+// keeps the content from painting and, unlike `visibility`, `display` or
+// `inert`, leaves it focusable, so a focus set during mount is kept through
+// the reveal; `transition: none` makes the hiding immediate on a host that
+// declares an opacity transition. Four further rules hide what the shadow
+// tree puts in the top layer, which the host's opacity does not reach: a
+// modal dialog, an open popover, and the backdrop of each. Each further
+// rule carries one selector, so a browser that does not know one selector
+// still applies the others, and a fullscreen element is not hidden.
+// `pointer-events: none` takes pointer input away and is inherited, so a
+// descendant that itself declares `pointer-events: auto` stays a pointer
+// target. Known limits while the gate is up: the hidden content is
+// reachable by sequential keyboard navigation, a focused control takes
+// keyboard input and activation, and the content stays available to
+// assistive technology; top-layer content of a nested shadow root inside
+// the microfrontend is not reached by the gate's rules; a modal dialog the
+// microfrontend opens while the gate is up stays modal while unseen, so
+// the rest of the document is inert until the reveal. A declaration of
+// the microfrontend's own that carries `!important` on the host or on a
+// top-layer element, in a style that comes after the gate with equal or
+// higher specificity, wins over the gate's declaration for that element.
+// Nothing is written on the host element itself.
+const STYLESHEET_GATE_CSS = [
+  ':host { opacity: 0 !important; pointer-events: none !important; transition: none !important; }',
+  'dialog:modal { opacity: 0 !important; pointer-events: none !important; transition: none !important; }',
+  ':popover-open { opacity: 0 !important; pointer-events: none !important; transition: none !important; }',
+  'dialog::backdrop { opacity: 0 !important; pointer-events: none !important; transition: none !important; }',
+  ':popover-open::backdrop { opacity: 0 !important; pointer-events: none !important; transition: none !important; }',
+].join(' ');
 
 /**
  * The pending gate attempt per container, shared by every `MfeHandlerMF`
@@ -160,6 +177,17 @@ type SheetImportScan = 'pending' | 'unreadable' | 'clear';
  * elsewhere in the tree wins. Whether that counts as ready for a link is
  * {@link sheetReportsReady}'s decision, which knows whether the link has
  * reported.
+ *
+ * The walk stops at the first rule of the list that carries declarations,
+ * detected by `'style' in rule`: a style rule, `@font-face`, `@page` and
+ * the like. CSS allows no `@import` after a rule that carries
+ * declarations, so such a rule rules out every later import. Every other
+ * rule that is not an import rule is skipped, not a stop: a `@layer`
+ * statement rule, and any rule kind the code does not know - a future
+ * at-rule that CSS allows before `@import`, for example - since an
+ * unknown rule carries no declarations and proves nothing about whether
+ * an import still follows. An `unreadable` finding accumulated before the
+ * stop is kept and returned.
  */
 function scanSheetImports(sheet: CSSStyleSheet): SheetImportScan {
   let rules: CSSRuleList;
@@ -171,21 +199,36 @@ function scanSheetImports(sheet: CSSStyleSheet): SheetImportScan {
   let unreadable = false;
   for (let index = 0; index < rules.length; index += 1) {
     const rule = rules[index];
-    if (rule === null || !('styleSheet' in rule)) {
+    if (rule === null) {
       continue;
     }
-    const imported = (rule as CSSImportRule).styleSheet;
-    if (imported === null) {
-      return 'pending';
-    }
-    switch (scanSheetImports(imported)) {
-      case 'pending':
+    if ('styleSheet' in rule) {
+      const imported = (rule as CSSImportRule).styleSheet;
+      if (imported === null) {
         return 'pending';
-      case 'unreadable':
-        unreadable = true;
-        break;
-      case 'clear':
-        break;
+      }
+      switch (scanSheetImports(imported)) {
+        case 'pending':
+          return 'pending';
+        case 'unreadable':
+          unreadable = true;
+          break;
+        case 'clear':
+          break;
+      }
+    } else if ('style' in rule) {
+      // A rule that carries declarations (a style rule, `@font-face`,
+      // `@page` and the like): CSS allows no `@import` after a rule that
+      // carries declarations, so this one rules out every later import.
+      break;
+    } else {
+      // A rule that is neither an import rule nor one that carries
+      // declarations - a `@layer` statement rule, or a rule kind this
+      // code does not know, a future at-rule that CSS allows before
+      // `@import` for example - carries no declarations and proves
+      // nothing about whether an import still follows: skipped, not a
+      // stop.
+      continue;
     }
   }
   return unreadable ? 'unreadable' : 'clear';
@@ -225,16 +268,25 @@ function sheetReportsReady(link: HTMLLinkElement): boolean {
  * One presentation gate attempt for one mount into a shadow root.
  *
  * The gate is a single `<style>` element the wrapper inserts before it calls
- * the microfrontend's own `mount`; it hides the host until every stylesheet
- * link the wrapper injected has settled (loaded, failed or found already
- * applied) or the bound passes, so the microfrontend never paints without
- * its styles. `visibility` keeps the layout and hides the content from
- * assistive technology and focus; `opacity` covers a descendant that opts
- * back into `visibility: visible`, and `pointer-events` takes pointer input
- * away from such a descendant too. The gate element alone carries the
- * hiding: the host
- * element gets no attribute and no inline style, so after the reveal nothing
- * of the gate is left.
+ * the microfrontend's own `mount`; it holds the first paint until every
+ * stylesheet link the wrapper injected has settled (loaded, failed or found
+ * already applied) or the bound passes, and on a failed stylesheet or on
+ * the bound the screen is shown without it. `opacity` on the host keeps the
+ * content from painting and, unlike `visibility`, `display` or `inert`,
+ * leaves it focusable, so a focus set during mount is kept through the
+ * reveal; `transition: none` makes the hiding immediate on a host that
+ * declares an opacity transition. Four further rules hide what the shadow
+ * tree puts in the top layer, which the host's opacity does not reach: a
+ * modal dialog, an open popover, and the backdrop of each. Each further
+ * rule carries one selector, so a browser that does not know one selector
+ * still applies the others, and a fullscreen element is not hidden.
+ * `pointer-events: none` takes pointer input away and is inherited, so a
+ * descendant that itself declares `pointer-events: auto` stays a pointer
+ * target. The gate element alone carries the hiding: the host element gets
+ * no attribute and no inline style, so after the reveal nothing of the gate
+ * is left. A known limit: a modal dialog the microfrontend opens while the
+ * gate is up stays modal while unseen, so the rest of the document is inert
+ * until the reveal.
  *
  * Each mount is its own attempt. A later mount into the same container or
  * the unmount cancels the pending attempt: its listeners are removed, its
@@ -1587,7 +1639,11 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
    * registered microfrontends, and removing one could cancel a transfer in
    * flight. One link per URL per document: a URL already preloaded by a
    * link in the head that can serve the injected stylesheet link is not
-   * requested again.
+   * requested again. A stylesheet preloaded for an entry that loads but is
+   * never mounted (a load on its own, or a mount that the re-read
+   * conditions end without mounting) is used by no link unless another
+   * mounted entry declares the same stylesheet, and a browser may report
+   * such a preload as unused; the preload link is still left in place.
    */
   private preloadStylesheets(stylesheetPaths: string[], baseUrl: string): void {
     if (typeof document === 'undefined' || !document || !document.head) {

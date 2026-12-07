@@ -1732,6 +1732,16 @@ describe('MfeHandlerMF - stylesheet wrapper keeps the mount contract', () => {
     }
   }
 
+  // The exact text the gate style element carries. The assertion reads the
+  // element's textContent, which is what the `styleRules` observation
+  // records and what "the gate style's text" means here.
+  const STYLESHEET_GATE_TEXT =
+    ':host { opacity: 0 !important; pointer-events: none !important; transition: none !important; } ' +
+    'dialog:modal { opacity: 0 !important; pointer-events: none !important; transition: none !important; } ' +
+    ':popover-open { opacity: 0 !important; pointer-events: none !important; transition: none !important; } ' +
+    'dialog::backdrop { opacity: 0 !important; pointer-events: none !important; transition: none !important; } ' +
+    ':popover-open::backdrop { opacity: 0 !important; pointer-events: none !important; transition: none !important; }';
+
   it('passes the host mount context through to the MFE mount', async () => {
     const observations: MountObservation[] = [];
     const lifecycle = await loadStyledLifecycle('ext-styled-context', observations);
@@ -1784,8 +1794,8 @@ describe('MfeHandlerMF - stylesheet wrapper keeps the mount contract', () => {
     // The presentation gate is already in the shadow root when the MFE's
     // own mount body runs, so nothing of the MFE paints before it.
     expect(observations[0].styleRules).toHaveLength(1);
-    expect(observations[0].styleRules[0]).toContain(':host');
-    expect(observations[0].styleRules[0]).toContain('visibility: hidden');
+    expect(observations[0].styleRules[0]).toBe(STYLESHEET_GATE_TEXT);
+    expect(observations[0].styleRules[0]).not.toContain('visibility');
   });
 
   it('resolves stylesheet hrefs against the host document when publicPath is root-relative', async () => {
@@ -1864,12 +1874,12 @@ describe('MfeHandlerMF - stylesheet wrapper keeps the mount contract', () => {
 
     expect(observations).toHaveLength(1);
     expect(observations[0].styleRules).toHaveLength(1);
-    expect(observations[0].styleRules[0]).toContain(':host');
-    expect(observations[0].styleRules[0]).toContain('visibility: hidden');
-    expect(observations[0].styleRules[0]).toContain('opacity: 0');
-    // A descendant that opts back into `visibility: visible` stays behind
-    // the host's opacity, but without this declaration it would remain a
-    // pointer target while the stylesheets are pending.
+    expect(observations[0].styleRules[0]).toBe(STYLESHEET_GATE_TEXT);
+    expect(observations[0].styleRules[0]).not.toContain('visibility');
+    // `pointer-events: none` is inherited, not absolute: a descendant that
+    // itself declares `pointer-events: auto` stays a pointer target while
+    // the stylesheets are pending. The declaration is what takes the
+    // pointer input away from the host and its subtree.
     expect(observations[0].styleRules[0]).toContain(
       'pointer-events: none !important'
     );
@@ -3283,6 +3293,215 @@ describe('MfeHandlerMF - stylesheet wrapper keeps the mount contract', () => {
     const secondLinks = Array.from(shadowRoot.querySelectorAll('link'));
     expect(secondLinks[0]).toBe(firstLinks[0]);
     expect(shadowRoot.querySelector('style')).toBeNull();
+  });
+
+  // The walk stops at the first rule of the sheet that carries
+  // declarations (`style` in the rule), since CSS allows no `@import`
+  // after such a rule. A style rule first, a pending import after it: the
+  // later rule's `styleSheet` getter counts its reads so the test can
+  // prove the scan never touched it.
+  function applySheetWithStyleRuleBeforePendingImport(link: HTMLLinkElement): {
+    importRuleStyleSheetReads: () => number;
+  } {
+    let reads = 0;
+    const pendingImportRule = {
+      get styleSheet(): CSSStyleSheet | null {
+        reads += 1;
+        return null;
+      },
+    };
+    Object.defineProperty(link, 'sheet', {
+      configurable: true,
+      get: () =>
+        ({
+          cssRules: [
+            { selectorText: '.a', style: {} },
+            // A parsed sheet cannot hold an import after a style rule; the
+            // later rule exists only to prove the walk stops.
+            pendingImportRule,
+          ],
+        }) as unknown as CSSStyleSheet,
+    });
+    return { importRuleStyleSheetReads: () => reads };
+  }
+
+  it('treats a sheet whose first rule is a style rule as clear without reading a later pending import', async () => {
+    const frames = stubAnimationFrames();
+    try {
+      const lifecycle = await loadStyledLifecycle(
+        'ext-styled-gate-scan-stops-at-style-rule',
+        [],
+        PUBLIC_PATH,
+        () => {},
+        ['assets/style-a.css']
+      );
+      const shadowRoot = document
+        .createElement('div')
+        .attachShadow({ mode: 'open' });
+      await lifecycle.mount(shadowRoot, new InertBridge());
+
+      const links = Array.from(shadowRoot.querySelectorAll('link'));
+      const probe = applySheetWithStyleRuleBeforePendingImport(links[0]!);
+      frames.runAnimationFrames();
+
+      // The scan stops at the style rule: the pending import behind it is
+      // never read, the sheet counts as clear and the gate reveals.
+      expect(probe.importRuleStyleSheetReads()).toBe(0);
+      expect(shadowRoot.querySelector('style')).toBeNull();
+      expect(frames.pendingFrameCount()).toBe(0);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  // A `@layer` statement rule carries a `nameList` and no `cssRules`; it is
+  // skipped, not a stop, so an import rule after it still holds the gate.
+  function applySheetWithLayerStatementThenPendingImport(
+    link: HTMLLinkElement
+  ): void {
+    Object.defineProperty(link, 'sheet', {
+      configurable: true,
+      get: () =>
+        ({
+          cssRules: [{ nameList: ['gate-probe'] }, { styleSheet: null }],
+        }) as unknown as CSSStyleSheet,
+    });
+  }
+
+  it('keeps the host hidden when a layer statement rule precedes a pending import', async () => {
+    const frames = stubAnimationFrames();
+    try {
+      const lifecycle = await loadStyledLifecycle(
+        'ext-styled-gate-scan-layer-statement',
+        [],
+        PUBLIC_PATH,
+        () => {},
+        ['assets/style-a.css']
+      );
+      const shadowRoot = document
+        .createElement('div')
+        .attachShadow({ mode: 'open' });
+      await lifecycle.mount(shadowRoot, new InertBridge());
+
+      const links = Array.from(shadowRoot.querySelectorAll('link'));
+      applySheetWithLayerStatementThenPendingImport(links[0]!);
+      frames.runAnimationFrames();
+
+      // The layer statement is skipped and the import rule behind it is
+      // still without its own sheet: the gate keeps waiting.
+      expect(shadowRoot.querySelector('style')).not.toBeNull();
+      expect(frames.pendingFrameCount()).toBe(1);
+
+      links[0]!.dispatchEvent(new Event('load'));
+      expect(shadowRoot.querySelector('style')).toBeNull();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  // An unreadable imported sheet followed by a style rule: the `unreadable`
+  // finding is accumulated before the scan stops at the style rule, and it
+  // is kept, so an unreported link stays pending until its load event.
+  function applySheetWithUnreadableImportThenStyleRule(
+    link: HTMLLinkElement
+  ): void {
+    const importedSheet = {
+      get cssRules(): CSSRuleList {
+        throw new TypeError('Failed to read cssRules: cross-origin sheet');
+      },
+    } as unknown as CSSStyleSheet;
+    Object.defineProperty(link, 'sheet', {
+      configurable: true,
+      get: () =>
+        ({
+          cssRules: [
+            { styleSheet: importedSheet },
+            { selectorText: '.a', style: {} },
+          ],
+        }) as unknown as CSSStyleSheet,
+    });
+  }
+
+  it('keeps a link whose unreadable import precedes a style rule pending until its load event', async () => {
+    const frames = stubAnimationFrames();
+    try {
+      const lifecycle = await loadStyledLifecycle(
+        'ext-styled-gate-scan-unreadable-then-style-rule',
+        [],
+        PUBLIC_PATH,
+        () => {},
+        ['assets/style-a.css']
+      );
+      const shadowRoot = document
+        .createElement('div')
+        .attachShadow({ mode: 'open' });
+      await lifecycle.mount(shadowRoot, new InertBridge());
+
+      const links = Array.from(shadowRoot.querySelectorAll('link'));
+      applySheetWithUnreadableImportThenStyleRule(links[0]!);
+      frames.runAnimationFrames();
+
+      // The unreadable imported sheet is read before the walk reaches the
+      // style rule that stops it, and the finding is kept: the link has not
+      // reported yet, so the gate stays until its load event.
+      expect(shadowRoot.querySelector('style')).not.toBeNull();
+
+      links[0]!.dispatchEvent(new Event('load'));
+      expect(shadowRoot.querySelector('style')).toBeNull();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  // A rule kind the code does not know - none of `styleSheet`, `style` or
+  // `nameList`, a future at-rule that CSS allows before `@import` for
+  // example - carries no declarations and proves nothing about what
+  // follows: it is skipped, not a stop, so the pending import behind it
+  // still holds the gate.
+  function applySheetWithUnknownRuleThenPendingImport(
+    link: HTMLLinkElement
+  ): void {
+    Object.defineProperty(link, 'sheet', {
+      configurable: true,
+      get: () =>
+        ({
+          cssRules: [
+            { cssText: '@future-rule x;' },
+            { styleSheet: null },
+          ],
+        }) as unknown as CSSStyleSheet,
+    });
+  }
+
+  it('keeps the host hidden when an unknown rule kind precedes a pending import', async () => {
+    const frames = stubAnimationFrames();
+    try {
+      const lifecycle = await loadStyledLifecycle(
+        'ext-styled-gate-scan-unknown-rule',
+        [],
+        PUBLIC_PATH,
+        () => {},
+        ['assets/style-a.css']
+      );
+      const shadowRoot = document
+        .createElement('div')
+        .attachShadow({ mode: 'open' });
+      await lifecycle.mount(shadowRoot, new InertBridge());
+
+      const links = Array.from(shadowRoot.querySelectorAll('link'));
+      applySheetWithUnknownRuleThenPendingImport(links[0]!);
+      frames.runAnimationFrames();
+
+      // The unknown rule is skipped and the import rule behind it is
+      // still without its own sheet: the gate keeps waiting.
+      expect(shadowRoot.querySelector('style')).not.toBeNull();
+      expect(frames.pendingFrameCount()).toBe(1);
+
+      links[0]!.dispatchEvent(new Event('load'));
+      expect(shadowRoot.querySelector('style')).toBeNull();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('reveals the host when a later mount from another handler instance loads its stylesheet into the same container', async () => {
