@@ -242,8 +242,14 @@ describe('MfeHandlerMF — manifest lookup by entry', () => {
       });
 
       queueMicrotask(tick);
-      await expect(handler.load(entry, 'ext-turns')).rejects.toThrow(MfeLoadError);
+      try {
+        await expect(handler.load(entry, 'ext-turns')).rejects.toThrow(MfeLoadError);
+      } finally {
+        // A load that fails before its fetch must not leave the ticker running.
+        counting = false;
+      }
 
+      expect(turnsAtFetch).not.toBe(-1);
       expect(turnsAtProvider).toBeGreaterThanOrEqual(0);
       expect(turnsAtFetch).toBeGreaterThan(turnsAtProvider);
       expect(turnsAtFetch - turnsAtProvider).toBeLessThanOrEqual(TURN_BUDGET);
