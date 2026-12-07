@@ -2088,6 +2088,46 @@ describe('MfeHandlerMF - stylesheet wrapper keeps the mount contract', () => {
     }
   });
 
+  it('removes the gate on a link load when the host style read throws, and no error escapes the load', async () => {
+    const lifecycle = await loadStyledLifecycle(
+      'ext-styled-gate-reveal-read-throws',
+      [],
+      PUBLIC_PATH,
+      () => {},
+      ['assets/style.css']
+    );
+    // The host is connected so the reveal reaches the read.
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const shadowRoot = host.attachShadow({ mode: 'open' });
+    await lifecycle.mount(shadowRoot, new InertBridge());
+    expect(shadowRoot.querySelector('style')).not.toBeNull();
+
+    // An error thrown by a listener is reported on the window, not thrown
+    // by `dispatchEvent`, so the window's error events are collected.
+    const escaped: unknown[] = [];
+    const onError = (event: ErrorEvent): void => {
+      escaped.push(event.error);
+      event.preventDefault();
+    };
+    window.addEventListener('error', onError);
+    const computedSpy = vi.spyOn(window, 'getComputedStyle').mockImplementation(() => {
+      throw new Error('style read replaced');
+    });
+    try {
+      shadowRoot.querySelector('link')!.dispatchEvent(new Event('load'));
+
+      expect(computedSpy).toHaveBeenCalled();
+      expect(shadowRoot.querySelector('style')).toBeNull();
+      expect(escaped).toEqual([]);
+    } finally {
+      computedSpy.mockRestore();
+      window.removeEventListener('error', onError);
+      await lifecycle.unmount(shadowRoot);
+      host.remove();
+    }
+  });
+
   it('removes the gate on unmount with links pending without the reveal steps', async () => {
     const lifecycle = await loadStyledLifecycle(
       'ext-styled-gate-reveal-cancel',
@@ -2267,14 +2307,17 @@ describe('MfeHandlerMF - stylesheet wrapper keeps the mount contract', () => {
         [],
         PUBLIC_PATH,
         () => {},
-        ['assets/style-a.css']
+        ['assets/style-c.css']
       );
+      // The throwing mount declares more stylesheets than the replacement:
+      // its second link sits at an index the replacement's list does not
+      // have, so the replacement's injection must remove it.
       const lifecycle = await loadStyledLifecycle(
         'ext-styled-gate-throw-with-replacement',
         [],
         PUBLIC_PATH,
         () => {},
-        ['assets/style-a.css'],
+        ['assets/style-a.css', 'assets/style-b.css'],
         () => {
           // A synchronous mount that starts a replacement in the same
           // shadow root and then throws: the replacement's attempt is the
@@ -2300,12 +2343,56 @@ describe('MfeHandlerMF - stylesheet wrapper keeps the mount contract', () => {
       expect(shadowRoot.querySelector('style')).not.toBeNull();
       const links = Array.from(shadowRoot.querySelectorAll('link'));
       expect(links).toHaveLength(1);
+      expect(links[0].href).toBe(`${PUBLIC_PATH}assets/style-c.css`);
 
       // The replacement's gate still reveals on its links' load.
       links.forEach((link) => link.dispatchEvent(new Event('load')));
       expect(shadowRoot.querySelector('style')).toBeNull();
       expect(warnSpy).not.toHaveBeenCalled();
     } finally {
+      warnSpy.mockRestore();
+    }
+  });
+
+  it('removes the stylesheet link an earlier mount left at an index the next mount does not have', async () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const shadowRoot = document
+      .createElement('div')
+      .attachShadow({ mode: 'open' });
+    const first = await loadStyledLifecycle(
+      'ext-styled-surplus-first',
+      [],
+      PUBLIC_PATH,
+      () => {},
+      ['assets/style-a.css', 'assets/style-b.css']
+    );
+    const lifecycle = await loadStyledLifecycle(
+      'ext-styled-surplus-second',
+      [],
+      PUBLIC_PATH,
+      () => {},
+      ['assets/style-c.css']
+    );
+    // The loads write their own diagnostic lines; the gate's warnings are counted from here.
+    warnSpy.mockClear();
+    try {
+      await first.mount(shadowRoot, new InertBridge());
+      expect(shadowRoot.querySelectorAll('link')).toHaveLength(2);
+
+      // A mount of another lifecycle into the same container without an
+      // unmount in between.
+      await lifecycle.mount(shadowRoot, new InertBridge());
+
+      const links = Array.from(shadowRoot.querySelectorAll('link'));
+      expect(links).toHaveLength(1);
+      expect(links[0].href).toBe(`${PUBLIC_PATH}assets/style-c.css`);
+      expect(shadowRoot.querySelector('style')).not.toBeNull();
+
+      links[0].dispatchEvent(new Event('load'));
+      expect(shadowRoot.querySelector('style')).toBeNull();
+      expect(warnSpy).not.toHaveBeenCalled();
+    } finally {
+      await lifecycle.unmount(shadowRoot);
       warnSpy.mockRestore();
     }
   });
