@@ -375,7 +375,7 @@ The system **MUST** be published as an independent package with its own version 
 
 - [ ] `p1` - **ID**: `cpt-frontx-telemetry-fr-connectors`
 
-The system **MUST** let an application supply one or more connectors, and **MUST** hand every record to every connector. Each record **MUST** carry the time it was produced, so that a backend can order records whatever order they arrive in. Delivery through a connector is best effort.
+The system **MUST** let an application supply one or more connectors, and **MUST** hand every record the consent gate passes (`cpt-frontx-telemetry-fr-consent-gate`) to every connector. Each record **MUST** carry the time it was produced, so that a backend can place records in time whatever order they arrive in; the order of records produced at the same instant is not defined. Delivery through a connector is best effort.
 
 **Rationale**: The deployment chooses its analytics backend; the SDK should not have to know which one.
 
@@ -417,7 +417,7 @@ In a development build the system **MUST** make every record visible locally and
 
 - [ ] `p1` - **ID**: `cpt-frontx-telemetry-fr-declared-events`
 
-The system **MUST** let an application declare the events it records and the shape of their data, so that recording an undeclared event or mismatched data is reported before the application runs. Recording without a declaration keeps working.
+The system **MUST** let an application declare the events it records and the shape of their data, so that recording an undeclared event or mismatched data is reported before the application runs wherever the event name and the shape of the data are known before it runs. A recording whose name or data is known only at runtime is outside that check. Recording without a declaration keeps working.
 
 **Rationale**: Event names and data are a contract with whoever reads the analytics; an error in them should fail a build, not a report.
 
@@ -471,7 +471,7 @@ For a declared flow the system **MUST** record: flow started, step viewed, step 
 
 The system **MUST NOT** record that a flow was abandoned. Flow discarded **MUST** be recorded only when the user explicitly cancels.
 
-**Rationale**: Leaving cannot be observed reliably: a hidden page may return, and a closed one reports nothing. An attempt that starts and never completes is read as abandoned where the data is analysed.
+**Rationale**: Leaving cannot be observed reliably: a hidden page may return, and a closed one reports nothing. An attempt that starts and never completes is read as incomplete where the data is analysed.
 
 **Actors**: `cpt-frontx-telemetry-actor-product-analyst`, `cpt-frontx-telemetry-actor-end-user`
 
@@ -852,7 +852,7 @@ A shell that has no telemetry **MUST NOT** carry capture, connector or measureme
 - The application is in the state with a connector, and nothing in the SDK names the backend.
 
 **Alternative Flows**:
-- **Consent is not granted**: the connector receives nothing.
+- **Consent is not granted**: the connector receives no record and no identity; it still receives consent changes.
 - **The backend is blocked in the end user's browser**: the application and other connectors are unaffected.
 
 #### Measure A Flow
@@ -871,7 +871,7 @@ A shell that has no telemetry **MUST NOT** carry capture, connector or measureme
 3. The Product Analyst selects the flow's events in the backend and builds a funnel.
 
 **Postconditions**:
-- Completion, explicit discards and time spent per step are visible; attempts with no completion are read as abandoned.
+- Completion, explicit discards and time spent per step are visible; attempts with no completion are read as incomplete: the user may have left, may still be in the flow, or the completion record may not have been delivered.
 
 **Alternative Flows**:
 - **A step is skipped or revisited**: the records show the path actually taken.
