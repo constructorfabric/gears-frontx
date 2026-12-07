@@ -219,10 +219,14 @@ describe('MfeHandlerMF — manifest lookup by entry', () => {
       // between the provider's answer and the entry's request waits behind
       // their work. A ticker that requeues itself on every turn stands for
       // that work and counts the turns.
+      // The ticker stops at a cap: a timer queued before the entry fetch only
+      // runs once the microtask queue drains, so without the cap the ticker
+      // would starve it and the test would hang instead of failing on the count.
+      const TICKER_CAP = TURN_BUDGET * 50;
       let turns = 0;
       let counting = true;
       const tick = (): void => {
-        if (!counting) return;
+        if (!counting || turns >= TICKER_CAP) return;
         turns += 1;
         queueMicrotask(tick);
       };
