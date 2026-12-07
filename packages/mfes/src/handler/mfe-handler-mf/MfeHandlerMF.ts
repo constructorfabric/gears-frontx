@@ -102,18 +102,36 @@ const STYLESHEET_GATE_TIMEOUT_MS = 10000;
 // assistive technology; top-layer content of a nested shadow root inside
 // the microfrontend is not reached by the gate's rules; a modal dialog the
 // microfrontend opens while the gate is up stays modal while unseen, so
-// the rest of the document is inert until the reveal. A declaration of
+// the rest of the document is inert until the reveal. When the embedding
+// document sets the host to `display: contents`, the host has no box and
+// the host rule's opacity does not hide ordinary shadow content; the
+// inherited pointer guard still applies, and the rules for top-layer
+// content still hide it. A declaration of
 // the microfrontend's own that carries `!important` on the host or on a
 // top-layer element, in a style that comes after the gate with equal or
 // higher specificity, wins over the gate's declaration for that element.
 // Nothing is written on the host element itself.
-const STYLESHEET_GATE_CSS = [
-  ':host { opacity: 0 !important; pointer-events: none !important; transition: none !important; }',
-  'dialog:modal { opacity: 0 !important; pointer-events: none !important; transition: none !important; }',
-  ':popover-open { opacity: 0 !important; pointer-events: none !important; transition: none !important; }',
-  'dialog::backdrop { opacity: 0 !important; pointer-events: none !important; transition: none !important; }',
-  ':popover-open::backdrop { opacity: 0 !important; pointer-events: none !important; transition: none !important; }',
-].join(' ');
+const STYLESHEET_GATE_SELECTORS = [
+  ':host',
+  'dialog:modal',
+  ':popover-open',
+  'dialog::backdrop',
+  ':popover-open::backdrop',
+];
+
+const STYLESHEET_GATE_CSS = STYLESHEET_GATE_SELECTORS.map(
+  (selector) =>
+    `${selector} { opacity: 0 !important; pointer-events: none !important; transition: none !important; }`
+).join(' ');
+
+// The gate text of the reveal, the same five selectors each carrying only
+// `transition: none !important;`. It exists between step 1 and step 3 of
+// the reveal (see {@link StylesheetGateAttempt.reveal}): it returns the
+// authored opacity while the gate still suppresses every transition, so
+// removing the gate does not start an opacity transition.
+const STYLESHEET_GATE_REVEAL_CSS = STYLESHEET_GATE_SELECTORS.map(
+  (selector) => `${selector} { transition: none !important; }`
+).join(' ');
 
 /**
  * The pending gate attempt per container, shared by every `MfeHandlerMF`
@@ -303,7 +321,7 @@ class StylesheetGateAttempt {
   private timer: ReturnType<typeof setTimeout> | undefined;
   private frameHandle: number | undefined;
 
-  constructor(shadowRoot: ShadowRoot, private readonly links: HTMLLinkElement[]) {
+  constructor(private readonly shadowRoot: ShadowRoot, private readonly links: HTMLLinkElement[]) {
     const gate = shadowRoot.ownerDocument.createElement('style');
     gate.id = STYLESHEET_GATE_STYLE_ID;
     gate.textContent = STYLESHEET_GATE_CSS;
@@ -456,6 +474,33 @@ class StylesheetGateAttempt {
       return;
     }
     this.cancelled = true;
+    // Removing the gate element alone can start a fade. The gate's
+    // `opacity: 0` and the element's authored opacity then land as two
+    // values of one style change while `transition: none` is already gone
+    // with the element, so an element that declares an opacity transition
+    // of its own - the host, a modal dialog, an open popover or a backdrop
+    // - fades in over that transition. Three steps in one synchronous task
+    // prevent that. Step 1 keeps only `transition: none` in the gate, so
+    // the authored opacity returns while every transition the gate
+    // suppresses stays suppressed. Step 2 forces the style resolution with
+    // one read of the host's computed opacity; this read is what makes it
+    // work, because without it steps 1 and 3 coalesce into one recalc and
+    // the fade returns. Step 3 removes the remaining gate rules, with the
+    // authored opacity already resolved.
+    const host = this.shadowRoot.host;
+    if (this.gate.isConnected && host) {
+      // Step 1: the reveal text, the same five selectors without the
+      // opacity and pointer rules.
+      this.gate.textContent = STYLESHEET_GATE_REVEAL_CSS;
+      // Step 2: the read. The value is not used; the read itself is the
+      // point. Guarded for a realm that knows no `getComputedStyle`.
+      if (typeof getComputedStyle === 'function') {
+        void getComputedStyle(host).opacity;
+      }
+    }
+    // Step 3: the plain removal, as the cancel path does it. Steps 1 and 2
+    // are skipped when the gate element is no longer connected or the
+    // shadow root has no host: there is nothing to reveal there.
     this.teardown();
   }
 
@@ -1566,7 +1611,15 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
           // the frame check, the timer and the injected elements, so they
           // do not live on until the bound. The same holds for a mount
           // whose returned promise rejects, handled on the branch above.
-          this.removeInjectedStylesheets(container);
+          // The removal happens only while this mount's attempt is still
+          // the container's current one: a synchronous mount that starts a
+          // replacement in the same shadow root and then throws must not
+          // cancel the replacement's gate or remove its stylesheet links.
+          // A container without a gate attempt (not a shadow root) keeps
+          // the removal: there is no attempt to compare against.
+          if (gate === undefined || stylesheetGateAttempts.get(container) === gate) {
+            this.removeInjectedStylesheets(container);
+          }
           throw error;
         }
         // @cpt-end:cpt-frontx-flow-mfe-isolation-load:p1:inst-wrap-mount-gate
@@ -1657,7 +1710,13 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
     // style: the browser drops such a preload without fetching it, so it
     // never becomes the response the stylesheet link reuses either. An
     // absent or exactly empty `type` is accepted, and any other value must
-    // have the `text/css` essence, so a malformed value does not count.
+    // have the `text/css` essence, so a malformed value does not count. A
+    // preload whose `media` does not match the document, `media="print"` on
+    // a screen for one, is never fetched by the browser, so it never becomes
+    // that response either and must not suppress our hint: a link counts
+    // only with no `media`, an empty one, or one that matches the document.
+    // Where `matchMedia` is not available a non-empty `media` cannot be
+    // evaluated, so such a link does not count either.
     const preloaded = new Set(
       Array.from(
         document.head.querySelectorAll<HTMLLinkElement>(
@@ -1666,8 +1725,17 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
       )
         .filter((link) => {
           const type = link.getAttribute('type');
-          if (type === null || type === '') return true;
-          return type.split(';')[0]!.trim().toLowerCase() === 'text/css';
+          if (type !== null && type !== '') {
+            if (type.split(';')[0]!.trim().toLowerCase() !== 'text/css') {
+              return false;
+            }
+          }
+          const media = link.getAttribute('media');
+          if (media === null || media === '') return true;
+          if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+            return false;
+          }
+          return window.matchMedia(media).matches;
         })
         .map((link) => link.href)
     );
