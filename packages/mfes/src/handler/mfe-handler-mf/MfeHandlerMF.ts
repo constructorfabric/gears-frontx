@@ -487,21 +487,30 @@ class StylesheetGateAttempt {
     // work, because without it steps 1 and 3 coalesce into one recalc and
     // the fade returns. Step 3 removes the remaining gate rules, with the
     // authored opacity already resolved.
-    const host = this.shadowRoot.host;
-    if (this.gate.isConnected && host) {
-      // Step 1: the reveal text, the same five selectors without the
-      // opacity and pointer rules.
-      this.gate.textContent = STYLESHEET_GATE_REVEAL_CSS;
-      // Step 2: the read. The value is not used; the read itself is the
-      // point. Guarded for a realm that knows no `getComputedStyle`.
-      if (typeof getComputedStyle === 'function') {
-        void getComputedStyle(host).opacity;
+    try {
+      const host = this.shadowRoot.host;
+      if (this.gate.isConnected && host) {
+        // Step 1: the reveal text, the same five selectors without the
+        // opacity and pointer rules.
+        this.gate.textContent = STYLESHEET_GATE_REVEAL_CSS;
+        // Step 2: the read. The value is not used; the read itself is the
+        // point. Guarded for a realm that knows no `getComputedStyle`.
+        if (typeof getComputedStyle === 'function') {
+          void getComputedStyle(host).opacity;
+        }
       }
+    } catch {
+      // A read that throws (code in the shared realm replaced the global)
+      // must not throw into a link's `load` handler or the timer, and the
+      // attempt is already cancelled, so nothing could recover it later.
+      // The error is dropped and step 3 still runs: the gate is then simply
+      // removed, the plain removal the reveal did before steps 1 and 2.
+    } finally {
+      // Step 3: the plain removal, as the cancel path does it. Steps 1 and
+      // 2 are skipped when the gate element is no longer connected or the
+      // shadow root has no host: there is nothing to reveal there.
+      this.teardown();
     }
-    // Step 3: the plain removal, as the cancel path does it. Steps 1 and 2
-    // are skipped when the gate element is no longer connected or the
-    // shadow root has no host: there is nothing to reveal there.
-    this.teardown();
   }
 
   private teardown(): void {
@@ -1771,6 +1780,23 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
         onLink
       );
     });
+    // An earlier mount into this container that was not unmounted (a plain
+    // remount, or a replacement started from inside a mount that then
+    // throws) may have injected more stylesheets than this one. Its element
+    // at an index this list no longer has would stay untracked by the new
+    // gate and its CSS would still apply to the new screen, so it is
+    // removed. Only ids that are the prefix followed by digits alone count;
+    // the gate element and the isolation style carry other ids.
+    container
+      .querySelectorAll<HTMLLinkElement | HTMLStyleElement>(
+        `link[id^="${RUNTIME_STYLE_ID_PREFIX}"], style[id^="${RUNTIME_STYLE_ID_PREFIX}"]`
+      )
+      .forEach((element) => {
+        const suffix = element.id.slice(RUNTIME_STYLE_ID_PREFIX.length);
+        if (/^\d+$/.test(suffix) && Number(suffix) >= stylesheetPaths.length) {
+          element.remove();
+        }
+      });
   }
 
   private removeInjectedStylesheets(container: Element | ShadowRoot): void {
