@@ -193,6 +193,7 @@ The package ships as a library. It does not host a collector, operate a dashboar
 - Funnel definitions and reports inside an analytics backend.
 - Detecting that a user abandoned a flow.
 - Form, wizard or step user interface, and navigation between steps.
+- Verifying which microfrontend sent a record. The microfrontend runtime gives a handler the action type and payload with no authenticated sender identity, an accepted limitation recorded in the decision on action dispatch and chaining, and microfrontends share one realm, so attribution stays declared (`cpt-frontx-telemetry-fr-mfe-declared-attribution`).
 
 ## 5. Functional Requirements
 
@@ -558,16 +559,6 @@ Every record a microfrontend reports **MUST** carry the namespace that microfron
 
 **Actors**: `cpt-frontx-telemetry-actor-microfrontend`, `cpt-frontx-telemetry-actor-product-analyst`
 
-#### Verified attribution
-
-- [ ] `p2` - **ID**: `cpt-frontx-telemetry-fr-mfe-verified-attribution`
-
-The system **MUST** attribute a reported record to the microfrontend of the extension admitted into the shell through which the record arrived, as the runtime identifies it, independently of what any microfrontend supplied. A record produced by a microfrontend nested inside another **MUST** keep the namespace that nested microfrontend declared, presented as declared (`cpt-frontx-telemetry-fr-mfe-declared-attribution`), beside the verified attribution of the outer one. The system **MUST NOT** present as verified an identity the runtime did not establish.
-
-**Rationale**: A microfrontend built by another team or supplier must not be able to label its records as someone else's. This needs the runtime to tell the shell who is sending, and the runtime establishes that at the shell's boundary only: for a microfrontend nested inside another it identifies the outer one.
-
-**Actors**: `cpt-frontx-telemetry-actor-shell`, `cpt-frontx-telemetry-actor-product-analyst`
-
 #### No loss on removal
 
 - [ ] `p1` - **ID**: `cpt-frontx-telemetry-fr-mfe-no-loss-on-removal`
@@ -917,7 +908,6 @@ A shell that has no telemetry **MUST NOT** carry capture, connector or measureme
 | Collector endpoint | Receives event batches. | p1 |
 | User-agent parser | Supports device and browser context. | p2 |
 | Application locale source | Supplies application-selected locale when configured. | p3 |
-| Microfrontend runtime | Must tell the shell which microfrontend is sending, for verified attribution. | p2 |
 | Page performance measurement | Browser capability, and possibly a measurement library, used only when performance capture is on. A library would be a second runtime dependency and needs the review `cpt-frontx-telemetry-nfr-dependency-minimalism` requires. | p2 |
 
 ## 11. Assumptions
@@ -939,7 +929,7 @@ A shell that has no telemetry **MUST NOT** carry capture, connector or measureme
 | Delivery suppression is mistaken for collection suppression. | A deployment may store identifiers it did not intend to create. | State that the flag suppresses delivery only and consent should gate start. |
 | Redaction is pattern-based. | Sensitive data outside known patterns may be captured. | Present redaction as a safety net and provide subtree opt-out and hook suppression. |
 | A plugin registered too late may not enrich records. | Application context can be missing. | Document plugin registration order and keep start behavior explicit. |
-| Attribution is declared, not verified, until the runtime supplies sender identity. | A microfrontend can label its records as another's. | State the limit wherever attribution is offered; verified attribution is a separate requirement that depends on the runtime. |
+| Attribution is declared, not verified. | A microfrontend can label its records as another's. | State the limit wherever attribution is offered. Namespaces are unique across the application, and verifying the sender is out of scope. |
 | A backend's own client collects data the SDK does not control. | Data the application did not intend reaches the backend despite the consent gate. | The consent gate covers what the SDK hands to a connector; the connection guide tells developers to start the backend's client switched off and review what it collects. |
 | Shipped behaviour and the declared-capture model coexist for a time. | Two ways to record and deliver exist side by side. | Each shipped behaviour is retired in the same change that delivers its replacement, as recorded in the decision record. |
 | Performance capture needs a second runtime dependency. | Bundle and supply-chain review cost grows. | Keep it opt-in, load it only when on, and review it under the dependency requirement. |
