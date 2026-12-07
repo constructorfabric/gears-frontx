@@ -1742,6 +1742,16 @@ describe('MfeHandlerMF - stylesheet wrapper keeps the mount contract', () => {
     'dialog::backdrop { opacity: 0 !important; pointer-events: none !important; transition: none !important; } ' +
     ':popover-open::backdrop { opacity: 0 !important; pointer-events: none !important; transition: none !important; }';
 
+  // The gate text of the reveal: the same five selectors, each with only
+  // the transition suppression left. The reveal tests read the gate
+  // element's textContent while the reveal runs and compare it with this.
+  const STYLESHEET_GATE_REVEAL_TEXT =
+    ':host { transition: none !important; } ' +
+    'dialog:modal { transition: none !important; } ' +
+    ':popover-open { transition: none !important; } ' +
+    'dialog::backdrop { transition: none !important; } ' +
+    ':popover-open::backdrop { transition: none !important; }';
+
   it('passes the host mount context through to the MFE mount', async () => {
     const observations: MountObservation[] = [];
     const lifecycle = await loadStyledLifecycle('ext-styled-context', observations);
@@ -1949,7 +1959,14 @@ describe('MfeHandlerMF - stylesheet wrapper keeps the mount contract', () => {
       await lifecycle.mount(shadowRoot, new InertBridge());
 
       expect(shadowRoot.querySelector('style')).not.toBeNull();
-      await vi.advanceTimersByTimeAsync(10_000);
+      // One millisecond short of the bound: the gate is still up and no
+      // warning has been logged yet, so a bound shortened below 10 s cannot
+      // pass this test.
+      await vi.advanceTimersByTimeAsync(9_999);
+      expect(shadowRoot.querySelector('style')).not.toBeNull();
+      expect(warnSpy).not.toHaveBeenCalled();
+
+      await vi.advanceTimersByTimeAsync(1);
 
       expect(shadowRoot.querySelector('style')).toBeNull();
       expect(warnSpy).toHaveBeenCalledTimes(1);
@@ -1959,6 +1976,155 @@ describe('MfeHandlerMF - stylesheet wrapper keeps the mount contract', () => {
     } finally {
       vi.useRealTimers();
       warnSpy.mockRestore();
+    }
+  });
+
+  // jsdom cannot show a fade, so these pin the sequence instead: the reveal
+  // must swap the gate text for the reveal rules, resolve the style with
+  // one read of the host while the reveal rules are in place, and only then
+  // remove the gate element.
+  it('reads the host style while the gate holds the reveal text and then removes the gate when a link loads', async () => {
+    const lifecycle = await loadStyledLifecycle(
+      'ext-styled-gate-reveal-load',
+      [],
+      PUBLIC_PATH,
+      () => {},
+      ['assets/style.css']
+    );
+    // The host is connected: on a detached host the gate element is not
+    // connected either, and the reveal then skips its steps and removes the
+    // gate plainly, which is not the sequence this test pins.
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const shadowRoot = host.attachShadow({ mode: 'open' });
+    await lifecycle.mount(shadowRoot, new InertBridge());
+    const gate = shadowRoot.querySelector('style');
+    expect(gate).not.toBeNull();
+
+    const reads: { isHost: boolean; gatePresent: boolean; gateText: string | null }[] = [];
+    const original = window.getComputedStyle.bind(window);
+    const computedSpy = vi
+      .spyOn(window, 'getComputedStyle')
+      .mockImplementation((element, pseudoElement) => {
+        reads.push({
+          isHost: element === host,
+          gatePresent: gate!.isConnected,
+          gateText: gate!.textContent,
+        });
+        return original(element, pseudoElement);
+      });
+    try {
+      shadowRoot.querySelector('link')!.dispatchEvent(new Event('load'));
+
+      expect(reads).toEqual([
+        {
+          isHost: true,
+          gatePresent: true,
+          gateText: STYLESHEET_GATE_REVEAL_TEXT,
+        },
+      ]);
+      expect(shadowRoot.querySelector('style')).toBeNull();
+    } finally {
+      computedSpy.mockRestore();
+      host.remove();
+    }
+  });
+
+  it('reads the host style while the gate holds the reveal text and then removes the gate when the bound passes', async () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    // The original is captured before the spy replaces the property, so the
+    // mock can call through to it.
+    const original = window.getComputedStyle.bind(window);
+    const computedSpy = vi.spyOn(window, 'getComputedStyle');
+    let connectedHost: HTMLElement | undefined;
+    try {
+      const lifecycle = await loadStyledLifecycle(
+        'ext-styled-gate-reveal-bound',
+        [],
+        PUBLIC_PATH,
+        () => {},
+        ['assets/style.css']
+      );
+      // The load writes its own diagnostic line; the gate's warnings are counted from here.
+      warnSpy.mockClear();
+      // The host is connected: on a detached host the gate element is not
+      // connected either, and the reveal then skips its steps and removes
+      // the gate plainly, which is not the sequence this test pins.
+      const host = document.createElement('div');
+      document.body.appendChild(host);
+      connectedHost = host;
+      const shadowRoot = host.attachShadow({ mode: 'open' });
+
+      vi.useFakeTimers();
+      await lifecycle.mount(shadowRoot, new InertBridge());
+      const gate = shadowRoot.querySelector('style');
+      expect(gate).not.toBeNull();
+
+      const reads: { isHost: boolean; gatePresent: boolean; gateText: string | null }[] = [];
+      computedSpy.mockImplementation((element, pseudoElement) => {
+        reads.push({
+          isHost: element === host,
+          gatePresent: gate!.isConnected,
+          gateText: gate!.textContent,
+        });
+        return original(element, pseudoElement);
+      });
+
+      await vi.advanceTimersByTimeAsync(10_000);
+
+      expect(reads).toEqual([
+        {
+          isHost: true,
+          gatePresent: true,
+          gateText: STYLESHEET_GATE_REVEAL_TEXT,
+        },
+      ]);
+      expect(shadowRoot.querySelector('style')).toBeNull();
+    } finally {
+      vi.useRealTimers();
+      computedSpy.mockRestore();
+      connectedHost?.remove();
+      warnSpy.mockRestore();
+    }
+  });
+
+  it('removes the gate on unmount with links pending without the reveal steps', async () => {
+    const lifecycle = await loadStyledLifecycle(
+      'ext-styled-gate-reveal-cancel',
+      [],
+      PUBLIC_PATH,
+      () => {},
+      ['assets/style.css']
+    );
+    // The host is connected here too: on a detached host the reveal would
+    // skip its steps for the wrong reason and this negative control would
+    // not prove that the cancel path leaves the gate text alone.
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const shadowRoot = host.attachShadow({ mode: 'open' });
+    await lifecycle.mount(shadowRoot, new InertBridge());
+    const gate = shadowRoot.querySelector('style');
+    expect(gate).not.toBeNull();
+
+    const computedSpy = vi.spyOn(window, 'getComputedStyle');
+    // The gate element's own observer: a textContent replacement removes and
+    // adds a text node, so any step 1 on the cancel path would record here;
+    // the removal from the shadow root records nothing on it.
+    const gateObserver = new MutationObserver(() => {});
+    gateObserver.observe(gate!, {
+      childList: true,
+      characterData: true,
+      subtree: true,
+    });
+    try {
+      await lifecycle.unmount(shadowRoot);
+
+      expect(shadowRoot.querySelector('style')).toBeNull();
+      expect(gateObserver.takeRecords()).toEqual([]);
+      expect(computedSpy.mock.calls.filter(([element]) => element === host)).toEqual([]);
+    } finally {
+      computedSpy.mockRestore();
+      host.remove();
     }
   });
 
@@ -2085,6 +2251,61 @@ describe('MfeHandlerMF - stylesheet wrapper keeps the mount contract', () => {
     } finally {
       vi.useRealTimers();
       vi.unstubAllGlobals();
+      warnSpy.mockRestore();
+    }
+  });
+
+  it('keeps the replacement mount styles when the mount that started it throws', async () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const mountFailure = new Error('mount failed after replacement');
+      const shadowRoot = document
+        .createElement('div')
+        .attachShadow({ mode: 'open' });
+      const replacement = await loadStyledLifecycle(
+        'ext-styled-gate-throw-replacement',
+        [],
+        PUBLIC_PATH,
+        () => {},
+        ['assets/style-a.css']
+      );
+      const lifecycle = await loadStyledLifecycle(
+        'ext-styled-gate-throw-with-replacement',
+        [],
+        PUBLIC_PATH,
+        () => {},
+        ['assets/style-a.css'],
+        () => {
+          // A synchronous mount that starts a replacement in the same
+          // shadow root and then throws: the replacement's attempt is the
+          // container's current one from here on, so the throwing catch
+          // must leave the replacement's gate and stylesheets alone.
+          replacement.mount(shadowRoot, new InertBridge());
+          throw mountFailure;
+        }
+      );
+      // The load writes its own diagnostic line; the gate's warnings are counted from here.
+      warnSpy.mockClear();
+
+      let thrown: unknown;
+      try {
+        lifecycle.mount(shadowRoot, new InertBridge());
+      } catch (error) {
+        thrown = error;
+      }
+
+      expect(thrown).toBe(mountFailure);
+      // The replacement's gate element and its stylesheet link survive the
+      // throwing mount that started them.
+      expect(shadowRoot.querySelector('style')).not.toBeNull();
+      const links = Array.from(shadowRoot.querySelectorAll('link'));
+      expect(links).toHaveLength(1);
+
+      // The replacement's gate still reveals on its links' load.
+      links.forEach((link) => link.dispatchEvent(new Event('load')));
+      expect(shadowRoot.querySelector('style')).toBeNull();
+      expect(warnSpy).not.toHaveBeenCalled();
+    } finally {
       warnSpy.mockRestore();
     }
   });
@@ -2265,25 +2486,32 @@ describe('MfeHandlerMF - stylesheet wrapper keeps the mount contract', () => {
     const shadowRoot = document
       .createElement('div')
       .attachShadow({ mode: 'open' });
-    await lifecycle.mount(shadowRoot, new InertBridge());
-    const firstLinks = Array.from(shadowRoot.querySelectorAll('link'));
-    expect(firstLinks.map((link) => link.href)).toEqual([
-      `${PUBLIC_PATH}assets/style-a.css`,
-      `${PUBLIC_PATH}assets/style-b.css`,
-    ]);
-    // The first kept link serves no sheet any more, the second still does:
-    // only the first one has to be replaced on the remount.
-    applyStylesheet(firstLinks[1]!);
+    // Unmounting in a `finally` releases the gate this mount leaves pending:
+    // under real timers its bound warning would fire inside a later test
+    // that spies on `console.warn`, even when an assertion fails here.
+    try {
+      await lifecycle.mount(shadowRoot, new InertBridge());
+      const firstLinks = Array.from(shadowRoot.querySelectorAll('link'));
+      expect(firstLinks.map((link) => link.href)).toEqual([
+        `${PUBLIC_PATH}assets/style-a.css`,
+        `${PUBLIC_PATH}assets/style-b.css`,
+      ]);
+      // The first kept link serves no sheet any more, the second still does:
+      // only the first one has to be replaced on the remount.
+      applyStylesheet(firstLinks[1]!);
 
-    await lifecycle.mount(shadowRoot, new InertBridge());
+      await lifecycle.mount(shadowRoot, new InertBridge());
 
-    const secondLinks = Array.from(shadowRoot.querySelectorAll('link'));
-    expect(secondLinks.map((link) => link.href)).toEqual([
-      `${PUBLIC_PATH}assets/style-a.css`,
-      `${PUBLIC_PATH}assets/style-b.css`,
-    ]);
-    expect(secondLinks[0]).not.toBe(firstLinks[0]);
-    expect(secondLinks[1]).toBe(firstLinks[1]);
+      const secondLinks = Array.from(shadowRoot.querySelectorAll('link'));
+      expect(secondLinks.map((link) => link.href)).toEqual([
+        `${PUBLIC_PATH}assets/style-a.css`,
+        `${PUBLIC_PATH}assets/style-b.css`,
+      ]);
+      expect(secondLinks[0]).not.toBe(firstLinks[0]);
+      expect(secondLinks[1]).toBe(firstLinks[1]);
+    } finally {
+      await lifecycle.unmount(shadowRoot);
+    }
   });
 
   it('removes the gate on unmount while links are pending and leaves no timer behind', async () => {
@@ -2421,12 +2649,19 @@ describe('MfeHandlerMF - stylesheet wrapper keeps the mount contract', () => {
     // The same synchronous mount, the same takeRecords: the insert of the
     // gate style element the no-stylesheets test above expects to be absent
     // is present and single here, so that test's empty list is meaningful.
-    const pending = lifecycle.mount(shadowRoot, new InertBridge());
-    const inserted = gateInsertsOf(observer);
-    await pending;
-    expect(inserted).toHaveLength(1);
-    expect(inserted[0]!.id).toBe('__frontx-mfe-style-gate');
-    observer.disconnect();
+    // Unmounting in a `finally` releases the gate this mount leaves pending:
+    // under real timers its bound warning would fire inside a later test
+    // that spies on `console.warn`, even when an assertion fails here.
+    try {
+      const pending = lifecycle.mount(shadowRoot, new InertBridge());
+      const inserted = gateInsertsOf(observer);
+      await pending;
+      expect(inserted).toHaveLength(1);
+      expect(inserted[0]!.id).toBe('__frontx-mfe-style-gate');
+    } finally {
+      observer.disconnect();
+      await lifecycle.unmount(shadowRoot);
+    }
   });
 
   // The preloads live in the document head, outside any shadow root: left
@@ -2513,13 +2748,20 @@ describe('MfeHandlerMF - stylesheet wrapper keeps the mount contract', () => {
     const preloaded = headPreloadHrefs();
 
     const shadowRoot = document.createElement('div').attachShadow({ mode: 'open' });
-    await lifecycle.mount(shadowRoot, new InertBridge());
+    // Unmounting in a `finally` releases the gate the mount leaves pending:
+    // under real timers its bound warning would fire inside a later test
+    // that spies on `console.warn`, even when an assertion fails here.
+    try {
+      await lifecycle.mount(shadowRoot, new InertBridge());
 
-    expect(preloaded).toEqual([
-      `${PUBLIC_PATH}assets/style-a.css`,
-      `${PUBLIC_PATH}assets/style-b.css`,
-    ]);
-    expect(preloaded).toEqual(observations[0]!.stylesheetHrefs);
+      expect(preloaded).toEqual([
+        `${PUBLIC_PATH}assets/style-a.css`,
+        `${PUBLIC_PATH}assets/style-b.css`,
+      ]);
+      expect(preloaded).toEqual(observations[0]!.stylesheetHrefs);
+    } finally {
+      await lifecycle.unmount(shadowRoot);
+    }
   });
 
   it('resolves the preload of a root-relative publicPath against the host document like the stylesheet link', async () => {
@@ -2532,10 +2774,17 @@ describe('MfeHandlerMF - stylesheet wrapper keeps the mount contract', () => {
     const preloaded = headPreloadHrefs();
 
     const shadowRoot = document.createElement('div').attachShadow({ mode: 'open' });
-    await lifecycle.mount(shadowRoot, new InertBridge());
+    // Unmounting in a `finally` releases the gate the mount leaves pending:
+    // under real timers its bound warning would fire inside a later test
+    // that spies on `console.warn`, even when an assertion fails here.
+    try {
+      await lifecycle.mount(shadowRoot, new InertBridge());
 
-    expect(preloaded).toEqual([`${window.location.origin}/assets/style.css`]);
-    expect(preloaded).toEqual(observations[0]!.stylesheetHrefs);
+      expect(preloaded).toEqual([`${window.location.origin}/assets/style.css`]);
+      expect(preloaded).toEqual(observations[0]!.stylesheetHrefs);
+    } finally {
+      await lifecycle.unmount(shadowRoot);
+    }
   });
 
   it('adds one preload link per URL when the same entry loads twice and two entries name the same stylesheet', async () => {
@@ -2693,6 +2942,64 @@ describe('MfeHandlerMF - stylesheet wrapper keeps the mount contract', () => {
       )
     );
     expect(stylePreloads).toHaveLength(1);
+  });
+
+  it('does not let a preload whose media does not match the document suppress the style preload', async () => {
+    // A preload with a `media` that does not match the document, `print` on
+    // a screen for one, is never fetched by the browser, so it cannot serve
+    // the stylesheet link and must not suppress the handler's own preload.
+    const matchMediaStub = vi.fn(
+      () => ({ matches: false }) as MediaQueryList
+    );
+    vi.stubGlobal('matchMedia', matchMediaStub);
+    const printed = document.createElement('link');
+    printed.setAttribute('rel', 'preload');
+    printed.setAttribute('as', 'style');
+    printed.setAttribute('media', 'print');
+    printed.setAttribute('href', `${PUBLIC_PATH}assets/style.css`);
+    document.head.appendChild(printed);
+
+    try {
+      await loadStyledLifecycle('ext-styled-preload-media-unmatched', []);
+
+      // The handler's own preload sets no `media`, so the links without one
+      // are exactly the ones it added.
+      const ownPreloads = Array.from(
+        document.head.querySelectorAll<HTMLLinkElement>(
+          'link[rel="preload"][as="style"]:not([type]):not([media])'
+        )
+      );
+      expect(ownPreloads).toHaveLength(1);
+      expect(ownPreloads[0]!.href).toBe(`${PUBLIC_PATH}assets/style.css`);
+      expect(matchMediaStub).toHaveBeenCalledWith('print');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('still dedupes against a compatible preload whose media matches the document', async () => {
+    const matchMediaStub = vi.fn(() => ({ matches: true }) as MediaQueryList);
+    vi.stubGlobal('matchMedia', matchMediaStub);
+    const matching = document.createElement('link');
+    matching.setAttribute('rel', 'preload');
+    matching.setAttribute('as', 'style');
+    matching.setAttribute('media', 'print');
+    matching.setAttribute('href', `${PUBLIC_PATH}assets/style.css`);
+    document.head.appendChild(matching);
+
+    try {
+      await loadStyledLifecycle('ext-styled-preload-media-matching', []);
+
+      const stylePreloads = Array.from(
+        document.head.querySelectorAll<HTMLLinkElement>(
+          'link[rel="preload"][as="style"]'
+        )
+      );
+      expect(stylePreloads).toHaveLength(1);
+      expect(stylePreloads[0]!.href).toBe(`${PUBLIC_PATH}assets/style.css`);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('adds no preload link when the entry declares no stylesheets', async () => {
@@ -3746,7 +4053,14 @@ describe('MfeHandlerMF - stylesheet wrapper keeps the mount contract', () => {
       await lifecycle.mount(shadowRoot, new InertBridge());
       expect(shadowRoot.querySelector('style')).not.toBeNull();
 
-      await vi.advanceTimersByTimeAsync(10_000);
+      // One millisecond short of the bound: the gate is still up and no
+      // warning has been logged yet, so a bound shortened below 10 s cannot
+      // pass this test.
+      await vi.advanceTimersByTimeAsync(9_999);
+      expect(shadowRoot.querySelector('style')).not.toBeNull();
+      expect(warnSpy).not.toHaveBeenCalled();
+
+      await vi.advanceTimersByTimeAsync(1);
 
       expect(shadowRoot.querySelector('style')).toBeNull();
       expect(warnSpy).toHaveBeenCalledTimes(1);
