@@ -295,12 +295,14 @@ finished step returns control at once, with the result it returned before, witho
 running again - and realize only when every declared step has returned control.
 What enters the stated intent for a unit from a step is only the result the step
 explicitly returns when it hands control back, subject to the person's request. A
-request for a prerequisite to realizing a unit follows that unit's route only as
-far as authorized; delegate to declared steps, and if the requested prerequisite
-remains unmet, explain the limitation and ask how to proceed without realizing the
-unit. If no step is declared, build on, unless the request itself asked for a
-prerequisite that remains unmet, in which case the prerequisite rule applies and
-no unit is realized; the absence is not an error.
+request for a prerequisite to realizing a unit follows that unit's route only
+within the scope of the person's request; delegate to declared steps within that
+scope, and do not realize the unit unless the person's request also calls for
+realization. If the requested prerequisite remains unmet, explain the limitation
+and ask how to proceed without realizing the unit. If no step is declared, build
+on, unless the request itself asked for a prerequisite that remains unmet, in
+which case the prerequisite rule applies and no unit is realized; the absence is
+not an error.
 
 For each unit from step 3.11, in plan order:
 
