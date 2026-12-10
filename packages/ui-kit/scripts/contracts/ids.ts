@@ -5,12 +5,23 @@
 // (the metamodel's own `$id` used one segment count, the test's local
 // regex another). One module, one place to change a version.
 //
-// Nothing here reads a file or does I/O: it is pure string construction, so
-// both compile.ts (which builds artifacts) and any test (which checks them)
-// import the same values instead of each keeping its own copy.
+// Nothing here does I/O of its own: it is string construction over ONE input,
+// the vendor namespace of the kit being described (kit-config.ts, read once
+// per process), so both compile.ts (which builds artifacts) and any test
+// (which checks them) import the same values instead of each keeping its own
+// copy.
+import { activeKit } from './kit-config';
 
-// Fixed vendor.package prefix every kit-owned GTS type shares.
-export const VENDOR_PACKAGE = 'frontx.uikit';
+// The vendor.package prefix every kit-owned GTS type shares: `frontx.uikit`
+// for this package, and whatever another kit's configuration states for that
+// kit. Everything below derives from it - the component type, a component's
+// own instance segment, the props, element and vocabulary types and every
+// pattern - so a kit's identifiers all come from one vendor namespace, and a
+// kit with its own namespace owns its own component type rather than
+// instantiating this package's.
+// @cpt-begin:cpt-frontx-ui-kit-algo-component-contracts-identifiers:p2:inst-id-vendor
+export const VENDOR_PACKAGE = activeKit().vendorPackage;
+// @cpt-end:cpt-frontx-ui-kit-algo-component-contracts-identifiers:p2:inst-id-vendor
 
 // The namespace slot of the component type and of every component instance.
 // GTS spells a slot that carries nothing `_` (the spec's own rule for a
