@@ -8,6 +8,7 @@
 // @cpt-flow:cpt-frontx-flow-api-protocol-surface-service-call:p1
 // @cpt-dod:cpt-frontx-dod-api-protocol-surface-protocol-dispatch:p1
 
+import { Axios } from 'axios';
 import assign from 'lodash/assign.js';
 import {
   ApiProtocol,
@@ -20,6 +21,9 @@ import {
 } from '../types';
 import { isSseShortCircuit } from '../types';
 import { protocolPluginRegistry } from '../protocolPluginRegistry';
+
+// Isolated axios instance (no global defaults) used only for URL resolution.
+const sseUrlResolver = new Axios({});
 
 /**
  * SSE Protocol Implementation
@@ -178,7 +182,7 @@ export class SseProtocol extends ApiProtocol<SsePluginHooks> {
    * Connect to SSE stream
    * Pure implementation - uses plugin-provided EventSource or creates real one
    *
-   * @param url - SSE endpoint URL (relative to baseURL)
+   * @param url - SSE endpoint path, resolved against baseURL (absolute and protocol-relative URLs are kept as given)
    * @param onMessage - Callback for each SSE message
    * @param onComplete - Optional callback when stream completes
    * @returns Connection ID for disconnecting
@@ -191,13 +195,11 @@ export class SseProtocol extends ApiProtocol<SsePluginHooks> {
   ): Promise<string> {
     const connectionId = this.generateId();
 
-    // Build full URL for plugins (baseURL + relative url)
-    const fullUrl = this.baseConfig?.baseURL
-      ? `${this.baseConfig.baseURL}${url}`.replace(/\/+/g, '/').replace(':/', '://')
-      : url;
-
     // 1. Build SSE connection context for plugin chain
     // @cpt-begin:cpt-frontx-flow-api-protocol-surface-service-call:p1:inst-build-sse-ctx
+    // Resolve the endpoint once with axios's URL resolution; the plugin context and
+    // the EventSource receive this same string. A URL axios cannot resolve rejects the connection.
+    const fullUrl = sseUrlResolver.getUri({ baseURL: this.baseConfig?.baseURL, url });
     const context: SseConnectContext = {
       url: fullUrl,
       headers: {},

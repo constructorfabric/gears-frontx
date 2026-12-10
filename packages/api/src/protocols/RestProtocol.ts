@@ -524,11 +524,12 @@ export class RestProtocol extends ApiProtocol<RestPluginHooks> {
       // @cpt-end:cpt-frontx-algo-api-protocol-surface-protocol-dispatch:p1:inst-have-sc
 
       // Build axios config.
-      // IMPORTANT: Use the original relative URL for axios since it already has baseURL configured.
-      // Plugin chain receives full URL for mock matching, but axios needs relative URL.
+      // Axios resolves the raw path against its configured baseURL. Plugins receive
+      // client.getUri({ url }), which resolves the path with the same function and config
+      // axios uses for this request, so the plugin url and the sent URL agree.
       const axiosConfig: AxiosRequestConfig = {
         method,
-        url,  // Use original relative URL, not processedContext.url which includes baseURL
+        url,  // Raw path; axios resolves it against baseURL
         headers: processedContext.headers,
         data: processedContext.body,
         params,
@@ -910,9 +911,18 @@ export class RestProtocol extends ApiProtocol<RestPluginHooks> {
     withCredentials?: boolean
   ): ApiRequestContext {
     // @cpt-begin:cpt-frontx-algo-api-protocol-surface-protocol-dispatch:p1:inst-build-context
-    const fullUrl = this.config?.baseURL
-      ? `${this.config.baseURL}${url}`.replace(/\/+/g, '/').replace(':/', '://')
-      : url;
+    // Resolve with axios's own URL resolution (instance baseURL, allowAbsoluteUrls);
+    // before initialize() there is no client, so the path is used as given.
+    // A malformed URL makes getUri throw; keep the raw path so the transport call
+    // remains the single place that error surfaces (through the onError chain).
+    let fullUrl = url;
+    if (this.client) {
+      try {
+        fullUrl = this.client.getUri({ url });
+      } catch {
+        fullUrl = url;
+      }
+    }
 
     return {
       method,
