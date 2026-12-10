@@ -228,6 +228,7 @@ describe('plugin url matches transport url (#770)', () => {
     it.each(['/users', 'users', '/x?next=https://y'])('plugin url path+query equals the received req.url for %s', async (path) => {
       const protocol = new RestProtocol();
       protocol.initialize({ baseURL: `http://127.0.0.1:${port1}/api` });
+      (protocol as unknown as { client: import('axios').AxiosInstance }).client.defaults.proxy = false;
       const seen: string[] = [];
       protocol.plugins.add({
         onRequest: async (ctx) => { seen.push(ctx.url); return ctx; },
@@ -251,6 +252,7 @@ describe('plugin url matches transport url (#770)', () => {
     ] as const)('%s foreign-origin path never reaches the first server with a token', async (_name, makePath, delivered) => {
       const protocol = new RestProtocol();
       protocol.initialize({ baseURL: `http://127.0.0.1:${port1}/api` });
+      (protocol as unknown as { client: import('axios').AxiosInstance }).client.defaults.proxy = false;
       const seen: string[] = [];
       const origin1 = `http://127.0.0.1:${port1}`;
       protocol.plugins.add({
