@@ -10,8 +10,7 @@
 // with the same diff - so the comparison lives here once; each caller only
 // decides how to report it.
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 
 import { jsonDiff } from './check-lib';
 import {
@@ -22,9 +21,9 @@ import {
   resolveTargetExtraction,
   vocabularyTypeFileName,
 } from './compile';
+import { componentsRoot, contractsRoot } from './kit-config';
 
-const kitRoot = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
-const CONTRACTS_DIR = join(kitRoot, 'scripts', 'contracts');
+const CONTRACTS_DIR = contractsRoot();
 const VOCABULARY_DIR = join(CONTRACTS_DIR, 'vocabulary');
 
 export interface FreshnessReport {
@@ -68,7 +67,7 @@ function readJsonIfExists(path: string): unknown {
 // @cpt-algo:cpt-frontx-ui-kit-algo-component-contracts-freshness:p1
 export function checkComponentFreshness(directory: string, exportStem: string = directory): FreshnessReport {
   // @cpt-begin:cpt-frontx-ui-kit-algo-component-contracts-freshness:p1:inst-fr-artifacts
-  const dir = join(kitRoot, 'src', 'components', directory);
+  const dir = join(componentsRoot(), directory);
   const committedContract = readJsonIfExists(join(dir, `${exportStem}.contract.json`));
   const freshContract = compileContract(directory, exportStem);
 
