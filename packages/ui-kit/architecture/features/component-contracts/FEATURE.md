@@ -25,6 +25,7 @@ description: Feature specification of component contracts, the compiled per-comp
   - [Structure derivation](#structure-derivation)
   - [Property Statements And Their Pairing](#property-statements-and-their-pairing)
   - [Prop Classification Report](#prop-classification-report)
+  - [Kit Configuration](#kit-configuration)
   - [Contract Identifier Construction](#contract-identifier-construction)
   - [Component Type Schema](#component-type-schema)
   - [Freshness Comparison](#freshness-comparison)
@@ -42,6 +43,7 @@ description: Feature specification of component contracts, the compiled per-comp
   - [Facts Come From The Code, By Symbol Identity](#facts-come-from-the-code-by-symbol-identity)
   - [A Contract Joins Meaning To The Extracted Surface](#a-contract-joins-meaning-to-the-extracted-surface)
   - [Contracts Are Named In The Type System's Grammar](#contracts-are-named-in-the-type-systems-grammar)
+  - [The Harness Describes The Kit Its Configuration Names](#the-harness-describes-the-kit-its-configuration-names)
   - [The Component Type Is Built From The Vocabulary, Not Restated](#the-component-type-is-built-from-the-vocabulary-not-restated)
   - [A Described Component's Artifacts Equal A Fresh Compile](#a-described-components-artifacts-equal-a-fresh-compile)
   - [Each Described Component Carries Its Own Conformance Suite](#each-described-component-carries-its-own-conformance-suite)
@@ -340,24 +342,43 @@ This is what replaced closing the schema. A closed schema answered "invalid" to 
 5. [x] - `p1` - Read the props one JSX usage passes to one component by walking the opening tag rather than matching a pattern over the raw text, so a value that itself contains `<`/`>`/quotes (an icon element, a callback, a string) never reads as a second attribute - `inst-pc-usage`
 6. [x] - `p1` - Derive a failure from a near miss found in a contract's own examples, in both the enrollment report and the guard - the annotated open schema is only as safe as something deriving an exit code from the classification it carries, and the guard is what continuous integration runs - `inst-pc-enforce`
 
+### Kit Configuration
+
+- [x] `p2` - **ID**: `cpt-frontx-ui-kit-algo-component-contracts-kit-configuration`
+
+**Input**: The working directory a harness command runs in.
+
+**Output**: The configuration of the kit being described: its root, the vendor namespace its identifiers are built on, the word its schema titles start with, where its components and its own contract data live, how a component's entry file is named, the compiler configuration the extraction reads, and the libraries whose declared props count as the kit's API.
+
+The harness was written for this package, and this package states none of these: with no configuration file every field is this package's own value, so its artifacts are what they were before the configuration existed. Another kit states its own values in one file at its root. One process describes one kit, because identifiers, schemas and paths are built from the configuration when their modules load.
+
+**Steps**:
+1. [x] - `p1` - Locate the kit root as the nearest directory, at or above the working directory, that holds a configuration file, and use this package when there is none - `inst-kc-locate`
+2. [x] - `p1` - Hold this package's own values as the defaults: its vendor namespace, its title word, its component and contract-data directories, its entry-file naming, its compiler configuration, and the primitive and wrapped libraries it was written against - `inst-kc-defaults`
+3. [x] - `p1` - Refuse a configuration file that is not an object, that carries a key the harness does not define, that leaves out the vendor namespace or the title word, whose vendor namespace is not two tokens in the identifier grammar, whose paths leave the kit root, or whose library entries are not package path prefixes - by name, before anything is compiled. The two identity fields are required because a file exists only for a kit that is not this one, and a kit leaving either out would publish contracts under this package's name - `inst-kc-refuse`
+4. [x] - `p1` - Take every layout field the file leaves out from the defaults, and ADD the file's libraries to the default lists rather than replacing them, so a library this package already classifies is classified the same way for every kit. A prop declared in a package on neither list stays refused - `inst-kc-merge`
+5. [x] - `p1` - Read the configuration once per process and hand every caller the same value - `inst-kc-once`
+6. [x] - `p1` - **RETURN** the paths the configuration implies - the components directory, the contract-data directory, the compiler configuration and a component directory's entry file - so no caller builds one by hand - `inst-kc-paths`
+
 ### Contract Identifier Construction
 
 - [x] `p2` - **ID**: `cpt-frontx-ui-kit-algo-component-contracts-identifiers`
 
-**Input**: A component name and its own overlay's contract major, a host element, or a vocabulary concept.
+**Input**: The kit's vendor namespace, and a component name and its own overlay's contract major, a host element, or a vocabulary concept.
 
 **Output**: The identifier for the artifact, and the patterns that recognize each identifier shape.
 
 **Steps**:
-1. [x] - `p1` - Derive the identifier token from the name of the export being described - the directory name where a directory describes one component, the overlay stem where it describes a part of a compound one. An export whose name does not extend the directory's keeps a stem that does (`toast-toaster` for `Toaster` in `toast`), and its overlay names the export in an `export` field: renaming the export would break the kit's public API, and a stem outside the directory's name would make a reference resolvable to no single directory - `inst-id-token`
-2. [x] - `p1` - Take the contract major from the component's own overlay, defaulting to the first major when it states none, and take the TARGET's major wherever an identifier names another component - a reference carries the major that component ships, which is a fact about its overlay and not about the referrer's. Read from a kit-wide constant instead, the one acknowledgement the compatibility check accepts for a narrowing could only be given by rewriting every identifier in the kit at once - `inst-id-major`
-3. [x] - `p1` - Build the component's own identifier by chaining its instance segment onto the component type, without the terminator that would make it a type, and make that identifier what a reference to the component holds - a component IS that instance, so there is no second identifier to point at. Spell the namespace slot of both segments as the placeholder the type system reserves for a slot that carries nothing: inside the kit there is no category above a component, and a word there would either restate the package or name a position in a hierarchy - `inst-id-instance`
-4. [x] - `p1` - Build the props type identifier as a STANDALONE type in its own category, and stamp it, with the schema dialect, back onto a props surface lifted out of a document - the surface is a part of the document until something needs it as a schema, and then it is a type with one identifier derived from the document's own - `inst-id-props-schema`
+1. [x] - `p1` - Take the vendor namespace every identifier below is built on from the kit's configuration - this package's own when no configuration file is found - so one kit's component type, component instances, props types, element types and vocabulary types all come from one namespace, and a kit with a namespace of its own owns its component type rather than instantiating this package's - `inst-id-vendor`
+2. [x] - `p1` - Derive the identifier token from the name of the export being described - the directory name where a directory describes one component, the overlay stem where it describes a part of a compound one. An export whose name does not extend the directory's keeps a stem that does (`toast-toaster` for `Toaster` in `toast`), and its overlay names the export in an `export` field: renaming the export would break the kit's public API, and a stem outside the directory's name would make a reference resolvable to no single directory - `inst-id-token`
+3. [x] - `p1` - Take the contract major from the component's own overlay, defaulting to the first major when it states none, and take the TARGET's major wherever an identifier names another component - a reference carries the major that component ships, which is a fact about its overlay and not about the referrer's. Read from a kit-wide constant instead, the one acknowledgement the compatibility check accepts for a narrowing could only be given by rewriting every identifier in the kit at once - `inst-id-major`
+4. [x] - `p1` - Build the component's own identifier by chaining its instance segment onto the component type, without the terminator that would make it a type, and make that identifier what a reference to the component holds - a component IS that instance, so there is no second identifier to point at. Spell the namespace slot of both segments as the placeholder the type system reserves for a slot that carries nothing: inside the kit there is no category above a component, and a word there would either restate the package or name a position in a hierarchy - `inst-id-instance`
+5. [x] - `p1` - Build the props type identifier as a STANDALONE type in its own category, and stamp it, with the schema dialect, back onto a props surface lifted out of a document - the surface is a part of the document until something needs it as a schema, and then it is a type with one identifier derived from the document's own - `inst-id-props-schema`
    1. [x] - `p1` - Expose the component reference up to its version as a prefix a caller can test a text against, because the one reader that cannot ask the question structurally - an overlay that will not parse - has to ask it textually, and a prefix each caller spells by hand drifts silently away from the grammar it is meant to be part of - `inst-id-ref-prefix`
    2. [x] - `p1` - **RETURN** the lifted props surface as a schema: its own identifier, the schema dialect, and the body the document carried - `inst-id-lift`
-5. [x] - `p1` - Build the host-element surface identifier from the element the component renders, normalizing the tag into the token grammar every other identifier here uses - the element kind stays the real tag for a reader, and the token is what an identifier and a file name can carry. Expose it in both spellings for the same reason the component type has both: bare for the reference a document holds as a VALUE, and in the form a schema keyword requires for the surface file's own identifier - and expose the token back out of a reference, because that token is the surface file's name - `inst-id-element`
-6. [x] - `p1` - Build the vocabulary type identifier from its concept token - `inst-id-vocabulary-type`
-7. [x] - `p1` - **RETURN** the patterns that recognize each identifier shape - `inst-id-patterns`
+6. [x] - `p1` - Build the host-element surface identifier from the element the component renders, normalizing the tag into the token grammar every other identifier here uses - the element kind stays the real tag for a reader, and the token is what an identifier and a file name can carry. Expose it in both spellings for the same reason the component type has both: bare for the reference a document holds as a VALUE, and in the form a schema keyword requires for the surface file's own identifier - and expose the token back out of a reference, because that token is the surface file's name - `inst-id-element`
+7. [x] - `p1` - Build the vocabulary type identifier from its concept token - `inst-id-vocabulary-type`
+8. [x] - `p1` - **RETURN** the patterns that recognize each identifier shape - `inst-id-patterns`
 
 ### Component Type Schema
 
@@ -609,6 +630,18 @@ The system **MUST** construct every component, props-type, host-element-surface 
 **Touches**:
 - Entities: `Contract`, `Component type`, `Props type`, `Element type`
 
+### The Harness Describes The Kit Its Configuration Names
+
+- [x] `p2` - **ID**: `cpt-frontx-ui-kit-dod-component-contracts-kit-configuration`
+
+The system **MUST** take the vendor namespace, the schema title word, the component and contract-data directories, the entry-file naming, the compiler configuration and the lists of primitive and wrapped libraries from one configuration read once per process, and **MUST** use this package's own values for all of them when no configuration file is found, so that this package's committed artifacts are unchanged by the configuration existing. A kit that states its own vendor namespace **MUST** get a component type, vocabulary types, props types, element types and component instances all built on that namespace, so that every identifier of one kit still comes from one vendor namespace. A configuration file **MUST** be refused by name when it carries an unknown key, omits an identity field or states a value outside its grammar. Libraries a configuration names **MUST** extend the default lists, and a prop declared in a package on neither list **MUST** still be refused.
+
+**Implements**:
+- `cpt-frontx-ui-kit-algo-component-contracts-kit-configuration`
+
+**Touches**:
+- Entities: `Contract`, `Component type`, `Props type`, `Element type`
+
 ### The Component Type Is Built From The Vocabulary, Not Restated
 
 - [x] `p1` - **ID**: `cpt-frontx-ui-kit-dod-component-contracts-component-type-schema`
@@ -742,4 +775,5 @@ The system **MUST** report the described set against the component set, with a p
 - [x] Every member of a compound component's family names the family by the same token and states its own role; the root carries the member list the other members' own statements produce, a part carries none, and a family with two roots or no root at all fails the compile naming both sides.
 - [x] Every meaning field appears exactly once, as an ordinary property of the component's one document, beside its identity, the vocabulary version, the reference to its host element's surface, what the extraction read off the source, and the props surface.
 - [x] Recompiling every described component produces a byte-identical document whatever else ran in the same process, and the counting that feeds the enrollment report and the guard's completeness check never reaches the extraction a contract is compiled from.
+- [x] With no configuration file the harness compiles this package's contracts, vocabulary and component type exactly as committed; with a configuration file naming another vendor namespace, another layout and one more wrapped library, the same harness compiles that kit's component into an instance of that kit's own component type, files a prop the named library declares as the kit's API, and still refuses a prop declared in a package no list names. A configuration file with an unknown key, a missing identity field or a malformed vendor namespace is refused naming the file and the field.
 - [ ] A compatibility run states its comparison source, and a run against a published version of the package reports what a consumer upgrading to the committed contracts would experience - not only what changed since a branch point.
