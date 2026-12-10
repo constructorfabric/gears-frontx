@@ -85,7 +85,7 @@ No PRD usecase — this flow describes the consumer-issued service-call interact
    7. [x] - `p1` - Protocol executes the plugin response chain in LIFO order on the response context - `inst-run-response-plugins`
    8. [x] - `p1` - **RETURN** the processed response data to the consumer - `inst-return-rr`
 4. [x] - `p1` - **ELSE IF** the consumer uses a streaming call - `inst-branch-sse`
-   1. [x] - `p1` - Protocol builds the SSE connection context from the service base URL and stream endpoint - `inst-build-sse-ctx`
+   1. [x] - `p1` - Protocol builds the SSE connection context whose URL is the stream endpoint resolved against the service base URL with axios's URL resolution (absolute and protocol-relative endpoints kept as given); the EventSource opens that same URL - `inst-build-sse-ctx`
    2. [x] - `p1` - Protocol collects the SSE plugin list and executes the plugin connection chain in FIFO order - `inst-run-sse-plugins`
    3. [x] - `p1` - **IF** a plugin returns a short-circuit value carrying an EventSource-like object - `inst-sse-short-circuit`
       1. [x] - `p1` - Protocol uses the plugin-provided EventSource instead of opening a real connection - `inst-use-mock-es`
@@ -106,7 +106,7 @@ No PRD usecase — this flow describes the consumer-issued service-call interact
 
 **Steps**:
 1. [x] - `p1` - Collect the ordered plugin list: global plugins (from the global protocol plugin registry, filtered by excluded classes) followed by per-instance plugins - `inst-collect-plugins`
-2. [x] - `p1` - Build the initial request context: merge service base headers with any retry headers, concatenate base URL with the relative URL, and attach the AbortSignal - `inst-build-context`
+2. [x] - `p1` - Build the initial request context: merge service base headers with any retry headers, resolve the relative URL against the service base URL with axios's URL resolution, so the context URL is the request URL as axios resolves it and its origin is the origin the request is sent to (absolute and protocol-relative paths kept as given; the transport may still normalize dot-segments, percent-encoding and the fragment), and attach the AbortSignal - `inst-build-context`
 3. [x] - `p1` - **FOR EACH** plugin in FIFO order - `inst-foreach-plugin`
    1. [x] - `p1` - Invoke the plugin's onRequest hook if present, passing the current request context - `inst-invoke-onrequest`
    2. [x] - `p1` - **IF** the plugin return value carries the `shortCircuit` discriminant (detected by the type guard) - `inst-detect-sc`
@@ -143,7 +143,7 @@ No PRD usecase — this flow describes the consumer-issued service-call interact
    2. [x] - `p1` - **RETURN** the result to the consumer - `inst-direct-return`
 3. [x] - `p1` - **ELSE** derive the preparation key: scope the key to this protocol instance by combining the instance scope ID with the raw URL, initial headers, and params - `inst-derive-prep-key`
 4. [x] - `p1` - Resolve the prepared request through the cache using the preparation key: a concurrent in-flight preparation for the same key is joined; otherwise run the plugin request chain — preparation pins staleTime to zero, so the outcome is dropped on resolution rather than reused later - `inst-prepare-via-cache`
-5. [x] - `p1` - Derive the shared cache key from the processed request context: method, full URL (with base URL), resolved headers, params, body, and credentials flag - `inst-derive-shared-key`
+5. [x] - `p1` - Derive the shared cache key from the processed request context: method, the resolved request URL, resolved headers, params, body, and credentials flag - `inst-derive-shared-key`
 6. [x] - `p1` - Call getOrFetch on the cache with the shared key - `inst-getorfetch`
 7. [x] - `p1` - **IF** the cache contains a fresh CACHED entry for the key (resolvedAt + staleTime is in the future) - `inst-cache-hit`
    1. [x] - `p1` - **RETURN** the cached data to the consumer without issuing a transport call - `inst-return-cached`
