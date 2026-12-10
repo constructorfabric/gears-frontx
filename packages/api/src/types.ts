@@ -228,7 +228,13 @@ export type MutationMethod = 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 export interface ApiRequestContext {
   /** HTTP method */
   readonly method: HttpMethod;
-  /** The request URL as axios resolves it: the path joined to the service's `baseURL`, or the path itself when it is absolute (`scheme://`) or protocol-relative (`//`), so its origin is the origin the request is sent to. Query parameters passed separately are not included, and the transport may still normalize the path (dot-segments, percent-encoding, fragment). */
+  /**
+   * The request URL as axios resolves it: the path joined to the service `baseURL`.
+   * An absolute (`scheme://`) or protocol-relative (`//`) path is kept as given,
+   * so the URL's origin is the origin the request is sent to.
+   * Query parameters passed separately are not included.
+   * The transport may still normalize dot-segments, percent-encoding and the fragment.
+   */
   readonly url: string;
   /** Request headers */
   readonly headers: Record<string, string>;
@@ -430,7 +436,13 @@ export function isShortCircuit(
 export interface RestRequestContext {
   /** HTTP method */
   readonly method: HttpMethod;
-  /** The request URL as axios resolves it: the path joined to the service's `baseURL`, or the path itself when it is absolute (`scheme://`) or protocol-relative (`//`), so its origin is the origin the request is sent to. Query parameters passed separately are not included, and the transport may still normalize the path (dot-segments, percent-encoding, fragment). */
+  /**
+   * The request URL as axios resolves it: the path joined to the service `baseURL`.
+   * An absolute (`scheme://`) or protocol-relative (`//`) path is kept as given,
+   * so the URL's origin is the origin the request is sent to.
+   * Query parameters passed separately are not included.
+   * The transport may still normalize dot-segments, percent-encoding and the fragment.
+   */
   readonly url: string;
   /** Request headers */
   readonly headers: Record<string, string>;
@@ -462,7 +474,13 @@ export interface RestRequestOptions {
  * Context passed to SSE protocol plugins during connection lifecycle.
  */
 export interface SseConnectContext {
-  /** The stream endpoint resolved against the service's `baseURL` with axios's URL resolution (absolute and protocol-relative endpoints are kept as given); the EventSource opens this same URL. Query parameters are not added, and the transport may still normalize the path. */
+  /**
+   * The stream endpoint resolved against the service `baseURL` with axios's URL resolution.
+   * An absolute (`scheme://`) or protocol-relative (`//`) endpoint is kept as given.
+   * The EventSource opens this same URL.
+   * Query parameters are not added.
+   * The transport may still normalize the path.
+   */
   readonly url: string;
   /** Connection headers */
   readonly headers: Record<string, string>;

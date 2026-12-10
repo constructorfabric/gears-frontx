@@ -106,7 +106,7 @@ No PRD usecase — this flow describes the consumer-issued service-call interact
 
 **Steps**:
 1. [x] - `p1` - Collect the ordered plugin list: global plugins (from the global protocol plugin registry, filtered by excluded classes) followed by per-instance plugins - `inst-collect-plugins`
-2. [x] - `p1` - Build the initial request context: merge service base headers with any retry headers, resolve the relative URL against the service base URL with axios's URL resolution, so the context URL is the request URL as axios resolves it and its origin is the origin the request is sent to (absolute and protocol-relative paths kept as given; the transport may still normalize dot-segments, percent-encoding and the fragment), and attach the AbortSignal - `inst-build-context`
+2. [x] - `p1` - Build the initial request context: merge service base headers with any retry headers, resolve the relative URL against the service base URL with axios's URL resolution. The context URL is the request URL as axios resolves it, and its origin is the origin the request is sent to. Absolute and protocol-relative paths are kept as given. The transport may still normalize dot-segments, percent-encoding and the fragment. Attach the AbortSignal - `inst-build-context`
 3. [x] - `p1` - **FOR EACH** plugin in FIFO order - `inst-foreach-plugin`
    1. [x] - `p1` - Invoke the plugin's onRequest hook if present, passing the current request context - `inst-invoke-onrequest`
    2. [x] - `p1` - **IF** the plugin return value carries the `shortCircuit` discriminant (detected by the type guard) - `inst-detect-sc`

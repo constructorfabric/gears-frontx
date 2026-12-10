@@ -5,7 +5,7 @@
 
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
-import axios, { Axios, AxiosError, type InternalAxiosRequestConfig } from 'axios';
+import axios, { Axios, AxiosError, type AxiosInstance, type InternalAxiosRequestConfig } from 'axios';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { RestProtocol } from '../protocols/RestProtocol';
 import { SseProtocol } from '../protocols/SseProtocol';
@@ -13,6 +13,8 @@ import { apiRegistry } from '../apiRegistry';
 import type { ApiPluginErrorContext, RestPluginHooks, SseConnectContext, SsePluginHooks } from '../types';
 
 const APP_ORIGIN = 'https://app.example';
+
+const clientOf = (p: RestProtocol): AxiosInstance => (p as unknown as { client: AxiosInstance }).client;
 
 interface SentRequest {
   url: string;
@@ -28,7 +30,7 @@ interface SentRequest {
 function makeRest(baseURL: string, statuses: number[] = []) {
   const protocol = new RestProtocol();
   protocol.initialize({ baseURL });
-  const client = (protocol as unknown as { client: import('axios').AxiosInstance }).client;
+  const client = clientOf(protocol);
   const sent: SentRequest[] = [];
   client.defaults.adapter = async (config: InternalAxiosRequestConfig) => {
     const status = statuses[sent.length] ?? 200;
@@ -158,7 +160,7 @@ describe('plugin url matches transport url (#770)', () => {
 
     it('F-001: a malformed URL surfaces through the onError chain, not before plugins', async () => {
       const { protocol } = makeRest('/api');
-      const client = (protocol as unknown as { client: import('axios').AxiosInstance }).client;
+      const client = clientOf(protocol);
       client.defaults.adapter = async (config: InternalAxiosRequestConfig) => {
         throw new AxiosError('Invalid URL', 'ERR_INVALID_URL', config);
       };
@@ -228,7 +230,7 @@ describe('plugin url matches transport url (#770)', () => {
     it.each(['/users', 'users', '/x?next=https://y'])('plugin url path+query equals the received req.url for %s', async (path) => {
       const protocol = new RestProtocol();
       protocol.initialize({ baseURL: `http://127.0.0.1:${port1}/api` });
-      (protocol as unknown as { client: import('axios').AxiosInstance }).client.defaults.proxy = false;
+      clientOf(protocol).defaults.proxy = false;
       const seen: string[] = [];
       protocol.plugins.add({
         onRequest: async (ctx) => { seen.push(ctx.url); return ctx; },
@@ -252,7 +254,7 @@ describe('plugin url matches transport url (#770)', () => {
     ] as const)('%s foreign-origin path never reaches the first server with a token', async (_name, makePath, delivered) => {
       const protocol = new RestProtocol();
       protocol.initialize({ baseURL: `http://127.0.0.1:${port1}/api` });
-      (protocol as unknown as { client: import('axios').AxiosInstance }).client.defaults.proxy = false;
+      clientOf(protocol).defaults.proxy = false;
       const seen: string[] = [];
       const origin1 = `http://127.0.0.1:${port1}`;
       protocol.plugins.add({
@@ -339,14 +341,7 @@ describe('plugin url matches transport url (#770)', () => {
       ['https://evil.example/s', 'https://evil.example/s'],
     ])('AC4: plugin url equals EventSource url for %s', async (path, expected) => {
       const created: string[] = [];
-      class StubEventSource {
-        onmessage: unknown = null;
-        onerror: unknown = null;
-        constructor(url: string) { created.push(url); }
-        addEventListener() {}
-        close() {}
-      }
-      vi.stubGlobal('EventSource', StubEventSource);
+      stubEventSource(created);
 
       const protocol = new SseProtocol();
       protocol.initialize({ baseURL: '/api' });
