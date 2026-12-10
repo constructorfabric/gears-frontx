@@ -28,7 +28,7 @@ description: Specifies the ecosystem-owned shared-dependency format contract —
 
 <!-- /toc -->
 
-- [x] `p1` - **ID**: `cpt-frontx-featstatus-unit-format-contract`
+- [ ] `p1` - **ID**: `cpt-frontx-featstatus-unit-format-contract`
 
 ## 1. Feature Context
 
@@ -64,7 +64,7 @@ Content-keyed reuse across independently built and deployed microfrontends works
 **Checklist applicability**:
 - PERF — Addressed in §5 (One Flat Fetch List per Exposed Module and Lazy Target): precomputed lists let a load fetch only the shared units and `ownChunks` the module reaches with no runtime graph discovery; the round bounds are those of `cpt-frontx-dod-mfe-loading-one-round-load` (`cpt-frontx-nfr-runtime-performance`).
 - SEC — Addressed in §3 (Shared-Text Admission Under the Declared Identity) and §5 (Shared Text Admitted Under Its Declared Identity): every fetched unit is admitted to the realm cache only under the key its declared content identity fixes, and code outside the package admits text only through the shared-unit fetcher; the declared identity is a sharing key, not a grant of trust in code.
-- REL — Addressed in §3 (Shared-Text Admission Under the Declared Identity): a load that joined an in-flight fetch which rejects retries once from its own URL, a rejected fetch is evicted under an identity check, and a timed-out attempt releases every realm entry it waited on.
+- REL — Addressed in §3 (Shared-Text Admission Under the Declared Identity): a load that joined an in-flight fetch which rejects may wait on a replacement download and otherwise issues its own request, a rejected fetch is evicted under an identity check, and a timed-out attempt releases every realm entry it waited on.
 - DATA — Addressed in §3 (Fetch-List Contract) and §5 (One Flat Fetch List per Exposed Module and Lazy Target): the unit table and fetch-list format, the value formats and the format evolution rule are fixed here; nothing durable is stored, and admitted text is held in memory only.
 - INT — Addressed in §3 (Fetch-List Contract; Sanctioned Loader Surface) and §5 (One Flat Fetch List per Exposed Module and Lazy Target; Loader Surface Limited to the Shared-Unit Fetcher and the Resolver): the unit and fetch-list types in `./unit-format`, the naming, identity and value-format rules, the manifest fields that carry the lists and the `./unit-loader` members are the boundary between producers, hosts and the runtime.
 - OPS — Not applicable because this feature is library code with no deployed service; opaque-import reporting is an obligation on a producer's output.
@@ -82,7 +82,7 @@ User-facing interactions that start with an actor and describe the end-to-end fl
 
 ### Host Admission Through the Shared-Unit Fetcher
 
-- [x] `p1` - **ID**: `cpt-frontx-flow-unit-format-contract-host-admission`
+- [ ] `p1` - **ID**: `cpt-frontx-flow-unit-format-contract-host-admission`
 
 **Actor**: `cpt-frontx-actor-project-developer`
 
@@ -91,11 +91,12 @@ User-facing interactions that start with an actor and describe the end-to-end fl
 - A microfrontend load starts while the host's fetches are in flight: the load's list item whose key is in flight from the host's fetch joins that fetch rather than issuing its own, and a host that fills many items publishes every in-flight entry at once.
 
 **Error Scenarios**:
-- The fetch fails: the call rejects with an `MfeLoadError` carrying the fetcher's label and naming the file, and the rejected fetch is evicted from the realm cache, so a later call fetches the text again.
+- The fetch fails: the call rejects with the typed error of the underlying failure, a subclass of `MfeLoadError`, carrying the fetcher's label and naming the file, with no retry loop of the fetcher's own, and the rejected fetch is evicted from the realm cache, so a later call fetches the text again.
 
 **Steps**:
 1. [x] - `p1` - The host constructs `SharedUnitFetcher` with its fetch and a label, and resolves a location to an absolute URL with the location-to-URL resolver `SharedAssetUrlResolver` (`cpt-frontx-algo-unit-format-contract-loader-surface`) - `inst-host-construct`
 2. [x] - `p1` - The host calls `fetch` with the URL and the content identity; the fetcher derives the `chunk:<contentHash>` key itself and runs `cpt-frontx-algo-unit-format-contract-shared-text-admission` against the realm cache - `inst-host-fetch`
+   1. [ ] - `p1` - A failed fetch is raised as the typed error of the underlying failure, a subclass of `MfeLoadError`, keeping the fetcher's label and the URL in the message and the cause on the error; the fetcher has no retry loop of its own - `inst-host-typed-error`
 3. [x] - `p1` - A microfrontend load whose list item's key is in flight from the host's fetch joins that fetch, as it joins any concurrent load's in-flight fetch, so the unit is fetched once - `inst-host-concurrent-join`
 4. [x] - `p1` - **RETURN** the admitted text, or the rejection of the fetch - `inst-host-return`
 
@@ -137,7 +138,7 @@ Internal system functions and procedures that do not interact with actors direct
 **Steps**:
 1. [x] - `p1` - Derive the realm cache key from the declared data: `chunk:<contentHash>` for a list unit. The key is an internal protocol between copies of the package, and no public operation takes or exposes one - `inst-derive-key`
 2. [x] - `p1` - Answer from the realm cache when it holds a resident or in-flight entry under that key, with no new request - `inst-reuse-resident`
-   1. [x] - `p1` - **IF** the joined in-flight fetch rejects: retry once from this load's own URL — joining a replacement another load has published meanwhile, otherwise issuing its own fetch — and never more, unless the load has already failed, in which case it retries nothing - `inst-join-retry-once`
+   1. [x] - `p1` - **IF** the joined in-flight fetch rejects: the load may wait on a replacement download another load has published meanwhile, and when that replacement rejects too, or none exists, the load issues its own request; a load that has already failed retries nothing. A load only ever fails with the error of a request it issued itself, so no error crosses package copies - `inst-join-retry-once`
 3. [x] - `p1` - On a miss, request the text through the supplied fetch with the resolved URL and publish the in-flight promise under the key before it settles, so a concurrent request for the same key joins it; a load that has already failed publishes no further in-flight entry; the fetch bypasses the handler's URL-keyed source-text cache - `inst-fetch-on-miss`
 4. [x] - `p1` - **RETURN** the text as fetched, admitted to the realm cache under the key that declared identity fixes — the declared identity is the sharing key (`cpt-frontx-adr-mfe-asset-discovery`, `cpt-frontx-adr-shared-dep-cache-reach`) — and never to the handler's URL-keyed source-text cache; a load that has already failed admits no text after the failure, text admitted before the failure stays in the cache, and the healthy in-flight entries the failed load published stay in the realm cache, so the next attempt joins them, while a fetch that failed is evicted as `inst-evict-on-reject` specifies - `inst-admit-as-fetched`
 5. [x] - `p1` - After the fetch settles, evict a rejected fetch from the realm cache only while the cache still holds that very promise under the key, so a replacement another load or copy published under the same key is never removed and a later call retries; a timed-out attempt releases every realm entry it waited on — the `chunk:` entries — under the same identity check (`cpt-frontx-algo-mfe-loading-attempt-timeout`, `inst-lto-release-generation-identity`) - `inst-evict-on-reject`
@@ -192,7 +193,7 @@ The ecosystem **MUST** own and publish the unit format contract: consumer-indepe
 
 - [x] `p1` - **ID**: `cpt-frontx-dod-unit-format-contract-shared-text-admission`
 
-The runtime **MUST** admit every fetched unit to the realm cache only, as fetched, under the key its declared data gives it (`chunk:<contentHash>`), so the declared content identity is the key under which the text is shared. A load that joined another load's in-flight fetch which then rejects **MUST** retry once from its own URL and never more, unless the load has already failed; a load that has already failed **MUST** admit no text after the failure, text admitted before the failure stays, and the healthy in-flight entries it published **MUST** stay in the realm cache, so the next attempt joins them; and a rejected fetch **MUST** be evicted only while the cache still holds that very promise; a timed-out attempt **MUST** release every realm entry it waited on — the `chunk:` entries — under the same identity check. A public operation **MUST NOT** take or expose a cache key.
+The runtime **MUST** admit every fetched unit to the realm cache only, as fetched, under the key its declared data gives it (`chunk:<contentHash>`), so the declared content identity is the key under which the text is shared. A load that joined another load's in-flight fetch which then rejects **MAY** wait on a replacement download another load has published, and **MUST** issue its own request when that replacement rejects too or none exists, unless the load has already failed; a load **MUST** only ever fail with the error of a request it issued itself, so no error crosses package copies; a load that has already failed **MUST** admit no text after the failure, text admitted before the failure stays, and the healthy in-flight entries it published **MUST** stay in the realm cache, so the next attempt joins them; and a rejected fetch **MUST** be evicted only while the cache still holds that very promise; a timed-out attempt **MUST** release every realm entry it waited on — the `chunk:` entries — under the same identity check. A public operation **MUST NOT** take or expose a cache key.
 
 **Implements**:
 - `cpt-frontx-algo-unit-format-contract-shared-text-admission`
@@ -234,7 +235,7 @@ The package **MUST** publish a `./unit-loader` subpath exporting exactly `Shared
 - [x] A manifest whose unit, list or `exposes` record carries a property outside the contract, lacks a required field (`exposes`, `units` and `lists` among them, and `entries` and `module` in each `exposes` record) or holds a value outside its format is rejected by the type system at registration.
 - [x] A list names every own chunk of its module's or target's static closure beyond those an ancestor list of the same load names; this is the producer's obligation (`cpt-frontx-adr-shared-dep-reuse`). The runtime fails a load for an omitted own chunk, as manifest data and with no retry, only as `cpt-frontx-algo-mfe-loading-manifest-discovery` `inst-md-own-chunk-omitted` states.
 - [x] Fetched units are admitted to the realm cache, as fetched, under their `chunk:` keys, and none of them is held in the handler's source-text cache.
-- [x] A load that joined another load's in-flight fetch that then rejects issues one retry from its own URL unless the load has already failed, and a rejected fetch is evicted only while the cache still holds that promise.
+- [x] A load that joined another load's in-flight fetch that then rejects may wait on a replacement download and issues its own request when that fails too or none exists, unless the load has already failed; it only ever fails with the error of a request it issued itself, and a rejected fetch is evicted only while the cache still holds that promise.
 - [x] A load that has already failed admits no text after the failure, text admitted before the failure stays in the realm cache, and the healthy in-flight entries it published stay in the realm cache, so the next attempt joins them, while a fetch that failed is already evicted.
 - [x] A timed-out attempt releases every realm entry it waited on — the `chunk:` entries — under the identity check, so a hung fetch on an expired attempt is fetched again by the retry.
 - [x] A host that calls `SharedUnitFetcher.fetch` with a URL and a content identity receives the fetched text, admitted to the realm cache under the `chunk:` key that content identity fixes.

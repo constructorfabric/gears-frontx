@@ -34,7 +34,7 @@ description: Specifies isolation of each loaded microfrontend in its own module 
 
 <!-- /toc -->
 
-- [x] `p1` - **ID**: `cpt-frontx-featstatus-mfe-isolation`
+- [ ] `p1` - **ID**: `cpt-frontx-featstatus-mfe-isolation`
 
 ## 1. Feature Context
 
@@ -87,7 +87,7 @@ User-facing interactions that start with an actor and describe the end-to-end fl
 
 ### Isolated MFE Load
 
-- [x] `p1` - **ID**: `cpt-frontx-flow-mfe-isolation-load`
+- [ ] `p1` - **ID**: `cpt-frontx-flow-mfe-isolation-load`
 
 **Actor**: `cpt-frontx-actor-project-developer`
 
@@ -103,6 +103,8 @@ User-facing interactions that start with an actor and describe the end-to-end fl
 - A chunk's static dependency has no blob URL when that chunk is rewritten — load fails with an error naming the referring chunk and the unbuilt dependency, rather than emitting an origin URL for it
 - The microfrontend's own chunks import one another in a cycle, whether closed within one branch or across two branches that fanned out independently — load fails with an `MfeLoadError` naming the chunks on the cycle and the microfrontend
 - A declared shared-dependency name survives the rewrite as a bare specifier in an own chunk — load fails with an `MfeLoadError` naming the chunk, the surviving specifier, and the microfrontend
+- The entry module throws while it is evaluated, or its evaluated exports lack a usable `mount` and `unmount` — load fails with an `EvaluationLoadError`, keeping the engine's error as its cause when there is one
+- A stylesheet the mount waits on fails, or the wait exceeds its bound — the mount goes on without it and the screen is shown, with a `StylesheetLoadError` naming the stylesheet URL reported through the strategy
 
 **Steps**:
 1. [x] - `p1` - Actor registers the microfrontend entry with the registry - `inst-register`
@@ -119,9 +121,10 @@ User-facing interactions that start with an actor and describe the end-to-end fl
    4. [x] - `p1` - Once the load's listed units are fetched and minted, System writes exactly one diagnostic for the load at `console.warn` level naming the manifest: the bytes of the units this load itself fetched — excluding the microfrontend's own code, requests it joined and lazy batches — and the realm cache's held bytes, entry count, budget and evictions, read through the cache's `getDiagnostics` operation; **IF** the adopted realm cache has no `getDiagnostics` operation, the diagnostic states that the figures are unavailable. The diagnostic is written before the microfrontend's own chunks are minted and does not wait on them: a load that fails before its listed units are minted — a unit, the entry module or an entry of the list's `ownChunks` failing — writes no diagnostic, and a load whose own code fails after the diagnostic is written keeps it - `inst-emit-load-diagnostic`
    5. [x] - `p1` - System builds the blob URL chain for the entry module and the own chunks of its full static-dependency graph via `cpt-frontx-algo-mfe-isolation-blob-url-chain`, so the own chunks are minted leaves-first after the shared units and the entry module last - `inst-build-expose-chain`
    6. [x] - `p1` - System imports the entry module's blob URL through the trust-kernel guarded import primitive - `inst-import-expose`
+      1. [ ] - `p1` - A module whose evaluation throws is raised as an `EvaluationLoadError` that keeps the engine's error as its cause - `inst-import-evaluation-error`
    7. [x] - `p1` - System validates that the imported module implements the lifecycle contract (mount and unmount functions) - `inst-validate-lifecycle`
    8. [x] - `p1` - **IF** lifecycle contract not satisfied - `inst-if-bad-lifecycle`
-      1. [x] - `p1` - System removes the load-cache entry and raises an MFE load error; a load that fails at any earlier step has its load-cache entry removed the same way - `inst-evict-raise`
+      1. [x] - `p1` - System removes the load-cache entry and raises an `EvaluationLoadError`, because the module was evaluated and what it yielded cannot be used; a load that fails at any earlier step has its load-cache entry removed the same way - `inst-evict-raise`
    9. [x] - `p1` - System wraps the lifecycle with stylesheet injection logic and records the load promise in the instance-keyed cache - `inst-cache-promise`
       1. [x] - `p1` - The stylesheet wrapper's `mount` passes every argument it receives to the microfrontend's own `mount`, `mountContext` included. It calls that `mount` within the same synchronous call and returns its result. It may insert the stylesheets first, but it never awaits before the call. This keeps open the synchronous window in which the mount manager records the mounting bridge (`cpt-frontx-algo-mfe-host-communication-registration-propagation`) - `inst-wrap-mount-synchronous`
       2. [x] - `p1` - The stylesheet wrapper's `unmount` awaits the microfrontend's own `unmount` first. It removes the injected stylesheets afterwards, in a `finally`. The microfrontend stays styled while its asynchronous unmount is pending, and the stylesheets are removed even when that unmount throws - `inst-wrap-unmount-styles-last`
@@ -129,6 +132,8 @@ User-facing interactions that start with an actor and describe the end-to-end fl
       4. [x] - `p1` - The wrapper removes the style element that hides the host when every stylesheet it injected into the shadow root has settled, whether it loaded or failed, or when a fixed bound passes, whichever comes first. Reveal restores the authored opacity while transitions are still suppressed and only then removes the remaining gate rules, in one task, so removing the gate does not start an opacity transition that the host, a modal dialog, an open popover or a backdrop declares. A stylesheet that fails, or that does not settle within the bound, is reported once at `console.warn` level naming the stylesheet URLs concerned, and the host is shown regardless: the bound always shows the host, it never leaves it hidden - `inst-wrap-gate-reveal`
          1. [x] - `p1` - While the gate is in place the wrapper also checks the stylesheets it tracks at each animation frame, whose callback runs before that frame is painted, and a stylesheet counts as settled for that reveal when its load is reported or when it is found applied at an animation frame, whichever comes first. A link's sheet is never found applied while it is not attached. A link whose `load` or `error` event has already been seen counts as applied once its sheet is attached, whatever its import tree holds: an already loaded link fires no further event, and an import the browser never fetches, such as one whose `supports()` condition is false, stays without a sheet after the link has loaded. A link that has not reported yet, whether the attempt created it or reuses it from an earlier mount, counts as applied only when no `@import` inside its sheet, recursively, is still without its own sheet and every sheet in that tree can be read; a sheet whose rules cannot be read, a cross-origin one, at any depth, can be attached while its imports are still arriving, so such a link waits for its event - `inst-wrap-gate-frame-check`
       5. [x] - `p1` - Each mount into a container is its own gate attempt. An unmount of the container, or a second mount into the same container, cancels the attempt that is still pending: its event listeners are removed, its timer is cleared, its style element is removed alongside the injected stylesheets in the unmount's `finally`, and a stylesheet event the cancelled attempt receives afterwards changes nothing; a mount whose stylesheet injection or whose own `mount` throws cancels its attempt the same way only while its attempt is still the container's current one, a container that holds no gate attempt having no attempt to compare against and its stylesheets being removed regardless, before the original error is rethrown, and a `mount` whose returned promise rejects cancels its attempt the same way when that attempt is still the container's current one, the rejection reaching the caller unchanged. A stylesheet element that an earlier mount left in the container at an index the new list no longer has is removed - `inst-wrap-gate-attempt`
+      6. [ ] - `p1` - The stylesheet wait of a mount is work the mount can go on without. The wrapper starts it at mount without awaiting it, so the wrapper's `mount` stays synchronous (`inst-wrap-mount-synchronous`), and runs it through the strategy's `executeOptional`; the screen is revealed when that wait resolves. The default strategy writes a warning and resolves, so the screen is shown without the stylesheet, as the reveal bound does, and the wait is bounded by the same timeout constant as before. The load-time stylesheet preload is a hint and stays outside the strategy - `inst-wrap-gate-through-optional`
+      7. [ ] - `p1` - A stylesheet that fails to load, and a stylesheet wait that exceeds its bound, are each raised inside the wait as a `StylesheetLoadError` carrying the stylesheet URL - `inst-wrap-gate-stylesheet-error`
 6. [x] - `p1` - Actor mounts the returned lifecycle into the target domain container - `inst-actor-mount`
 7. [x] - `p1` - **RETURN** the mounted lifecycle instance - `inst-return-lifecycle`
 
