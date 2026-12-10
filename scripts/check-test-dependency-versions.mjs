@@ -29,6 +29,7 @@ export const sharedTestDependencies = [
   '@vitejs/plugin-react',
   '@testing-library/react',
   '@vitest/coverage-v8',
+  'fast-check',
   'jsdom',
   'vitest',
 ];
