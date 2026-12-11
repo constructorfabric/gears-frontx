@@ -48,9 +48,17 @@ import type {
 import { LazyLoaderRegistry } from '../../lazy-loader/LazyLoaderRegistry';
 import { MfeHandler, MfeEntryLifecycle } from '../MfeHandler';
 import { ChildMfeBridge } from '../ChildMfeBridge';
-import { MfeLoadError } from '../../errors';
+import {
+  EvaluationLoadError,
+  HttpStatusLoadError,
+  InvalidResponseLoadError,
+  LoadTimeoutError,
+  ManifestDataLoadError,
+  ManifestProvisionLoadError,
+  MfeLoadError,
+  NetworkLoadError,
+} from '../../errors';
 import { RetryHandler, INITIAL_RETRY_DELAY_MS } from './RetryHandler';
-import { RetryableLoadError } from './RetryableLoadError';
 import { MfeBridgeFactoryDefault } from '../../bridge/MfeBridgeFactoryDefault';
 import { DynamicModuleOps } from './mf-dynamic-module-ops';
 import { SharedDepSpecifierScan } from './mf-shared-dep-specifier-scan';
@@ -1036,7 +1044,10 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
       },
       this.config.retries,
       INITIAL_RETRY_DELAY_MS,
-      (error) => RetryableLoadError.isBranded(error)
+      (error) =>
+        error instanceof HttpStatusLoadError ||
+        error instanceof NetworkLoadError ||
+        error instanceof LoadTimeoutError
     );
     // @cpt-end:cpt-frontx-algo-mfe-loading-attempt-timeout:p1:inst-lto-per-attempt-budget
     // @cpt-end:cpt-frontx-flow-mfe-isolation-load:p1:inst-else-new-load
@@ -1066,7 +1077,7 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
    * thrown error, so a load that hangs (network never resolves, a dependency
    * cycle, etc.) leaves the returned promise pending forever. Racing the
    * attempt against a timer converts that into BOUNDED FAILURE: after a
-   * known wall-clock budget the caller gets a diagnostic `RetryableLoadError`
+   * known wall-clock budget the caller gets a diagnostic `LoadTimeoutError`
    * (an `MfeLoadError`) instead of a promise that never settles; an expired
    * budget is one of the two failures that are retried.
    *
@@ -1119,9 +1130,11 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
       timer = setTimeout(() => {
         // @cpt-begin:cpt-frontx-algo-mfe-loading-attempt-timeout:p1:inst-lto-raise-timeout
         reject(
-          new RetryableLoadError(
+          new LoadTimeoutError(
             `MFE load for '${entryId}' timed out after ${timeoutMs}ms`,
-            entryId
+            entryId,
+            undefined,
+            timeoutMs
           )
         );
         // @cpt-end:cpt-frontx-algo-mfe-loading-attempt-timeout:p1:inst-lto-raise-timeout
@@ -1179,7 +1192,7 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
 
     // @cpt-begin:cpt-frontx-flow-mfe-isolation-load:p1:inst-if-bad-lifecycle
     if (!this.isValidLifecycleModule(loadedModule)) {
-      throw new MfeLoadError(
+      throw new EvaluationLoadError(
         `Module '${exposeKey}' must implement MfeEntryLifecycle interface (mount/unmount)`,
         entry.id
       );
@@ -1345,7 +1358,7 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
 
     const exposeBlobUrl = loadState.blobUrlMap.get(entryKey);
     if (!exposeBlobUrl) {
-      throw new MfeLoadError(
+      throw new EvaluationLoadError(
         `Failed to create blob URL for expose chunk '${entryKey}'`,
         entryId
       );
@@ -1353,7 +1366,21 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
 
     // @cpt-begin:cpt-frontx-flow-mfe-isolation-load:p1:inst-import-expose
     // @cpt-begin:cpt-frontx-flow-mfe-loading-on-demand-load:p1:inst-import-expose-chunk
-    const exposeModule = await DynamicModuleOps.importBlobModule(exposeBlobUrl);
+    const exposeModule = await DynamicModuleOps.importBlobModule(exposeBlobUrl).catch(
+      (error: unknown) => {
+        // @cpt-begin:cpt-frontx-flow-mfe-isolation-load:p1:inst-import-evaluation-error
+        throw error instanceof MfeLoadError
+          ? error
+          : new EvaluationLoadError(
+              `evaluating the expose module '${exposeKey}' failed: ${
+                error instanceof Error ? error.message : String(error)
+              }`,
+              entryId,
+              error instanceof Error ? error : undefined
+            );
+        // @cpt-end:cpt-frontx-flow-mfe-isolation-load:p1:inst-import-evaluation-error
+      }
+    );
     // @cpt-end:cpt-frontx-flow-mfe-isolation-load:p1:inst-import-expose
 
     // @cpt-begin:cpt-frontx-state-mfe-isolation-load-blob-state:p1:inst-blob-complete
@@ -1490,9 +1517,9 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
    * refusal depends only on the manifest, so it is not a network failure
    * and the load is not retried.
    */
-  private static manifestDataRejection(message: string, entryId: string): MfeLoadError {
+  private static manifestDataRejection(message: string, entryId: string): ManifestDataLoadError {
     // @cpt-begin:cpt-frontx-flow-mfe-loading-on-demand-load:p1:inst-manifest-invalid-fail
-    return new MfeLoadError(message, entryId);
+    return new ManifestDataLoadError(message, entryId);
     // @cpt-end:cpt-frontx-flow-mfe-loading-on-demand-load:p1:inst-manifest-invalid-fail
   }
 
@@ -1935,7 +1962,7 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
     const serving = this.findServingManifests(entry.id);
     // @cpt-end:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-find-manifest
     if (serving.length === 0) {
-      throw MfeHandlerMF.manifestDataRejection(
+      throw new ManifestProvisionLoadError(
         `provideManifest for entry ${entry.id} returned a manifest that does not serve the entry`,
         entry.id
       );
@@ -2061,11 +2088,12 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
         settled = true;
         clearTimeout(timer);
         // @cpt-begin:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-provide-fail
-        const failure = MfeHandlerMF.manifestDataRejection(
+        const failure = new ManifestProvisionLoadError(
           `provideManifest for entry ${entryId} failed: ${
             error instanceof Error ? error.message : String(error)
           }`,
-          entryId
+          entryId,
+          error instanceof Error ? error : undefined
         );
         // @cpt-end:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-provide-fail
         refused(failure);
@@ -2144,7 +2172,7 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
     manifestId: string,
     entryId: string,
     names: readonly string[]
-  ): MfeLoadError {
+  ): ManifestDataLoadError {
     return MfeHandlerMF.manifestDataRejection(
       `manifest '${manifestId}' names entry ${entryId} under ${names.length} exposes records (${names.join(', ')})`,
       entryId
@@ -2367,7 +2395,7 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
     const requestOwnChunk = (location: string): Promise<string> => {
       if (typeof location !== 'string') {
         return Promise.reject(
-          new MfeLoadError(
+          new ManifestDataLoadError(
             `fetch-list ownChunks entry ${JSON.stringify(location)} is not a string.`,
             entryId
           )
@@ -2558,7 +2586,7 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
   ): Promise<string> {
     const { loader, ctx, entryId } = sharedDepLists;
     const fail = (detail: string): Promise<string> =>
-      Promise.reject(new MfeLoadError(detail, entryId));
+      Promise.reject(new ManifestDataLoadError(detail, entryId));
     // @cpt-begin:cpt-frontx-algo-mfe-loading-lazy-import-abi:p1:inst-lai-resolve-relative-path
     const split = UnitDynamicImportRewriter.splitCallerArgument(argument);
     if (split === undefined) {
@@ -2672,7 +2700,7 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
             ? ctx.specifierToBlob.get(key)
             : loader.blobForUrl(ctx, targetUrl);
         if (blob === undefined) {
-          throw new MfeLoadError(
+          throw new EvaluationLoadError(
             `__frontx_lazy: the list of '${key}' minted no blob for the ` +
               'import target.',
             entryId
@@ -2959,7 +2987,7 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
     filename: string,
     lineage: ReadonlySet<string>,
     detectedVia: string
-  ): MfeLoadError {
+  ): ManifestDataLoadError {
     // @cpt-begin:cpt-frontx-algo-mfe-isolation-blob-url-chain:p1:inst-diagnose-cycle
     const alreadyReported = build.reportedCycles.has(filename);
     build.reportedCycles.add(filename);
@@ -2973,7 +3001,7 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
         "origin URL would evaluate that module outside this load's " +
         'isolated graph. Rebuild the microfrontend so that its chunk graph ' +
         'is acyclic.';
-    return new MfeLoadError(message, loadState.entryId);
+    return new ManifestDataLoadError(message, loadState.entryId);
     // @cpt-end:cpt-frontx-algo-mfe-isolation-blob-url-chain:p1:inst-diagnose-cycle
   }
 
@@ -3072,7 +3100,7 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
     const omitted = this.findOmittedOwnChunk(loadState, deps);
     if (omitted !== undefined) {
       build.failed = true;
-      throw new MfeLoadError(
+      throw new ManifestDataLoadError(
         `list '${build.listKey ?? loadState.listOrigin?.key ?? ''}' of manifest ` +
           `'${loadState.listOrigin?.manifestId ?? ''}' omits own chunk ` +
           `${omitted}, reached from ${filename}`,
@@ -3159,7 +3187,7 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
     if (ownSurvivor !== undefined) {
       // @cpt-begin:cpt-frontx-algo-mfe-isolation-blob-url-chain:p1:inst-raise-own-bare-specifier
       build.failed = true;
-      throw new MfeLoadError(
+      throw new ManifestDataLoadError(
         `own chunk '${filename}' still imports the bare specifier ` +
           `'${ownSurvivor}' after rewriting, for microfrontend ` +
           `'${loadState.entryId}'. Every declared specifier must resolve ` +
@@ -3379,9 +3407,9 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
   }
 
   /** The failure of an own lazy call whose target matches no list of the load. */
-  private static ownTargetWithoutList(target: string, entryId: string): MfeLoadError {
+  private static ownTargetWithoutList(target: string, entryId: string): ManifestDataLoadError {
     // @cpt-begin:cpt-frontx-algo-mfe-loading-lazy-import-abi:p1:inst-lai-no-list-fail
-    return new MfeLoadError(
+    return new ManifestDataLoadError(
       `__frontx_lazy: '${target}', imported by the microfrontend's own ` +
         'code, matches no lazy-target or pattern fetch list of the load ' +
         `for '${entryId}'; a lazy target with no list cannot be loaded.`,
@@ -3467,7 +3495,7 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
     // @cpt-begin:cpt-frontx-algo-mfe-loading-lazy-import-abi:p1:inst-lai-return-lazy-blob
     const blobUrl = loadState.blobUrlMap.get(filename);
     if (blobUrl === undefined) {
-      throw new MfeLoadError(
+      throw new EvaluationLoadError(
         `__frontx_lazy: failed to mint blob URL for lazy chunk '${filename}'`,
         loadState.entryId
       );
@@ -3564,10 +3592,12 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
    * The failure of a fetch asked for after its load attempt was released or
    * failed: the attempt issues no request and publishes nothing.
    */
-  private static endedAttempt(url: string, entryId: string): MfeLoadError {
-    return new MfeLoadError(
+  private static endedAttempt(url: string, entryId: string): LoadTimeoutError {
+    return new LoadTimeoutError(
       `the load attempt ended before '${url}' was requested`,
-      entryId
+      entryId,
+      undefined,
+      0
     );
   }
 
@@ -3700,22 +3730,31 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
     })
       .then((response) => {
         if (!response.ok) {
-          throw new RetryableLoadError(
+          // @cpt-begin:cpt-frontx-algo-mfe-loading-attempt-timeout:p1:inst-lto-raise-typed-failure
+          throw new HttpStatusLoadError(
             `HTTP ${response.status} fetching chunk source: ${absoluteUrl}`,
-            absoluteUrl
+            absoluteUrl,
+            undefined,
+            absoluteUrl,
+            response.status
           );
+          // @cpt-end:cpt-frontx-algo-mfe-loading-attempt-timeout:p1:inst-lto-raise-typed-failure
         }
         // SPA dev servers (e.g. Vite) return a 200 HTML document for unknown
         // paths. Detecting this early gives a clear error instead of a cryptic
         // SyntaxError when the HTML is imported as JavaScript.
         const contentType = response.headers.get('content-type') ?? '';
         if (contentType.includes('text/html')) {
-          throw new MfeLoadError(
+          // @cpt-begin:cpt-frontx-algo-mfe-loading-attempt-timeout:p1:inst-lto-raise-typed-failure
+          throw new InvalidResponseLoadError(
             `Server returned HTML for chunk URL (Content-Type: ${contentType}). ` +
               `The chunk does not exist at the expected path: ${absoluteUrl}. ` +
               'Run "npm run generate:mfe-manifests" to synchronize chunk paths with the current MFE build.',
+            absoluteUrl,
+            undefined,
             absoluteUrl
           );
+          // @cpt-end:cpt-frontx-algo-mfe-loading-attempt-timeout:p1:inst-lto-raise-typed-failure
         }
         return response.text();
       })
@@ -3723,9 +3762,11 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
         // Belt-and-suspenders: reject any response that looks like HTML regardless
         // of the Content-Type header (some servers omit or misreport it).
         if (text.trimStart().startsWith('<')) {
-          throw new MfeLoadError(
+          throw new InvalidResponseLoadError(
             `Chunk response starts with "<" — server returned HTML instead of JavaScript: ${absoluteUrl}. ` +
               'Run "npm run generate:mfe-manifests" to synchronize chunk paths with the current MFE build.',
+            absoluteUrl,
+            undefined,
             absoluteUrl
           );
         }
@@ -3735,11 +3776,14 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
         if (error instanceof MfeLoadError) {
           throw error;
         }
-        throw new RetryableLoadError(
+        // @cpt-begin:cpt-frontx-algo-mfe-loading-attempt-timeout:p1:inst-lto-raise-typed-failure
+        throw new NetworkLoadError(
           `Network error fetching chunk source: ${absoluteUrl}: ${error instanceof Error ? error.message : String(error)}`,
           absoluteUrl,
-          error instanceof Error ? error : undefined
+          error instanceof Error ? error : undefined,
+          absoluteUrl
         );
+        // @cpt-end:cpt-frontx-algo-mfe-loading-attempt-timeout:p1:inst-lto-raise-typed-failure
       });
   }
 
@@ -3804,7 +3848,7 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
     const blobUrl = loadState.blobUrlMap.get(resolved);
     if (blobUrl) return blobUrl;
     // @cpt-begin:cpt-frontx-algo-mfe-isolation-blob-url-chain:p1:inst-raise-unbuilt-dep
-    throw new MfeLoadError(
+    throw new EvaluationLoadError(
       `Chunk '${chunkFilename}' imports '${relPath}' (resolved to ` +
         `'${resolved}'), which has no blob URL in this load — its ` +
         'construction never completed. There is no sanctioned reason for ' +

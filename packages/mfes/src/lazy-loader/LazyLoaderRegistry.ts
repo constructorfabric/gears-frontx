@@ -16,6 +16,8 @@
  */
 // @cpt-algo:cpt-frontx-algo-mfe-loading-lazy-import-abi:p1
 
+import { EvaluationLoadError } from '../errors';
+
 /**
  * Resolver function for a single per-load lazy chunk.
  * Returns a promise that resolves to the blob URL for the requested chunk.
@@ -82,7 +84,10 @@ export class LazyLoaderRegistry {
       // @cpt-begin:cpt-frontx-algo-mfe-loading-lazy-import-abi:p1:inst-lai-if-unknown
       // @cpt-begin:cpt-frontx-algo-mfe-loading-lazy-import-abi:p1:inst-lai-unknown-fail
       return Promise.reject(
-        new Error(`__frontx_lazy: no resolver registered for loader id '${id}'`)
+        new EvaluationLoadError(
+          `__frontx_lazy: no resolver registered for loader id '${id}'`,
+          id
+        )
       );
       // @cpt-end:cpt-frontx-algo-mfe-loading-lazy-import-abi:p1:inst-lai-unknown-fail
       // @cpt-end:cpt-frontx-algo-mfe-loading-lazy-import-abi:p1:inst-lai-if-unknown

@@ -8,7 +8,12 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { MfeLoadError } from '../../../errors';
+import {
+  HttpStatusLoadError,
+  LoadTimeoutError,
+  MfeLoadError,
+  NetworkLoadError,
+} from '../../../errors';
 import { RetryHandler } from '../RetryHandler';
 import { RetryableLoadError } from '../RetryableLoadError';
 import { newHandler } from './helpers/registered-manifest';
@@ -49,15 +54,20 @@ function settle<T>(promise: Promise<T>): { outcome: () => PromiseSettledResult<T
 
 describe('MfeHandlerMF default retry timeline', () => {
   it.each([
-    ['a request that fails', () => Promise.reject(new TypeError('connection refused'))],
-    ['an answer with a non-success status', () => Promise.resolve(jsResponse('missing', false))],
+    ['a request that fails', NetworkLoadError, () => Promise.reject(new TypeError('connection refused'))],
+    [
+      'an answer with a non-success status',
+      HttpStatusLoadError,
+      () => Promise.resolve(jsResponse('missing', false)),
+    ],
     [
       'a fetch that throws before returning a promise',
+      NetworkLoadError,
       (): Promise<Response> => {
         throw new TypeError('invalid request');
       },
     ],
-  ])('retries %s twice, after 1000 ms and then 2000 ms, and then fails the load', async (_label, answer) => {
+  ])('retries %s twice, after 1000 ms and then 2000 ms, and then fails the load', async (_label, errorClass, answer) => {
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(() => answer());
     const handler = newHandler(ENTRY_BASE_ID);
     const load = settle(handler.load(buildEntry(buildManifest()), 'ext-default-timeline'));
@@ -78,7 +88,7 @@ describe('MfeHandlerMF default retry timeline', () => {
     expect(fetchSpy).toHaveBeenCalledTimes(3);
     const outcome = load.outcome();
     expect(outcome?.status).toBe('rejected');
-    expect(outcome?.status === 'rejected' && outcome.reason).toBeInstanceOf(MfeLoadError);
+    expect(outcome?.status === 'rejected' && outcome.reason).toBeInstanceOf(errorClass);
   });
 
   it('races every attempt against its own 30000 ms budget and retries an expired one', async () => {
@@ -107,7 +117,8 @@ describe('MfeHandlerMF default retry timeline', () => {
     const outcome = load.outcome();
     expect(outcome?.status).toBe('rejected');
     const reason = outcome?.status === 'rejected' ? outcome.reason : undefined;
-    expect(reason).toBeInstanceOf(RetryableLoadError);
+    expect(reason).toBeInstanceOf(LoadTimeoutError);
+    expect((reason as LoadTimeoutError).budgetMs).toBe(30000);
     expect(String((reason as Error).message)).toContain('timed out after 30000ms');
     expect(fetchSpy).toHaveBeenCalledTimes(3);
   });

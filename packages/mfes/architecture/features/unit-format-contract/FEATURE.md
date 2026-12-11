@@ -28,7 +28,7 @@ description: Specifies the ecosystem-owned shared-dependency format contract —
 
 <!-- /toc -->
 
-- [ ] `p1` - **ID**: `cpt-frontx-featstatus-unit-format-contract`
+- [x] `p1` - **ID**: `cpt-frontx-featstatus-unit-format-contract`
 
 ## 1. Feature Context
 
@@ -82,7 +82,7 @@ User-facing interactions that start with an actor and describe the end-to-end fl
 
 ### Host Admission Through the Shared-Unit Fetcher
 
-- [ ] `p1` - **ID**: `cpt-frontx-flow-unit-format-contract-host-admission`
+- [x] `p1` - **ID**: `cpt-frontx-flow-unit-format-contract-host-admission`
 
 **Actor**: `cpt-frontx-actor-project-developer`
 
@@ -96,7 +96,7 @@ User-facing interactions that start with an actor and describe the end-to-end fl
 **Steps**:
 1. [x] - `p1` - The host constructs `SharedUnitFetcher` with its fetch and a label, and resolves a location to an absolute URL with the location-to-URL resolver `SharedAssetUrlResolver` (`cpt-frontx-algo-unit-format-contract-loader-surface`) - `inst-host-construct`
 2. [x] - `p1` - The host calls `fetch` with the URL and the content identity; the fetcher derives the `chunk:<contentHash>` key itself and runs `cpt-frontx-algo-unit-format-contract-shared-text-admission` against the realm cache - `inst-host-fetch`
-   1. [ ] - `p1` - A failed fetch is raised as the typed error of the underlying failure, a subclass of `MfeLoadError`, keeping the fetcher's label and the URL in the message and the cause on the error; the fetcher has no retry loop of its own - `inst-host-typed-error`
+   1. [x] - `p1` - A failed fetch is raised as the typed error of the underlying failure, a subclass of `MfeLoadError`, keeping the fetcher's label and the URL in the message and the cause on the error; the fetcher has no retry loop of its own - `inst-host-typed-error`
 3. [x] - `p1` - A microfrontend load whose list item's key is in flight from the host's fetch joins that fetch, as it joins any concurrent load's in-flight fetch, so the unit is fetched once - `inst-host-concurrent-join`
 4. [x] - `p1` - **RETURN** the admitted text, or the rejection of the fetch - `inst-host-return`
 

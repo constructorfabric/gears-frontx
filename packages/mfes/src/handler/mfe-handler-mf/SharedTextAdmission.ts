@@ -9,8 +9,7 @@
  * (generation identity), so a replacement another load or copy published
  * under the same key is never removed. When an attempt ledger is supplied,
  * every joined or issued entry is recorded so an abandoned attempt can
- * release exactly what it waited on. A load that joined another load's
- * in-flight fetch and sees it reject retries once from its own URL.
+ * X
  *
  * The keys are an internal protocol between copies of the package; no
  * public operation takes or exposes one.
@@ -22,6 +21,7 @@
  */
 
 // @cpt-dod:cpt-frontx-dod-unit-format-contract-shared-text-admission:p1
+import { LoadTimeoutError } from '../../errors';
 import type { AttemptSourceTextLedger } from './AttemptSourceTextLedger';
 import type { SharedDepTextCache } from './RealmSharedDepTextCacheProvider';
 
@@ -60,19 +60,30 @@ export class SharedTextAdmission {
     // @cpt-end:cpt-frontx-algo-unit-format-contract-shared-text-admission:p1:inst-reuse-resident
     // @cpt-begin:cpt-frontx-algo-unit-format-contract-shared-text-admission:p1:inst-join-retry-once
     // @cpt-begin:cpt-frontx-flow-unit-format-contract-host-admission:p1:inst-host-concurrent-join
-    // A joined fetch that rejects is retried once from this load's own
-    // URL: the issuer's eviction (registered first) has already removed
-    // the rejected generation, so the retry publishes or joins a fresh one.
-    // A load that has already failed retries nothing.
-    return joined.catch((error: unknown) => {
+    // A joined fetch that rejects is never the load's own failure: the load
+    // may wait on a replacement download as the cache now holds one, and
+    // when that rejects too it issues its own request, so a load only ever
+    // fails with the error of a request it issued itself (errors never
+    // cross package copies). A load that has already failed requests
+    // nothing.
+    // @cpt-begin:cpt-frontx-algo-mfe-loading-attempt-timeout:p1:inst-lto-joined-fetch-boundary
+    return joined.catch(async (error: unknown) => {
       if (this.ledger?.hasFailed === true) throw error;
       const replacement = cache.get(key);
       if (replacement !== undefined) {
         this.ledger?.record(cache, key, replacement);
-        return replacement;
+        try {
+          return await replacement;
+        } catch {
+          // The replacement's issuer has evicted it; fall through to the
+          // load's own request.
+        }
       }
+      // @cpt-begin:cpt-frontx-algo-mfe-loading-attempt-timeout:p1:inst-lto-own-request-only
       return this.issueFetch(key, url, fetchText);
+      // @cpt-end:cpt-frontx-algo-mfe-loading-attempt-timeout:p1:inst-lto-own-request-only
     });
+    // @cpt-end:cpt-frontx-algo-mfe-loading-attempt-timeout:p1:inst-lto-joined-fetch-boundary
     // @cpt-end:cpt-frontx-flow-unit-format-contract-host-admission:p1:inst-host-concurrent-join
     // @cpt-end:cpt-frontx-algo-unit-format-contract-shared-text-admission:p1:inst-join-retry-once
   }
@@ -87,7 +98,12 @@ export class SharedTextAdmission {
     // A load that has already failed publishes no further in-flight entry.
     if (this.ledger?.hasFailed === true) {
       return Promise.reject(
-        new Error(`load already failed: '${url}' is not requested`),
+        new LoadTimeoutError(
+          `load already failed: '${url}' is not requested`,
+          url,
+          undefined,
+          0,
+        ),
       );
     }
     // Published under the key before it settles, so a concurrent caller

@@ -51,6 +51,8 @@ describe('LazyLoaderRegistry per-copy key', () => {
     await expect(entryOf(copy).resolve('lz-999', './x.js')).rejects.toThrow(
       "no resolver registered for loader id 'lz-999'",
     );
+    const error = await entryOf(copy).resolve('lz-999', './x.js').catch((e: unknown) => e);
+    expect((error as Error).name).toBe('EvaluationLoadError');
   });
 
   it('leaves an older copy\'s __FRONTX_LAZY__ untouched', async () => {
