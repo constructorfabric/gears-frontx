@@ -226,6 +226,20 @@ describe('acceptance: fetch downloads the first round of a load', () => {
     expect(ownRequests).toBe(2);
   });
 
+  it('requests each file once when a load starts while a fetch of the same entry is still in flight', async () => {
+    const router = spyFetch(createFetchRouter(Object.fromEntries(
+      Object.entries(routes()).map(([url, route]) => [url, { ...route, delayMs: 30 }]),
+    )));
+    const handler = newHandler(ENTRY_BASE_ID, { errorsHandlingStrategy: strategy() });
+    const entry = manifest();
+    const fetching = handler.fetch(entry, 'ext-overlap-load');
+    const loading = handler.load(entry, 'ext-overlap-load');
+    await expect(Promise.all([fetching, loading])).resolves.toBeDefined();
+    for (const url of [ENTRY_URL, ITEM_URL, OWN_URL]) {
+      expect(router.calls.filter((c) => c === url)).toHaveLength(1);
+    }
+  });
+
   it('rejects a call made while a previous call of the same operation is running', async () => {
     spyFetch();
     class Overlap extends ErrorsHandlingStrategy {
