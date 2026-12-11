@@ -739,6 +739,11 @@ interface SharedDepListLoadContext {
    */
   readonly assetBase: string;
   readonly resolveAssetUrl: (location: string) => string;
+  /**
+   * The ledger of the load attempt that built this context: while that
+   * attempt runs, a lazy import is part of it.
+   */
+  readonly attemptLedger?: AttemptSourceTextLedger;
   readonly dynamicImports: ListDynamicImportRewrites;
   /**
    * Requests one own chunk named by a list's `ownChunks` through the
@@ -1313,7 +1318,8 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
 
     // @cpt-begin:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-read-expose-chunk
     // The entry module is `exposes[K].module`. Refused before any fetch: the
-    // refusal depends only on the manifest, so it is not retried.
+    // refusal depends only on the manifest, so it raises a non-transient
+    // typed error the strategy does not repeat.
     const exposeChunkFilename = expose.module;
     if (typeof exposeChunkFilename !== 'string' || exposeChunkFilename === '') {
       throw MfeHandlerMF.manifestDataRejection(
@@ -1586,7 +1592,7 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
    * `sharedBase` or location outside its rules, or an `exposes[K].module`
    * or `exposes[K].css` entry that is empty or resolves to no URL. The
    * refusal depends only on the manifest, so it is not a network failure
-   * and the load is not retried.
+   * and the failure is a non-transient typed error.
    */
   private static manifestDataRejection(message: string, entryId: string): ManifestDataLoadError {
     // @cpt-begin:cpt-frontx-flow-mfe-loading-on-demand-load:p1:inst-manifest-invalid-fail
@@ -2494,7 +2500,7 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
       (url: string) => {
         // @cpt-begin:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-concurrent-failure
         // Once the load has failed, no request is issued for it — not even
-        // the retry of a joined fetch another load's rejection triggers.
+        // the own request a joined fetch's rejection would lead to.
         const failed = requests.failure();
         if (failed !== undefined) return Promise.reject(failed.error);
         // @cpt-end:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-concurrent-failure
@@ -2573,6 +2579,7 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
       entryId,
       assetBase,
       resolveAssetUrl,
+      attemptLedger: ledger,
       fetchOwnChunk,
       requestOwnChunk,
       ownChunkTexts,
@@ -2774,7 +2781,7 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
     // A shared-unit target requests no own chunk: its unit joins the
     // list's round.
     // @cpt-begin:cpt-frontx-algo-mfe-loading-lazy-import-abi:p1:inst-lai-resolve-bare-specifier
-    return this.runLazyOperation(entryId, key, () =>
+    return this.runLazyOperation(entryId, key, sharedDepLists.attemptLedger, () =>
       MfeHandlerMF.resolveListedTarget(sharedDepLists, key, targetUrl)
     );
     // @cpt-end:cpt-frontx-algo-mfe-loading-lazy-import-abi:p1:inst-lai-resolve-bare-specifier
@@ -3508,7 +3515,7 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
       if (minted !== undefined) return minted;
       // @cpt-end:cpt-frontx-algo-mfe-loading-lazy-import-abi:p1:inst-lai-bare-cached
       if (shared.ctx.dependentLists.has(path)) {
-        return this.runLazyOperation(shared.entryId, path, () =>
+        return this.runLazyOperation(shared.entryId, path, shared.attemptLedger, () =>
           MfeHandlerMF.resolveListedTarget(shared, path, undefined)
         );
       }
@@ -3579,7 +3586,7 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
     // The resolution is one operation of the strategy, called once per
     // memoised resolution, so concurrent callers of one target share the
     // strategy's decision and its repeats.
-    const resolution = this.runLazyOperation(loadState.entryId, filename, () =>
+    const resolution = this.runLazyOperation(loadState.entryId, filename, loadState.attemptLedger, () =>
       this.runLazyResolution(filename, loadState)
     );
     // @cpt-end:cpt-frontx-algo-mfe-loading-lazy-import-abi:p1:inst-lai-through-execute
@@ -3592,16 +3599,24 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
   }
 
   /**
-   * Run the resolution of one lazy target as an operation of the errors
-   * handling strategy. The operation adds no timeout. A call of it made
-   * while a previous call is still running is rejected; a failed call
-   * leaves the flag cleared, so a repeat starts clean.
+   * Run the resolution of one lazy target. After its load has completed it
+   * is one operation of the errors handling strategy; the operation adds no
+   * timeout. A call of it made while a previous call is still running is
+   * rejected; a failed call leaves the flag cleared, so a repeat starts
+   * clean. While the load attempt that made the import is still running,
+   * the resolution is part of that attempt: it runs directly, and a failure
+   * fails the attempt with its typed error, which the strategy repeats as a
+   * whole.
    */
   private runLazyOperation<T>(
     entryId: string,
     target: string,
+    attemptLedger: AttemptSourceTextLedger | undefined,
     resolution: () => Promise<T>
   ): Promise<T> {
+    if (attemptLedger !== undefined && !attemptLedger.hasSettled) {
+      return new Promise<T>((resolve) => resolve(resolution()));
+    }
     let running = false;
     // @cpt-begin:cpt-frontx-algo-mfe-loading-lazy-import-abi:p1:inst-lai-through-execute
     return this.config.errorsHandlingStrategy.execute(async () => {
@@ -3758,12 +3773,10 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
    * The failure of a fetch asked for after its load attempt was released or
    * failed: the attempt issues no request and publishes nothing.
    */
-  private static endedAttempt(url: string, entryId: string): LoadTimeoutError {
-    return new LoadTimeoutError(
+  private static endedAttempt(url: string, entryId: string): MfeLoadError {
+    return new MfeLoadError(
       `the load attempt ended before '${url}' was requested`,
-      entryId,
-      undefined,
-      0
+      entryId
     );
   }
 
@@ -3877,7 +3890,8 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
 
   /**
    * One request for the text of `absoluteUrl`: a request that fails or a
-   * non-success status is a retryable failure; an HTML answer (an SPA dev
+   * non-success status raises a typed failure (the strategy decides whether
+   * to repeat the attempt); an HTML answer (an SPA dev
    * server's fallback for an unknown path) is not a module and is refused.
    */
   private requestSourceText(

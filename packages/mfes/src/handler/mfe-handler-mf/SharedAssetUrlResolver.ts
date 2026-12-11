@@ -30,7 +30,7 @@ export class SharedAssetUrlResolver {
    * backslashes, spaces/control characters, percent-encoded dot segments
    * (`%2e%2e`), and `..` escapes fail the load before any fetch
    * (SEC-001), the error naming the rule the location breaks. The refusal
-   * depends only on the manifest, so the load is not retried.
+   * depends only on the manifest, so the error is not transient.
    */
   static resolve(location: string, assetBase: string, entryId: string): string {
     const rejection = (reason: string) =>

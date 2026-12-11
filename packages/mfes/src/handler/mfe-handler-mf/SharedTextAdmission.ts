@@ -9,7 +9,11 @@
  * (generation identity), so a replacement another load or copy published
  * under the same key is never removed. When an attempt ledger is supplied,
  * every joined or issued entry is recorded so an abandoned attempt can
- * X
+ * release exactly what it waited on.
+ *
+ * A joined fetch that rejects is never the load's own failure: the load
+ * waits on a replacement download if the cache holds one, and when there is
+ * none, or it rejects too, the load issues its own request.
  *
  * The keys are an internal protocol between copies of the package; no
  * public operation takes or exposes one.
@@ -21,7 +25,7 @@
  */
 
 // @cpt-dod:cpt-frontx-dod-unit-format-contract-shared-text-admission:p1
-import { LoadTimeoutError } from '../../errors';
+import { MfeLoadError } from '../../errors';
 import type { AttemptSourceTextLedger } from './AttemptSourceTextLedger';
 import type { SharedDepTextCache } from './RealmSharedDepTextCacheProvider';
 
@@ -98,12 +102,7 @@ export class SharedTextAdmission {
     // A load that has already failed publishes no further in-flight entry.
     if (this.ledger?.hasFailed === true) {
       return Promise.reject(
-        new LoadTimeoutError(
-          `load already failed: '${url}' is not requested`,
-          url,
-          undefined,
-          0,
-        ),
+        new MfeLoadError(`load already failed: '${url}' is not requested`, url),
       );
     }
     // Published under the key before it settles, so a concurrent caller

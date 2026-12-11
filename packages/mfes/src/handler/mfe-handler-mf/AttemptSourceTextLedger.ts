@@ -16,8 +16,8 @@ import type { SharedDepTextCache } from './RealmSharedDepTextCacheProvider';
  * on and expires against its own budget in turn — the timeout bounds the
  * hang without ever recovering from it.
  *
- * Every attempt gets its own ledger (created per invocation of the retry
- * callback in {@link MfeHandlerMF.load}). Each cache entry the attempt
+ * Every attempt gets its own ledger (created per call of the load-attempt
+ * operation that the errors handling strategy runs in {@link MfeHandlerMF.load}). Each cache entry the attempt
  * registers OR joins is recorded here — the ACTUAL cache object it used
  * (`inst-lto-release-record-cache`), never a name to be re-resolved when
  * the release runs, because a shared-dependency entry may live in the
@@ -92,6 +92,17 @@ export class AttemptSourceTextLedger {
     return this.failed;
   }
 
+  private settled = false;
+
+  /**
+   * Whether the attempt this ledger belongs to has settled. A lazy import
+   * made while it has not is part of that attempt; one made after it has is
+   * its own operation of the errors handling strategy.
+   */
+  get hasSettled(): boolean {
+    return this.settled;
+  }
+
   /** Record that the load failed. */
   fail(): void {
     this.failed = true;
@@ -106,6 +117,7 @@ export class AttemptSourceTextLedger {
    * has no abandoned wait to release.
    */
   settle(): void {
+    this.settled = true;
     this.closed = true;
     this.entries.length = 0;
   }
