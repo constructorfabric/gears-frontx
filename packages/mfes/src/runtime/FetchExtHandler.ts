@@ -42,8 +42,9 @@ export class FetchExtHandler extends ActionHandler {
    * leaves the extension's load state as it was; a load that joined a failed
    * download of the entry module or of an own chunk fails its attempt the same
    * way, and its strategy decides whether to repeat it; a shared unit whose
-   * joined download failed is requested again by the load itself. The action succeeds at once when the extension is loading,
-   * loaded or mounted, whatever the outcome of an in-flight load.
+   * joined download failed is requested again by the load itself. The action succeeds at once when the extension is loaded
+   * or mounted, or a mount's preparation is loading it, whatever that load's outcome;
+   * a fetch dispatched while a load action is pending waits for it on the queue.
    *
    * @param _actionTypeId - Action type ID (unused — handler is registered per type)
    * @param payload - Action payload containing the target extension subject

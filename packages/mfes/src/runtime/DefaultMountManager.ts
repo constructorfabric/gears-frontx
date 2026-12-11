@@ -253,9 +253,11 @@ export class DefaultMountManager extends MountManager {
     }
 
     // @cpt-begin:cpt-frontx-flow-mfe-registry-register-validate-mount:p1:inst-flow-rvm-fetch-noop
-    // Loading, loaded and mounted extensions already have (or are getting)
-    // what a fetch would download: nothing to do, and the fetch succeeds
-    // whatever the outcome of an in-flight load.
+    // Loaded and mounted extensions already have what a fetch would download,
+    // and so does a load still running as a mount's preparation, which runs
+    // ahead of the queue: nothing to do, and the fetch succeeds whatever that
+    // load's outcome. A fetch dispatched while a load action is pending waits
+    // for it on the queue; after a failed load it issues its requests.
     if (extensionState.loadState === 'loading' || extensionState.loadState === 'loaded') {
       return;
     }
