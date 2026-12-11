@@ -267,7 +267,7 @@ The system **MUST** offer a mode that suppresses delivery while preserving norma
 
 - [x] `p1` - **ID**: `cpt-frontx-telemetry-fr-session-continuity`
 
-The system **MUST** maintain a session identity across page activity and replace it after a configurable inactivity window.
+The system **MUST** maintain a session identity across page activity and replace it after a configurable inactivity window. In a client with connectors the application supplies, `cpt-frontx-telemetry-fr-consent-gate` decides whether it is kept across page loads, and `cpt-frontx-telemetry-fr-identity-consent` replaces it when the user is reset.
 
 **Rationale**: Product analysis usually asks questions by session, and sessions must survive ordinary navigation.
 
@@ -277,7 +277,7 @@ The system **MUST** maintain a session identity across page activity and replace
 
 - [x] `p1` - **ID**: `cpt-frontx-telemetry-fr-device-identity`
 
-The system **MUST** maintain a pseudonymous device identity per configured storage scope and attach it to records.
+The system **MUST** maintain a pseudonymous device identity per configured storage scope and attach it to records. In a client with connectors the application supplies, `cpt-frontx-telemetry-fr-consent-gate` decides whether it is kept across page loads, and `cpt-frontx-telemetry-fr-identity-consent` replaces it when the user is reset.
 
 **Rationale**: Return-visit analysis needs continuity across sessions without requiring a signed-in user.
 
@@ -575,7 +575,7 @@ Records a microfrontend produced before it was removed from the page **MUST NOT*
 
 - [ ] `p1` - **ID**: `cpt-frontx-telemetry-fr-consent-gate`
 
-The system **MUST** gate what connectors receive by the end user's consent. The application asks for consent, stores the answer and tells the system: the state is unknown, granted or denied, and it applies to every part of the application alike. The application **MUST** be able to configure that a state it has not set counts as granted; without that configuration the state is unknown. Every rule here and in `cpt-frontx-telemetry-fr-identity-consent` reads the effective state after that configuration is applied, so an application that configures it has no unknown state: nothing waits for an answer, and records and identity are passed at once. A connector **MUST** receive a record only while consent is granted. Records produced while consent is unknown **MUST** reach connectors if consent is then granted, up to a limit fixed in DESIGN, and **MUST NOT** reach any connector if it is denied; the application **MUST** be able to turn this off, so that nothing produced before an answer is kept. A consent change **MUST** take effect at once and **MUST** be passed to connectors. The answer is stored where every tab of the application reads it, so a consent change made in one tab **MUST** take effect in every other open tab of the application in the same browser, without a reload. While the effective consent state is unknown, a client with connectors the application supplies **MUST** keep its session and device identity in memory and **MUST NOT** write them to browser storage. It **MAY** store them once consent is granted. When consent is denied it **MUST NOT** store them and **MUST** remove any it stored earlier. A microfrontend **MUST NOT** be able to change consent. The gate applies to connectors the application supplies; it does not apply to the shipped collector delivery, which the application keeps gating by when it starts the system until that delivery is retired under [ADR/0001](./ADR/0001-declared-capture-connector-delivery.md).
+The system **MUST** gate what connectors receive by the end user's consent. The application asks for consent, stores the answer and tells the system: the state is unknown, granted or denied, and it applies to every part of the application alike. The application **MUST** be able to configure that a state it has not set counts as granted; without that configuration the state is unknown. Every rule here and in `cpt-frontx-telemetry-fr-identity-consent` reads the effective state after that configuration is applied, so an application that configures it has no unknown state: nothing waits for an answer, and records and identity are passed at once. A connector **MUST** receive a record only while consent is granted. Records produced while consent is unknown **MUST** reach connectors if consent is then granted, up to a limit fixed in DESIGN, and **MUST NOT** reach any connector if it is denied; the application **MUST** be able to turn this off, so that nothing produced before an answer is kept. A consent change **MUST** take effect at once and **MUST** be passed to connectors. The answer is stored where every tab of the application reads it, so a consent change made in one tab **MUST** take effect in every other open tab of the application in the same browser, without a reload. A client with connectors the application supplies **MUST** keep its session and device identity across page loads only while the effective consent state is granted. While the state is unknown or denied it **MUST** hold them for the current page only and **MUST** remove any kept earlier, including by an earlier version of the application. The application **MUST** be able to tell the system the state before it starts the system, so that an application with a stored grant starts in the granted state and a returning user keeps their device identity and, within the inactivity window, their session. A microfrontend **MUST NOT** be able to change consent. The gate applies to connectors the application supplies; it does not apply to the shipped collector delivery, which the application keeps gating by when it starts the system until that delivery is retired under [ADR/0001](./ADR/0001-declared-capture-connector-delivery.md).
 
 **Rationale**: No telemetry may be collected from an end user who has not allowed it, in any part of the application or in any tab, and an application should not lose what happened before the user answered. A user who has not answered, or who declines, must not be left with a stored identifier. Asking and remembering are the product's; the system only acts on the answer.
 
@@ -585,9 +585,9 @@ The system **MUST** gate what connectors receive by the end user's consent. The 
 
 - [ ] `p1` - **ID**: `cpt-frontx-telemetry-fr-identity-consent`
 
-Identifying the user **MUST** follow the effective consent state (`cpt-frontx-telemetry-fr-consent-gate`): an identity the application supplies **MUST NOT** reach a connector while consent is unknown, **MUST** be passed to connectors when it is granted, and **MUST** be dropped when it is denied. Resetting the user in one tab **MUST** take effect in every other open tab of the application in the same browser, without a reload. This applies to connectors the application supplies and leaves the shipped collector delivery unchanged until it is retired.
+Identifying the user **MUST** follow the effective consent state (`cpt-frontx-telemetry-fr-consent-gate`): an identity the application supplies **MUST NOT** reach a connector while consent is unknown, **MUST** be passed to connectors when it is granted, and **MUST** be dropped when it is denied. Resetting the user in one tab **MUST** take effect in every other open tab of the application in the same browser, without a reload. Resetting the user **MUST** also replace the session and device identity with new ones in every open tab of the application in the same browser. The tabs are not required to end on the same new identity. A reset reaches another tab a short time after it happens; what that tab records before then, a tab closed before then and a page loaded before then are outside this requirement. This applies to connectors the application supplies and leaves the shipped collector delivery unchanged until it is retired.
 
-**Rationale**: A user identifier must not reach an analytics backend before the user has allowed telemetry.
+**Rationale**: A user identifier must not reach an analytics backend before the user has allowed telemetry. After one user signs out, the next user on the same browser must not share a session or a device identity with them.
 
 **Actors**: `cpt-frontx-telemetry-actor-end-user`, `cpt-frontx-telemetry-actor-application-developer`
 
@@ -691,7 +691,7 @@ The system **MUST NOT** throw when imported or called in an environment without 
 
 - [ ] `p1` - **ID**: `cpt-frontx-telemetry-nfr-connector-isolation`
 
-A connector that fails, stalls or is blocked by the browser **MUST NOT** affect the application or what other connectors receive.
+A connector that fails, or whose sending stalls or is blocked by the browser, **MUST NOT** affect the application or what other connectors receive. A connector's handlers run as part of recording, so the connector contract requires them to return promptly; a handler that runs long or does not return is outside this requirement.
 
 **Threshold**: Zero application errors, and zero records withheld from other connectors, when one connector fails on every call.
 
@@ -882,8 +882,8 @@ A shell that has no telemetry **MUST NOT** carry capture, connector or measureme
 - [x] An application can create a client, start it, log an event and see an enriched record reach the configured collector.
 - [x] Event identity and trigger timing are SDK-owned.
 - [x] Queued records are delivered in batches and flushed at important page lifecycle points.
-- [x] Session identity survives ordinary navigation and is replaced after inactivity.
-- [x] Device identity is stable for the configured browser storage scope.
+- [x] In a client without connectors the application supplies, session identity survives ordinary navigation and is replaced after inactivity.
+- [x] In a client without connectors the application supplies, device identity is stable for the configured browser storage scope.
 - [x] Autocapture records common DOM interaction without per-element instrumentation.
 - [x] A subtree opt-out suppresses capture for that subtree.
 - [x] Pattern-based redaction reduces accidental sensitive-value capture.
@@ -892,12 +892,14 @@ A shell that has no telemetry **MUST NOT** carry capture, connector or measureme
 - [x] Server-side import and lifecycle calls complete without error.
 - [x] The package distribution contains required library files, license and notice.
 - [ ] An application with telemetry and no connector sends nothing; in development it shows records locally with a notice that no connector is configured.
-- [ ] An application-supplied connector receives every record, each carrying the time it was produced, and a connector that fails on every call causes no application error and withholds nothing from other connectors.
+- [ ] An application-supplied connector receives every record the consent gate passes, each carrying the time it was produced, and a connector that fails on every call causes no application error and withholds nothing from other connectors.
 - [ ] Nothing in the published package names an analytics backend.
 - [ ] A form and a multi-step flow each produce the same eight flow events, from which a funnel can be built; no abandonment event is produced.
 - [ ] A step validation failure carries no entered value and no message text.
 - [ ] Flow events reported by a microfrontend carry the same names as flow events from the shell and the namespace that microfrontend declared.
 - [ ] A connector receives no record and no user identity while consent is not granted.
+- [ ] While consent is unknown or denied, a user who reloads the page gets a new session and a new device identifier from a client with connectors; with the granted state set before start, a returning user keeps their device identifier and, within the inactivity window, their session identifier.
+- [ ] After the user is reset in one tab, later records from that tab, and from every other open tab once the reset has reached it, carry a session and a device identifier that differ from the ones before the reset.
 - [ ] An instrumented microfrontend sends nothing and prints nothing in a shell without telemetry.
 
 ## 10. Dependencies
@@ -912,7 +914,7 @@ A shell that has no telemetry **MUST NOT** carry capture, connector or measureme
 
 ## 11. Assumptions
 
-- The application controls consent and starts the SDK only when collection is allowed.
+- For the shipped collector delivery, the application controls consent and starts the SDK only when collection is allowed. For connectors the application supplies, the consent gate decides what is delivered, so the SDK can run before the user has answered. An application that uses both in one client starts it only when collection is allowed. A client that is not started removes nothing, so in such an application identifiers kept on an earlier page load, or by an earlier version of the application, stay in browser storage while the user has not granted consent.
 - The collector accepts the selected batch contract.
 - Browser storage may be unavailable; persistent identity then degrades.
 - Element hooks are written by deployment-owned code but are treated as untrusted at runtime.
@@ -932,5 +934,6 @@ A shell that has no telemetry **MUST NOT** carry capture, connector or measureme
 | Attribution is declared, not verified. | A microfrontend can label its records as another's. | State the limit wherever attribution is offered. Namespaces are unique across the application, and verifying the sender is out of scope. |
 | A user identifier is put in event data. | It reaches connectors outside the identity rules: resetting the user leaves it in place, the shipped collector delivery sends it, and a microfrontend can attach one although it cannot identify the user. | The connection guide and the AI instructions state that a user identifier is supplied only through the application's identity, and that event data carries none. |
 | A backend's own client collects data the SDK does not control. | Data the application did not intend reaches the backend despite the consent gate. | The consent gate covers what the SDK hands to a connector; the connection guide tells developers to start the backend's client switched off and review what it collects. |
+| A client with connectors and a client without them run on one page under the same storage scope. | While consent is unknown or denied the first removes the identity the second keeps, so the second gets a new device identity on every page load. | An application that runs both gives them different storage scopes. The DESIGN records this limit where it designs identifier storage. |
 | Shipped behaviour and the declared-capture model coexist for a time. | Two ways to record and deliver exist side by side. | Each shipped behaviour is retired in the same change that delivers its replacement, as recorded in the decision record. |
 | Performance capture needs a second runtime dependency. | Bundle and supply-chain review cost grows. | Keep it opt-in, load it only when on, and review it under the dependency requirement. |

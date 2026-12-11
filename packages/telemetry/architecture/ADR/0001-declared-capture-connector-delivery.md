@@ -56,8 +56,9 @@ The target model is:
 * Capture is declared. Applications declare events, flows, dialogs and key actions; the package records those and the few things it can observe without help.
 * Delivery goes through connectors the application supplies. The application writes the mapping to its backend. The package names no backend and ships no connector for one.
 * With no connector, nothing is sent and, in production, nothing is captured.
-* The package keeps no identifier in browser storage.
+* The package writes its session and device identity to browser storage only while consent is granted, and replaces both when the user is reset.
 * A consent gate decides what a connector receives. The application asks for consent and stores the answer; the package acts on it.
+* Connectors, consent and identity live in the shell's client. A microfrontend reports what happens inside it to that client and holds no connector or backend client of its own.
 
 Requirements that add to the shipped package without contradicting it are in the PRD now. A requirement that reverses a shipped one enters the PRD in the same change that removes the shipped requirement, its DESIGN rows, its FEATURE and its code. Until then the shipped requirement stays in force, with its behaviour unchanged; where its wording would forbid an addition, it is scoped to the shipped behaviour it describes. The reversals are:
 
@@ -65,7 +66,6 @@ Requirements that add to the shipped package without contradicting it are in the
 |---|---|
 | `cpt-frontx-telemetry-fr-dom-autocapture`, `cpt-frontx-telemetry-fr-capture-opt-out`, `cpt-frontx-telemetry-fr-element-attribution`, `cpt-frontx-telemetry-nfr-hook-compatibility` | No capture at the DOM level; flows, dialogs and key actions are declared (`cpt-frontx-telemetry-fr-flow-events`, `cpt-frontx-telemetry-fr-dialog-events`, `cpt-frontx-telemetry-fr-action-events`); attribution comes from the reporting microfrontend (`cpt-frontx-telemetry-fr-mfe-declared-attribution`) |
 | `cpt-frontx-telemetry-fr-redaction` | Declared event data limited to bounded kinds, with no user-typed content |
-| `cpt-frontx-telemetry-fr-device-identity`, `cpt-frontx-telemetry-fr-session-continuity` | Identifiers held in memory for one page load only; no device identity |
 | `cpt-frontx-telemetry-fr-batched-delivery`, `cpt-frontx-telemetry-fr-collector-endpoint`, `cpt-frontx-telemetry-fr-delivery-disable` | Connectors only (`cpt-frontx-telemetry-fr-connectors`); the three telemetry states (`cpt-frontx-telemetry-fr-telemetry-states`); a deployment that runs a collector supplies a connector for it |
 | `cpt-frontx-telemetry-fr-builtin-context` | A fixed context without the full address, user agent or screen dimensions |
 | The free-form part of `cpt-frontx-telemetry-fr-custom-events`, and caller-supplied user fields | Declared events only (`cpt-frontx-telemetry-fr-declared-events`) |
@@ -135,6 +135,8 @@ This decision directly addresses the following requirements or design elements:
 * `cpt-frontx-telemetry-fr-telemetry-states` — names the collector as a configured connector, for the three states only, until its delivery is retired under this record, and leaves the shipped delivery-suppression mode outside those states until then.
 * `cpt-frontx-telemetry-fr-collector-endpoint` — its restriction to the collector destination is scoped to the shipped collector delivery, so delivery through connectors does not contradict it while both exist.
 * `cpt-frontx-telemetry-fr-consent-gate` and `cpt-frontx-telemetry-fr-identity-consent` — apply to connectors the application supplies and leave the shipped collector delivery as it is until it is retired.
+* `cpt-frontx-telemetry-fr-device-identity` and `cpt-frontx-telemetry-fr-session-continuity` — stay in force and are not reversed. In a client with connectors the application supplies, the consent gate decides whether the session and device identity are kept across page loads, and a reset replaces both; the two requirements say so, so they do not contradict the consent rules while both are in force.
+* `cpt-frontx-telemetry-fr-mfe-reporting` — a microfrontend's records are delivered through the shell's connectors under the shell's consent and identity, so one consent state, one identity and one set of connectors cover the page.
 * `cpt-frontx-telemetry-fr-declared-events` — keeps undeclared recording working until the free-form part of `cpt-frontx-telemetry-fr-custom-events` is retired.
 * `cpt-frontx-telemetry-fr-mfe-declared-attribution` — attribution of microfrontend records is declared by the microfrontend and presented as declared; verifying the sender is out of the PRD's scope.
 * `cpt-frontx-telemetry-nfr-standalone` — the reason UI-framework bindings are outside this package, and the reason other members call a contract they declare instead of being imported by it.
