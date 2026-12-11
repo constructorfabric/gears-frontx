@@ -38,7 +38,7 @@ description: Specifies the abstract MfeRegistry facade built by a factory that o
 
 <!-- /toc -->
 
-- [ ] `p1` - **ID**: `cpt-frontx-featstatus-mfe-registry`
+- [x] `p1` - **ID**: `cpt-frontx-featstatus-mfe-registry`
 
 ## 1. Feature Context
 
@@ -97,7 +97,7 @@ User-facing interactions that start with an actor (human or external system) and
 
 ### Register Domain and Extension, Validate, and Mount
 
-- [ ] `p1` - **ID**: `cpt-frontx-flow-mfe-registry-register-validate-mount`
+- [x] `p1` - **ID**: `cpt-frontx-flow-mfe-registry-register-validate-mount`
 
 **Actor**: `cpt-frontx-actor-project-developer`
 
@@ -142,9 +142,9 @@ User-facing interactions that start with an actor (human or external system) and
     1. [x] - `p1` - **IF** `typeSystem.register` fails, registry releases the router admission, if any, once, rethrows the type system's error, nothing of the registration is left in the registry or the router, and the flow ends (`inst-extension-type-register` in `cpt-frontx-algo-mfe-registry-router-admission`) - `inst-flow-rvm-type-register-fail`
 14. [x] - `p1` - Registry marks the extension as `ADMITTED` and stores its state; no handler reference is stored, because the handler is resolved from the registered handlers when the extension loads - `inst-flow-rvm-10`
 15. [x] - `p1` - On a load trigger, the registry initiates the extension's load through the actions-chain lifecycle — the load action (its type id resolved by the registry's type system) targeting the extension's domain and keyed by the extension instance ID is executed via the mediator, which dispatches it to the domain's load handler (load mechanics owned by `cpt-frontx-feature-mfe-loading`) - `inst-flow-rvm-11`
-    1. [ ] - `p1` - The fetch action (`fetch_ext`, its type id resolved by the registry's type system) is a basic action handled as the load action is: the registry places its handler in every domain context itself, so a domain need not declare it, and the handler runs the extension's fetch serialised with the extension's other infrastructure lifecycle operations. Whatever can execute an actions chain may dispatch it (a lifecycle declaration, a domain container, the host), and the registry gains no method for it - `inst-flow-rvm-fetch-handler`
-    2. [ ] - `p1` - **IF** the extension is already loaded or mounted when the fetch action runs, the action succeeds with nothing to do - `inst-flow-rvm-fetch-noop`
-    3. [ ] - `p1` - **IF** the fetch fails, the fetch action fails, so the `fallback` of its chain runs - `inst-flow-rvm-fetch-fail`
+    1. [x] - `p1` - The fetch action (`fetch_ext`, its type id resolved by the registry's type system) is a basic action handled as the load action is: the registry places its handler in every domain context itself, so a domain need not declare it, and the handler runs the extension's fetch serialised with the extension's other infrastructure lifecycle operations. Whatever can execute an actions chain may dispatch it (a lifecycle declaration, a domain container, the host), and the registry gains no method for it - `inst-flow-rvm-fetch-handler`
+    2. [x] - `p1` - **IF** the extension is already loaded or mounted when the fetch action runs, the action succeeds with nothing to do - `inst-flow-rvm-fetch-noop`
+    3. [x] - `p1` - **IF** the fetch fails, the fetch action fails, so the `fallback` of its chain runs - `inst-flow-rvm-fetch-fail`
 16. [x] - `p1` - A mount is requested only as a `mount_ext` actions chain (the `mount_ext` action's type id resolved by the registry's type system), restoration and opening included, executed through the same actions-chain mechanism; the extension mounts under its domain's mount strategy and the extension becomes `MOUNTED` (mount-strategy mechanics and the URL commands owned by `cpt-frontx-feature-extension-domain-governance`; the occupant value handed to the extension at mount owned by `cpt-frontx-feature-mfe-host-communication`) - `inst-flow-rvm-12`
 17. [x] - `p1` - A rejected registration, whatever rejected it — type validation of the entry, the rejection of the manifest the entry references, handler resolution, contract matching, the router or the type system's own registration — disables only that microfrontend: nothing of it is stored, and the registry, the other registered extensions and domains, the mounted extensions and the shell are left as they were and keep working - `inst-flow-rvm-rejection-isolated`
 18. [x] - `p1` - **RETURN** occupant active in domain - `inst-flow-rvm-13`

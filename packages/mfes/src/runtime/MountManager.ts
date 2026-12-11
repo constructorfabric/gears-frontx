@@ -25,10 +25,17 @@ export type LifecycleTrigger = (extensionId: string, stageId: string) => void;
 
 export abstract class MountManager {
   abstract loadExtension(extensionId: string): Promise<void>;
-  abstract preloadExtension(extensionId: string): Promise<void>;
+  /**
+   * Runs the extension's handler fetch (the first round of a load) without
+   * loading or mounting it. Resolves without work when the extension is
+   * loading, loaded or mounted; concurrent calls for one extension join one
+   * fetch; a failed fetch rejects.
+   */
+  abstract fetchExtension(extensionId: string): Promise<void>;
+  abstract prepareExtension(extensionId: string): Promise<void>;
 
   /**
-   * Drops the failure remembered for a failed `preloadExtension` of an
+   * Drops the failure remembered for a failed `prepareExtension` of an
    * extension, if one is kept. The mount-ext prologue calls this when its
    * turn ends, so a remembered failure never outlives the turn whose
    * preparation failed. A fresh load attempt of the same extension drops
