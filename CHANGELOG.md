@@ -37,6 +37,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Unregistering an extension whose mount is in progress no longer leaves the microfrontend rendered with no owner (#722).** `unregisterExtension` now waits for that mount to settle, then unmounts the extension if the mount succeeded and removes it. It waits only for the extension's own running mount, not for a queued request or for other extensions' work.
 - **A screen's stylesheets apply before its first paint.** A microfrontend mounted into a shadow root is not painted until every stylesheet its entry declares has settled or a bound of 10 s passes and the wait, run through the strategy, resolves, and its stylesheets are preloaded as soon as its manifest is known. The hiding is visual only: the content stays focusable (a focus set during mount is kept), reachable by Tab and available to assistive technology while it is in place.
 - **A provided manifest's first load reaches its file requests sooner.** The provider is called as soon as a load needs a manifest, and its answer is accepted at once. A timed-out provider call still fails the load, a later load calls the provider again, a late answer is never registered, and a registration never replaces.
 - **`GtsPlugin.getSchema` reads cost less.** It returns the GTS library's own per-read copy of the content instead of copying it again. The caller still gets an object whose change never reaches the stored entity.

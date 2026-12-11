@@ -1,48 +1,96 @@
 /**
  * `unregisterExtension` of an extension whose mount is still in flight
- * (`cpt-frontx-state-mfe-registry-entry-lifecycle:p2`: `inst-state-el-09`
- * covers MOUNTED -> UNREGISTERED, `inst-state-el-12` covers ADMITTED ->
- * UNREGISTERED; neither covers a mount that has not finished).
+ * (`cpt-frontx-state-mfe-registry-entry-lifecycle:p2` `inst-state-el-13`).
  *
- * Gap 2 of the pilot: `DefaultExtensionManager.unregisterExtension` unmounts
- * only when `mountState === 'mounted'`, so a 'mounting' extension is removed
- * at once. The mount then completes in the MFE (`lifecycle.mount` resolves),
- * the mount manager's `activated` trigger throws because the extension is no
- * longer registered, its catch never calls `lifecycle.unmount`, and the MFE
- * stays mounted with nobody left to unmount it.
+ * Found by the property-based pilot (Gap 2) and reported as item 3 of
+ * issue #722: the unregistration used to remove a 'mounting' extension at
+ * once, so the mount completed in the MFE, the `activated` trigger threw on
+ * the missing registration, the mount failed, and `lifecycle.unmount` never
+ * ran — the MFE stayed rendered with nothing left to unmount it.
+ *
+ * The unregistration now waits for that one mount to settle, then unmounts
+ * the extension if the mount succeeded, and only then removes it.
  */
 // @cpt-state:cpt-frontx-state-mfe-registry-entry-lifecycle:p2
 import { describe, it, expect } from 'vitest';
 import { mountedIn } from '../../src/runtime/__tests__/helpers/mounted-in';
-import { ACTION_MOUNT_EXT, dispatch, setup } from '../../src/runtime/__tests__/helpers/reflect-harness';
+import {
+  ACTION_MOUNT_EXT,
+  dispatch,
+  setup,
+  type Strategy,
+} from '../../src/runtime/__tests__/helpers/reflect-harness';
 
-async function unregisterWhileMounting() {
-  const f = await setup('concurrent', 'd-unreg-mounting', ['A'], { router: null });
+const STRATEGIES: Strategy[] = ['concurrent', 'optional', 'exclusive'];
+
+/** Starts `unregisterExtension('A')` while A's `lifecycle.mount` is held open. */
+async function unregisterWhileMounting(strategy: Strategy, options: { failMount?: boolean } = {}) {
+  const domainId = `d-unreg-mounting-${strategy}`;
+  const f = await setup(strategy, domainId, ['A'], { router: null });
   f.handler.holdMount('A');
-  const outcome = dispatch(f.registry, 'd-unreg-mounting', ACTION_MOUNT_EXT, { subject: 'A' });
+  if (options.failMount) f.handler.failMount('A');
+  const outcome = dispatch(f.registry, domainId, ACTION_MOUNT_EXT, { subject: 'A' });
   await f.handler.mountStarted('A');
-  await f.registry.unregisterExtension('A');
+
+  let unregistered = false;
+  const unregistration = f.registry.unregisterExtension('A').then(() => { unregistered = true; });
+  // Give the unregistration every chance to run ahead of the held mount.
+  for (let i = 0; i < 20; i++) await Promise.resolve();
+  const settledBeforeRelease = unregistered;
+
   f.handler.releaseMount('A');
-  return { f, outcome: await outcome };
+  await unregistration;
+  return { f, domainId, outcome: await outcome, settledBeforeRelease };
 }
 
 describe('unregisterExtension while the extension is mounting', () => {
-  it('observed behaviour: the extension is removed at once and the in-flight mount fails on the missing registration', async () => {
-    const { f, outcome } = await unregisterWhileMounting();
-    // The mount itself ran to completion inside the MFE...
-    expect(f.handler.events).toContain('mount-completed:A');
-    // ...but the chain takes its fallback, the registry holds nothing, and no unmount ever ran.
-    expect(outcome).toBe('fallback');
-    expect(mountedIn(f.registry, 'd-unreg-mounting')).toEqual([]);
-    expect(f.handler.events).not.toContain('unmount-entered:A');
-  });
+  for (const strategy of STRATEGIES) {
+    describe(`in a ${strategy} domain`, () => {
+      it('waits for the mount, which succeeds against the live registration', async () => {
+        const { outcome, settledBeforeRelease } = await unregisterWhileMounting(strategy);
+        expect(settledBeforeRelease).toBe(false);
+        expect(outcome).toBe('next');
+      });
 
-  // Known failure (Gap 2, a real leak and a spec gap: no instruction covers MOUNTING -> UNREGISTERED).
-  // Counterexample: mount(A) held open in lifecycle.mount, unregisterExtension(A) awaited, then the
-  // mount released. lifecycle.mount completed but lifecycle.unmount was never entered.
-  it.fails('an MFE whose lifecycle mount completed is unmounted before its extension is gone', async () => {
-    const { f } = await unregisterWhileMounting();
-    expect(f.handler.events).toContain('mount-completed:A');
-    expect(f.handler.events).toContain('unmount-entered:A');
-  });
+      it('an MFE whose lifecycle mount completed is unmounted before its extension is gone', async () => {
+        const { f, domainId } = await unregisterWhileMounting(strategy);
+        const completed = f.handler.events.indexOf('mount-completed:A');
+        const unmounted = f.handler.events.indexOf('unmount-entered:A');
+        expect(completed).toBeGreaterThanOrEqual(0);
+        expect(unmounted).toBeGreaterThan(completed);
+        expect(f.registry.getExtension('A')).toBeUndefined();
+        expect(mountedIn(f.registry, domainId)).toEqual([]);
+      });
+
+      it('a mount that fails while the unregistration waits is not unmounted, and the extension is removed', async () => {
+        const { f, domainId, outcome } = await unregisterWhileMounting(strategy, { failMount: true });
+        expect(outcome).toBe('fallback');
+        expect(f.handler.events).not.toContain('mount-completed:A');
+        expect(f.handler.events).not.toContain('unmount-entered:A');
+        expect(f.registry.getExtension('A')).toBeUndefined();
+        expect(mountedIn(f.registry, domainId)).toEqual([]);
+      });
+    });
+  }
+
+  for (const strategy of ['optional', 'exclusive'] as const) {
+    it(`in a ${strategy} domain, does not wait for a pending mount of the extension queued behind another`, async () => {
+      const domainId = `d-unreg-pending-${strategy}`;
+      const f = await setup(strategy, domainId, ['A', 'B'], { router: null });
+      f.handler.holdMount('B');
+      const outcomeB = dispatch(f.registry, domainId, ACTION_MOUNT_EXT, { subject: 'B' });
+      await f.handler.mountStarted('B');
+      const outcomeA = dispatch(f.registry, domainId, ACTION_MOUNT_EXT, { subject: 'A' });
+
+      // Resolves while B's mount is still held: only A's own running mount is waited for.
+      await f.registry.unregisterExtension('A');
+      expect(f.registry.getExtension('A')).toBeUndefined();
+
+      f.handler.releaseMount('B');
+      expect(await outcomeB).toBe('next');
+      expect(await outcomeA).toBe('fallback');
+      expect(f.handler.events).not.toContain('mount-entered:A');
+      expect(mountedIn(f.registry, domainId)).toEqual(['B']);
+    });
+  }
 });

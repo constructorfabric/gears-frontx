@@ -385,6 +385,7 @@ export class DefaultMfeRegistry extends MfeRegistry {
       // DefaultExtensionMounter keeps mount-set bookkeeping (removeMountedExtension)
       // and DOM container teardown centralized while still avoiding the lock.
       unmountExtension: (extensionId) => this.bypassUnmountExtension(extensionId),
+      awaitMountSettled: (extensionId) => this.awaitMountSettled(extensionId),
       releaseExtension: (extensionId) => this.mountManager.releaseExtension(extensionId),
       validateEntryType: (entryTypeId) => this.validateEntryType(entryTypeId),
       router: this.router,
@@ -820,6 +821,43 @@ export class DefaultMfeRegistry extends MfeRegistry {
       return;
     }
     await this.mountManager.unmountExtension(extensionId);
+  }
+
+  /**
+   * Internal: waits for the mount of `extensionId` that is in progress, if
+   * any, used by `DefaultExtensionManager.unregisterExtension`
+   * (`inst-state-el-13`).
+   *
+   * Waits for the whole mount execution of the domain — the Concurrent
+   * execution of a mount of this extension, or the running entry of an
+   * Optional or Exclusive domain's occupancy queue when that entry is a
+   * mount of this extension — so the strategy's container bookkeeping and
+   * the mount-set update have finished before the unregistration unmounts.
+   * It never waits for a pending queue entry or for another extension's
+   * work: a pending mount of this extension finds it no longer admitted at
+   * its turn and takes its own `fallback` (`inst-me-queue-eligibility-at-turn`).
+   * None of the awaited work takes this extension's serializer lock, so
+   * waiting here while the parent `unregisterExtension` holds it cannot
+   * deadlock. Never rejects: the mount's own outcome belongs to its callers.
+   */
+  private async awaitMountSettled(extensionId: string): Promise<void> {
+    for (;;) {
+      const extState = this.extensionManager.getExtensionState(extensionId);
+      if (!extState || extState.mountState !== 'mounting') {
+        return;
+      }
+      const domainId = extState.extension.domain;
+      const inFlight =
+        this.concurrentJoinersByDomain.get(domainId)?.inFlight(extensionId) ??
+        this.occupancyCoordinatorsByDomain.get(domainId)?.runningSettlement('mount', extensionId);
+      if (!inFlight) {
+        return;
+      }
+      await inFlight.then(
+        () => undefined,
+        () => undefined
+      );
+    }
   }
 
   /**
