@@ -1199,7 +1199,7 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
           return await this.withLoadTimeout(work(ledger), entryId, ledger);
         } catch (error) {
           ledger.fail();
-          throw error;
+          throw MfeHandlerMF.nameEntry(error, entryId);
         } finally {
           // The attempt has settled: its record of waited-on entries is
           // dropped, so the per-load state's reference to it retains no
@@ -3762,7 +3762,9 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
     resolution: () => Promise<T>
   ): Promise<T> {
     if (attemptLedger !== undefined && !attemptLedger.hasSettled) {
-      return new Promise<T>((resolve) => resolve(resolution()));
+      return new Promise<T>((resolve) => resolve(resolution())).catch((error: unknown) => {
+        throw MfeHandlerMF.nameEntry(error, entryId);
+      });
     }
     let running = false;
     // @cpt-begin:cpt-frontx-algo-mfe-loading-lazy-import-abi:p1:inst-lai-through-execute
@@ -3779,6 +3781,8 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
       // @cpt-begin:cpt-frontx-algo-mfe-loading-lazy-import-abi:p1:inst-lai-safe-rerun
       try {
         return await resolution();
+      } catch (error) {
+        throw MfeHandlerMF.nameEntry(error, entryId);
       } finally {
         running = false;
       }
@@ -3915,6 +3919,40 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
   private static resolveChunkUrl(baseUrl: string, location: string): string {
     return new URL(location, baseUrl).href;
   }
+
+  /**
+   * A request failure raised under the entry of the load that surfaces it.
+   * File requests are shared between loads, so the request layer cannot know
+   * one entry: the load that surfaces the failure names its own. The class,
+   * `url` and `status` are kept (the strategy classifies by class), the
+   * request's error is the `cause`, and the message is the request's text
+   * without its own prefix. The shared rejection is not changed, so each load
+   * gets its own error; an error that already names the entry, and any other
+   * error, is returned as it is.
+   */
+  // @cpt-begin:cpt-frontx-algo-mfe-loading-attempt-timeout:p1:inst-lto-raise-typed-failure
+  private static nameEntry(error: unknown, entryId: string): unknown {
+    if (
+      !(
+        error instanceof HttpStatusLoadError ||
+        error instanceof InvalidResponseLoadError ||
+        error instanceof NetworkLoadError
+      ) ||
+      error.entryTypeId === entryId
+    ) {
+      return error;
+    }
+    const prefix = `Failed to load MFE '${error.entryTypeId}': `;
+    const text = error.message.startsWith(prefix) ? error.message.slice(prefix.length) : error.message;
+    if (error instanceof HttpStatusLoadError) {
+      return new HttpStatusLoadError(text, entryId, error, error.url, error.status);
+    }
+    if (error instanceof InvalidResponseLoadError) {
+      return new InvalidResponseLoadError(text, entryId, error, error.url);
+    }
+    return new NetworkLoadError(text, entryId, error, error.url);
+  }
+  // @cpt-end:cpt-frontx-algo-mfe-loading-attempt-timeout:p1:inst-lto-raise-typed-failure
 
   /**
    * The failure of a fetch asked for after its load attempt was released or
