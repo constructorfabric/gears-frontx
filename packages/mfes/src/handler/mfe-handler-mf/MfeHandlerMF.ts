@@ -330,15 +330,16 @@ class StylesheetGateAttempt {
   private sealed = false;
   private timer: ReturnType<typeof setTimeout> | undefined;
   private frameHandle: number | undefined;
-  private firstFailure: StylesheetLoadError | undefined;
+  private readonly failedUrls: string[] = [];
   private resolveWait!: () => void;
   private rejectWait!: (error: StylesheetLoadError) => void;
 
   /**
    * The wait for the stylesheets of the mount. It resolves when every
    * injected link has settled without a failure, or when the attempt is
-   * cancelled, and rejects with a `StylesheetLoadError` naming the URL when
-   * a link failed (after every link has settled) or when the bound passed.
+   * cancelled, and rejects with one `StylesheetLoadError` naming every failed
+   * URL, then every still pending one, when a link failed (after every link
+   * has settled) or when the bound passed.
    * The gate stays up until {@link reveal} is called.
    */
   readonly wait: Promise<void>;
@@ -365,21 +366,7 @@ class StylesheetGateAttempt {
       if (this.cancelled || this.ended || this.settled.size >= this.links.length) {
         return;
       }
-      const pending = this.links
-        .filter((link) => !this.settled.has(link))
-        .map((link) => link.href);
-      // @cpt-begin:cpt-frontx-flow-mfe-isolation-load:p1:inst-wrap-gate-stylesheet-error
-      this.endWait(
-        new StylesheetLoadError(
-          'a stylesheet injected for a microfrontend did not settle within ' +
-            `${STYLESHEET_GATE_TIMEOUT_MS} ms. ` +
-            `Stylesheets still pending: ${pending.join(', ')}`,
-          this.entryTypeId,
-          undefined,
-          pending[0]
-        )
-      );
-      // @cpt-end:cpt-frontx-flow-mfe-isolation-load:p1:inst-wrap-gate-stylesheet-error
+      this.endWait(this.collectFailure());
     }, STYLESHEET_GATE_TIMEOUT_MS);
   }
 
@@ -414,14 +401,9 @@ class StylesheetGateAttempt {
         if (this.cancelled || this.ended || this.settled.has(link)) {
           return;
         }
-        // @cpt-begin:cpt-frontx-flow-mfe-isolation-load:p1:inst-wrap-gate-stylesheet-error
-        this.firstFailure ??= new StylesheetLoadError(
-          `a stylesheet injected for a microfrontend failed to load: ${link.href}`,
-          this.entryTypeId,
-          undefined,
-          link.href
-        );
-        // @cpt-end:cpt-frontx-flow-mfe-isolation-load:p1:inst-wrap-gate-stylesheet-error
+        if (!this.failedUrls.includes(link.href)) {
+          this.failedUrls.push(link.href);
+        }
         this.markSettled(link);
       },
       { signal: this.listeners.signal }
@@ -435,7 +417,7 @@ class StylesheetGateAttempt {
     }
     this.sealed = true;
     if (this.settled.size >= this.links.length) {
-      this.endWait(this.firstFailure);
+      this.endWait(this.collectFailure());
       return;
     }
     // The loop starts at the seal, not at the construction: before the seal
@@ -506,10 +488,45 @@ class StylesheetGateAttempt {
     this.resolveWait();
   }
 
+  // @cpt-begin:cpt-frontx-flow-mfe-isolation-load:p1:inst-wrap-gate-stylesheet-error
+  /**
+   * The one error of the wait: the URLs that failed, in the order they
+   * failed, followed by the URLs still pending. `undefined` when nothing
+   * failed and nothing is pending.
+   */
+  private collectFailure(): StylesheetLoadError | undefined {
+    const pending = this.links
+      .filter((link) => !this.settled.has(link))
+      .map((link) => link.href)
+      .filter((url) => !this.failedUrls.includes(url));
+    if (this.failedUrls.length === 0 && pending.length === 0) {
+      return undefined;
+    }
+    const parts: string[] = [];
+    if (this.failedUrls.length > 0) {
+      parts.push(
+        `stylesheets injected for a microfrontend failed to load: ${this.failedUrls.join(', ')}`
+      );
+    }
+    if (pending.length > 0) {
+      parts.push(
+        `stylesheets still pending after the bound of ${STYLESHEET_GATE_TIMEOUT_MS} ms: ` +
+          pending.join(', ')
+      );
+    }
+    return new StylesheetLoadError(
+      parts.join('; '),
+      this.entryTypeId,
+      undefined,
+      [...this.failedUrls, ...pending]
+    );
+  }
+  // @cpt-end:cpt-frontx-flow-mfe-isolation-load:p1:inst-wrap-gate-stylesheet-error
+
   private markSettled(link: HTMLLinkElement): void {
     this.settled.add(link);
     if (this.sealed && this.settled.size >= this.links.length) {
-      this.endWait(this.firstFailure);
+      this.endWait(this.collectFailure());
     }
   }
 

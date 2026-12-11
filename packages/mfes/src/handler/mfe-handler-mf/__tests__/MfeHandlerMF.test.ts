@@ -1985,7 +1985,10 @@ describe('MfeHandlerMF - stylesheet wrapper keeps the mount contract', () => {
       expect(warnSpy).toHaveBeenCalledTimes(1);
       const reported = warnSpy.mock.calls[0][1];
       expect(reported).toBeInstanceOf(StylesheetLoadError);
-      expect((reported as StylesheetLoadError).url).toContain('assets/style-a.css');
+      expect((reported as StylesheetLoadError).urls).toEqual([
+        `${PUBLIC_PATH}assets/style-a.css`,
+        `${PUBLIC_PATH}assets/style-b.css`,
+      ]);
       const message = String((reported as Error).message);
       await settleReveal();
       expect(message).toContain('assets/style-a.css');
@@ -4246,13 +4249,98 @@ describe('MfeHandlerMF - stylesheet wrapper keeps the mount contract', () => {
       expect(shadowRoot.querySelector('style')).toBeNull();
     });
 
-    it('rejects the wait with a StylesheetLoadError carrying the URL on a failed link', async () => {
+    it('rejects the wait with a StylesheetLoadError carrying the URLs of a failed link', async () => {
       const { strategy, waits } = recordingStrategy('pass');
       const { shadowRoot } = await mountWith('ext-gate-opt-fail', strategy);
       shadowRoot.querySelector('link')!.dispatchEvent(new Event('error'));
       const error = await waits[0].catch((e: unknown) => e);
       expect(error).toBeInstanceOf(StylesheetLoadError);
-      expect((error as StylesheetLoadError).url).toBe(`${PUBLIC_PATH}assets/style-a.css`);
+      expect((error as StylesheetLoadError).urls).toEqual([`${PUBLIC_PATH}assets/style-a.css`]);
+    });
+
+    it('collects every failed link in failure order into one error', async () => {
+      const { strategy, waits } = recordingStrategy('pass');
+      const { shadowRoot } = await mountWith('ext-gate-opt-fail-two', strategy, [
+        'assets/style-a.css',
+        'assets/style-b.css',
+      ]);
+      const [linkA, linkB] = Array.from(shadowRoot.querySelectorAll('link'));
+      linkB.dispatchEvent(new Event('error'));
+      linkA.dispatchEvent(new Event('error'));
+      const error = await waits[0].catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(StylesheetLoadError);
+      expect((error as StylesheetLoadError).urls).toEqual([
+        `${PUBLIC_PATH}assets/style-b.css`,
+        `${PUBLIC_PATH}assets/style-a.css`,
+      ]);
+    });
+
+    it('names the failed link once and carries only it when the others load', async () => {
+      const { strategy, waits } = recordingStrategy('pass');
+      const { shadowRoot } = await mountWith('ext-gate-opt-fail-one', strategy, [
+        'assets/style-a.css',
+        'assets/style-b.css',
+      ]);
+      const [linkA, linkB] = Array.from(shadowRoot.querySelectorAll('link'));
+      linkA.dispatchEvent(new Event('error'));
+      linkB.dispatchEvent(new Event('load'));
+      const error = await waits[0].catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(StylesheetLoadError);
+      expect((error as StylesheetLoadError).urls).toEqual([`${PUBLIC_PATH}assets/style-a.css`]);
+    });
+
+    it('resolves when no link fails', async () => {
+      const { strategy, waits } = recordingStrategy('pass');
+      const { shadowRoot } = await mountWith('ext-gate-opt-none-fail', strategy, [
+        'assets/style-a.css',
+        'assets/style-b.css',
+      ]);
+      Array.from(shadowRoot.querySelectorAll('link')).forEach((link) =>
+        link.dispatchEvent(new Event('load'))
+      );
+      await expect(waits[0]).resolves.toBeUndefined();
+    });
+
+    it('at the bound carries the failed URLs followed by the pending ones', async () => {
+      vi.useFakeTimers();
+      try {
+        const { strategy, waits } = recordingStrategy('pass');
+        const { shadowRoot } = await mountWith('ext-gate-opt-fail-pending', strategy, [
+          'assets/style-a.css',
+          'assets/style-b.css',
+        ]);
+        const outcome = waits[0].catch((e: unknown) => e);
+        shadowRoot.querySelectorAll('link')[0].dispatchEvent(new Event('error'));
+        await vi.advanceTimersByTimeAsync(10_000);
+        const error = (await outcome) as StylesheetLoadError;
+        expect(error).toBeInstanceOf(StylesheetLoadError);
+        const failed = `${PUBLIC_PATH}assets/style-a.css`;
+        const pending = `${PUBLIC_PATH}assets/style-b.css`;
+        expect(error.urls).toEqual([failed, pending]);
+        expect(error.message).toMatch(/failed[^]*style-a\.css[^]*pending[^]*style-b\.css/);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('the default strategy warning names every URL', async () => {
+      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      try {
+        const { shadowRoot } = await mountWith(
+          'ext-gate-opt-default-all',
+          new TransientRetryErrorsHandlingStrategy({ retries: 0 }),
+          ['assets/style-a.css', 'assets/style-b.css']
+        );
+        warnSpy.mockClear();
+        shadowRoot.querySelectorAll('link').forEach((link) => link.dispatchEvent(new Event('error')));
+        await settleReveal();
+        expect(warnSpy).toHaveBeenCalledTimes(1);
+        const message = String((warnSpy.mock.calls[0][1] as Error).message);
+        expect(message).toContain(`${PUBLIC_PATH}assets/style-a.css`);
+        expect(message).toContain(`${PUBLIC_PATH}assets/style-b.css`);
+      } finally {
+        warnSpy.mockRestore();
+      }
     });
 
     it('rejects the wait with a StylesheetLoadError when the bound passes', async () => {
@@ -4264,7 +4352,7 @@ describe('MfeHandlerMF - stylesheet wrapper keeps the mount contract', () => {
         await vi.advanceTimersByTimeAsync(10_000);
         const error = await outcome;
         expect(error).toBeInstanceOf(StylesheetLoadError);
-        expect((error as StylesheetLoadError).url).toBe(`${PUBLIC_PATH}assets/style-a.css`);
+        expect((error as StylesheetLoadError).urls).toEqual([`${PUBLIC_PATH}assets/style-a.css`]);
       } finally {
         vi.useRealTimers();
       }
