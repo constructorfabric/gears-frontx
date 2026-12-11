@@ -235,8 +235,64 @@ export class SharedDepListLoader {
     dynamicImports?: ListDynamicImportRewrites,
     fetchOwnChunk?: (location: string) => Promise<unknown>,
   ): Promise<number> {
-    this.registerList(ctx, list);
     const bytesBefore = this.fetchedBytes;
+    const settled = await this.requestList(
+      ctx,
+      list,
+      resolveAssetUrl,
+      fetchOwnChunk,
+    );
+    const keyOf = (unit: SharedDepUnit): string =>
+      ctx.blobKeyOf.get(unit.location) ?? unit.contentHash;
+    // A concurrent batch of the same load may have minted an item while
+    // this one fetched: an existing per-load map entry is never replaced.
+    // A content identity that mints per directory yields one record per
+    // twin from the one fetched text.
+    const records = settled
+      .flatMap((record): SharedDepListRecord[] => {
+        const twins = ctx.twinsByHash.get(record.item.contentHash);
+        return twins === undefined
+          ? [record]
+          : twins.map((twin) => ({ item: twin, text: record.text }));
+      })
+      // @cpt-begin:cpt-frontx-algo-mfe-isolation-unit-memo-minting:p1:inst-umm-memo-extendable
+      .filter((record) => !ctx.itemBlobByHash.has(keyOf(record.item)));
+    // @cpt-end:cpt-frontx-algo-mfe-isolation-unit-memo-minting:p1:inst-umm-memo-extendable
+    // @cpt-begin:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-mint-list-items
+    // @cpt-begin:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-mint-serialised
+    SharedDepListMinter.mint(
+      records,
+      new Map([...ctx.itemByUrl.values()].map((i) => [i.location, i])),
+      {
+        itemBlobByHash: ctx.itemBlobByHash,
+        blobKeyOf: ctx.blobKeyOf,
+        declaredSpecifiers: ctx.declaredSpecifiers,
+        specifierToBlob: ctx.specifierToBlob,
+      },
+      this.entryId,
+      resolveAssetUrl,
+      dynamicImports,
+    );
+    // @cpt-end:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-mint-serialised
+    // @cpt-end:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-mint-list-items
+    return this.fetchedBytes - bytesBefore;
+  }
+
+  /**
+   * The request half of {@link loadList}: fetch every item of `list` missing
+   * from the realm text cache, and every distinct entry of the list's
+   * `ownChunks` through `fetchOwnChunk`, in one flat parallel batch, and
+   * return the items' texts once every request has settled. Nothing is
+   * minted: the first failure in list order is thrown after every sibling
+   * settles. A fetch-only caller stops here.
+   */
+  async requestList(
+    ctx: SharedDepListContext,
+    list: SharedDepFetchList,
+    resolveAssetUrl: (location: string) => string,
+    fetchOwnChunk?: (location: string) => Promise<unknown>,
+  ): Promise<SharedDepListRecord[]> {
+    this.registerList(ctx, list);
     const missing: SharedDepUnit[] = [];
     const queuedHashes = new Set<string>();
     const keyOf = (unit: SharedDepUnit): string =>
@@ -294,45 +350,14 @@ export class SharedDepListLoader {
       ? ownChunks.map(async (location) => fetchOwnChunk(location))
       : [];
     const all = await Promise.allSettled([...itemRequests, ...ownRequests]);
-    const settled = all.slice(0, itemRequests.length);
     // @cpt-end:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-fetch-reachable-units
     const failure = all.find(
       (r): r is PromiseRejectedResult => r.status === 'rejected',
     );
     if (failure) throw failure.reason;
-    // A concurrent batch of the same load may have minted an item while
-    // this one fetched: an existing per-load map entry is never replaced.
-    // A content identity that mints per directory yields one record per
-    // twin from the one fetched text.
-    const records = settled
-      .map((r) => (r as PromiseFulfilledResult<SharedDepListRecord>).value)
-      .flatMap((record): SharedDepListRecord[] => {
-        const twins = ctx.twinsByHash.get(record.item.contentHash);
-        return twins === undefined
-          ? [record]
-          : twins.map((twin) => ({ item: twin, text: record.text }));
-      })
-      // @cpt-begin:cpt-frontx-algo-mfe-isolation-unit-memo-minting:p1:inst-umm-memo-extendable
-      .filter((record) => !ctx.itemBlobByHash.has(keyOf(record.item)));
-    // @cpt-end:cpt-frontx-algo-mfe-isolation-unit-memo-minting:p1:inst-umm-memo-extendable
-    // @cpt-begin:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-mint-list-items
-    // @cpt-begin:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-mint-serialised
-    SharedDepListMinter.mint(
-      records,
-      new Map([...ctx.itemByUrl.values()].map((i) => [i.location, i])),
-      {
-        itemBlobByHash: ctx.itemBlobByHash,
-        blobKeyOf: ctx.blobKeyOf,
-        declaredSpecifiers: ctx.declaredSpecifiers,
-        specifierToBlob: ctx.specifierToBlob,
-      },
-      this.entryId,
-      resolveAssetUrl,
-      dynamicImports,
-    );
-    // @cpt-end:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-mint-serialised
-    // @cpt-end:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-mint-list-items
-    return this.fetchedBytes - bytesBefore;
+    return (
+      all.slice(0, itemRequests.length) as PromiseFulfilledResult<SharedDepListRecord>[]
+    ).map((r) => r.value);
   }
 
   /**

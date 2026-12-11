@@ -1078,50 +1078,10 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
     }
     // @cpt-end:cpt-frontx-flow-mfe-isolation-load:p1:inst-if-cached
     // @cpt-begin:cpt-frontx-flow-mfe-isolation-load:p1:inst-else-new-load
-    // Each attempt runs through the strategy's `execute`, which decides
-    // whether a failed attempt is called again; the loader hard-codes no
-    // repeat rule. The timeout wraps the ATTEMPT, inside the operation, so
-    // every call the strategy makes is raced against its own fresh budget.
-    // Each attempt gets its own ledger of the source-text cache entries it
-    // waits on, so a timeout releases exactly that attempt's entries and
-    // a later call issues its own fetch (see `AttemptSourceTextLedger`).
-    let running = false;
-    // @cpt-begin:cpt-frontx-algo-mfe-loading-attempt-timeout:p1:inst-lto-per-attempt-budget
-    // @cpt-begin:cpt-frontx-algo-mfe-loading-attempt-timeout:p1:inst-lto-run-through-execute
-    const promise = this.config.errorsHandlingStrategy.execute(
-      // @cpt-begin:cpt-frontx-algo-mfe-loading-attempt-timeout:p1:inst-lto-reject-overlap
-      async () => {
-        if (running) {
-          throw new MfeLoadError(
-            `MFE load for '${entry.id}' was called again while a previous call is still running`,
-            entry.id
-          );
-        }
-        running = true;
-        // @cpt-end:cpt-frontx-algo-mfe-loading-attempt-timeout:p1:inst-lto-reject-overlap
-        // @cpt-begin:cpt-frontx-algo-mfe-loading-attempt-timeout:p1:inst-lto-safe-rerun
-        const ledger = new AttemptSourceTextLedger();
-        try {
-          return await this.withLoadTimeout(
-            this.loadInternal(entry, ledger),
-            entry.id,
-            ledger
-          );
-        } catch (error) {
-          ledger.fail();
-          throw error;
-        } finally {
-          // The attempt has settled: its record of waited-on entries is
-          // dropped, so the per-load state's reference to it retains no
-          // fetched text (`inst-lto-drop-record-on-settle`).
-          ledger.settle();
-          running = false;
-        }
-        // @cpt-end:cpt-frontx-algo-mfe-loading-attempt-timeout:p1:inst-lto-safe-rerun
-      }
+    // Each attempt runs through the strategy's `execute` (see `runAttempt`).
+    const promise = this.runAttempt(entry.id, (ledger) =>
+      this.loadInternal(entry, ledger)
     );
-    // @cpt-end:cpt-frontx-algo-mfe-loading-attempt-timeout:p1:inst-lto-run-through-execute
-    // @cpt-end:cpt-frontx-algo-mfe-loading-attempt-timeout:p1:inst-lto-per-attempt-budget
     // @cpt-end:cpt-frontx-flow-mfe-isolation-load:p1:inst-else-new-load
     // @cpt-begin:cpt-frontx-state-mfe-isolation-module-lifecycle:p1:inst-to-isolated
     MfeHandlerMF.loadCache.set(extensionId, promise);
@@ -1140,6 +1100,101 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
     // @cpt-begin:cpt-frontx-flow-mfe-isolation-load:p1:inst-return-lifecycle
     return promise;
     // @cpt-end:cpt-frontx-flow-mfe-isolation-load:p1:inst-return-lifecycle
+  }
+
+  /**
+   * Download the first round of a load for `entry` into the caches a load
+   * reads (the entry module, every shared unit missing from the realm cache
+   * and the own chunks of the fetch list) without loading it: no lazy
+   * target is requested, nothing is rewritten, no inline-content reference
+   * is minted, no module is evaluated and no load-cache entry is made. A
+   * load that follows finds the text this round downloaded.
+   *
+   * It runs as an attempt, as a load does: under the `timeout` budget and an
+   * attempt ledger, through the strategy's `execute`, and fails with the
+   * typed failure a load raises. A timed-out attempt's requests are not
+   * cancelled. An extension that already has a load (finished or running)
+   * has nothing to download: the call succeeds at once.
+   */
+  // @cpt-algo:cpt-frontx-algo-mfe-loading-fetch-ext:p1
+  override async fetch(entry: MfeEntryMF, extensionId: string): Promise<void> {
+    if (MfeHandlerMF.loadCache.has(extensionId)) {
+      return;
+    }
+    // @cpt-begin:cpt-frontx-algo-mfe-loading-fetch-ext:p1:inst-fe-run-through-execute
+    const attempt = this.runAttempt(entry.id, (ledger) =>
+      this.fetchInternal(entry, ledger)
+    );
+    // @cpt-end:cpt-frontx-algo-mfe-loading-fetch-ext:p1:inst-fe-run-through-execute
+    // @cpt-begin:cpt-frontx-algo-mfe-loading-fetch-ext:p1:inst-fe-fail-action
+    // The typed failure of the attempt rejects the call unchanged.
+    await attempt;
+    // @cpt-end:cpt-frontx-algo-mfe-loading-fetch-ext:p1:inst-fe-fail-action
+    // @cpt-begin:cpt-frontx-algo-mfe-loading-fetch-ext:p1:inst-fe-return
+    return;
+    // @cpt-end:cpt-frontx-algo-mfe-loading-fetch-ext:p1:inst-fe-return
+  }
+
+  /** One attempt of {@link fetch}: resolve the manifest, then the first round. */
+  private async fetchInternal(
+    entry: MfeEntryMF,
+    ledger: AttemptSourceTextLedger
+  ): Promise<void> {
+    // @cpt-begin:cpt-frontx-algo-mfe-loading-fetch-ext:p1:inst-fe-resolve-manifest
+    const { manifest, exposeKey, expose } = await this.resolveManifest(entry);
+    // @cpt-end:cpt-frontx-algo-mfe-loading-fetch-ext:p1:inst-fe-resolve-manifest
+    await this.requestFirstRound(manifest, exposeKey, expose, entry.id, ledger, true);
+  }
+
+  /**
+   * Run one operation of this handler as an attempt: through the strategy's
+   * `execute`, each call of the operation under a fresh budget and a fresh
+   * ledger of the source-text cache entries it waits on.
+   */
+  private runAttempt<T>(
+    entryId: string,
+    work: (ledger: AttemptSourceTextLedger) => Promise<T>
+  ): Promise<T> {
+    let running = false;
+    // Each attempt runs through the strategy's `execute`, which decides
+    // whether a failed attempt is called again; the loader hard-codes no
+    // repeat rule. The timeout wraps the ATTEMPT, inside the operation, so
+    // every call the strategy makes is raced against its own fresh budget.
+    // Each attempt gets its own ledger of the source-text cache entries it
+    // waits on, so a timeout releases exactly that attempt's entries and
+    // a later call issues its own fetch (see `AttemptSourceTextLedger`).
+    // @cpt-begin:cpt-frontx-algo-mfe-loading-attempt-timeout:p1:inst-lto-per-attempt-budget
+    // @cpt-begin:cpt-frontx-algo-mfe-loading-attempt-timeout:p1:inst-lto-run-through-execute
+    return this.config.errorsHandlingStrategy.execute(
+      // @cpt-begin:cpt-frontx-algo-mfe-loading-attempt-timeout:p1:inst-lto-reject-overlap
+      async () => {
+        if (running) {
+          throw new MfeLoadError(
+            `MFE load for '${entryId}' was called again while a previous call is still running`,
+            entryId
+          );
+        }
+        running = true;
+        // @cpt-end:cpt-frontx-algo-mfe-loading-attempt-timeout:p1:inst-lto-reject-overlap
+        // @cpt-begin:cpt-frontx-algo-mfe-loading-attempt-timeout:p1:inst-lto-safe-rerun
+        const ledger = new AttemptSourceTextLedger();
+        try {
+          return await this.withLoadTimeout(work(ledger), entryId, ledger);
+        } catch (error) {
+          ledger.fail();
+          throw error;
+        } finally {
+          // The attempt has settled: its record of waited-on entries is
+          // dropped, so the per-load state's reference to it retains no
+          // fetched text (`inst-lto-drop-record-on-settle`).
+          ledger.settle();
+          running = false;
+        }
+        // @cpt-end:cpt-frontx-algo-mfe-loading-attempt-timeout:p1:inst-lto-safe-rerun
+      }
+    );
+    // @cpt-end:cpt-frontx-algo-mfe-loading-attempt-timeout:p1:inst-lto-run-through-execute
+    // @cpt-end:cpt-frontx-algo-mfe-loading-attempt-timeout:p1:inst-lto-per-attempt-budget
   }
 
   /**
@@ -1281,31 +1336,28 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
   }
 
   /**
-   * Load an exposed module with full per-runtime isolation.
-   *
-   * Creates a per-load blob URL chain:
-   *  1. Shared dep standalone ESM files are blob-URL'd first (leaves first, dependency order)
-   *  2. The expose chunk and all its static deps are blob-URL'd with bare specifiers
-   *     rewritten to shared dep blob URLs
-   *
-   * baseUrl is derived from manifest.metaData.publicPath — the publicPath
-   * field gives the exact chunk base URL.
-   *
-   * Blob URLs are NOT revoked — modules with top-level await continue
-   * evaluating after import() resolves, and revoking during async evaluation
-   * causes ERR_FILE_NOT_FOUND. Blob URLs are cleaned up by the browser on
-   * page unload.
+   * The first round of a load: the manifest checks that precede every
+   * request, the stylesheet preload hints and the one round of requests
+   * (the entry module, the list's units missing from the realm cache and its
+   * own chunks). A load goes on from here to mint and evaluate; with
+   * `requestOnly` the round stops once its requests have settled, with
+   * nothing minted.
    */
-  private async loadExposedModuleIsolated(
+  private async requestFirstRound(
     manifest: MfManifest,
     exposeKey: string,
     expose: MfManifestExpose,
     entryId: string,
-    ledger?: AttemptSourceTextLedger
+    ledger: AttemptSourceTextLedger | undefined,
+    requestOnly: boolean
   ): Promise<{
-    moduleFactory: () => unknown;
-    stylesheetPaths: string[];
     baseUrl: string;
+    stylesheetPaths: string[];
+    exposeChunkFilename: string;
+    entryKey: string;
+    sharedDepBlobUrls: Map<string, string>;
+    sharedDepLists: SharedDepListLoadContext;
+    entrySource: Promise<string>;
   }> {
     // @cpt-begin:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-read-public-path
     // @cpt-begin:cpt-frontx-flow-mfe-loading-on-demand-load:p1:inst-derive-base-url
@@ -1365,9 +1417,13 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
       // manifest refusal ahead of every request of the load.
       this.assertListUnitsResolvable(manifest, assetBase, entryList, baseUrl, entryId);
 
+      // The hints are not part of any attempt: a load adds them the same
+      // way, and a fetch has them too.
+      // @cpt-begin:cpt-frontx-algo-mfe-loading-fetch-ext:p1:inst-fe-preload-hints
       // @cpt-begin:cpt-frontx-flow-mfe-loading-on-demand-load:p1:inst-preload-css
       this.preloadStylesheets(stylesheetPaths, baseUrl);
       // @cpt-end:cpt-frontx-flow-mfe-loading-on-demand-load:p1:inst-preload-css
+      // @cpt-end:cpt-frontx-algo-mfe-loading-fetch-ext:p1:inst-fe-preload-hints
     }
 
     // The entry module's identity is its resolved URL, as for every chunk of
@@ -1380,21 +1436,74 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
     // @cpt-begin:cpt-frontx-flow-mfe-isolation-load:p1:inst-build-shared-blobs
     // @cpt-begin:cpt-frontx-flow-mfe-loading-on-demand-load:p1:inst-run-manifest-discovery
     // @cpt-begin:cpt-frontx-state-mfe-isolation-load-blob-state:p1:inst-blob-shared-failed
-    const {
-      urls: sharedDepBlobUrls,
-      sharedDepLists,
-      entrySource,
-    } = await this.buildSharedDepBlobUrls(
-      manifest,
-      baseUrl,
-      entryId,
-      exposeKey,
-      exposeChunkFilename,
-      ledger
-    );
+    // @cpt-begin:cpt-frontx-algo-mfe-loading-fetch-ext:p1:inst-fe-first-round
+    const { urls: sharedDepBlobUrls, sharedDepLists, entrySource } =
+      await this.buildSharedDepBlobUrls(
+        manifest,
+        baseUrl,
+        entryId,
+        exposeKey,
+        exposeChunkFilename,
+        ledger,
+        requestOnly
+      );
+    // @cpt-end:cpt-frontx-algo-mfe-loading-fetch-ext:p1:inst-fe-first-round
     // @cpt-end:cpt-frontx-state-mfe-isolation-load-blob-state:p1:inst-blob-shared-failed
     // @cpt-end:cpt-frontx-flow-mfe-loading-on-demand-load:p1:inst-run-manifest-discovery
     // @cpt-end:cpt-frontx-flow-mfe-isolation-load:p1:inst-build-shared-blobs
+    return {
+      baseUrl,
+      stylesheetPaths,
+      exposeChunkFilename,
+      entryKey,
+      sharedDepBlobUrls,
+      sharedDepLists,
+      entrySource,
+    };
+  }
+
+  /**
+   * Load an exposed module with full per-runtime isolation.
+   *
+   * Creates a per-load blob URL chain:
+   *  1. Shared dep standalone ESM files are blob-URL'd first (leaves first, dependency order)
+   *  2. The expose chunk and all its static deps are blob-URL'd with bare specifiers
+   *     rewritten to shared dep blob URLs
+   *
+   * baseUrl is derived from manifest.metaData.publicPath — the publicPath
+   * field gives the exact chunk base URL.
+   *
+   * Blob URLs are NOT revoked — modules with top-level await continue
+   * evaluating after import() resolves, and revoking during async evaluation
+   * causes ERR_FILE_NOT_FOUND. Blob URLs are cleaned up by the browser on
+   * page unload.
+   */
+  private async loadExposedModuleIsolated(
+    manifest: MfManifest,
+    exposeKey: string,
+    expose: MfManifestExpose,
+    entryId: string,
+    ledger?: AttemptSourceTextLedger
+  ): Promise<{
+    moduleFactory: () => unknown;
+    stylesheetPaths: string[];
+    baseUrl: string;
+  }> {
+    const {
+      baseUrl,
+      stylesheetPaths,
+      entryKey,
+      sharedDepBlobUrls,
+      sharedDepLists,
+      entrySource,
+    } = await this.requestFirstRound(
+      manifest,
+      exposeKey,
+      expose,
+      entryId,
+      ledger,
+      false
+    );
 
     // @cpt-begin:cpt-frontx-state-mfe-isolation-load-blob-state:p1:inst-blob-building
     const loadState: LoadBlobState = {
@@ -2337,7 +2446,8 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
     entryId: string,
     exposeKey: string,
     exposeChunkFilename: string,
-    ledger?: AttemptSourceTextLedger
+    ledger?: AttemptSourceTextLedger,
+    requestOnly = false
   ): Promise<{
     urls: Map<string, string>;
     sharedDepLists: SharedDepListLoadContext;
@@ -2366,7 +2476,8 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
       entryId,
       entryList,
       exposeChunkFilename,
-      ledger
+      ledger,
+      requestOnly
     );
   }
 
@@ -2453,7 +2564,8 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
     entryId: string,
     entryList: SharedDepFetchList,
     exposeChunkFilename: string,
-    ledger?: AttemptSourceTextLedger
+    ledger?: AttemptSourceTextLedger,
+    requestOnly = false
   ): Promise<{
     urls: Map<string, string>;
     sharedDepLists: SharedDepListLoadContext;
@@ -2603,6 +2715,24 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
         },
       },
     };
+    if (requestOnly) {
+      // The round of a fetch: the list's units and own chunks, together with
+      // the entry module, requested and settled. No lazy list is read and no
+      // lazy target requested: its round stays with its first use.
+      // @cpt-begin:cpt-frontx-algo-mfe-loading-fetch-ext:p1:inst-fe-no-lazy-targets
+      await requests.guard(
+        Promise.all([
+          loader.requestList(ctx, entryList, resolveAssetUrl, fetchOwnChunk),
+          entrySource,
+        ])
+      );
+      // @cpt-end:cpt-frontx-algo-mfe-loading-fetch-ext:p1:inst-fe-no-lazy-targets
+      // The text is in the caches a load reads; rewriting, inline-content
+      // references and evaluation are the load's own steps.
+      // @cpt-begin:cpt-frontx-algo-mfe-loading-fetch-ext:p1:inst-fe-stop-before-rewrite
+      return { urls: ctx.specifierToBlob, sharedDepLists, entrySource };
+      // @cpt-end:cpt-frontx-algo-mfe-loading-fetch-ext:p1:inst-fe-stop-before-rewrite
+    }
     const itemBytes = await requests.guard(
       loader.loadList(
         ctx,
