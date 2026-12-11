@@ -32,7 +32,7 @@ description: Specifies microfrontend loading from the registered MFE entry and t
 
 <!-- /toc -->
 
-- [ ] `p1` - **ID**: `cpt-frontx-featstatus-mfe-loading`
+- [x] `p1` - **ID**: `cpt-frontx-featstatus-mfe-loading`
 
 ## 1. Feature Context
 
@@ -85,7 +85,7 @@ User-facing interactions that start with an actor (human or external system) and
 
 ### On-Demand MFE Load via Manifest Discovery
 
-- [ ] `p1` - **ID**: `cpt-frontx-flow-mfe-loading-on-demand-load`
+- [x] `p1` - **ID**: `cpt-frontx-flow-mfe-loading-on-demand-load`
 
 **Actor**: `cpt-frontx-actor-project-developer`
 
@@ -120,7 +120,7 @@ User-facing interactions that start with an actor (human or external system) and
 7. [x] - `p1` - System mints a per-load lazy-import ABI resolver stub and registers it with the package-internal resolver table (see §3 `cpt-frontx-algo-mfe-loading-lazy-import-abi`) - `inst-mint-lazy-stub`
 8. [x] - `p1` - System mints the load's isolated graph serialised per load (`inst-md-mint-serialised`): shared units leaves-first, then the own chunks with their bare and relative imports rewritten to this load's references, the entry module last, once every shared unit it reaches is minted - `inst-rewrite-expose-chunk`
 9. [x] - `p1` - System imports the entry module's inline-content reference and extracts the lifecycle module factory - `inst-import-expose-chunk`
-   1. [ ] - `p1` - Run the evaluation of the entry module through the strategy's `execute`; an evaluation that throws is raised as an `EvaluationLoadError` that keeps the cause, which the default strategy does not repeat, and a later call of the evaluation after a failure starts afresh - `inst-import-through-execute`
+   1. [x] - `p1` - Run the evaluation of the entry module through the strategy's `execute`; an evaluation that throws is raised as an `EvaluationLoadError` that keeps the cause, which the default strategy does not repeat, and a later call of the evaluation after a failure starts afresh - `inst-import-through-execute`
 10. [x] - `p1` - **IF** a literal or pattern dynamic import is exercised in a loaded chunk - `inst-if-lazy-exercised`
     1. [x] - `p1` - System resolves each `__frontx_lazy` call via the per-load ABI resolver (`cpt-frontx-algo-mfe-loading-lazy-import-abi`); each lazy target joins the same isolated graph and binds to the parent load's per-load map - `inst-resolve-lazy-chunks`
 11. [x] - `p1` - System collects the stylesheet paths of `exposes[K].css` (none when absent), resolved against the asset base URL, for stylesheet injection into the container at mount - `inst-collect-css`
@@ -134,7 +134,7 @@ Internal system functions and procedures that do not interact with actors direct
 
 ### Manifest-Driven Discovery
 
-- [ ] `p1` - **ID**: `cpt-frontx-algo-mfe-loading-manifest-discovery`
+- [x] `p1` - **ID**: `cpt-frontx-algo-mfe-loading-manifest-discovery`
 
 **Input**: The registered MFE entry (`id`) and the registered manifests of the type system (`id`, `exposes`, `metaData.publicPath`, `metaData.sharedBase`, `units`, `lists`), read from the registry through `TypeSystemPlugin.query` and `getSchema`, and the handler option `provideManifest`
 
@@ -149,7 +149,7 @@ Internal system functions and procedures that do not interact with actors direct
    3. [x] - `p1` - Require that the returned manifest be a manifest of the handler's manifest type, its id matched by the query pattern of `inst-md-find-manifest` (`${manifestTypeId}*`), and serve the requested entry, by the test of `inst-md-find-manifest` (an `exposes[*].entries` holds the entry's id); the returned manifest must name the entry under exactly one `exposes` record. All of this holds before it is registered, else the load fails and nothing is registered, so a refused manifest cannot make another MFE's load ambiguous - `inst-md-provide-serves-entry`
    4. [x] - `p1` - Register the returned manifest through the handler's attached type system without replacing (`register(manifest, { replace: false })`), which validates its schema and instance references; a validation error, or a manifest id that is already registered with different content, fails the load, while the same content under that id (sibling entries of one MFE provided the same manifest) is used as it is - `inst-md-provide-register`
    5. [x] - `p1` - **IF** `provideManifest` rejects or times out, or any check above fails, **RETURN** a `ManifestProvisionLoadError` before any request, naming the entry and keeping the cause; the default strategy does not repeat it and a later load calls the provider again. The runtime never fetches a manifest itself - `inst-md-provide-fail`
-   6. [ ] - `p1` - Run the `provideManifest` call through the strategy's `execute`, with no timeout of its own beyond `inst-md-provide-timeout`; the call is safe to run again after it failed, since its in-flight record is dropped once it settles (`inst-md-provide-dedupe`), and a call made while a previous call of the operation is still running is rejected with an `MfeLoadError` - `inst-md-provide-through-execute`
+   6. [x] - `p1` - Run the `provideManifest` call through the strategy's `execute`, with no timeout of its own beyond `inst-md-provide-timeout`; the call is safe to run again after it failed, since its in-flight record is dropped once it settles (`inst-md-provide-dedupe`), and a call made while a previous call of the operation is still running is rejected with an `MfeLoadError` - `inst-md-provide-through-execute`
 4. [x] - `p1` - **IF** no registered manifest serves the entry and the handler has no `provideManifest`, **RETURN** a `ManifestDataLoadError` before any request: "no manifest registered for entry X" - `inst-md-no-provider-fail`
 5. [x] - `p1` - Read the one `exposes` record, keyed by the exposed module name `K`, whose `entries` name the entry; the entry is named by exactly one record across the registered manifests, and one entry under two `exposes` records of the same manifest fails the load as manifest data before any request - `inst-md-read-expose-record`
 6. [x] - `p1` - Resolve `manifest.metaData.publicPath` once per load to the asset base URL for all chunk references in this MFE: standard URL resolution against the host document's base URL (`document.baseURI`), so an absolute value resolves to itself without reading the document, while a relative one (`/`, a document-relative path, or the empty string, which names the document's own directory) needs a host document; the result is normalised to a directory (a missing trailing `/` is added, query and hash are dropped) and must be an http(s) URL. The unresolved Module Federation placeholder `auto` (or `auto/`), a value that is not a string, a value that does not parse, a relative value with no host document, and a value that resolves to any other scheme (such as `data:`, `blob:`, `javascript:` or `file:`) fail the load (`cpt-frontx-flow-mfe-loading-on-demand-load`, `inst-if-manifest-invalid`) - `inst-md-read-public-path`
@@ -171,7 +171,7 @@ Internal system functions and procedures that do not interact with actors direct
 
 ### Lazy-Import ABI Resolution
 
-- [ ] `p1` - **ID**: `cpt-frontx-algo-mfe-loading-lazy-import-abi`
+- [x] `p1` - **ID**: `cpt-frontx-algo-mfe-loading-lazy-import-abi`
 
 **Input**: The parent load's state — its per-load map, its fetch lists, the asset base URL, the shared base URL and the entry module's location — and a `__frontx_lazy` call with its argument: a literal path, or the computed path of a pattern import
 
@@ -201,9 +201,9 @@ Internal system functions and procedures that do not interact with actors direct
    12. [x] - `p1` - **RETURN** the target's reference; the caller imports it, joining the parent load's isolated graph - `inst-lai-return-lazy-blob`
 6. [x] - `p1` - **IF** a `__frontx_lazy` call reaches the resolver table under a loader identifier for which no resolver is registered - `inst-lai-if-unknown`
    1. [x] - `p1` - **RETURN** a rejection of that call, an `EvaluationLoadError`, naming the loader identifier, with no request and no minting - `inst-lai-unknown-fail`
-7. [ ] - `p1` - Run the resolution of a lazy target through the strategy's `execute`; the strategy repeats the whole resolution when the failure is one it treats as transient, and the resolution adds no timeout of its own: a lazy import has no timeout - `inst-lai-through-execute`
-8. [ ] - `p1` - Make the resolution of a lazy target safe to run again after it failed: a failed resolution leaves no entry in the load's per-load map and no record of its failed fetch, so a repeat issues its own requests (`inst-lai-lazy-roots`), while concurrent resolutions of one target keep sharing the same rounds below the strategy call - `inst-lai-safe-rerun`
-9. [ ] - `p1` - **IF** the resolution of a lazy target is called while a previous call of the same operation is still running, reject that call with an `MfeLoadError` - `inst-lai-reject-overlap`
+7. [x] - `p1` - Run the resolution of a lazy target through the strategy's `execute`; the strategy repeats the whole resolution when the failure is one it treats as transient, and the resolution adds no timeout of its own: a lazy import has no timeout - `inst-lai-through-execute`
+8. [x] - `p1` - Make the resolution of a lazy target safe to run again after it failed: a failed resolution leaves no entry in the load's per-load map and no record of its failed fetch, so a repeat issues its own requests (`inst-lai-lazy-roots`), while concurrent resolutions of one target keep sharing the same rounds below the strategy call - `inst-lai-safe-rerun`
+9. [x] - `p1` - **IF** the resolution of a lazy target is called while a previous call of the same operation is still running, reject that call with an `MfeLoadError` - `inst-lai-reject-overlap`
 
 ### Per-Attempt Load Timeout
 

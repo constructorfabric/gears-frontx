@@ -1373,6 +1373,9 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
 
     // @cpt-begin:cpt-frontx-flow-mfe-isolation-load:p1:inst-import-expose
     // @cpt-begin:cpt-frontx-flow-mfe-loading-on-demand-load:p1:inst-import-expose-chunk
+    // The evaluation runs inside the load attempt that `execute` runs; a
+    // failure is raised as an `EvaluationLoadError` and is not transient.
+    // @cpt-begin:cpt-frontx-flow-mfe-loading-on-demand-load:p1:inst-import-through-execute
     const exposeModule = await DynamicModuleOps.importBlobModule(exposeBlobUrl).catch(
       (error: unknown) => {
         // @cpt-begin:cpt-frontx-flow-mfe-isolation-load:p1:inst-import-evaluation-error
@@ -1388,6 +1391,7 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
         // @cpt-end:cpt-frontx-flow-mfe-isolation-load:p1:inst-import-evaluation-error
       }
     );
+    // @cpt-end:cpt-frontx-flow-mfe-loading-on-demand-load:p1:inst-import-through-execute
     // @cpt-end:cpt-frontx-flow-mfe-isolation-load:p1:inst-import-expose
 
     // @cpt-begin:cpt-frontx-state-mfe-isolation-load-blob-state:p1:inst-blob-complete
@@ -2064,6 +2068,39 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
     typeSystem: NonNullable<MfeHandlerMF['typeSystem']>,
     after: () => T
   ): Promise<T> {
+    let running = false;
+    // @cpt-begin:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-provide-through-execute
+    // The operation is not an `async` function: the turn that receives the
+    // provider's answer must not pay a further hop of the microtask queue.
+    return this.config.errorsHandlingStrategy.execute(() => {
+      if (running) {
+        return Promise.reject(
+          new MfeLoadError(
+            `provideManifest for entry ${entryId} was called again while a previous call is still running`,
+            entryId
+          )
+        );
+      }
+      running = true;
+      const call = this.provideOnce(entryId, provide, typeSystem, after);
+      // The in-flight record is dropped once the call settles
+      // (`inst-md-provide-dedupe`), so a repeat asks the provider again.
+      const done = (): void => {
+        running = false;
+      };
+      call.then(done, done);
+      return call;
+    });
+    // @cpt-end:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-provide-through-execute
+  }
+
+  /** One call of the provider with its registration and `after`; the operation the strategy runs. */
+  private provideOnce<T>(
+    entryId: string,
+    provide: (entryId: string) => Promise<MfManifest>,
+    typeSystem: NonNullable<MfeHandlerMF['typeSystem']>,
+    after: () => T
+  ): Promise<T> {
     // @cpt-begin:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-provide-dedupe
     const inFlight = this.providing.get(entryId);
     if (inFlight) return inFlight.then(after);
@@ -2660,7 +2697,9 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
     // A shared-unit target requests no own chunk: its unit joins the
     // list's round.
     // @cpt-begin:cpt-frontx-algo-mfe-loading-lazy-import-abi:p1:inst-lai-resolve-bare-specifier
-    return MfeHandlerMF.resolveListedTarget(sharedDepLists, key, targetUrl);
+    return this.runLazyOperation(entryId, key, () =>
+      MfeHandlerMF.resolveListedTarget(sharedDepLists, key, targetUrl)
+    );
     // @cpt-end:cpt-frontx-algo-mfe-loading-lazy-import-abi:p1:inst-lai-resolve-bare-specifier
   }
   // @cpt-end:cpt-frontx-algo-mfe-loading-lazy-import-abi:p1:inst-lai-when-exercised
@@ -3392,7 +3431,9 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
       if (minted !== undefined) return minted;
       // @cpt-end:cpt-frontx-algo-mfe-loading-lazy-import-abi:p1:inst-lai-bare-cached
       if (shared.ctx.dependentLists.has(path)) {
-        return MfeHandlerMF.resolveListedTarget(shared, path, undefined);
+        return this.runLazyOperation(shared.entryId, path, () =>
+          MfeHandlerMF.resolveListedTarget(shared, path, undefined)
+        );
       }
     }
     // @cpt-end:cpt-frontx-algo-mfe-loading-lazy-import-abi:p1:inst-lai-resolve-bare-specifier
@@ -3457,13 +3498,54 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
     const resolutions = (loadState.lazyResolutions ??= new Map());
     const joined = resolutions.get(filename);
     if (joined !== undefined) return joined;
-    const resolution = this.runLazyResolution(filename, loadState);
+    // @cpt-begin:cpt-frontx-algo-mfe-loading-lazy-import-abi:p1:inst-lai-through-execute
+    // The resolution is one operation of the strategy, called once per
+    // memoised resolution, so concurrent callers of one target share the
+    // strategy's decision and its repeats.
+    const resolution = this.runLazyOperation(loadState.entryId, filename, () =>
+      this.runLazyResolution(filename, loadState)
+    );
+    // @cpt-end:cpt-frontx-algo-mfe-loading-lazy-import-abi:p1:inst-lai-through-execute
     resolutions.set(filename, resolution);
     const release = (): void => {
       if (resolutions.get(filename) === resolution) resolutions.delete(filename);
     };
     resolution.then(release, release);
     return resolution;
+  }
+
+  /**
+   * Run the resolution of one lazy target as an operation of the errors
+   * handling strategy. The operation adds no timeout. A call of it made
+   * while a previous call is still running is rejected; a failed call
+   * leaves the flag cleared, so a repeat starts clean.
+   */
+  private runLazyOperation<T>(
+    entryId: string,
+    target: string,
+    resolution: () => Promise<T>
+  ): Promise<T> {
+    let running = false;
+    // @cpt-begin:cpt-frontx-algo-mfe-loading-lazy-import-abi:p1:inst-lai-through-execute
+    return this.config.errorsHandlingStrategy.execute(async () => {
+      // @cpt-begin:cpt-frontx-algo-mfe-loading-lazy-import-abi:p1:inst-lai-reject-overlap
+      if (running) {
+        throw new MfeLoadError(
+          `__frontx_lazy: the resolution of '${target}' for '${entryId}' was called again while a previous call is still running`,
+          entryId
+        );
+      }
+      running = true;
+      // @cpt-end:cpt-frontx-algo-mfe-loading-lazy-import-abi:p1:inst-lai-reject-overlap
+      // @cpt-begin:cpt-frontx-algo-mfe-loading-lazy-import-abi:p1:inst-lai-safe-rerun
+      try {
+        return await resolution();
+      } finally {
+        running = false;
+      }
+      // @cpt-end:cpt-frontx-algo-mfe-loading-lazy-import-abi:p1:inst-lai-safe-rerun
+    });
+    // @cpt-end:cpt-frontx-algo-mfe-loading-lazy-import-abi:p1:inst-lai-through-execute
   }
 
   private async runLazyResolution(

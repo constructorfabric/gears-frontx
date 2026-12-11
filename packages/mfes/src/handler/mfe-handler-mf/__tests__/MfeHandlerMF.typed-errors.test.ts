@@ -123,6 +123,32 @@ describe('typed evaluation failures', () => {
     expect((error as Error).message).toContain('Unexpected token');
   });
 
+  it('hands an evaluation failure to the strategy as EvaluationLoadError with the engine error as cause, and the default does not repeat it', async () => {
+    okFetch();
+    evaluation.mode = 'reject';
+    evaluation.engineError = new SyntaxError('Unexpected token');
+    const seen: unknown[] = [];
+    class RecordingStrategy extends TransientRetryErrorsHandlingStrategy {
+      override async execute<T>(operation: () => Promise<T>): Promise<T> {
+        try {
+          return await super.execute(operation);
+        } catch (error) {
+          seen.push(error);
+          throw error;
+        }
+      }
+    }
+    const handler = newHandler(ENTRY_BASE_ID, {
+      errorsHandlingStrategy: new RecordingStrategy({ retries: 2, initialDelayMs: 1 }),
+    });
+    const error = await handler.load(buildEntry(buildManifest()), 'ext-eval-strategy').catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(EvaluationLoadError);
+    expect(seen).toEqual([error]);
+    expect((seen[0] as EvaluationLoadError).cause).toBe(evaluation.engineError);
+    // Not repeated: the entry chunk was requested once.
+    expect((globalThis.fetch as ReturnType<typeof vi.fn>).mock.calls).toHaveLength(1);
+  });
+
   it('raises EvaluationLoadError for a module without a usable mount/unmount', async () => {
     okFetch();
     evaluation.mode = 'bad-lifecycle';
