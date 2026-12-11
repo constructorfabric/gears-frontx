@@ -297,15 +297,29 @@ The installed SDLC kit currently defines feature-entry identifiers only in DECOM
 - `cpt-frontx-telemetry-component-plugins-manager`
 - `cpt-frontx-telemetry-component-builtin-plugins`
 - `cpt-frontx-telemetry-component-autocapture`
+- `cpt-frontx-telemetry-component-connector-dispatch`
+- `cpt-frontx-telemetry-component-consent-gate`
+- `cpt-frontx-telemetry-component-identifier-store`
+- `cpt-frontx-telemetry-component-tab-sync`
+- `cpt-frontx-telemetry-component-dev-inspector`
+- `cpt-frontx-telemetry-component-flow-tracker`
+- `cpt-frontx-telemetry-component-interaction-recorders`
+- `cpt-frontx-telemetry-component-error-capture`
+- `cpt-frontx-telemetry-component-mfe-reporter`
+- `cpt-frontx-telemetry-component-mfe-receiver`
 - `cpt-frontx-telemetry-constraint-standalone-boundary`
 - `cpt-frontx-telemetry-constraint-browser-runtime`
 - `cpt-frontx-telemetry-constraint-external-record-schema`
 - `cpt-frontx-telemetry-constraint-reserved-plugin-names`
+- `cpt-frontx-telemetry-constraint-no-backend-knowledge`
+- `cpt-frontx-telemetry-constraint-silent-without-telemetry`
 - `cpt-frontx-telemetry-principle-enrichment-via-plugins`
 - `cpt-frontx-telemetry-principle-collection-delivery-separation`
 - `cpt-frontx-telemetry-principle-untrusted-extensions`
 - `cpt-frontx-telemetry-principle-sdk-owned-identity`
 - `cpt-frontx-telemetry-principle-additive-cross-version`
+- `cpt-frontx-telemetry-principle-shell-owns-application-state`
+- `cpt-frontx-telemetry-principle-recording-never-fails-caller`
 
 ### 2.22 [AI-Driven Project Scaffolding from Intent](../packages/cyber-pilot-kit-frontx/architecture/features/ai-project-scaffolding/) - HIGH
 
