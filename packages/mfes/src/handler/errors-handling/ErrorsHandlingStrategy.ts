@@ -22,7 +22,10 @@ export abstract class ErrorsHandlingStrategy {
   abstract execute<T>(operation: () => Promise<T>): Promise<T>;
 
   /**
-   * Run work the load can go on without: resolve when the work fails.
+   * Run work the load can go on without. The strategy decides the outcome of
+   * a failure: resolving lets the load go on without the work; rejecting is
+   * allowed and, for the mount-time stylesheet wait, leaves the screen
+   * unrevealed until the container's next mount or unmount.
    */
   abstract executeOptional(operation: () => Promise<void>): Promise<void>;
 }

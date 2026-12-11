@@ -2,12 +2,12 @@
  * GTS Well-Known Lifecycle Identifiers
  *
  * Concrete GTS-notation type IDs for the MFE Runtime's well-known
- * lifecycle concepts — the framework's mount/unmount/load actions and the
+ * lifecycle concepts — the framework's fetch/load/mount/unmount actions and the
  * four lifecycle stages fired by the runtime on domains and extensions
  * (init, activated, deactivated, destroyed). Owned exclusively by this
  * plugin — the generic runtime never spells these literals; it asks the
  * injected `TypeSystemPlugin` to resolve them via
- * `resolveFetchExtActionId()` / `resolveFetchExtActionId()` / `resolveLoadExtActionId()` / `resolveMountExtActionId()` /
+ * `resolveFetchExtActionId()` / `resolveLoadExtActionId()` / `resolveMountExtActionId()` /
  * `resolveUnmountExtActionId()` for actions, and
  * `resolveLifecycleStageInitId()` / `resolveLifecycleStageActivatedId()` /
  * `resolveLifecycleStageDeactivatedId()` / `resolveLifecycleStageDestroyedId()`

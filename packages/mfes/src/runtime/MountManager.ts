@@ -29,7 +29,9 @@ export abstract class MountManager {
    * Runs the extension's handler fetch (the first round of a load) without
    * loading or mounting it. Resolves without work when the extension is
    * loading, loaded or mounted; concurrent calls for one extension join one
-   * fetch; a failed fetch rejects.
+   * fetch; a failed fetch rejects and leaves the load state as it was (a load
+   * that shared the failed download fails its attempt the same way). A fetch
+   * of a loading extension succeeds whatever that load's outcome.
    */
   abstract fetchExtension(extensionId: string): Promise<void>;
   abstract prepareExtension(extensionId: string): Promise<void>;
