@@ -13,7 +13,8 @@ class FakeMountManager extends MountManager {
   readonly unmountCalls: string[] = [];
 
   async loadExtension(_extensionId: string): Promise<void> {}
-  async preloadExtension(_extensionId: string): Promise<void> {}
+  async fetchExtension(_extensionId: string): Promise<void> {}
+  async prepareExtension(_extensionId: string): Promise<void> {}
   forgetPreparationFailure(_extensionId: string): void {}
 
   async mountExtension(extensionId: string, container: Element): Promise<ParentMfeBridge> {
@@ -151,7 +152,8 @@ describe('DefaultExtensionMounter', () => {
       });
 
       async loadExtension(_extensionId: string): Promise<void> {}
-      async preloadExtension(_extensionId: string): Promise<void> {}
+      async fetchExtension(_extensionId: string): Promise<void> {}
+      async prepareExtension(_extensionId: string): Promise<void> {}
       forgetPreparationFailure(_extensionId: string): void {}
 
       async mountExtension(extensionId: string, _container: Element): Promise<ParentMfeBridge> {
@@ -211,7 +213,8 @@ describe('DefaultExtensionMounter', () => {
       });
 
       async loadExtension(_extensionId: string): Promise<void> {}
-      async preloadExtension(_extensionId: string): Promise<void> {}
+      async fetchExtension(_extensionId: string): Promise<void> {}
+      async prepareExtension(_extensionId: string): Promise<void> {}
       forgetPreparationFailure(_extensionId: string): void {}
 
       async mountExtension(extensionId: string, _container: Element): Promise<ParentMfeBridge> {
@@ -320,7 +323,8 @@ describe('DefaultExtensionMounter', () => {
         }
 
         async loadExtension(_extensionId: string): Promise<void> {}
-        async preloadExtension(_extensionId: string): Promise<void> {}
+        async fetchExtension(_extensionId: string): Promise<void> {}
+        async prepareExtension(_extensionId: string): Promise<void> {}
         forgetPreparationFailure(_extensionId: string): void {}
 
         async mountExtension(extensionId: string, _container: Element): Promise<ParentMfeBridge> {
@@ -437,7 +441,8 @@ describe('DefaultExtensionMounter', () => {
       }
 
       async loadExtension(_extensionId: string): Promise<void> {}
-      async preloadExtension(_extensionId: string): Promise<void> {}
+      async fetchExtension(_extensionId: string): Promise<void> {}
+      async prepareExtension(_extensionId: string): Promise<void> {}
       forgetPreparationFailure(_extensionId: string): void {}
 
       async mountExtension(extensionId: string, _container: Element): Promise<ParentMfeBridge> {
@@ -694,7 +699,8 @@ describe('DefaultExtensionMounter', () => {
         unmountCalls = 0;
 
         async loadExtension(_extensionId: string): Promise<void> {}
-        async preloadExtension(_extensionId: string): Promise<void> {}
+        async fetchExtension(_extensionId: string): Promise<void> {}
+        async prepareExtension(_extensionId: string): Promise<void> {}
         forgetPreparationFailure(_extensionId: string): void {}
 
         async mountExtension(extensionId: string, _container: Element): Promise<ParentMfeBridge> {

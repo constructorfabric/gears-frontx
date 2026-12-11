@@ -96,9 +96,16 @@ export class DefaultMountManager extends MountManager {
   private readonly inFlightLoadsByExtension = new Map<string, Promise<void>>();
 
   /**
-   * The error of a failed preparation (`preloadExtension`) for an extension,
+   * The in-flight `fetchExtension` promise for an extension, keyed by
+   * extension id. A concurrent fetch of the same extension awaits it, so
+   * both callers observe one handler fetch and its one outcome.
+   */
+  private readonly inFlightFetchesByExtension = new Map<string, Promise<void>>();
+
+  /**
+   * The error of a failed preparation (`prepareExtension`) for an extension,
    * keyed by extension id. The record means "the last load attempt of this
-   * extension was the failed preparation": `preloadExtension` sets it after
+   * extension was the failed preparation": `prepareExtension` sets it after
    * its own load has failed, and any fresh load attempt started afterwards
    * drops it. The mount path reads it in `mountExtension` when the extension
    * is not loaded: that call consumes the record and fails with the
@@ -236,7 +243,50 @@ export class DefaultMountManager extends MountManager {
     return loadPromise;
   }
 
-  async preloadExtension(extensionId: string): Promise<void> {
+  async fetchExtension(extensionId: string): Promise<void> {
+    const extensionState = this.extensionManager.getExtensionState(extensionId);
+    if (!extensionState) {
+      throw new Error(
+        `Cannot fetch extension '${extensionId}': extension is not registered. ` +
+        `Call registerExtension() first.`
+      );
+    }
+
+    // @cpt-begin:cpt-frontx-flow-mfe-registry-register-validate-mount:p1:inst-flow-rvm-fetch-noop
+    // Loading, loaded and mounted extensions already have (or are getting)
+    // what a fetch would download: nothing to do.
+    if (extensionState.loadState === 'loading' || extensionState.loadState === 'loaded') {
+      return;
+    }
+    // @cpt-end:cpt-frontx-flow-mfe-registry-register-validate-mount:p1:inst-flow-rvm-fetch-noop
+
+    const inFlight = this.inFlightFetchesByExtension.get(extensionId);
+    if (inFlight) {
+      return inFlight;
+    }
+
+    const fetchPromise = (async (): Promise<void> => {
+      const entry = extensionState.entry;
+      const handler = this.resolveHandler(entry.id);
+      if (!handler) {
+        throw new Error(
+          `No MFE handler registered that can handle entry type '${entry.id}'. ` +
+          `Provide handlers via 'mfeHandlers' in MfeRegistryConfig.`
+        );
+      }
+      // @cpt-begin:cpt-frontx-flow-mfe-registry-register-validate-mount:p1:inst-flow-rvm-fetch-fail
+      // A rejection propagates: the fetch action fails and its chain's
+      // `fallback` runs. The load state is left as it was.
+      await handler.fetch(entry, extensionState.extension.id);
+      // @cpt-end:cpt-frontx-flow-mfe-registry-register-validate-mount:p1:inst-flow-rvm-fetch-fail
+    })().finally(() => {
+      this.inFlightFetchesByExtension.delete(extensionId);
+    });
+    this.inFlightFetchesByExtension.set(extensionId, fetchPromise);
+    return fetchPromise;
+  }
+
+  async prepareExtension(extensionId: string): Promise<void> {
     try {
       return await this.loadExtension(extensionId);
     } catch (error) {

@@ -33,7 +33,7 @@ export interface LifecycleActionPayload {
  * `handleAction` is called `subject` is guaranteed to be a string. This guard
  * makes that invariant explicit to TypeScript without a double cast.
  */
-function assertLifecyclePayload(
+export function assertLifecyclePayload(
   payload: unknown
 ): asserts payload is LifecycleActionPayload {
   if (typeof (payload as Record<string, unknown> | undefined)?.['subject'] !== 'string') {

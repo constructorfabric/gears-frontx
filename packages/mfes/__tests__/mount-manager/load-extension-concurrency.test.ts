@@ -439,7 +439,7 @@ describe('DefaultMountManager.mountExtension concurrency', () => {
 });
 
 /**
- * The failure a failed `preloadExtension` remembers is the mount path's to
+ * The failure a failed `prepareExtension` remembers is the mount path's to
  * take. The record is keyed by extension only, and `loadExtension` has
  * callers outside the mount path (the `load_ext` action serializes through
  * `OperationSerializer` but not through the occupancy queue), so the mount
@@ -498,7 +498,7 @@ describe('DefaultMountManager remembered preparation failure', () => {
     const manager = mountManagerOf(registry);
 
     const preparationError = await manager
-      .preloadExtension(EXT)
+      .prepareExtension(EXT)
       .then(() => null, (error: unknown) => error);
     expect(preparationError).toBe(LOAD_FAILURE);
     expect(handler.loadCalls).toBe(1);
@@ -543,7 +543,7 @@ describe('DefaultMountManager remembered preparation failure', () => {
     await registry.registerExtension(makeExtension(EXT, DOMAIN, ENTRY));
     const manager = mountManagerOf(registry);
 
-    await expect(manager.preloadExtension(EXT)).rejects.toBe(LOAD_FAILURE);
+    await expect(manager.prepareExtension(EXT)).rejects.toBe(LOAD_FAILURE);
     expect(handler.loadCalls).toBe(1);
 
     // A newer load attempt starts and is held pending by the gate.
@@ -564,7 +564,7 @@ describe('DefaultMountManager remembered preparation failure', () => {
     await registry.registerExtension(makeExtension(EXT, DOMAIN, ENTRY));
     const manager = mountManagerOf(registry);
 
-    await expect(manager.preloadExtension(EXT)).rejects.toBe(LOAD_FAILURE);
+    await expect(manager.prepareExtension(EXT)).rejects.toBe(LOAD_FAILURE);
     expect(handler.loadCalls).toBe(1);
 
     await expect(

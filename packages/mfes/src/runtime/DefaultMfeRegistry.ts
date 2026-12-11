@@ -41,6 +41,7 @@ import { OperationSerializer } from './OperationSerializer';
 import { RuntimeBridgeFactory } from './RuntimeBridgeFactory';
 import { DefaultRuntimeBridgeFactory } from './DefaultRuntimeBridgeFactory';
 import { LoadExtHandler } from './LoadExtHandler';
+import { FetchExtHandler } from './FetchExtHandler';
 import { EntryTypeNotHandledError, DomainUnregisteringError, DomainValidationError } from '../errors';
 import { DefaultExtensionMounter } from './DefaultExtensionMounter';
 import { ExtensionReleaserProvider } from './ExtensionReleaserProvider';
@@ -913,11 +914,15 @@ export class DefaultMfeRegistry extends MfeRegistry {
     );
     const lifecycleTrigger = new DefaultDomainLifecycleTrigger(declaration.id, this.lifecycleManager);
 
-    // Step 3: Build DomainContext and pre-populate LoadExtHandler.
+    // Step 3: Build DomainContext and pre-populate LoadExtHandler and FetchExtHandler.
     const ctx = new InvalidatableDomainContext(mounter, lifecycleTrigger, this.typeSystem);
     ctx.prepopulateHandler(
       this.typeSystem.resolveLoadExtActionId(),
       new LoadExtHandler(this.operationSerializer, this.mountManager)
+    );
+    ctx.prepopulateHandler(
+      this.typeSystem.resolveFetchExtActionId(),
+      new FetchExtHandler(this.operationSerializer, this.mountManager)
     );
 
     // Step 4: Invoke factory (try/finally for rollback + ctx invalidation).
@@ -1117,7 +1122,7 @@ export class DefaultMfeRegistry extends MfeRegistry {
           concurrentJoiner,
           this.router,
           () => this.extensionManager.getMountedExtensions(declaration.id),
-          (extensionId) => this.mountManager.preloadExtension(extensionId),
+          (extensionId) => this.mountManager.prepareExtension(extensionId),
           (extensionId) => this.mountManager.forgetPreparationFailure(extensionId)
         );
       } else if (actionType === unmountExtActionId) {
