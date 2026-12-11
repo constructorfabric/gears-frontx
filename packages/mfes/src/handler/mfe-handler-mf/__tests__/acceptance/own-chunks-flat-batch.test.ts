@@ -8,6 +8,7 @@
  * and the chain build sets no limit on the requests in flight
  * (`inst-md-fetch-reachable-units`, `inst-fetch-source`).
  */
+import { TransientRetryErrorsHandlingStrategy } from '../../../errors-handling/TransientRetryErrorsHandlingStrategy';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { stubbedDynamicModuleOps } from '../helpers/blob-module-stub';
 
@@ -134,7 +135,7 @@ describe('acceptance: own chunks in the one round', () => {
   it('requests the entry module, the list units and every listed own chunk together, before any response', async () => {
     const list = listWith(['assets/a.js', 'assets/b.js']);
     const net = controlledFetch();
-    const loading = newHandler(ENTRY_BASE_ID, { retries: 0 }).load(
+    const loading = newHandler(ENTRY_BASE_ID, { errorsHandlingStrategy: new TransientRetryErrorsHandlingStrategy({ retries: 0 }) }).load(
       buildEntry(manifestFor(list)),
       'ext-flat',
     );
@@ -156,7 +157,7 @@ describe('acceptance: own chunks in the one round', () => {
 
   it('never admits an own chunk to the realm cache', async () => {
     const net = controlledFetch();
-    const loading = newHandler(ENTRY_BASE_ID, { retries: 0 }).load(
+    const loading = newHandler(ENTRY_BASE_ID, { errorsHandlingStrategy: new TransientRetryErrorsHandlingStrategy({ retries: 0 }) }).load(
       buildEntry(manifestFor(listWith(['assets/a.js']))),
       'ext-realm',
     );
@@ -177,7 +178,7 @@ describe('acceptance: own chunks in the one round', () => {
   it('accepts an absolute own-chunk URL, and the chain build joins its text', async () => {
     // The absolute spelling of the chunk the entry imports as './a.js'.
     const net = controlledFetch();
-    const loading = newHandler(ENTRY_BASE_ID, { retries: 0 }).load(
+    const loading = newHandler(ENTRY_BASE_ID, { errorsHandlingStrategy: new TransientRetryErrorsHandlingStrategy({ retries: 0 }) }).load(
       buildEntry(manifestFor(listWith([own('a')]))),
       'ext-abs',
     );
@@ -191,7 +192,7 @@ describe('acceptance: own chunks in the one round', () => {
 
   it('fails the load as non-retried manifest data when the list omits an own chunk, issuing no request for it', async () => {
     const net = controlledFetch();
-    const loading = newHandler(ENTRY_BASE_ID, { retries: 2 }).load(
+    const loading = newHandler(ENTRY_BASE_ID, { errorsHandlingStrategy: new TransientRetryErrorsHandlingStrategy({ retries: 2 }) }).load(
       buildEntry(manifestFor(listWith(['assets/a.js']))),
       'ext-unlisted',
     );
@@ -215,7 +216,7 @@ describe('acceptance: own chunks in the one round', () => {
 
   it('issues exactly one round for a complete list: each chunk requested once, nothing after the entry text', async () => {
     const net = controlledFetch();
-    const loading = newHandler(ENTRY_BASE_ID, { retries: 0 }).load(
+    const loading = newHandler(ENTRY_BASE_ID, { errorsHandlingStrategy: new TransientRetryErrorsHandlingStrategy({ retries: 0 }) }).load(
       buildEntry(manifestFor(listWith(['assets/a.js', 'assets/b.js']))),
       'ext-complete',
     );
@@ -232,7 +233,7 @@ describe('acceptance: own chunks in the one round', () => {
 
   it('fails the load naming the own chunk when a listed own chunk request fails', async () => {
     const net = controlledFetch();
-    const loading = newHandler(ENTRY_BASE_ID, { retries: 0 }).load(
+    const loading = newHandler(ENTRY_BASE_ID, { errorsHandlingStrategy: new TransientRetryErrorsHandlingStrategy({ retries: 0 }) }).load(
       buildEntry(manifestFor(listWith(['assets/a.js']))),
       'ext-own-fail',
     );
@@ -250,7 +251,7 @@ describe('acceptance: own chunks in the one round', () => {
   it('does not bound the fetch-list chain build to six requests in flight', async () => {
     const names = Array.from({ length: 9 }, (_v, i) => `u${String(i)}`);
     const net = controlledFetch();
-    const loading = newHandler(ENTRY_BASE_ID, { retries: 0 }).load(
+    const loading = newHandler(ENTRY_BASE_ID, { errorsHandlingStrategy: new TransientRetryErrorsHandlingStrategy({ retries: 0 }) }).load(
       buildEntry(
         manifestFor(listWith(names.map((n) => `assets/${n}.js`))),
       ),
@@ -279,7 +280,7 @@ describe('acceptance: own chunks in the one round', () => {
         return realLoadList.apply(this, args);
       },
     );
-    const loading = newHandler(ENTRY_BASE_ID, { retries: 0 }).load(
+    const loading = newHandler(ENTRY_BASE_ID, { errorsHandlingStrategy: new TransientRetryErrorsHandlingStrategy({ retries: 0 }) }).load(
       buildEntry(manifestFor(listWith(['assets/a.js']))),
       'ext-gate',
     );
@@ -303,7 +304,7 @@ describe('acceptance: own chunks in the one round', () => {
       'export default { mount() { return r; }, unmount() {} };\n';
     const net = controlledFetch();
     const register = vi.spyOn(LazyLoaderRegistry.prototype, 'register');
-    const loading = newHandler(ENTRY_BASE_ID, { retries: 0 }).load(
+    const loading = newHandler(ENTRY_BASE_ID, { errorsHandlingStrategy: new TransientRetryErrorsHandlingStrategy({ retries: 0 }) }).load(
       buildEntry(manifestFor(list)),
       'ext-lazy',
     );
@@ -325,7 +326,7 @@ describe('acceptance: own chunks in the one round', () => {
   it('fetches each of more than 256 listed own chunks exactly once, despite the shared handler cache bound', async () => {
     const names = Array.from({ length: 300 }, (_v, i) => `c${String(i)}`);
     const net = controlledFetch();
-    const loading = newHandler(ENTRY_BASE_ID, { retries: 0 }).load(
+    const loading = newHandler(ENTRY_BASE_ID, { errorsHandlingStrategy: new TransientRetryErrorsHandlingStrategy({ retries: 0 }) }).load(
       buildEntry(manifestFor(listWith(names.map((n) => `assets/${n}.js`)))),
       'ext-many',
     );

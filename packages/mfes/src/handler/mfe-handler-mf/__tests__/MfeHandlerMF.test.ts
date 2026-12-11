@@ -29,6 +29,7 @@
  * recover the real origin at runtime, so an unresolved "auto" must fail
  * loudly rather than silently building a bogus same-origin relative URL).
  */
+import { TransientRetryErrorsHandlingStrategy } from '../../errors-handling/TransientRetryErrorsHandlingStrategy';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 /**
@@ -295,9 +296,9 @@ describe('MfeHandlerMF — unresolved publicPath placeholder guard', () => {
     'rejects manifest.metaData.publicPath === %j with a diagnostic MfeLoadError',
     async (placeholder) => {
       // retries: 0 — the guard's rejection is deterministic and must not be
-      // masked by RetryHandler's exponential-backoff retries (default 2
+      // masked by the strategy's exponential-backoff retries (default 2
       // retries would add seconds of real delay per assertion here).
-      const handler = newHandler(ENTRY_BASE_ID, { retries: 0 });
+      const handler = newHandler(ENTRY_BASE_ID, { errorsHandlingStrategy: new TransientRetryErrorsHandlingStrategy({ retries: 0 }) });
       const entry = buildEntry(buildManifest(placeholder));
 
       // Fetch must never be reached — the guard fires before any network
@@ -317,7 +318,7 @@ describe('MfeHandlerMF — unresolved publicPath placeholder guard', () => {
   );
 
   it('does not reject a concrete resolved publicPath at the guard step', async () => {
-    const handler = newHandler(ENTRY_BASE_ID, { retries: 0 });
+    const handler = newHandler(ENTRY_BASE_ID, { errorsHandlingStrategy: new TransientRetryErrorsHandlingStrategy({ retries: 0 }) });
     const entry = buildEntry(buildManifest('http://localhost:3099/'));
 
     // A concrete publicPath passes the guard and proceeds to fetch the
@@ -369,7 +370,7 @@ describe('MfeHandlerMF - relative publicPath resolves to an absolute base', () =
     blobModuleStub.current = {
       default: { mount: (): void => {}, unmount: (): void => {} },
     };
-    const handler = newHandler(ENTRY_BASE_ID, { retries: 0 });
+    const handler = newHandler(ENTRY_BASE_ID, { errorsHandlingStrategy: new TransientRetryErrorsHandlingStrategy({ retries: 0 }) });
     try {
       const lifecycles = [];
       for (const [publicPath, extensionId] of loads) {
@@ -393,7 +394,7 @@ describe('MfeHandlerMF - relative publicPath resolves to an absolute base', () =
   async function rejectionOf(publicPath: string, extensionId: string) {
     const fetchSpy = vi.spyOn(globalThis, 'fetch');
     try {
-      const handler = newHandler(ENTRY_BASE_ID, { retries: 0 });
+      const handler = newHandler(ENTRY_BASE_ID, { errorsHandlingStrategy: new TransientRetryErrorsHandlingStrategy({ retries: 0 }) });
       const error = await handler
         .load(buildEntry(buildManifest(publicPath)), extensionId)
         .then(() => undefined, (reason: unknown) => reason);
@@ -593,7 +594,7 @@ describe('MfeHandlerMF — concurrent dependency fetch', () => {
       .spyOn(globalThis, 'fetch')
       .mockImplementation(fetchImpl as typeof fetch);
 
-    const handler = newHandler(ENTRY_BASE_ID, { retries: 0 });
+    const handler = newHandler(ENTRY_BASE_ID, { errorsHandlingStrategy: new TransientRetryErrorsHandlingStrategy({ retries: 0 }) });
     await handler.load(entry, 'ext-concurrent-shared').catch(() => {
       // The expose chunk resolves with an empty module (no lifecycle
       // exports), so load() rejects downstream of the assertion below —
@@ -649,7 +650,7 @@ describe('MfeHandlerMF — concurrent dependency fetch', () => {
       .spyOn(globalThis, 'fetch')
       .mockImplementation(fetchImpl as typeof fetch);
 
-    const handler = newHandler(ENTRY_BASE_ID, { retries: 0 });
+    const handler = newHandler(ENTRY_BASE_ID, { errorsHandlingStrategy: new TransientRetryErrorsHandlingStrategy({ retries: 0 }) });
     // The blob URL chain (what this test targets) fully resolves before
     // `load()` reaches `importBlobModule` — dynamic `import()` of a `blob:`
     // URL isn't supported under Node/vitest's module loader, so the load
@@ -708,7 +709,7 @@ describe('MfeHandlerMF — concurrent dependency fetch', () => {
       .spyOn(globalThis, 'fetch')
       .mockImplementation(fetchImpl as typeof fetch);
 
-    const handler = newHandler(ENTRY_BASE_ID, { retries: 0 });
+    const handler = newHandler(ENTRY_BASE_ID, { errorsHandlingStrategy: new TransientRetryErrorsHandlingStrategy({ retries: 0 }) });
     await handler.load(entry, 'ext-sibling-dispatch-order').catch(() => {});
 
     const dispatchB = events.indexOf('dispatch:sibling-b.js');
@@ -753,7 +754,7 @@ describe('MfeHandlerMF — concurrent dependency fetch', () => {
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const minted = captureMintedSources();
 
-    const handler = newHandler(ENTRY_BASE_ID, { retries: 0 });
+    const handler = newHandler(ENTRY_BASE_ID, { errorsHandlingStrategy: new TransientRetryErrorsHandlingStrategy({ retries: 0 }) });
     const loadState = buildLoadState();
 
     const startedAt = Date.now();
@@ -824,7 +825,7 @@ describe('MfeHandlerMF — concurrent dependency fetch', () => {
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const minted = captureMintedSources();
 
-    const handler = newHandler(ENTRY_BASE_ID, { retries: 0 });
+    const handler = newHandler(ENTRY_BASE_ID, { errorsHandlingStrategy: new TransientRetryErrorsHandlingStrategy({ retries: 0 }) });
     const loadState = buildLoadState();
 
     const startedAt = Date.now();
@@ -872,7 +873,7 @@ describe('MfeHandlerMF — concurrent dependency fetch', () => {
     const manifest = buildManifest(PUBLIC_PATH, []);
     const entry = buildEntry(manifest);
 
-    // Never resolves — `RetryHandler.retry` only retries on a thrown error
+    // Never resolves — the strategy only repeats on a thrown error
     // and races nothing against a clock on its own, so without a timeout
     // race around the whole attempt this would hang the returned promise
     // indefinitely.
@@ -880,7 +881,7 @@ describe('MfeHandlerMF — concurrent dependency fetch', () => {
       .spyOn(globalThis, 'fetch')
       .mockImplementation(() => new Promise<Response>(() => {}));
 
-    const handler = newHandler(ENTRY_BASE_ID, { retries: 0, timeout: 50 });
+    const handler = newHandler(ENTRY_BASE_ID, { errorsHandlingStrategy: new TransientRetryErrorsHandlingStrategy({ retries: 0 }), timeout: 50 });
 
     const start = Date.now();
     await expect(handler.load(entry, 'ext-timeout')).rejects.toThrow(MfeLoadError);
@@ -928,7 +929,7 @@ describe('MfeHandlerMF — concurrent dependency fetch', () => {
     blobModuleStub.current = { default: lifecycle };
 
     const handler = newHandler(ENTRY_BASE_ID, {
-      retries: 1,
+      errorsHandlingStrategy: new TransientRetryErrorsHandlingStrategy({ retries: 1 }),
       timeout: 50,
     });
 
@@ -959,7 +960,7 @@ describe('MfeHandlerMF — concurrent dependency fetch', () => {
       .mockImplementation(() => new Promise<Response>(() => {}));
 
     const handler = newHandler(ENTRY_BASE_ID, {
-      retries: 0,
+      errorsHandlingStrategy: new TransientRetryErrorsHandlingStrategy({ retries: 0 }),
       timeout: 80,
     });
     const sourceTextCache = (
@@ -1015,7 +1016,7 @@ describe('MfeHandlerMF — concurrent dependency fetch', () => {
         return fetchImpl(input);
       }) as typeof fetch);
 
-    const handler = newHandler(ENTRY_BASE_ID, { retries: 0 });
+    const handler = newHandler(ENTRY_BASE_ID, { errorsHandlingStrategy: new TransientRetryErrorsHandlingStrategy({ retries: 0 }) });
     const loadState = buildLoadState();
 
     await expect(resolveLazy(handler, './root.js', loadState)).rejects.toThrow(
@@ -1041,7 +1042,7 @@ describe('MfeHandlerMF — concurrent dependency fetch', () => {
       .spyOn(globalThis, 'fetch')
       .mockImplementation(fetchImpl as typeof fetch);
 
-    const handler = newHandler(ENTRY_BASE_ID, { retries: 0, timeout: 0 });
+    const handler = newHandler(ENTRY_BASE_ID, { errorsHandlingStrategy: new TransientRetryErrorsHandlingStrategy({ retries: 0 }), timeout: 0 });
 
     const start = Date.now();
     // The chain build itself completes; `load()` still rejects downstream at
@@ -1101,7 +1102,7 @@ describe('MfeHandlerMF — lazy-import failure isolation', () => {
         return Promise.reject(new TypeError(`unmocked fetch: ${url}`));
       }) as typeof fetch);
 
-    const handler = newHandler(ENTRY_BASE_ID, { retries: 0 });
+    const handler = newHandler(ENTRY_BASE_ID, { errorsHandlingStrategy: new TransientRetryErrorsHandlingStrategy({ retries: 0 }) });
 
     // Hand-built per-load state, mirroring what `loadExposedModuleIsolated`
     // builds internally. The failure signal is per chain build, never on
@@ -1167,7 +1168,7 @@ describe('MfeHandlerMF — lazy-import failure isolation', () => {
       .spyOn(globalThis, 'fetch')
       .mockImplementation(fetchImpl as typeof fetch);
 
-    const handler = newHandler(ENTRY_BASE_ID, { retries: 0 });
+    const handler = newHandler(ENTRY_BASE_ID, { errorsHandlingStrategy: new TransientRetryErrorsHandlingStrategy({ retries: 0 }) });
     const loadState = buildLoadState();
 
     await expect(resolveLazy(handler, './broken.js', loadState)).rejects.toThrow(
@@ -1242,7 +1243,7 @@ describe('MfeHandlerMF — lazy-import failure isolation', () => {
       .spyOn(globalThis, 'fetch')
       .mockImplementation(fetchImpl as typeof fetch);
 
-    const handler = newHandler(ENTRY_BASE_ID, { retries: 0 });
+    const handler = newHandler(ENTRY_BASE_ID, { errorsHandlingStrategy: new TransientRetryErrorsHandlingStrategy({ retries: 0 }) });
     const loadState = buildLoadState();
 
     const buildA = resolveLazy(handler, './abandon-root.js', loadState);
@@ -1293,7 +1294,7 @@ describe('MfeHandlerMF — own-chunk dependencies come from real import statemen
     blobModuleStub.current = {
       default: { mount: (): void => {}, unmount: (): void => {} },
     };
-    const handler = newHandler(ENTRY_BASE_ID, { retries: 0 });
+    const handler = newHandler(ENTRY_BASE_ID, { errorsHandlingStrategy: new TransientRetryErrorsHandlingStrategy({ retries: 0 }) });
     const entry = buildEntry(buildManifest(PUBLIC_PATH, ['assets/real.js']));
     try {
       await expect(handler.load(entry, 'ext-ghost-imports')).resolves.toBeDefined();
@@ -1330,7 +1331,7 @@ describe('MfeHandlerMF — an unbuilt dependency at rewrite time', () => {
     ).relativeImportBlob(relPath, loadState, chunkFilename);
 
   it('fails the load with a diagnostic naming the referring chunk and the dependency that was never built', () => {
-    const handler = newHandler(ENTRY_BASE_ID, { retries: 0 });
+    const handler = newHandler(ENTRY_BASE_ID, { errorsHandlingStrategy: new TransientRetryErrorsHandlingStrategy({ retries: 0 }) });
     const loadState = buildLoadState();
 
     let thrown: unknown;
@@ -1411,7 +1412,7 @@ describe('MfeHandlerMF — per-load isolation invariant over every fixture', () 
       const minted = captureMintedSources();
       blobModuleStub.current = { default: { mount: (): void => {}, unmount: (): void => {} } };
 
-      const handler = newHandler(ENTRY_BASE_ID, { retries: 0 });
+      const handler = newHandler(ENTRY_BASE_ID, { errorsHandlingStrategy: new TransientRetryErrorsHandlingStrategy({ retries: 0 }) });
       const entry = buildEntry(buildManifest(
           PUBLIC_PATH,
           Object.keys(fixture.routes)
@@ -1466,7 +1467,7 @@ describe('MfeHandlerMF — deterministic failures are not retried', () => {
       .spyOn(globalThis, 'fetch')
       .mockImplementation(fetchImpl as typeof fetch);
 
-    const handler = newHandler(ENTRY_BASE_ID, { retries: 2 });
+    const handler = newHandler(ENTRY_BASE_ID, { errorsHandlingStrategy: new TransientRetryErrorsHandlingStrategy({ retries: 2 }) });
     const entry = buildEntry(
       buildManifest(PUBLIC_PATH, ['assets/a.js', 'assets/b.js'])
     );
@@ -1534,7 +1535,7 @@ describe('MfeHandlerMF — deterministic failures are not retried', () => {
         return Promise.reject(new TypeError('network error for test'));
       }) as unknown as typeof fetch);
 
-    const handler = newHandler(ENTRY_BASE_ID, { retries: 1 });
+    const handler = newHandler(ENTRY_BASE_ID, { errorsHandlingStrategy: new TransientRetryErrorsHandlingStrategy({ retries: 1 }) });
     const entry = buildEntry(buildManifest(PUBLIC_PATH));
 
     await expect(handler.load(entry, 'ext-retryable')).rejects.toThrow(
@@ -1597,7 +1598,7 @@ describe('MfeHandlerMF — undeclared specifier diagnostic (warn, never fail)', 
       default: { mount: (): void => {}, unmount: (): void => {} },
     };
     try {
-      const handler = newHandler(ENTRY_BASE_ID, { retries: 0 });
+      const handler = newHandler(ENTRY_BASE_ID, { errorsHandlingStrategy: new TransientRetryErrorsHandlingStrategy({ retries: 0 }) });
       await expect(
         handler.load(buildEntry(buildManifest(PUBLIC_PATH)), extensionId)
       ).resolves.toBeDefined();
@@ -1722,7 +1723,7 @@ describe('MfeHandlerMF - stylesheet wrapper keeps the mount contract', () => {
       },
     };
     try {
-      return await newHandler(ENTRY_BASE_ID, { retries: 0 }).load(
+      return await newHandler(ENTRY_BASE_ID, { errorsHandlingStrategy: new TransientRetryErrorsHandlingStrategy({ retries: 0 }) }).load(
         entry,
         extensionId
       );
@@ -2790,7 +2791,7 @@ describe('MfeHandlerMF - stylesheet wrapper keeps the mount contract', () => {
     // throws before the body reaches its own release.
     let loading: Promise<unknown> = Promise.resolve();
     try {
-      loading = newHandler(ENTRY_BASE_ID, { retries: 0 }).load(
+      loading = newHandler(ENTRY_BASE_ID, { errorsHandlingStrategy: new TransientRetryErrorsHandlingStrategy({ retries: 0 }) }).load(
         entry,
         'ext-styled-preload-pending'
       );
@@ -3136,7 +3137,7 @@ describe('MfeHandlerMF - stylesheet wrapper keeps the mount contract', () => {
       .spyOn(globalThis, 'fetch')
       .mockRejectedValue(new TypeError('no fetch of the load is expected'));
     try {
-      const outcome = await newHandler(ENTRY_BASE_ID, { retries: 0 })
+      const outcome = await newHandler(ENTRY_BASE_ID, { errorsHandlingStrategy: new TransientRetryErrorsHandlingStrategy({ retries: 0 }) })
         .load(entry, 'ext-preload-sharedbase-invalid')
         .then(() => null, (error: unknown) => error);
 
@@ -3177,7 +3178,7 @@ describe('MfeHandlerMF - stylesheet wrapper keeps the mount contract', () => {
       .spyOn(globalThis, 'fetch')
       .mockRejectedValue(new TypeError('no fetch of the load is expected'));
     try {
-      const outcome = await newHandler(ENTRY_BASE_ID, { retries: 0 })
+      const outcome = await newHandler(ENTRY_BASE_ID, { errorsHandlingStrategy: new TransientRetryErrorsHandlingStrategy({ retries: 0 }) })
         .load(entry, 'ext-preload-unit-location-invalid')
         .then(() => null, (error: unknown) => error);
 
@@ -3222,7 +3223,7 @@ describe('MfeHandlerMF - stylesheet wrapper keeps the mount contract', () => {
       .spyOn(globalThis, 'fetch')
       .mockRejectedValue(new TypeError('no fetch of the load is expected'));
     try {
-      const outcome = await newHandler(ENTRY_BASE_ID, { retries: 0 })
+      const outcome = await newHandler(ENTRY_BASE_ID, { errorsHandlingStrategy: new TransientRetryErrorsHandlingStrategy({ retries: 0 }) })
         .load(entry, 'ext-preload-list-units-invalid')
         .then(() => null, (error: unknown) => error);
 
@@ -3254,7 +3255,7 @@ describe('MfeHandlerMF - stylesheet wrapper keeps the mount contract', () => {
       .spyOn(globalThis, 'fetch')
       .mockRejectedValue(new TypeError('no fetch of the load is expected'));
     try {
-      const outcome = await newHandler(ENTRY_BASE_ID, { retries: 0 })
+      const outcome = await newHandler(ENTRY_BASE_ID, { errorsHandlingStrategy: new TransientRetryErrorsHandlingStrategy({ retries: 0 }) })
         .load(entry, 'ext-preload-list-missing')
         .then(() => null, (error: unknown) => error);
 

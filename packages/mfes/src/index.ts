@@ -56,6 +56,10 @@ export { ExtensionDomainImplementationFactory } from './runtime/ExtensionDomainI
 export { ExtensionMounter } from './runtime/ExtensionMounter';
 export type { DomainContext } from './runtime/DomainContext';
 
+// Load error handling: the abstraction the handler is configured with and the default strategy.
+export { ErrorsHandlingStrategy } from './handler/errors-handling/ErrorsHandlingStrategy';
+export { TransientRetryErrorsHandlingStrategy } from './handler/errors-handling/TransientRetryErrorsHandlingStrategy';
+
 // Default module-federation handler and the entry type it handles.
 // MfeHandlerMF is sanctioned surface — do not remove in a barrel cleanup.
 // Rationale/table: packages/mfes/architecture/DESIGN.md, public-surface table.

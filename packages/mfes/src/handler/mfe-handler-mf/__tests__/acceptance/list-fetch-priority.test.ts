@@ -3,6 +3,7 @@
  * is the last file an extension's mount waits on — while the units the
  * manifest-held list names keep the default priority.
  */
+import { TransientRetryErrorsHandlingStrategy } from '../../../errors-handling/TransientRetryErrorsHandlingStrategy';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { stubbedDynamicModuleOps } from '../helpers/blob-module-stub';
 
@@ -55,7 +56,7 @@ describe('acceptance: entry module fetch priority', () => {
       lists: { './lifecycle': listOf([REACT]) },
     });
     try {
-      await newHandler(ENTRY_BASE_ID, { retries: 0 })
+      await newHandler(ENTRY_BASE_ID, { errorsHandlingStrategy: new TransientRetryErrorsHandlingStrategy({ retries: 0 }) })
         .load(buildEntry(manifest), 'ext-priority')
         .catch(() => undefined);
     } finally {

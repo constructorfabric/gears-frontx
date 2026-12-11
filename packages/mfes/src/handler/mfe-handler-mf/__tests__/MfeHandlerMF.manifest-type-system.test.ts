@@ -9,6 +9,7 @@
  * The fake plugin answers in a notation that is deliberately NOT GTS.
  */
 // @cpt-dod:cpt-frontx-dod-mfe-isolation-manifest-reference-resolution:p1
+import { TransientRetryErrorsHandlingStrategy } from '../../errors-handling/TransientRetryErrorsHandlingStrategy';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { stubbedDynamicModuleOps, stubSuccessfulImport } from './helpers/blob-module-stub';
 
@@ -66,10 +67,10 @@ const entry: MfeEntryMF = {
 /** A handler on a plugin whose query answers every registered id. */
 function handlerOn(
   registered: Map<string, unknown>,
-  config: ConstructorParameters<typeof MfeHandlerMF>[2] = {}
+  config: Partial<ConstructorParameters<typeof MfeHandlerMF>[2]> = {}
 ) {
   const plugin = createFakeTypeSystem(registered);
-  const handler = new MfeHandlerMF(ENTRY_BASE_ID, MANIFEST_TYPE_ID, { retries: 0, ...config });
+  const handler = new MfeHandlerMF(ENTRY_BASE_ID, MANIFEST_TYPE_ID, { errorsHandlingStrategy: new TransientRetryErrorsHandlingStrategy({ retries: 0 }), ...config });
   handler.attachTypeSystem(plugin);
   return { handler, plugin };
 }
@@ -146,7 +147,7 @@ describe('MfeHandlerMF — manifest lookup by entry', () => {
   });
 
   it('fails "no manifest registered for entry X" with no match and no provider, without a retry', async () => {
-    const { handler, plugin } = handlerOn(new Map(), { retries: 2 });
+    const { handler, plugin } = handlerOn(new Map(), { errorsHandlingStrategy: new TransientRetryErrorsHandlingStrategy({ retries: 2 }) });
     const querySpy = vi.spyOn(plugin, 'query');
     const fetchSpy = vi.spyOn(globalThis, 'fetch');
     const started = Date.now();
@@ -162,7 +163,7 @@ describe('MfeHandlerMF — manifest lookup by entry', () => {
   });
 
   it('fails the same way when no type system was ever attached', async () => {
-    const handler = new MfeHandlerMF(ENTRY_BASE_ID, MANIFEST_TYPE_ID, { retries: 0 });
+    const handler = new MfeHandlerMF(ENTRY_BASE_ID, MANIFEST_TYPE_ID, { errorsHandlingStrategy: new TransientRetryErrorsHandlingStrategy({ retries: 0 }) });
     await expect(handler.load(entry, 'ext-no-plugin')).rejects.toThrow(/no manifest registered/);
   });
 
@@ -185,7 +186,7 @@ describe('MfeHandlerMF — manifest lookup by entry', () => {
         registered.set((m as MfManifest).id, m);
       };
       const registerSpy = vi.spyOn(plugin, 'register');
-      const handler = new MfeHandlerMF(ENTRY_BASE_ID, MANIFEST_TYPE_ID, { retries: 0, provideManifest: provide });
+      const handler = new MfeHandlerMF(ENTRY_BASE_ID, MANIFEST_TYPE_ID, { errorsHandlingStrategy: new TransientRetryErrorsHandlingStrategy({ retries: 0 }), provideManifest: provide });
       handler.attachTypeSystem(plugin);
       return { handler, registerSpy, registered };
     }
@@ -385,7 +386,7 @@ describe('MfeHandlerMF — manifest lookup by entry', () => {
       const plugin = createFakeTypeSystem(new Map());
       const registerSpy = vi.spyOn(plugin, 'register').mockImplementation(() => undefined);
       const handler = new MfeHandlerMF(ENTRY_BASE_ID, MANIFEST_TYPE_ID, {
-        retries: 0,
+        errorsHandlingStrategy: new TransientRetryErrorsHandlingStrategy({ retries: 0 }),
         timeout: 20,
         provideManifest: provide,
       });
@@ -426,7 +427,7 @@ describe('MfeHandlerMF — manifest lookup by entry', () => {
         './a': { entries: [ENTRY_ID], module: 'a.js' },
         './b': { entries: [ENTRY_ID], module: 'b.js' },
       });
-      const { handler } = handlerOn(new Map([['dup', dup]]), { retries: 2 });
+      const { handler } = handlerOn(new Map([['dup', dup]]), { errorsHandlingStrategy: new TransientRetryErrorsHandlingStrategy({ retries: 2 }) });
       const fetchSpy = vi.spyOn(globalThis, 'fetch');
       const started = Date.now();
 

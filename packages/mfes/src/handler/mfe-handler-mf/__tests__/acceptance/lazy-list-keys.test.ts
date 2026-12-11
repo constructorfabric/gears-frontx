@@ -10,6 +10,7 @@
  * for an own chunk, the shared base (or the asset base when it is absent) for
  * a shared unit — when it lies under it, and its absolute `href` elsewhere.
  */
+import { TransientRetryErrorsHandlingStrategy } from '../../../errors-handling/TransientRetryErrorsHandlingStrategy';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { stubbedDynamicModuleOps } from '../helpers/blob-module-stub';
 
@@ -115,7 +116,7 @@ async function load(
   });
   options.edit?.(manifest);
   const module = options.module ?? 'assets/lifecycle.js';
-  const loading = newHandler(ENTRY_BASE_ID, { retries: 0 }).load(
+  const loading = newHandler(ENTRY_BASE_ID, { errorsHandlingStrategy: new TransientRetryErrorsHandlingStrategy({ retries: 0 }) }).load(
     buildEntry(manifest, './lifecycle', { module }),
     `ext-lazy-list-keys-${String(++loads)}`,
   );

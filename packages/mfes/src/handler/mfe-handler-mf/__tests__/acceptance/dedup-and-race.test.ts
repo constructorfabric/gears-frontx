@@ -2,6 +2,7 @@
  * Acceptance: dedup/race nits: an in-flight entry contributes no bytes to
  * eviction pressure.
  */
+import { TransientRetryErrorsHandlingStrategy } from '../../../errors-handling/TransientRetryErrorsHandlingStrategy';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { stubbedDynamicModuleOps } from '../helpers/blob-module-stub';
 
@@ -29,7 +30,7 @@ afterEach(resetRealmSharedDepTextCache);
 describe('acceptance: dedup and race nits', () => {
   it('an in-flight (unsettled) entry contributes zero bytes — eviction pressure from fulfilled text must skip it', async () => {
     newHandler(ENTRY_BASE_ID, {
-      retries: 0,
+      errorsHandlingStrategy: new TransientRetryErrorsHandlingStrategy({ retries: 0 }),
       sharedDepTextCacheMaxBytes: 64,
     } as ConstructorParameters<typeof MfeHandlerMF>[2]);
     const cache = realmSharedDepTextCache();

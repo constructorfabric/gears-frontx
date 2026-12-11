@@ -4,6 +4,7 @@
  * `//host`, non-http(s) schemes, and `..` escapes out of their base fail the
  * load with `MfeLoadError` before any fetch.
  */
+import { TransientRetryErrorsHandlingStrategy } from '../../../errors-handling/TransientRetryErrorsHandlingStrategy';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { stubbedDynamicModuleOps } from '../helpers/blob-module-stub';
 
@@ -55,7 +56,7 @@ async function expectRejected(manifest: MfManifest): Promise<unknown> {
   const fetchSpy = vi
     .spyOn(globalThis, 'fetch')
     .mockImplementation(router as typeof fetch);
-  const handler = newHandler(ENTRY_BASE_ID, { retries: 0 });
+  const handler = newHandler(ENTRY_BASE_ID, { errorsHandlingStrategy: new TransientRetryErrorsHandlingStrategy({ retries: 0 }) });
   try {
     const outcome = await handler
       .load(buildEntry(manifest), 'ext-op009')
@@ -131,7 +132,7 @@ describe('acceptance: OP-009 shared-file location validation', () => {
     });
     const fetchSpy = vi.spyOn(globalThis, 'fetch');
     try {
-      const error = await newHandler(ENTRY_BASE_ID, { retries: 0 })
+      const error = await newHandler(ENTRY_BASE_ID, { errorsHandlingStrategy: new TransientRetryErrorsHandlingStrategy({ retries: 0 }) })
         .load(buildEntry(manifest), 'ext-op009-hash')
         .then(() => undefined, (e: unknown) => e);
       expect(error).toBeInstanceOf(MfeLoadError);

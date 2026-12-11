@@ -3,7 +3,7 @@
  *
  * The handler finds the manifest serving an entry by querying the plugin. The
  * handler that loads it holds no plugin of its own — the host application
- * constructs it (`new MfeHandlerMF(entryBaseTypeId, manifestTypeId)`) before any registry
+ * constructs it (`new MfeHandlerMF(entryBaseTypeId, manifestTypeId, { errorsHandlingStrategy })`) before any registry
  * exists — so the manifest is only found if the registry hands the handler its type
  * system at registration. This drives the whole path: a real `MfeHandlerMF`
  * passed through `mfeHandlers`, an entry and a manifest that live only in a
@@ -16,6 +16,7 @@
  */
 // @cpt-dod:cpt-frontx-dod-mfe-isolation-manifest-reference-resolution:p1
 // @cpt-algo:cpt-frontx-algo-mfe-registry-handler-resolution:p1
+import { TransientRetryErrorsHandlingStrategy } from '../../handler/errors-handling/TransientRetryErrorsHandlingStrategy';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 // @internal — colocated test, direct relative import is permitted.
 import { DefaultMfeRegistry } from '../DefaultMfeRegistry';
@@ -185,7 +186,7 @@ describe('non-GTS consumer: the manifest serving an entry is found through the r
     // Construction mirrors the templates exactly: an entry base type id and a
     // manifest type id. The type system it finds the manifest through arrives
     // when the registry registers it.
-    const handler = new MfeHandlerMF(ENTRY_BASE_ID, MANIFEST_TYPE_ID, { retries: 0 });
+    const handler = new MfeHandlerMF(ENTRY_BASE_ID, MANIFEST_TYPE_ID, { errorsHandlingStrategy: new TransientRetryErrorsHandlingStrategy({ retries: 0 }) });
     const registry = new DefaultMfeRegistry({ typeSystem: plugin, mfeHandlers: [handler] });
 
     const fetchSpy = vi
@@ -209,7 +210,7 @@ describe('non-GTS consumer: the manifest serving an entry is found through the r
     vi.spyOn(plugin, 'getSchema').mockImplementation((typeId: string) =>
       typeId === MANIFEST_ID ? undefined : originalGetSchema(typeId)
     );
-    const handler = new MfeHandlerMF(ENTRY_BASE_ID, MANIFEST_TYPE_ID, { retries: 0 });
+    const handler = new MfeHandlerMF(ENTRY_BASE_ID, MANIFEST_TYPE_ID, { errorsHandlingStrategy: new TransientRetryErrorsHandlingStrategy({ retries: 0 }) });
     const registry = new DefaultMfeRegistry({ typeSystem: plugin, mfeHandlers: [handler] });
 
     const fetchSpy = vi.spyOn(globalThis, 'fetch');

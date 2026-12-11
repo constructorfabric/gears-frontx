@@ -6,6 +6,7 @@
  * `inst-import-evaluation-error`, `inst-if-bad-lifecycle`): the class of the
  * failure, the preserved message text and the cause kept where one exists.
  */
+import { TransientRetryErrorsHandlingStrategy } from '../../errors-handling/TransientRetryErrorsHandlingStrategy';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const evaluation = vi.hoisted(() => ({
@@ -60,7 +61,7 @@ afterEach(() => {
 });
 
 const load = (id: string) =>
-  newHandler(ENTRY_BASE_ID, { retries: 0 })
+  newHandler(ENTRY_BASE_ID, { errorsHandlingStrategy: new TransientRetryErrorsHandlingStrategy({ retries: 0 }) })
     .load(buildEntry(buildManifest()), id)
     .catch((e: unknown) => e);
 
@@ -98,7 +99,7 @@ describe('typed request failures', () => {
 
   it('raises LoadTimeoutError carrying the budget when an attempt does not settle', async () => {
     vi.spyOn(globalThis, 'fetch').mockImplementation(() => new Promise<Response>(() => {}));
-    const handler = newHandler(ENTRY_BASE_ID, { retries: 0, timeout: 30 });
+    const handler = newHandler(ENTRY_BASE_ID, { errorsHandlingStrategy: new TransientRetryErrorsHandlingStrategy({ retries: 0 }), timeout: 30 });
     const error = await handler.load(buildEntry(buildManifest()), 'ext-timeout').catch((e: unknown) => e);
     expect(error).toBeInstanceOf(LoadTimeoutError);
     expect((error as LoadTimeoutError).budgetMs).toBe(30);
@@ -135,7 +136,7 @@ describe('typed manifest failures', () => {
   const ENTRY_ID = buildEntry(buildManifest()).id;
   const providing = (provide: (id: string) => Promise<MfManifest>, timeout?: number) => {
     const handler = new MfeHandlerMF(ENTRY_BASE_ID, MANIFEST_TYPE_ID, {
-      retries: 0,
+      errorsHandlingStrategy: new TransientRetryErrorsHandlingStrategy({ retries: 0 }),
       provideManifest: provide,
       ...(timeout === undefined ? {} : { timeout }),
     });
@@ -162,7 +163,7 @@ describe('typed manifest failures', () => {
   });
 
   it('raises ManifestDataLoadError when no manifest serves the entry and there is no provider', async () => {
-    const handler = new MfeHandlerMF(ENTRY_BASE_ID, MANIFEST_TYPE_ID, { retries: 0 });
+    const handler = new MfeHandlerMF(ENTRY_BASE_ID, MANIFEST_TYPE_ID, { errorsHandlingStrategy: new TransientRetryErrorsHandlingStrategy({ retries: 0 }) });
     handler.attachTypeSystem(createFakeTypeSystem(new Map()));
     const error = await handler.load(buildEntry(buildManifest()), 'ext-no-manifest').catch((e: unknown) => e);
     expect(error).toBeInstanceOf(ManifestDataLoadError);

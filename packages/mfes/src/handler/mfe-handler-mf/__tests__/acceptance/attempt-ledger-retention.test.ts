@@ -5,6 +5,7 @@
  * retains no fetched source text, including for a lazy chunk resolved after
  * the load settled (`inst-lto-drop-record-on-settle`).
  */
+import { TransientRetryErrorsHandlingStrategy } from '../../../errors-handling/TransientRetryErrorsHandlingStrategy';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { stubbedDynamicModuleOps } from '../helpers/blob-module-stub';
 
@@ -73,7 +74,7 @@ describe('attempt ledger retention', () => {
     );
     const register = vi.spyOn(LazyLoaderRegistry.prototype, 'register');
 
-    const handler = newHandler(ENTRY_BASE_ID, { retries: 0 });
+    const handler = newHandler(ENTRY_BASE_ID, { errorsHandlingStrategy: new TransientRetryErrorsHandlingStrategy({ retries: 0 }) });
     await handler.load(
       buildEntry(
         buildManifest({

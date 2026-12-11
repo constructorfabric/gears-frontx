@@ -1,10 +1,10 @@
 /**
  * The load's retry timeline under the handler's default options
  * (`cpt-frontx-algo-mfe-loading-attempt-timeout`, `inst-lto-per-attempt-budget`,
- * `inst-lto-if-deterministic-failure`, `inst-lto-no-retry-deterministic`):
- * three attempts, a backoff of 1000 ms and then 2000 ms, and a fresh
- * 30000 ms budget for every attempt; only a network failure or an expired
- * budget is retried, and every other failure fails the load at once.
+ * `cpt-frontx-algo-mfe-loading-default-failure-strategy`): three attempts, a
+ * backoff of 1000 ms and then 2000 ms, and a fresh 30000 ms budget for every
+ * attempt; only a transient failure is retried, and every other failure fails
+ * the load at once.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -14,8 +14,7 @@ import {
   MfeLoadError,
   NetworkLoadError,
 } from '../../../errors';
-import { RetryHandler } from '../RetryHandler';
-import { RetryableLoadError } from '../RetryableLoadError';
+import { TransientRetryErrorsHandlingStrategy } from '../../errors-handling/TransientRetryErrorsHandlingStrategy';
 import { newHandler } from './helpers/registered-manifest';
 import {
   buildEntry,
@@ -56,9 +55,9 @@ describe('MfeHandlerMF default retry timeline', () => {
   it.each([
     ['a request that fails', NetworkLoadError, () => Promise.reject(new TypeError('connection refused'))],
     [
-      'an answer with a non-success status',
+      'an answer with a transient status',
       HttpStatusLoadError,
-      () => Promise.resolve(jsResponse('missing', false)),
+      () => Promise.resolve(new Response('unavailable', { status: 503 })),
     ],
     [
       'a fetch that throws before returning a promise',
@@ -69,7 +68,9 @@ describe('MfeHandlerMF default retry timeline', () => {
     ],
   ])('retries %s twice, after 1000 ms and then 2000 ms, and then fails the load', async (_label, errorClass, answer) => {
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(() => answer());
-    const handler = newHandler(ENTRY_BASE_ID);
+    const handler = newHandler(ENTRY_BASE_ID, {
+      errorsHandlingStrategy: new TransientRetryErrorsHandlingStrategy(),
+    });
     const load = settle(handler.load(buildEntry(buildManifest()), 'ext-default-timeline'));
 
     await vi.advanceTimersByTimeAsync(0);
@@ -95,7 +96,9 @@ describe('MfeHandlerMF default retry timeline', () => {
     const fetchSpy = vi
       .spyOn(globalThis, 'fetch')
       .mockImplementation(() => new Promise<Response>(() => {}));
-    const handler = newHandler(ENTRY_BASE_ID);
+    const handler = newHandler(ENTRY_BASE_ID, {
+      errorsHandlingStrategy: new TransientRetryErrorsHandlingStrategy(),
+    });
     const load = settle(handler.load(buildEntry(buildManifest()), 'ext-attempt-budget'));
 
     await vi.advanceTimersByTimeAsync(29999);
@@ -127,7 +130,9 @@ describe('MfeHandlerMF default retry timeline', () => {
     const fetchSpy = vi.spyOn(globalThis, 'fetch');
     // A manifest with no list for the exposed module is manifest data.
     const manifest = buildManifest({ lists: {} });
-    const handler = newHandler(ENTRY_BASE_ID);
+    const handler = newHandler(ENTRY_BASE_ID, {
+      errorsHandlingStrategy: new TransientRetryErrorsHandlingStrategy(),
+    });
     const load = settle(handler.load(buildEntry(manifest), 'ext-declared-data'));
 
     await vi.advanceTimersByTimeAsync(0);
@@ -137,54 +142,32 @@ describe('MfeHandlerMF default retry timeline', () => {
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
+  it('fails an answer with a status a repeat cannot change at once, requesting the entry once', async () => {
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockImplementation(() => Promise.resolve(jsResponse('missing', false)));
+    const handler = newHandler(ENTRY_BASE_ID);
+    const load = settle(handler.load(buildEntry(buildManifest()), 'ext-not-found'));
+
+    await vi.advanceTimersByTimeAsync(10000);
+    const outcome = load.outcome();
+    expect(outcome?.status).toBe('rejected');
+    expect(outcome?.status === 'rejected' && outcome.reason).toBeInstanceOf(HttpStatusLoadError);
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+  });
+
   it('fails a response that is not the module at once instead of retrying it', async () => {
     const fetchSpy = vi
       .spyOn(globalThis, 'fetch')
       .mockImplementation(() => Promise.resolve(jsResponse('<!doctype html><title>spa</title>')));
-    const handler = newHandler(ENTRY_BASE_ID);
+    const handler = newHandler(ENTRY_BASE_ID, {
+      errorsHandlingStrategy: new TransientRetryErrorsHandlingStrategy(),
+    });
     const load = settle(handler.load(buildEntry(buildManifest()), 'ext-html-answer'));
 
     await vi.advanceTimersByTimeAsync(0);
     expect(load.outcome()?.status).toBe('rejected');
     await vi.advanceTimersByTimeAsync(10000);
     expect(fetchSpy.mock.calls.map(([url]) => String(url))).toEqual([ENTRY_URL]);
-  });
-});
-
-describe('RetryHandler', () => {
-  it('rethrows a failure its predicate rejects at once, whatever retries remain', async () => {
-    const operation = vi.fn(() => Promise.reject(new Error('decided by data')));
-    await expect(
-      new RetryHandler().retry(operation, 5, 1000, () => false),
-    ).rejects.toThrow('decided by data');
-    expect(operation).toHaveBeenCalledTimes(1);
-  });
-
-  it('doubles the backoff for every further retry and stops after the last', async () => {
-    const operation = vi.fn(() => Promise.reject(new Error('flaky')));
-    const done = new RetryHandler().retry(operation, 3, 100, () => true).catch((e: unknown) => e);
-    await vi.advanceTimersByTimeAsync(0);
-    expect(operation).toHaveBeenCalledTimes(1);
-    await vi.advanceTimersByTimeAsync(100);
-    expect(operation).toHaveBeenCalledTimes(2);
-    await vi.advanceTimersByTimeAsync(200);
-    expect(operation).toHaveBeenCalledTimes(3);
-    await vi.advanceTimersByTimeAsync(400);
-    expect(operation).toHaveBeenCalledTimes(4);
-    await vi.advanceTimersByTimeAsync(10000);
-    expect(operation).toHaveBeenCalledTimes(4);
-    await expect(done).resolves.toBeInstanceOf(Error);
-  });
-});
-
-describe('RetryableLoadError brand', () => {
-  it('is recognised by its brand across copies, and only by it', () => {
-    const brand = Symbol.for('@gears-frontx/mfes:retryable-load-error:1');
-    expect(RetryableLoadError.isBranded(new RetryableLoadError('x', 'u'))).toBe(true);
-    // An error from another copy carries the brand but not this class.
-    expect(RetryableLoadError.isBranded(Object.assign(new Error('x'), { [brand]: true }))).toBe(true);
-    expect(RetryableLoadError.isBranded(new Error('x'))).toBe(false);
-    expect(RetryableLoadError.isBranded(undefined)).toBe(false);
-    expect(RetryableLoadError.isBranded('x')).toBe(false);
   });
 });

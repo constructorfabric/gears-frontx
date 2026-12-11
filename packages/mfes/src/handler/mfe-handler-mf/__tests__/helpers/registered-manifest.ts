@@ -12,6 +12,7 @@
  */
 import { afterEach } from 'vitest';
 import { MfeHandlerMF } from '../../MfeHandlerMF';
+import { TransientRetryErrorsHandlingStrategy } from '../../../errors-handling/TransientRetryErrorsHandlingStrategy';
 import type { MfManifest } from '../../../../manifest/mf-manifest';
 import type { TypeSystemPlugin } from '../../../../type-substrate';
 
@@ -80,9 +81,12 @@ export function registerManifest(manifest: MfManifest): string {
 /** A handler registered into the fixture registry. */
 export function newHandler(
   entryBaseTypeId: string,
-  config?: ConstructorParameters<typeof MfeHandlerMF>[2]
+  config?: Partial<ConstructorParameters<typeof MfeHandlerMF>[2]>
 ): MfeHandlerMF {
-  const handler = new MfeHandlerMF(entryBaseTypeId, MANIFEST_TYPE_ID, config);
+  const handler = new MfeHandlerMF(entryBaseTypeId, MANIFEST_TYPE_ID, {
+    errorsHandlingStrategy: new TransientRetryErrorsHandlingStrategy(),
+    ...config,
+  });
   handler.attachTypeSystem(registryTypeSystem);
   return handler;
 }

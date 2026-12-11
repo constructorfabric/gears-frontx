@@ -100,7 +100,13 @@ afterEach(() => {
  */
 async function loadCopy() {
   const handlerModule = await import('../../src/handler/mfe-handler-mf/MfeHandlerMF');
-  return { MfeHandlerMF: handlerModule.MfeHandlerMF };
+  const strategyModule = await import(
+    '../../src/handler/errors-handling/TransientRetryErrorsHandlingStrategy'
+  );
+  return {
+    MfeHandlerMF: handlerModule.MfeHandlerMF,
+    TransientRetryErrorsHandlingStrategy: strategyModule.TransientRetryErrorsHandlingStrategy,
+  };
 }
 
 type Copy = Awaited<ReturnType<typeof loadCopy>>;
@@ -240,8 +246,8 @@ describe('Realm-shared shared-dependency source-text cache across two independen
 
     expect(copyA.MfeHandlerMF).not.toBe(copyB.MfeHandlerMF);
 
-    const handlerA = new copyA.MfeHandlerMF(ENTRY_BASE_ID, MANIFEST_TYPE_ID, { retries: 0 });
-    const handlerB = new copyB.MfeHandlerMF(ENTRY_BASE_ID, MANIFEST_TYPE_ID, { retries: 0 });
+    const handlerA = new copyA.MfeHandlerMF(ENTRY_BASE_ID, MANIFEST_TYPE_ID, { errorsHandlingStrategy: new copyA.TransientRetryErrorsHandlingStrategy({ retries: 0 }) });
+    const handlerB = new copyB.MfeHandlerMF(ENTRY_BASE_ID, MANIFEST_TYPE_ID, { errorsHandlingStrategy: new copyB.TransientRetryErrorsHandlingStrategy({ retries: 0 }) });
 
     expect(handlerA instanceof copyB.MfeHandlerMF).toBe(false);
     // Identical CACHE object across two unrelated class hierarchies — the
@@ -274,8 +280,8 @@ describe('Realm-shared shared-dependency source-text cache across two independen
       { name: 'dep-x', location: 'shared/dep-x.js', contentHash: HASH_X },
     ]);
 
-    const handlerA = new copyA.MfeHandlerMF(ENTRY_BASE_ID, MANIFEST_TYPE_ID, { retries: 0 });
-    const handlerB = new copyB.MfeHandlerMF(ENTRY_BASE_ID, MANIFEST_TYPE_ID, { retries: 0 });
+    const handlerA = new copyA.MfeHandlerMF(ENTRY_BASE_ID, MANIFEST_TYPE_ID, { errorsHandlingStrategy: new copyA.TransientRetryErrorsHandlingStrategy({ retries: 0 }) });
+    const handlerB = new copyB.MfeHandlerMF(ENTRY_BASE_ID, MANIFEST_TYPE_ID, { errorsHandlingStrategy: new copyB.TransientRetryErrorsHandlingStrategy({ retries: 0 }) });
 
     const resultA = buildSharedBlobUrls(handlerA, manifestA);
     const resultB = buildSharedBlobUrls(handlerB, manifestB);
@@ -311,8 +317,8 @@ describe('Realm-shared shared-dependency source-text cache across two independen
       { name: 'dep-x', location: 'shared/dep-x.js', contentHash: HASH_X },
     ]);
 
-    const handlerA = new copyA.MfeHandlerMF(ENTRY_BASE_ID, MANIFEST_TYPE_ID, { retries: 0 });
-    const handlerB = new copyB.MfeHandlerMF(ENTRY_BASE_ID, MANIFEST_TYPE_ID, { retries: 0 });
+    const handlerA = new copyA.MfeHandlerMF(ENTRY_BASE_ID, MANIFEST_TYPE_ID, { errorsHandlingStrategy: new copyA.TransientRetryErrorsHandlingStrategy({ retries: 0 }) });
+    const handlerB = new copyB.MfeHandlerMF(ENTRY_BASE_ID, MANIFEST_TYPE_ID, { errorsHandlingStrategy: new copyB.TransientRetryErrorsHandlingStrategy({ retries: 0 }) });
 
     await buildSharedBlobUrls(handlerA, manifestA);
     await buildSharedBlobUrls(handlerB, manifestB);
@@ -339,8 +345,8 @@ describe('Realm-shared shared-dependency source-text cache across two independen
       { name: 'dep-x', location: 'shared/dep-x.js', contentHash: HASH_X },
     ]);
 
-    const handlerA = new copyA.MfeHandlerMF(ENTRY_BASE_ID, MANIFEST_TYPE_ID, { retries: 0 });
-    const handlerB = new copyB.MfeHandlerMF(ENTRY_BASE_ID, MANIFEST_TYPE_ID, { retries: 0 });
+    const handlerA = new copyA.MfeHandlerMF(ENTRY_BASE_ID, MANIFEST_TYPE_ID, { errorsHandlingStrategy: new copyA.TransientRetryErrorsHandlingStrategy({ retries: 0 }) });
+    const handlerB = new copyB.MfeHandlerMF(ENTRY_BASE_ID, MANIFEST_TYPE_ID, { errorsHandlingStrategy: new copyB.TransientRetryErrorsHandlingStrategy({ retries: 0 }) });
 
     const blobUrlsA = await buildSharedBlobUrls(handlerA, manifestA, 'entry-a');
     const blobUrlsB = await buildSharedBlobUrls(handlerB, manifestB, 'entry-b');
@@ -377,7 +383,7 @@ describe('Realm-shared shared-dependency source-text cache across two independen
     const manifestA = buildManifest(MANIFEST_ID_A, 'http://localhost:4101/mfe-a/', [
       { name: 'dep-z', location: 'shared/dep-z.js', contentHash: HASH_X },
     ]);
-    const handlerA = new copyA.MfeHandlerMF(ENTRY_BASE_ID, MANIFEST_TYPE_ID, { retries: 0 });
+    const handlerA = new copyA.MfeHandlerMF(ENTRY_BASE_ID, MANIFEST_TYPE_ID, { errorsHandlingStrategy: new copyA.TransientRetryErrorsHandlingStrategy({ retries: 0 }) });
 
     // Load still succeeds — the copy degrades to a local fallback rather
     // than failing or attempting to operate on the unrecognized entry.
@@ -422,8 +428,8 @@ describe('Realm-shared shared-dependency source-text cache across two independen
     // BOTH copies — constructed only after the slot was pre-occupied above
     // — must resolve to the exact same pre-existing object, neither
     // replacing it nor minting one of their own.
-    const handlerA = new copyA.MfeHandlerMF(ENTRY_BASE_ID, MANIFEST_TYPE_ID, { retries: 0 });
-    const handlerB = new copyB.MfeHandlerMF(ENTRY_BASE_ID, MANIFEST_TYPE_ID, { retries: 0 });
+    const handlerA = new copyA.MfeHandlerMF(ENTRY_BASE_ID, MANIFEST_TYPE_ID, { errorsHandlingStrategy: new copyA.TransientRetryErrorsHandlingStrategy({ retries: 0 }) });
+    const handlerB = new copyB.MfeHandlerMF(ENTRY_BASE_ID, MANIFEST_TYPE_ID, { errorsHandlingStrategy: new copyB.TransientRetryErrorsHandlingStrategy({ retries: 0 }) });
     expect(realmCacheOf(handlerA)).toBe(preOccupied);
     expect(realmCacheOf(handlerB)).toBe(preOccupied);
     expect(realmCacheOf(handlerA)).toBe(realmCacheOf(handlerB));
@@ -454,8 +460,8 @@ describe('Realm-shared shared-dependency source-text cache across two independen
     vi.resetModules();
     const copyB = await loadCopy();
 
-    const handlerA = new copyA.MfeHandlerMF(ENTRY_BASE_ID, MANIFEST_TYPE_ID, { retries: 0 });
-    const handlerB = new copyB.MfeHandlerMF(ENTRY_BASE_ID, MANIFEST_TYPE_ID, { retries: 0 });
+    const handlerA = new copyA.MfeHandlerMF(ENTRY_BASE_ID, MANIFEST_TYPE_ID, { errorsHandlingStrategy: new copyA.TransientRetryErrorsHandlingStrategy({ retries: 0 }) });
+    const handlerB = new copyB.MfeHandlerMF(ENTRY_BASE_ID, MANIFEST_TYPE_ID, { errorsHandlingStrategy: new copyB.TransientRetryErrorsHandlingStrategy({ retries: 0 }) });
     const cacheA = realmCacheOf(handlerA);
     const cacheB = realmCacheOf(handlerB);
     expect(cacheA).toBe(cacheB); // same realm-wide instance, both copies
@@ -502,7 +508,7 @@ describe('Realm-shared shared-dependency source-text cache across two independen
       { name: 'dep-t', location: 'shared/dep-t.js', contentHash: HASH_X },
     ]);
 
-    const handlerA = new copyA.MfeHandlerMF(ENTRY_BASE_ID, MANIFEST_TYPE_ID, { retries: 0 });
+    const handlerA = new copyA.MfeHandlerMF(ENTRY_BASE_ID, MANIFEST_TYPE_ID, { errorsHandlingStrategy: new copyA.TransientRetryErrorsHandlingStrategy({ retries: 0 }) });
     await buildSharedBlobUrls(handlerA, manifestA);
     const unitRequests = (): number =>
       fetchSpy.mock.calls.filter(([input]) => isUnitRequest(String(input))).length;
@@ -510,7 +516,7 @@ describe('Realm-shared shared-dependency source-text cache across two independen
 
     // A second, independently constructed handler — no reference to
     // `handlerA` is passed or reused here — still hits.
-    const handlerLater = new copyA.MfeHandlerMF(ENTRY_BASE_ID, MANIFEST_TYPE_ID, { retries: 0 });
+    const handlerLater = new copyA.MfeHandlerMF(ENTRY_BASE_ID, MANIFEST_TYPE_ID, { errorsHandlingStrategy: new copyA.TransientRetryErrorsHandlingStrategy({ retries: 0 }) });
     expect(realmCacheOf(handlerLater)).toBe(realmCacheOf(handlerA));
     await buildSharedBlobUrls(handlerLater, manifestA);
     expect(unitRequests()).toBe(1);
@@ -532,8 +538,8 @@ describe('Realm-shared shared-dependency source-text cache across two independen
 
     // Two handlers from the SAME copy, constructed independently (no
     // reference passed between them).
-    const handlerA1 = new copyA.MfeHandlerMF(ENTRY_BASE_ID, MANIFEST_TYPE_ID, { retries: 0 });
-    const handlerA2 = new copyA.MfeHandlerMF(ENTRY_BASE_ID, MANIFEST_TYPE_ID, { retries: 0 });
+    const handlerA1 = new copyA.MfeHandlerMF(ENTRY_BASE_ID, MANIFEST_TYPE_ID, { errorsHandlingStrategy: new copyA.TransientRetryErrorsHandlingStrategy({ retries: 0 }) });
+    const handlerA2 = new copyA.MfeHandlerMF(ENTRY_BASE_ID, MANIFEST_TYPE_ID, { errorsHandlingStrategy: new copyA.TransientRetryErrorsHandlingStrategy({ retries: 0 }) });
     const fallback1 = realmCacheOf(handlerA1);
     const fallback2 = realmCacheOf(handlerA2);
 
@@ -598,8 +604,8 @@ describe('Realm-shared shared-dependency source-text cache across two independen
       bogusEntry;
     const debugSpy = vi.spyOn(console, 'debug').mockImplementation(() => {});
 
-    const handlerA = new copyA.MfeHandlerMF(ENTRY_BASE_ID, MANIFEST_TYPE_ID, { retries: 0 });
-    const handlerB = new copyB.MfeHandlerMF(ENTRY_BASE_ID, MANIFEST_TYPE_ID, { retries: 0 });
+    const handlerA = new copyA.MfeHandlerMF(ENTRY_BASE_ID, MANIFEST_TYPE_ID, { errorsHandlingStrategy: new copyA.TransientRetryErrorsHandlingStrategy({ retries: 0 }) });
+    const handlerB = new copyB.MfeHandlerMF(ENTRY_BASE_ID, MANIFEST_TYPE_ID, { errorsHandlingStrategy: new copyB.TransientRetryErrorsHandlingStrategy({ retries: 0 }) });
     expect(realmCacheOf(handlerA)).not.toBe(realmCacheOf(handlerB));
 
     const fetchSpy = vi
@@ -651,7 +657,7 @@ describe('Realm-shared shared-dependency source-text cache across two independen
     const manifestA = buildManifest(MANIFEST_ID_A, 'http://localhost:4101/mfe-a/', [
       { name: 'dep-w', location: 'shared/dep-w.js', contentHash: HASH_X },
     ]);
-    const handlerA = new copyA.MfeHandlerMF(ENTRY_BASE_ID, MANIFEST_TYPE_ID, { retries: 0 });
+    const handlerA = new copyA.MfeHandlerMF(ENTRY_BASE_ID, MANIFEST_TYPE_ID, { errorsHandlingStrategy: new copyA.TransientRetryErrorsHandlingStrategy({ retries: 0 }) });
 
     await expect(buildSharedBlobUrls(handlerA, manifestA)).rejects.toThrow();
     // Give the eviction-on-rejection a turn to run.
@@ -670,7 +676,7 @@ describe('Realm-shared shared-dependency source-text cache across two independen
 
   it('rejection of an OLDER promise cannot evict a NEWER promise registered under the same key — driving the PRODUCTION eviction-on-rejection callback, not a hand-rolled stand-in for it', async () => {
     const copyA = await loadCopy();
-    const handlerA = new copyA.MfeHandlerMF(ENTRY_BASE_ID, MANIFEST_TYPE_ID, { retries: 0 });
+    const handlerA = new copyA.MfeHandlerMF(ENTRY_BASE_ID, MANIFEST_TYPE_ID, { errorsHandlingStrategy: new copyA.TransientRetryErrorsHandlingStrategy({ retries: 0 }) });
     const cache = realmCacheOf(handlerA);
     const key = `chunk:${HASH_X}`;
 
@@ -733,7 +739,7 @@ describe('Realm-shared shared-dependency source-text cache across two independen
       { name: 'dep-r', location: 'shared/dep-r.js', contentHash: HASH_X },
     ]);
     const handlerA = new copyA.MfeHandlerMF(ENTRY_BASE_ID, MANIFEST_TYPE_ID, {
-      retries: 1,
+      errorsHandlingStrategy: new copyA.TransientRetryErrorsHandlingStrategy({ retries: 1 }),
       timeout: 50,
     });
     const entryA = buildEntry(manifestA, 'mock.mfe.entry.v1~entry-a-p2-release.v1');
@@ -790,14 +796,14 @@ describe('Realm-shared shared-dependency source-text cache across two independen
       // A: short timeout and one retry, so its attempt abandons P1 and a
       // retry publishes P2 within this test's real-clock budget.
       const handlerA = new copyA.MfeHandlerMF(ENTRY_BASE_ID, MANIFEST_TYPE_ID, {
-        retries: 1,
+        errorsHandlingStrategy: new copyA.TransientRetryErrorsHandlingStrategy({ retries: 1 }),
         timeout: 50,
       });
       // B: one attempt whose budget fires AFTER A's retry published P2
       // (50ms timeout + 1000ms backoff + an instant retry request), so B's
       // release runs late, against a generation it never joined.
       const handlerB = new copyB.MfeHandlerMF(ENTRY_BASE_ID, MANIFEST_TYPE_ID, {
-        retries: 0,
+        errorsHandlingStrategy: new copyB.TransientRetryErrorsHandlingStrategy({ retries: 0 }),
         timeout: 1300,
       });
 

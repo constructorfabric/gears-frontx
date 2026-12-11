@@ -9,6 +9,7 @@
  * shared units it reaches (`inst-md-fetch-entry-concurrent`,
  * `inst-md-concurrent-failure`).
  */
+import { TransientRetryErrorsHandlingStrategy } from '../../../errors-handling/TransientRetryErrorsHandlingStrategy';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { stubbedDynamicModuleOps } from '../helpers/blob-module-stub';
 
@@ -120,6 +121,8 @@ function controlledFetch() {
       request(url, index).resolve(jsResponse(body)),
     status404: (url: string, index?: number): void =>
       request(url, index).resolve(jsResponse('missing', false)),
+    status503: (url: string, index?: number): void =>
+      request(url, index).resolve(new Response('unavailable', { status: 503 })),
     fail: (url: string, error: Error, index?: number): void =>
       request(url, index).reject(error),
   };
@@ -198,7 +201,7 @@ describe('acceptance: concurrent entry module request', () => {
   it('requests the entry at high priority together with the unit, before any response, and mints the entry after its units', async () => {
     const net = controlledFetch();
     const minted = captureMintedSources();
-    const handler = newHandler(ENTRY_BASE_ID, { retries: 0 });
+    const handler = newHandler(ENTRY_BASE_ID, { errorsHandlingStrategy: new TransientRetryErrorsHandlingStrategy({ retries: 0 }) });
     const loading = handler.load(buildEntry(listManifest()), 'ext-a');
 
     await until(() => net.issued.length === 2, 'both round requests');
@@ -252,7 +255,7 @@ describe('acceptance: concurrent entry module request', () => {
         return Promise.resolve(blobModuleStub.current);
       },
     );
-    const loading = newHandler(ENTRY_BASE_ID, { retries: 0 }).load(
+    const loading = newHandler(ENTRY_BASE_ID, { errorsHandlingStrategy: new TransientRetryErrorsHandlingStrategy({ retries: 0 }) }).load(
       buildEntry(listManifest(units)),
       'ext-multi',
     );
@@ -285,7 +288,7 @@ describe('acceptance: concurrent entry module request', () => {
 
   it('requests only the entry when every shared text is resident', async () => {
     const net = controlledFetch();
-    const first = newHandler(ENTRY_BASE_ID, { retries: 0 }).load(
+    const first = newHandler(ENTRY_BASE_ID, { errorsHandlingStrategy: new TransientRetryErrorsHandlingStrategy({ retries: 0 }) }).load(
       buildEntry(listManifest()),
       'ext-b1',
     );
@@ -299,7 +302,7 @@ describe('acceptance: concurrent entry module request', () => {
     // A second handler: the unit is resident in the realm cache, so only
     // the entry is requested; nothing is fetched twice.
     const before = net.issued.length;
-    const second = newHandler(ENTRY_BASE_ID, { retries: 0 }).load(
+    const second = newHandler(ENTRY_BASE_ID, { errorsHandlingStrategy: new TransientRetryErrorsHandlingStrategy({ retries: 0 }) }).load(
       buildEntry(listManifest()),
       'ext-b2',
     );
@@ -314,7 +317,7 @@ describe('acceptance: concurrent entry module request', () => {
     const net = controlledFetch();
     net.respondAlways(ENTRY_URL, ENTRY_TEXT);
     net.respondAlways(ITEM_URL, ITEM_TEXT);
-    const handler = newHandler(ENTRY_BASE_ID, { retries: 0 });
+    const handler = newHandler(ENTRY_BASE_ID, { errorsHandlingStrategy: new TransientRetryErrorsHandlingStrategy({ retries: 0 }) });
     await handler.load(buildEntry(listManifest()), 'ext-s1');
     const afterFirst = [...net.issued];
     expect(afterFirst.filter((u) => u === ENTRY_URL)).toHaveLength(1);
@@ -330,7 +333,7 @@ describe('acceptance: concurrent entry module request', () => {
       ),
     ).toBeUndefined();
     const before = net.issued.length;
-    await newHandler(ENTRY_BASE_ID, { retries: 0 }).load(
+    await newHandler(ENTRY_BASE_ID, { errorsHandlingStrategy: new TransientRetryErrorsHandlingStrategy({ retries: 0 }) }).load(
       buildEntry(listManifest()),
       'ext-s3',
     );
@@ -342,7 +345,7 @@ describe('acceptance: concurrent entry module request', () => {
     const minted = captureMintedSources();
     const run = async (id: string): Promise<void> => {
       const before = net.issued.length;
-      const loading = newHandler(ENTRY_BASE_ID, { retries: 0 }).load(
+      const loading = newHandler(ENTRY_BASE_ID, { errorsHandlingStrategy: new TransientRetryErrorsHandlingStrategy({ retries: 0 }) }).load(
         buildEntry(listManifest()),
         id,
       );
@@ -382,7 +385,7 @@ describe('acceptance: concurrent entry module request', () => {
     for (const item of items) {
       net.respondAlways(`${PUBLIC_PATH}${item.location}`, item.text);
     }
-    await newHandler(ENTRY_BASE_ID, { retries: 0 }).load(
+    await newHandler(ENTRY_BASE_ID, { errorsHandlingStrategy: new TransientRetryErrorsHandlingStrategy({ retries: 0 }) }).load(
       buildEntry(listManifest(units)),
       'ext-many',
     );
@@ -392,7 +395,7 @@ describe('acceptance: concurrent entry module request', () => {
   it('requests an absolute entry URL once, as-is, and completes the load', async () => {
     const absolute = 'https://cdn.example.test/assets/lifecycle.js';
     const net = controlledFetch();
-    const loading = newHandler(ENTRY_BASE_ID, { retries: 0 }).load(
+    const loading = newHandler(ENTRY_BASE_ID, { errorsHandlingStrategy: new TransientRetryErrorsHandlingStrategy({ retries: 0 }) }).load(
       entryWith(listManifest(), absolute),
       'ext-abs',
     );
@@ -410,7 +413,7 @@ describe('acceptance: concurrent entry module request', () => {
     // proves it was neither retried nor raced.
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     const net = controlledFetch();
-    const handler = newHandler(ENTRY_BASE_ID, { retries: 2 });
+    const handler = newHandler(ENTRY_BASE_ID, { errorsHandlingStrategy: new TransientRetryErrorsHandlingStrategy({ retries: 2 }) });
     const error = await settle(
       handler.load(entryWith(listManifest(), ''), 'ext-empty'),
     );
@@ -424,7 +427,7 @@ describe('acceptance: concurrent entry module request', () => {
     const net = controlledFetch();
     net.respondAlways(ENTRY_URL, ENTRY_TEXT);
     net.respondAlways(ITEM_URL, ITEM_TEXT);
-    const handler = newHandler(ENTRY_BASE_ID, { retries: 0 });
+    const handler = newHandler(ENTRY_BASE_ID, { errorsHandlingStrategy: new TransientRetryErrorsHandlingStrategy({ retries: 0 }) });
     type LoadState = { entrySource?: Promise<string> };
     type Chain = (state: LoadState, ...rest: unknown[]) => Promise<void>;
     const states: LoadState[] = [];
@@ -446,12 +449,12 @@ describe('acceptance: concurrent entry module request', () => {
 
     it('retries once when the entry fails on attempt 1, requesting the entry again and joining the in-flight unit', async () => {
       const net = controlledFetch();
-      const loading = newHandler(ENTRY_BASE_ID, { retries: 1 }).load(
+      const loading = newHandler(ENTRY_BASE_ID, { errorsHandlingStrategy: new TransientRetryErrorsHandlingStrategy({ retries: 1 }) }).load(
         buildEntry(listManifest()),
         'ext-retry',
       );
       await until(() => net.issued.length === 2, 'both round requests');
-      net.status404(ENTRY_URL);
+      net.status503(ENTRY_URL);
       await vi.advanceTimersByTimeAsync(1000);
       await until(() => net.count(ENTRY_URL) === 2, 'the retried entry request');
       expect(net.count(ITEM_URL)).toBe(1);
@@ -462,9 +465,25 @@ describe('acceptance: concurrent entry module request', () => {
       expect(net.count(ITEM_URL)).toBe(1);
     });
 
+    it('does not retry an entry that answers 404: the entry is requested exactly once', async () => {
+      const net = controlledFetch();
+      const settled = settle(
+        newHandler(ENTRY_BASE_ID, { errorsHandlingStrategy: new TransientRetryErrorsHandlingStrategy({ retries: 2 }) }).load(
+          buildEntry(listManifest()),
+          'ext-404-once',
+        ),
+      );
+      await until(() => net.issued.length === 2, 'both round requests');
+      net.status404(ENTRY_URL);
+      const error = await settled;
+      expect(error).toBeInstanceOf(MfeLoadError);
+      await vi.advanceTimersByTimeAsync(10000);
+      expect(net.count(ENTRY_URL)).toBe(1);
+    });
+
     it('fails an attempt whose entry hangs with the timeout error and releases the entry so a later load requests it again', async () => {
       const net = controlledFetch();
-      const handler = newHandler(ENTRY_BASE_ID, { retries: 0 });
+      const handler = newHandler(ENTRY_BASE_ID, { errorsHandlingStrategy: new TransientRetryErrorsHandlingStrategy({ retries: 0 }) });
       const settled = settle(handler.load(buildEntry(listManifest()), 'ext-hang'));
       await until(() => net.issued.length === 2, 'both round requests');
       await vi.advanceTimersByTimeAsync(30001);
@@ -479,7 +498,7 @@ describe('acceptance: concurrent entry module request', () => {
 
     it('does not let a late rejection of an abandoned attempt evict the retry\'s entry', async () => {
       const net = controlledFetch();
-      const handler = newHandler(ENTRY_BASE_ID, { retries: 1 });
+      const handler = newHandler(ENTRY_BASE_ID, { errorsHandlingStrategy: new TransientRetryErrorsHandlingStrategy({ retries: 1 }) });
       const loading = handler.load(buildEntry(listManifest()), 'ext-late');
       await until(() => net.issued.length === 2, 'both round requests');
       await vi.advanceTimersByTimeAsync(30001);
@@ -519,7 +538,7 @@ describe('acceptance: concurrent entry module request', () => {
     it('fails with the entry request error, issues no further request and discards the unit outcome', async () => {
       const net = controlledFetch();
       const settled = settle(
-        newHandler(ENTRY_BASE_ID, { retries: 0 }).load(
+        newHandler(ENTRY_BASE_ID, { errorsHandlingStrategy: new TransientRetryErrorsHandlingStrategy({ retries: 0 }) }).load(
           buildEntry(listManifest()),
           'ext-d',
         ),
@@ -540,7 +559,7 @@ describe('acceptance: concurrent entry module request', () => {
     it('fails with the entry network error arriving after the unit arrived', async () => {
       const net = controlledFetch();
       const settled = settle(
-        newHandler(ENTRY_BASE_ID, { retries: 0 }).load(
+        newHandler(ENTRY_BASE_ID, { errorsHandlingStrategy: new TransientRetryErrorsHandlingStrategy({ retries: 0 }) }).load(
           buildEntry(listManifest()),
           'ext-e',
         ),
@@ -560,7 +579,7 @@ describe('acceptance: concurrent entry module request', () => {
     it('fails with the entry error when the entry fails last, after the unit completed and minted', async () => {
       const net = controlledFetch();
       const settled = settle(
-        newHandler(ENTRY_BASE_ID, { retries: 0 }).load(
+        newHandler(ENTRY_BASE_ID, { errorsHandlingStrategy: new TransientRetryErrorsHandlingStrategy({ retries: 0 }) }).load(
           buildEntry(listManifest()),
           'ext-last',
         ),
@@ -583,7 +602,7 @@ describe('acceptance: concurrent entry module request', () => {
     it('fails with an error naming the unit and discards the entry outcome', async () => {
       const net = controlledFetch();
       const settled = settle(
-        newHandler(ENTRY_BASE_ID, { retries: 0 }).load(
+        newHandler(ENTRY_BASE_ID, { errorsHandlingStrategy: new TransientRetryErrorsHandlingStrategy({ retries: 0 }) }).load(
           buildEntry(listManifest()),
           'ext-f',
         ),
@@ -603,7 +622,7 @@ describe('acceptance: concurrent entry module request', () => {
     it('names the request that failed first when both fail', async () => {
       const entryFirst = controlledFetch();
       const a = settle(
-        newHandler(ENTRY_BASE_ID, { retries: 0 }).load(
+        newHandler(ENTRY_BASE_ID, { errorsHandlingStrategy: new TransientRetryErrorsHandlingStrategy({ retries: 0 }) }).load(
           buildEntry(listManifest()),
           'ext-both-1',
         ),
@@ -617,7 +636,7 @@ describe('acceptance: concurrent entry module request', () => {
 
       const unitFirst = controlledFetch();
       const b = settle(
-        newHandler(ENTRY_BASE_ID, { retries: 0 }).load(
+        newHandler(ENTRY_BASE_ID, { errorsHandlingStrategy: new TransientRetryErrorsHandlingStrategy({ retries: 0 }) }).load(
           buildEntry(listManifest()),
           'ext-both-2',
         ),
@@ -634,7 +653,7 @@ describe('acceptance: concurrent entry module request', () => {
       const net = controlledFetch();
       failEntryBeforeItemBatch(net);
       const settled = settle(
-        newHandler(ENTRY_BASE_ID, { retries: 0 }).load(
+        newHandler(ENTRY_BASE_ID, { errorsHandlingStrategy: new TransientRetryErrorsHandlingStrategy({ retries: 0 }) }).load(
           buildEntry(listManifest()),
           'ext-drain',
         ),
@@ -652,7 +671,7 @@ describe('acceptance: concurrent entry module request', () => {
       // rejecting afterwards must not make B re-request it.
       const net = controlledFetch();
       const a = settle(
-        newHandler(ENTRY_BASE_ID, { retries: 0 }).load(
+        newHandler(ENTRY_BASE_ID, { errorsHandlingStrategy: new TransientRetryErrorsHandlingStrategy({ retries: 0 }) }).load(
           buildEntry(listManifest()),
           'ext-join-a',
         ),
@@ -660,7 +679,7 @@ describe('acceptance: concurrent entry module request', () => {
       await until(() => net.issued.length === 2, 'load A round requests');
 
       const b = settle(
-        newHandler(ENTRY_BASE_ID, { retries: 0 }).load(
+        newHandler(ENTRY_BASE_ID, { errorsHandlingStrategy: new TransientRetryErrorsHandlingStrategy({ retries: 0 }) }).load(
           buildEntry(listManifest()),
           'ext-join-b',
         ),
@@ -684,7 +703,7 @@ describe('acceptance: concurrent entry module request', () => {
       async (_order, delivery) => {
         const net = controlledFetch();
         const settled = settle(
-          newHandler(ENTRY_BASE_ID, { retries: 0 }).load(
+          newHandler(ENTRY_BASE_ID, { errorsHandlingStrategy: new TransientRetryErrorsHandlingStrategy({ retries: 0 }) }).load(
             buildEntry(listManifest()),
             'ext-tie',
           ),
@@ -715,7 +734,7 @@ describe('acceptance: concurrent entry module request', () => {
         realSet(key, value);
       });
       const settled = settle(
-        newHandler(ENTRY_BASE_ID, { retries: 0 }).load(
+        newHandler(ENTRY_BASE_ID, { errorsHandlingStrategy: new TransientRetryErrorsHandlingStrategy({ retries: 0 }) }).load(
           buildEntry(listManifest()),
           'ext-gate',
         ),
@@ -729,7 +748,7 @@ describe('acceptance: concurrent entry module request', () => {
 
     it('fails two loads sharing one in-flight entry request with the same error and issues no further request', async () => {
       const net = controlledFetch();
-      const handler = newHandler(ENTRY_BASE_ID, { retries: 0 });
+      const handler = newHandler(ENTRY_BASE_ID, { errorsHandlingStrategy: new TransientRetryErrorsHandlingStrategy({ retries: 0 }) });
       const a = settle(handler.load(buildEntry(listManifest()), 'ext-share-a'));
       await until(() => net.issued.length === 2, 'load A requests');
       const b = settle(handler.load(buildEntry(listManifest()), 'ext-share-b'));
@@ -747,7 +766,7 @@ describe('acceptance: concurrent entry module request', () => {
     it('fails with an error naming the unit when the entry succeeded and the unit fails', async () => {
       const net = controlledFetch();
       const settled = settle(
-        newHandler(ENTRY_BASE_ID, { retries: 0 }).load(
+        newHandler(ENTRY_BASE_ID, { errorsHandlingStrategy: new TransientRetryErrorsHandlingStrategy({ retries: 0 }) }).load(
           buildEntry(listManifest()),
           'ext-unit-last',
         ),
