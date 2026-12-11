@@ -6,7 +6,10 @@
  * and the queued part of `mount_ext`. A mount's preparation (the load of the
  * incoming extension) runs ahead of that queue and does not wait for a pending
  * fetch, so a load may start while a fetch is still downloading; the two share
- * the downloads, so no file is requested twice. It is registry-provided and
+ * a download that is in flight or already held, so a file is not requested a
+ * second time for that reason. An attempt that times out releases the entries it
+ * waited on (`inst-lto-release-abandoned-source-text`), and a later attempt
+ * requests those files again. It is registry-provided and
  * pre-populated into every domain's `DomainContext` beside `LoadExtHandler`.
  *
  * @packageDocumentation
