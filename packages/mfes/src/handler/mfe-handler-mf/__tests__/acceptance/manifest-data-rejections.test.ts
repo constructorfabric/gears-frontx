@@ -5,6 +5,7 @@
  * `cpt-frontx-algo-mfe-isolation-blob-url-chain` `inst-raise-own-bare-specifier`,
  * `cpt-frontx-algo-mfe-isolation-unit-memo-minting` `inst-umm-unresolved-specifiers`).
  */
+import { TransientRetryErrorsHandlingStrategy } from '../../../errors-handling/TransientRetryErrorsHandlingStrategy';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { stubbedDynamicModuleOps } from '../helpers/blob-module-stub';
 
@@ -58,7 +59,7 @@ function route(entryBody: string, extra: Record<string, string> = {}) {
 }
 
 const load = (manifest: MfManifest, id = 'ext') =>
-  newHandler(ENTRY_BASE_ID, { retries: 0 }).load(buildEntry(manifest), id);
+  newHandler(ENTRY_BASE_ID, { errorsHandlingStrategy: new TransientRetryErrorsHandlingStrategy({ retries: 0 }) }).load(buildEntry(manifest), id);
 
 describe('acceptance: a manifest that names lists refuses what they cannot deliver', () => {
   it('rejects, naming the missing key, a manifest with no list for the exposed module', async () => {
@@ -109,7 +110,7 @@ describe('acceptance: a manifest that names lists refuses what they cannot deliv
   it('refuses an exposes module that resolves to no URL, naming it and the entry, before any request', async () => {
     const router = route('export default {};');
     const manifest = buildManifest({ units: [REACT], lists: { './lifecycle': listOf([REACT]) } });
-    const error = await newHandler(ENTRY_BASE_ID, { retries: 0 })
+    const error = await newHandler(ENTRY_BASE_ID, { errorsHandlingStrategy: new TransientRetryErrorsHandlingStrategy({ retries: 0 }) })
       .load(buildEntry(manifest, './lifecycle', { module: 'http://' }), 'ext-module-url')
       .catch((e: unknown) => e);
     expect(error).toBeInstanceOf(MfeLoadError);
@@ -126,7 +127,7 @@ describe('acceptance: a manifest that names lists refuses what they cannot deliv
     async (location) => {
       const router = route('export default { mount() {}, unmount() {} };');
       const manifest = buildManifest({ units: [REACT], lists: { './lifecycle': listOf([REACT]) } });
-      const error = await newHandler(ENTRY_BASE_ID, { retries: 0 })
+      const error = await newHandler(ENTRY_BASE_ID, { errorsHandlingStrategy: new TransientRetryErrorsHandlingStrategy({ retries: 0 }) })
         .load(buildEntry(manifest, './lifecycle', { css: ['assets/ok.css', location] }), `ext-css-url-${location}`)
         .catch((e: unknown) => e);
       // The refusal is the load's: no module reaches mount, where the
@@ -151,7 +152,7 @@ describe('acceptance: a manifest that names lists refuses what they cannot deliv
     const entry = buildEntry(manifest);
     // Past the type system, as a value read from the manifest at load.
     (manifest.exposes['./lifecycle'] as { css?: unknown[] }).css = [location];
-    const error = await newHandler(ENTRY_BASE_ID, { retries: 0 })
+    const error = await newHandler(ENTRY_BASE_ID, { errorsHandlingStrategy: new TransientRetryErrorsHandlingStrategy({ retries: 0 }) })
       .load(entry, `ext-css-empty-${String(location)}`)
       .catch((e: unknown) => e);
     expect(error).toBeInstanceOf(MfeLoadError);
@@ -266,7 +267,7 @@ describe('acceptance: a fetch list whose unminted items form an import cycle', (
     });
     const manifest = buildManifest({ units: [A, B], lists: { './lifecycle': listOf([A, B]) } });
     // Retries are allowed; a cycle is decided by declared data, so none is made.
-    const error = await newHandler(ENTRY_BASE_ID, { retries: 2 })
+    const error = await newHandler(ENTRY_BASE_ID, { errorsHandlingStrategy: new TransientRetryErrorsHandlingStrategy({ retries: 2 }) })
       .load(buildEntry(manifest), 'ext-cycle')
       .catch((e: unknown) => e);
     expect(error).toBeInstanceOf(MfeLoadError);
@@ -294,7 +295,7 @@ describe('acceptance: sharedBase', () => {
       units: [REACT],
       lists: { './lifecycle': listOf([REACT], { ownChunks: ['assets/own.js'] }) },
     });
-    await newHandler(ENTRY_BASE_ID, { retries: 0 }).load(buildEntry(manifest), 'ext-shared-base');
+    await newHandler(ENTRY_BASE_ID, { errorsHandlingStrategy: new TransientRetryErrorsHandlingStrategy({ retries: 0 }) }).load(buildEntry(manifest), 'ext-shared-base');
     expect(routerShared.calls.sort()).toEqual(
       [
         `${PUBLIC_PATH}assets/lifecycle.js`,

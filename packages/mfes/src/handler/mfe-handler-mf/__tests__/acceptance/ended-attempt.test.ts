@@ -6,6 +6,7 @@
  * (`cpt-frontx-algo-mfe-loading-attempt-timeout`, `inst-lto-no-cancel`,
  * `inst-lto-release-abandoned-source-text`).
  */
+import { TransientRetryErrorsHandlingStrategy } from '../../../errors-handling/TransientRetryErrorsHandlingStrategy';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { MfeLoadError } from '../../../../errors';
@@ -35,7 +36,7 @@ afterEach(() => {
 describe('acceptance: an attempt that ended starts no further request', () => {
   it('starts no request for the dependencies of a chunk whose text arrives after the attempt timed out', async () => {
     const net = controlledFetch();
-    const handler = newHandler(ENTRY_BASE_ID, { retries: 0, timeout: 1000 });
+    const handler = newHandler(ENTRY_BASE_ID, { errorsHandlingStrategy: new TransientRetryErrorsHandlingStrategy({ retries: 0 }), timeout: 1000 });
     const outcome = handler
       .load(buildEntry(buildManifest()), 'ext-late-text')
       .then(
@@ -58,7 +59,7 @@ describe('acceptance: an attempt that ended starts no further request', () => {
 
   it('refuses a fetch of a failed attempt, issuing no request and publishing no entry', async () => {
     const net = controlledFetch();
-    const handler = newHandler(ENTRY_BASE_ID, { retries: 0 });
+    const handler = newHandler(ENTRY_BASE_ID, { errorsHandlingStrategy: new TransientRetryErrorsHandlingStrategy({ retries: 0 }) });
     const fetchSourceText: (url: string, ledger?: AttemptSourceTextLedger) => Promise<string> =
       Reflect.get(handler, 'fetchSourceText');
     const ledger = new AttemptSourceTextLedger();

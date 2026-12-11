@@ -3,6 +3,7 @@
  * host-configurable through `MfeLoaderConfig` (ADR-0035), not a fixed
  * mapping count.
  */
+import { TransientRetryErrorsHandlingStrategy } from '../../../errors-handling/TransientRetryErrorsHandlingStrategy';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { MfeHandlerMF } from '../../MfeHandlerMF';
 import { ENTRY_BASE_ID } from '../helpers/manifest-builder';
@@ -15,7 +16,7 @@ afterEach(resetRealmSharedDepTextCache);
 describe('acceptance: byte budget via MfeLoaderConfig', () => {
   it('a configured byte budget evicts least-recently-used fulfilled text when admission would exceed it', async () => {
     new MfeHandlerMF(ENTRY_BASE_ID, MANIFEST_TYPE_ID, {
-      retries: 0,
+      errorsHandlingStrategy: new TransientRetryErrorsHandlingStrategy({ retries: 0 }),
       sharedDepTextCacheMaxBytes: 64,
     } as ConstructorParameters<typeof MfeHandlerMF>[2]);
     const cache = realmSharedDepTextCache();
@@ -32,7 +33,7 @@ describe('acceptance: byte budget via MfeLoaderConfig', () => {
   });
 
   it('without a configured budget the realm cache still enforces the default byte budget, not a mapping count', async () => {
-    new MfeHandlerMF(ENTRY_BASE_ID, MANIFEST_TYPE_ID, { retries: 0 });
+    new MfeHandlerMF(ENTRY_BASE_ID, MANIFEST_TYPE_ID, { errorsHandlingStrategy: new TransientRetryErrorsHandlingStrategy({ retries: 0 }) });
     const cache = realmSharedDepTextCache();
     const big = 'z'.repeat(1024 * 1024 * 8);
     cache.set('big@1@h', Promise.resolve(big));

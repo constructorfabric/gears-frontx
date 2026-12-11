@@ -8,6 +8,7 @@
  * manifest without fetch lists walks its own chunk graph, and a registry answer
  * without `shared` is cached under its `id`.
  */
+import { TransientRetryErrorsHandlingStrategy } from '../../../errors-handling/TransientRetryErrorsHandlingStrategy';
 import { LAZY_LOADER_KEY_NAME } from '../../../../lazy-loader/LazyLoaderRegistry';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { stubbedDynamicModuleOps } from '../helpers/blob-module-stub';
@@ -79,7 +80,7 @@ describe('acceptance: the load cache', () => {
     const router = routeFor([base]);
     const create = vi.spyOn(URL, 'createObjectURL');
     const revoke = vi.spyOn(URL, 'revokeObjectURL');
-    const handler = newHandler(ENTRY_BASE_ID, { retries: 0 });
+    const handler = newHandler(ENTRY_BASE_ID, { errorsHandlingStrategy: new TransientRetryErrorsHandlingStrategy({ retries: 0 }) });
     const entry = buildEntry(manifestAt(base, 'cache'));
 
     const first = await handler.load(entry, 'ext-load-cache-reuse');
@@ -89,7 +90,7 @@ describe('acceptance: the load cache', () => {
 
     // A re-load, an unmount and re-mount, and a re-registration all load the same instance again.
     const again = await handler.load(entry, 'ext-load-cache-reuse');
-    const fromAnotherHandler = await newHandler(ENTRY_BASE_ID, { retries: 0 }).load(
+    const fromAnotherHandler = await newHandler(ENTRY_BASE_ID, { errorsHandlingStrategy: new TransientRetryErrorsHandlingStrategy({ retries: 0 }) }).load(
       entry,
       'ext-load-cache-reuse'
     );
@@ -104,7 +105,7 @@ describe('acceptance: the load cache', () => {
   it('keeps the entry of one instance when many other instances load: nothing evicts it for capacity', async () => {
     const base = 'http://cache-many.test/';
     const router = routeFor([base]);
-    const handler = newHandler(ENTRY_BASE_ID, { retries: 0 });
+    const handler = newHandler(ENTRY_BASE_ID, { errorsHandlingStrategy: new TransientRetryErrorsHandlingStrategy({ retries: 0 }) });
     const entry = buildEntry(manifestAt(base, 'cache-many'));
     const first = await handler.load(entry, 'ext-load-cache-keep');
     for (let i = 0; i < 300; i += 1) await handler.load(entry, `ext-load-cache-filler-${String(i)}`);
@@ -120,7 +121,7 @@ describe('acceptance: a call from one load routes to that load\'s resolver', () 
     const b = 'http://load-b.test/';
     const router = routeFor([a, b]);
     const register = vi.spyOn(LazyLoaderRegistry.prototype, 'register');
-    const handler = newHandler(ENTRY_BASE_ID, { retries: 0 });
+    const handler = newHandler(ENTRY_BASE_ID, { errorsHandlingStrategy: new TransientRetryErrorsHandlingStrategy({ retries: 0 }) });
     await handler.load(buildEntry(manifestAt(a, 'load-a')), 'ext-resolver-a');
     await handler.load(buildEntry(manifestAt(b, 'load-b')), 'ext-resolver-b');
     expect(register).toHaveBeenCalledTimes(2);
@@ -156,7 +157,7 @@ describe('acceptance: a manifest whose list names every own chunk', () => {
         './lifecycle': { units: [], ownChunks: ['assets/dep-a.js', 'assets/dep-b.js'] },
       },
     });
-    await newHandler(ENTRY_BASE_ID, { retries: 0 }).load(buildEntry(manifest), 'ext-walk');
+    await newHandler(ENTRY_BASE_ID, { errorsHandlingStrategy: new TransientRetryErrorsHandlingStrategy({ retries: 0 }) }).load(buildEntry(manifest), 'ext-walk');
     expect(router.calls.sort()).toEqual(
       [`${base}assets/lifecycle.js`, `${base}assets/dep-a.js`, `${base}assets/dep-b.js`].sort()
     );

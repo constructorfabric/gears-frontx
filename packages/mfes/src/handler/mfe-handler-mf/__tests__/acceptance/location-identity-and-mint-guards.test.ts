@@ -9,6 +9,7 @@
  * the unit (`inst-umm-unresolved-specifiers`); text that only looks like an
  * import is neither rewritten nor taken for a survivor.
  */
+import { TransientRetryErrorsHandlingStrategy } from '../../../errors-handling/TransientRetryErrorsHandlingStrategy';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { stubbedDynamicModuleOps } from '../helpers/blob-module-stub';
 
@@ -53,7 +54,7 @@ const REACT_TEXT = 'export const r = 1;\n';
 const REACT = unitOf('shared/react/index.abc.js', REACT_TEXT, ['react']);
 
 const load = (manifest: ReturnType<typeof buildManifest>, id: string) =>
-  newHandler(ENTRY_BASE_ID, { retries: 0 }).load(buildEntry(manifest), id);
+  newHandler(ENTRY_BASE_ID, { errorsHandlingStrategy: new TransientRetryErrorsHandlingStrategy({ retries: 0 }) }).load(buildEntry(manifest), id);
 
 describe('acceptance: two spellings of one URL are one file', () => {
   it('fetches an own chunk once when the list spells it ./assets/a.js and the entry imports it as ./a.js, and mints it once', async () => {

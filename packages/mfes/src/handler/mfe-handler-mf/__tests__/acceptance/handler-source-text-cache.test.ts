@@ -4,6 +4,7 @@
  * list units reach the realm cache alone, so the realm byte budget bounds all
  * retained shared text (`cpt-frontx-dod-mfe-isolation-handler-source-text-cache`).
  */
+import { TransientRetryErrorsHandlingStrategy } from '../../../errors-handling/TransientRetryErrorsHandlingStrategy';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { stubbedDynamicModuleOps } from '../helpers/blob-module-stub';
 
@@ -57,7 +58,7 @@ describe('acceptance: what the handler source-text cache holds', () => {
       [`${PUBLIC_PATH}shared/react/index.abc.js`]: { body: REACT_TEXT },
     });
     vi.spyOn(globalThis, 'fetch').mockImplementation(router as typeof fetch);
-    const handler = newHandler(ENTRY_BASE_ID, { retries: 0 });
+    const handler = newHandler(ENTRY_BASE_ID, { errorsHandlingStrategy: new TransientRetryErrorsHandlingStrategy({ retries: 0 }) });
     const manifest = buildManifest({
       units: [REACT],
       lists: { './lifecycle': listOf([REACT], { ownChunks: ['assets/own.js'] }) },

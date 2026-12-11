@@ -5,6 +5,7 @@
  * (`cpt-frontx-algo-mfe-loading-lazy-import-abi`, `inst-lai-find-target-list`,
  * `inst-lai-resolve-bare-specifier`).
  */
+import { TransientRetryErrorsHandlingStrategy } from '../../../errors-handling/TransientRetryErrorsHandlingStrategy';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { stubbedDynamicModuleOps } from '../helpers/blob-module-stub';
 
@@ -82,7 +83,7 @@ async function load(
     units: [REACT, KIT, ...extraUnits],
     lists: { './lifecycle': listOf([REACT], { lazy }) },
   });
-  const loading = newHandler(ENTRY_BASE_ID, { retries: 0 }).load(
+  const loading = newHandler(ENTRY_BASE_ID, { errorsHandlingStrategy: new TransientRetryErrorsHandlingStrategy({ retries: 0 }) }).load(
     buildEntry(manifest),
     `ext-lazy-bare-${String(++loads)}`,
   );

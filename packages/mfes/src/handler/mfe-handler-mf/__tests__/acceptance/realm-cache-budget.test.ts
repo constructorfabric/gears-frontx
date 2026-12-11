@@ -6,6 +6,7 @@
  * applying to every later handler, a single text larger than the budget
  * not retained, and every test that touches the realm slot clearing it.
  */
+import { TransientRetryErrorsHandlingStrategy } from '../../../errors-handling/TransientRetryErrorsHandlingStrategy';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -25,7 +26,7 @@ const cacheAfter = (maxBytes?: number): SharedDepTextCache => {
 };
 const handlerWith = (maxBytes?: number): MfeHandlerMF =>
   new MfeHandlerMF(ENTRY_BASE_ID, MANIFEST_TYPE_ID, {
-    retries: 0,
+    errorsHandlingStrategy: new TransientRetryErrorsHandlingStrategy({ retries: 0 }),
     ...(maxBytes !== undefined ? { sharedDepTextCacheMaxBytes: maxBytes } : {}),
   } as ConstructorParameters<typeof MfeHandlerMF>[2]);
 const settle = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));

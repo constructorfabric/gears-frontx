@@ -8,6 +8,7 @@
  * `cpt-frontx-algo-mfe-isolation-realm-shared-dep-cache-rendezvous`,
  * `inst-rsdc-adopt`).
  */
+import { TransientRetryErrorsHandlingStrategy } from '../../../errors-handling/TransientRetryErrorsHandlingStrategy';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { stubbedDynamicModuleOps } from '../helpers/blob-module-stub';
 
@@ -59,7 +60,7 @@ const diagnosticsOf = (warn: { mock: { calls: unknown[][] } }): string[] =>
     .filter((message) => message.includes('shared-dependency diagnostics'));
 
 const load = (manifest: ReturnType<typeof buildManifest>, id: string) =>
-  newHandler(ENTRY_BASE_ID, { retries: 0 }).load(buildEntry(manifest), id);
+  newHandler(ENTRY_BASE_ID, { errorsHandlingStrategy: new TransientRetryErrorsHandlingStrategy({ retries: 0 }) }).load(buildEntry(manifest), id);
 
 describe('acceptance: the per-load shared-dependency diagnostic', () => {
   it('is written once, names the manifest, counts the unit bytes the load fetched and not its own code, and reports the realm cache figures', async () => {

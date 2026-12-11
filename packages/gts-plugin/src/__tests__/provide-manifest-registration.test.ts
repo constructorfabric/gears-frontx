@@ -9,6 +9,7 @@
  *
  * @cpt-algo:cpt-frontx-algo-gts-type-provider-instance-write:p1
  */
+import { TransientRetryErrorsHandlingStrategy } from '@gears-frontx/mfes';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MfeHandlerMF, MfeLoadError } from '@gears-frontx/mfes';
 import type { MfeEntryMF } from '@gears-frontx/mfes';
@@ -39,7 +40,7 @@ const manifestOf = (entries: string[], module = 'assets/lifecycle.js', id = MANI
 
 function handlerWith(provide: (entryId: string) => Promise<unknown>): MfeHandlerMF {
   const handler = new MfeHandlerMF(ENTRY_BASE, MANIFEST_TYPE, {
-    retries: 0,
+    errorsHandlingStrategy: new TransientRetryErrorsHandlingStrategy({ retries: 0 }),
     provideManifest: provide as never,
   });
   handler.attachTypeSystem(plugin);

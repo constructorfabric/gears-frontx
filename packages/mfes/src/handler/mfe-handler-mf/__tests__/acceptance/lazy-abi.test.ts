@@ -7,6 +7,7 @@
  * own pattern call resolves through its pattern list, and a target without
  * a list fails, whoever makes the call.
  */
+import { TransientRetryErrorsHandlingStrategy } from '../../../errors-handling/TransientRetryErrorsHandlingStrategy';
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
 import { stubbedDynamicModuleOps } from '../helpers/blob-module-stub';
 
@@ -126,7 +127,7 @@ async function loadFetchListMfe(
     ownChunks?: Array<[string, string]>;
   } = {},
 ): Promise<void> {
-  const loading = newHandler(ENTRY_BASE_ID, { retries: 0 }).load(
+  const loading = newHandler(ENTRY_BASE_ID, { errorsHandlingStrategy: new TransientRetryErrorsHandlingStrategy({ retries: 0 }) }).load(
     buildEntry(manifestFor(units, list, options.metaData)),
     nextExtensionId(),
   );

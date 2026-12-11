@@ -58,7 +58,7 @@ import {
   MfeLoadError,
   NetworkLoadError,
 } from '../../errors';
-import { RetryHandler, INITIAL_RETRY_DELAY_MS } from './RetryHandler';
+import type { ErrorsHandlingStrategy } from '../errors-handling/ErrorsHandlingStrategy';
 import { MfeBridgeFactoryDefault } from '../../bridge/MfeBridgeFactoryDefault';
 import { DynamicModuleOps } from './mf-dynamic-module-ops';
 import { SharedDepSpecifierScan } from './mf-shared-dep-specifier-scan';
@@ -821,15 +821,18 @@ export const SOURCE_TEXT_CACHE_CAPACITY = 256;
 /** The per-attempt budget when the handler option `timeout` is absent. */
 const DEFAULT_TIMEOUT_MS = 30000;
 
-/** The retries after a failed attempt when the handler option `retries` is absent. */
-const DEFAULT_RETRIES = 2;
-
 /**
  * Configuration for MFE loading behavior.
  */
 interface MfeLoaderConfig {
   timeout?: number;
-  retries?: number;
+  /**
+   * The strategy every load attempt runs through (`execute`); it alone
+   * decides whether a failed attempt is repeated. Required: the handler
+   * hard-codes no repeat rule. A strategy that never settles is the host's
+   * responsibility.
+   */
+  errorsHandlingStrategy: ErrorsHandlingStrategy;
   /**
    * Byte budget for the realm shared-dep text cache (ADR-0035). The FIRST
    * handler to publish the realm entry sets it; later handlers adopt the
@@ -895,7 +898,6 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
   /** In-flight `provideManifest` calls, one per entry. */
   private readonly providing = new Map<string, Promise<MfManifest>>();
   private readonly config: Required<Omit<MfeLoaderConfig, 'provideManifest'>>;
-  private readonly retryHandler: RetryHandler;
   // LRU-bounded so a long-running host that loads many distinct MFEs cannot
   // grow the cache without limit. Expose-chunk source text has no reuse
   // value after its load settles, so oldest-first eviction is acceptable.
@@ -954,20 +956,20 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
    * @param manifestTypeId - the manifest type this handler resolves entries
    *   against (a type id ending with `~`); `resolveManifest` queries
    *   `${manifestTypeId}*` for the registered manifests.
-   * @param config - loader tuning and the optional `provideManifest` hook.
+   * @param config - the required `errorsHandlingStrategy`, loader tuning and
+   *   the optional `provideManifest` hook.
    */
   constructor(
     handledBaseTypeId: string,
     private readonly manifestTypeId: string,
-    config: MfeLoaderConfig = {}
+    config: MfeLoaderConfig
   ) {
     super(handledBaseTypeId, 0);
     this.bridgeFactory = new MfeBridgeFactoryDefault();
     this.provideManifest = config.provideManifest;
-    this.retryHandler = new RetryHandler();
     this.config = {
       timeout: config.timeout ?? DEFAULT_TIMEOUT_MS,
-      retries: config.retries ?? DEFAULT_RETRIES,
+      errorsHandlingStrategy: config.errorsHandlingStrategy,
       sharedDepTextCacheMaxBytes:
         config.sharedDepTextCacheMaxBytes ??
         DEFAULT_SHARED_DEP_TEXT_CACHE_MAX_BYTES,
@@ -1012,19 +1014,28 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
     }
     // @cpt-end:cpt-frontx-flow-mfe-isolation-load:p1:inst-if-cached
     // @cpt-begin:cpt-frontx-flow-mfe-isolation-load:p1:inst-else-new-load
-    // The timeout wraps the ATTEMPT, inside the retry loop — every retry of
-    // a failed attempt is raced against its own fresh budget rather than
-    // sharing the first attempt's, so a load's worst-case wall clock is the
-    // budget times the attempt count plus `RetryHandler`'s backoff.
+    // Each attempt runs through the strategy's `execute`, which decides
+    // whether a failed attempt is called again; the loader hard-codes no
+    // repeat rule. The timeout wraps the ATTEMPT, inside the operation, so
+    // every call the strategy makes is raced against its own fresh budget.
     // Each attempt gets its own ledger of the source-text cache entries it
     // waits on, so a timeout releases exactly that attempt's entries and
-    // the retry issues its own fetch (see `AttemptSourceTextLedger`).
-    // Only a network failure or an expired budget is retried: every other
-    // failure is decided by data a repeat attempt cannot change and fails
-    // the load at once, without a backoff.
+    // a later call issues its own fetch (see `AttemptSourceTextLedger`).
+    let running = false;
     // @cpt-begin:cpt-frontx-algo-mfe-loading-attempt-timeout:p1:inst-lto-per-attempt-budget
-    const promise = this.retryHandler.retry(
+    // @cpt-begin:cpt-frontx-algo-mfe-loading-attempt-timeout:p1:inst-lto-run-through-execute
+    const promise = this.config.errorsHandlingStrategy.execute(
+      // @cpt-begin:cpt-frontx-algo-mfe-loading-attempt-timeout:p1:inst-lto-reject-overlap
       async () => {
+        if (running) {
+          throw new MfeLoadError(
+            `MFE load for '${entry.id}' was called again while a previous call is still running`,
+            entry.id
+          );
+        }
+        running = true;
+        // @cpt-end:cpt-frontx-algo-mfe-loading-attempt-timeout:p1:inst-lto-reject-overlap
+        // @cpt-begin:cpt-frontx-algo-mfe-loading-attempt-timeout:p1:inst-lto-safe-rerun
         const ledger = new AttemptSourceTextLedger();
         try {
           return await this.withLoadTimeout(
@@ -1040,15 +1051,12 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
           // dropped, so the per-load state's reference to it retains no
           // fetched text (`inst-lto-drop-record-on-settle`).
           ledger.settle();
+          running = false;
         }
-      },
-      this.config.retries,
-      INITIAL_RETRY_DELAY_MS,
-      (error) =>
-        error instanceof HttpStatusLoadError ||
-        error instanceof NetworkLoadError ||
-        error instanceof LoadTimeoutError
+        // @cpt-end:cpt-frontx-algo-mfe-loading-attempt-timeout:p1:inst-lto-safe-rerun
+      }
     );
+    // @cpt-end:cpt-frontx-algo-mfe-loading-attempt-timeout:p1:inst-lto-run-through-execute
     // @cpt-end:cpt-frontx-algo-mfe-loading-attempt-timeout:p1:inst-lto-per-attempt-budget
     // @cpt-end:cpt-frontx-flow-mfe-isolation-load:p1:inst-else-new-load
     // @cpt-begin:cpt-frontx-state-mfe-isolation-module-lifecycle:p1:inst-to-isolated
@@ -1073,13 +1081,12 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
   /**
    * Race a single load attempt against `this.config.timeout`.
    *
-   * Without a race against a timer, `RetryHandler.retry` only retries on a
-   * thrown error, so a load that hangs (network never resolves, a dependency
+   * Without a race against a timer, the strategy only sees a thrown error, so a load that hangs (network never resolves, a dependency
    * cycle, etc.) leaves the returned promise pending forever. Racing the
    * attempt against a timer converts that into BOUNDED FAILURE: after a
    * known wall-clock budget the caller gets a diagnostic `LoadTimeoutError`
-   * (an `MfeLoadError`) instead of a promise that never settles; an expired
-   * budget is one of the two failures that are retried.
+   * (an `MfeLoadError`) instead of a promise that never settles; whether an
+   * expired budget is repeated is the strategy's decision.
    *
    * The race is also a recovery path, not only a bound.
    * {@link fetchSourceText} stores the in-flight fetch promise in the
@@ -1103,10 +1110,10 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
    * rather than as a zero-delay timer that would fail every attempt
    * immediately.
    *
-   * This method races ONE attempt, not one `load()` call: `RetryHandler`
-   * wraps every retry of a failed attempt in its own call to this method, so
-   * a single `load()` call's worst-case wall clock is roughly
-   * `timeout × (retries + 1)` plus the backoff between attempts.
+   * This method races ONE attempt, not one `load()` call: the strategy's
+   * `execute` calls the operation, and so this method, once per attempt, so
+   * the wall clock of a `load()` call depends on how often the strategy
+   * repeats an attempt.
    */
   private withLoadTimeout<T>(
     attempt: Promise<T>,

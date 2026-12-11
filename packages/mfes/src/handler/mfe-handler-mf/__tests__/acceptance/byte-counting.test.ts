@@ -2,6 +2,7 @@
  * Acceptance: the byte budget counts UTF-8 BYTES, not UTF-16
  * code units.
  */
+import { TransientRetryErrorsHandlingStrategy } from '../../../errors-handling/TransientRetryErrorsHandlingStrategy';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { MfeHandlerMF } from '../../MfeHandlerMF';
 import { ENTRY_BASE_ID } from '../helpers/manifest-builder';
@@ -14,7 +15,7 @@ afterEach(resetRealmSharedDepTextCache);
 describe('acceptance: byte accounting', () => {
   it('a multi-byte text is accounted by its UTF-8 byte length, not its UTF-16 length', async () => {
     new MfeHandlerMF(ENTRY_BASE_ID, MANIFEST_TYPE_ID, {
-      retries: 0,
+      errorsHandlingStrategy: new TransientRetryErrorsHandlingStrategy({ retries: 0 }),
       sharedDepTextCacheMaxBytes: 100,
     } as ConstructorParameters<typeof MfeHandlerMF>[2]);
     const cache = realmSharedDepTextCache();

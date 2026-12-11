@@ -4,6 +4,7 @@
  * entry for each list unit whose content identity the host published, and
  * issues no request of its own for it (`inst-host-concurrent-join`).
  */
+import { TransientRetryErrorsHandlingStrategy } from '../../../errors-handling/TransientRetryErrorsHandlingStrategy';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { stubbedDynamicModuleOps } from '../helpers/blob-module-stub';
 
@@ -72,7 +73,7 @@ function unitsOf(units: Record<string, Unit>) {
 let loads = 0;
 function startLoad(units: Record<string, Unit>) {
   const table = unitsOf(units);
-  return newHandler(ENTRY_BASE_ID, { retries: 0 }).load(
+  return newHandler(ENTRY_BASE_ID, { errorsHandlingStrategy: new TransientRetryErrorsHandlingStrategy({ retries: 0 }) }).load(
     buildEntry(
       buildManifest({
         units: table,
