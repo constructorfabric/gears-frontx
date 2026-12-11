@@ -2,7 +2,7 @@
  * `SharedUnitFetcher`: text is admitted to the realm cache as fetched under
  * the `chunk:<contentHash>` key it derives itself, parallel loads dedupe
  * through the realm cache's in-flight promises, a load joining a fetch that
- * rejects retries once from its own URL, and a rejected fetch is evicted
+ * rejects is never the load's own failure (it waits on a replacement or issues its own request), and a rejected fetch is evicted
  * under the identity check.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';

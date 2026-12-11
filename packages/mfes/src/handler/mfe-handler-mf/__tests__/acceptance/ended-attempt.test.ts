@@ -9,7 +9,7 @@
 import { TransientRetryErrorsHandlingStrategy } from '../../../errors-handling/TransientRetryErrorsHandlingStrategy';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { MfeLoadError } from '../../../../errors';
+import { LoadTimeoutError, MfeLoadError } from '../../../../errors';
 import { AttemptSourceTextLedger } from '../../AttemptSourceTextLedger';
 import { newHandler } from '../helpers/registered-manifest';
 import {
@@ -66,7 +66,15 @@ describe('acceptance: an attempt that ended starts no further request', () => {
     ledger.release();
     const url = `${PUBLIC_PATH}assets/late.js`;
 
-    await expect(fetchSourceText.call(handler, url, ledger)).rejects.toBeInstanceOf(MfeLoadError);
+    const refused = await fetchSourceText.call(handler, url, ledger).catch((e: unknown) => e);
+    expect(refused).toBeInstanceOf(MfeLoadError);
+    expect(refused).not.toBeInstanceOf(LoadTimeoutError);
+    // The default strategy does not repeat a request refused for an ended attempt.
+    const operation = vi.fn(() => Promise.reject(refused));
+    await expect(
+      new TransientRetryErrorsHandlingStrategy({ retries: 2, initialDelayMs: 1 }).execute(operation),
+    ).rejects.toBe(refused);
+    expect(operation).toHaveBeenCalledTimes(1);
     expect(net.issued).toEqual([]);
     // Nothing was published: a later attempt's request is its own.
     const later = fetchSourceText.call(handler, url, new AttemptSourceTextLedger());

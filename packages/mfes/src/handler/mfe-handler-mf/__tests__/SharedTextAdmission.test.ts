@@ -1,7 +1,8 @@
 /**
- * `SharedTextAdmission`: a joined fetch that rejects retries once, and every
- * entry the attempt joined, issued or adopted as a replacement is recorded
- * on its ledger.
+ * `SharedTextAdmission`: a joined fetch that rejects is never the load's own
+ * failure (the load waits on a replacement download if the cache holds one,
+ * then issues its own request), and every entry the attempt joined, issued
+ * or adopted as a replacement is recorded on its ledger.
  */
 import { describe, expect, it, vi } from 'vitest';
 
@@ -9,8 +10,10 @@ import {
   HttpStatusLoadError,
   InvalidResponseLoadError,
   LoadTimeoutError,
+  MfeLoadError,
   NetworkLoadError,
 } from '../../../errors';
+import { TransientRetryErrorsHandlingStrategy } from '../../errors-handling/TransientRetryErrorsHandlingStrategy';
 import { SharedTextAdmission } from '../SharedTextAdmission';
 import { AttemptSourceTextLedger } from '../AttemptSourceTextLedger';
 import type { SharedDepTextCache } from '../RealmSharedDepTextCacheProvider';
@@ -157,14 +160,21 @@ describe('SharedTextAdmission — errors never cross loads', () => {
     expect(Reflect.get(error as object, Symbol.for('@gears-frontx/mfes:retryable-load-error:1'))).toBeUndefined();
   });
 
-  it('raises a LoadTimeoutError instead of requesting once the load has failed', async () => {
+  it('raises a plain MfeLoadError instead of requesting once the load has failed', async () => {
     const { cache } = setup();
     const ledger = new AttemptSourceTextLedger();
     ledger.fail();
     const fetchText = vi.fn(async () => 'x');
-    await expect(
-      new SharedTextAdmission(cache, ledger).admit(KEY, 'https://a.test/f.js', fetchText),
-    ).rejects.toBeInstanceOf(LoadTimeoutError);
+    const error = await new SharedTextAdmission(cache, ledger)
+      .admit(KEY, 'https://a.test/f.js', fetchText)
+      .catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(MfeLoadError);
+    expect(error).not.toBeInstanceOf(LoadTimeoutError);
+    const op = vi.fn(async () => {
+      throw error;
+    });
+    await expect(new TransientRetryErrorsHandlingStrategy().execute(op)).rejects.toBe(error);
+    expect(op).toHaveBeenCalledTimes(1);
     expect(fetchText).not.toHaveBeenCalled();
   });
 });
