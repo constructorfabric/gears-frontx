@@ -157,6 +157,12 @@ async function setup(handler: MfeHandler, probeLog: string[] = [], lifecycle: Ex
   return { registry, manager };
 }
 
+function mountedIn(registry: DefaultMfeRegistry): readonly string[] {
+  return (registry as unknown as {
+    extensionManager: { getMountedExtensions(domainId: string): readonly string[] };
+  }).extensionManager.getMountedExtensions(DOMAIN);
+}
+
 describe('fetch_ext action', () => {
   it('calls the handler fetch once with the extension entry and neither loads nor mounts', async () => {
     const handler = new RecordingHandler();
@@ -251,6 +257,49 @@ describe('fetch_ext action', () => {
     release();
     await vi.waitFor(() => expect(probeLog).toEqual(['loaded']));
     expect(events).toEqual(['fetch:start', 'fetch:end', 'load']);
+  });
+
+  it('starts the load of a mount_ext dispatched during a pending fetch_ext, and settles the fetch afterwards', async () => {
+    const events: string[] = [];
+    const handler = new RecordingHandler(events);
+    let release!: () => void;
+    handler.fetchGate = new Promise<void>((resolve) => { release = resolve; });
+    const probeLog: string[] = [];
+    const { registry } = await setup(handler, probeLog);
+    registry.getMounter(DOMAIN).attach(document.createElement('div'));
+
+    registry.executeActionsChain(chainOf(FETCH_EXT, { next: probe('fetched'), fallback: probe('fetch-failed') }));
+    await vi.waitFor(() => expect(events).toEqual(['fetch:start']));
+    registry.executeActionsChain(chainOf(MOUNT_EXT, { next: probe('mounted') }));
+
+    await vi.waitFor(() => expect(probeLog).toEqual(['mounted']));
+    expect(handler.loadCalls).toBe(1);
+    expect(events).toEqual(['fetch:start', 'load', 'mount']);
+    expect(mountedIn(registry)).toEqual([EXT]);
+
+    release();
+    await vi.waitFor(() => expect(probeLog).toEqual(['mounted', 'fetched']));
+  });
+
+  it('fails only the fetch_ext action when the pending fetch rejects after a mount_ext started', async () => {
+    const events: string[] = [];
+    const handler = new RecordingHandler(events);
+    let release!: () => void;
+    handler.fetchGate = new Promise<void>((resolve) => { release = resolve; });
+    handler.fetchFailure = new Error('download failed');
+    const probeLog: string[] = [];
+    const { registry } = await setup(handler, probeLog);
+    registry.getMounter(DOMAIN).attach(document.createElement('div'));
+
+    registry.executeActionsChain(chainOf(FETCH_EXT, { next: probe('fetched'), fallback: probe('fetch-failed') }));
+    await vi.waitFor(() => expect(events).toEqual(['fetch:start']));
+    registry.executeActionsChain(chainOf(MOUNT_EXT, { next: probe('mounted'), fallback: probe('mount-failed') }));
+    await vi.waitFor(() => expect(probeLog).toEqual(['mounted']));
+    expect(events).toEqual(['fetch:start', 'load', 'mount']);
+
+    release();
+    await vi.waitFor(() => expect(probeLog).toEqual(['mounted', 'fetch-failed']));
+    expect(mountedIn(registry)).toEqual([EXT]);
   });
 
   it('is triggered by a lifecycle hook declaring it on init', async () => {
