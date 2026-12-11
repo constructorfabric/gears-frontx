@@ -81,7 +81,8 @@ describe('typed request failures', () => {
     vi.spyOn(globalThis, 'fetch').mockRejectedValue(underlying);
     const error = await load('ext-net');
     expect(error).toBeInstanceOf(NetworkLoadError);
-    expect((error as NetworkLoadError).cause).toBe(underlying);
+    // The load names the entry; the request's own error is the cause and holds the failure.
+    expect(((error as NetworkLoadError).cause as NetworkLoadError).cause).toBe(underlying);
     expect((error as NetworkLoadError).url).toBe(ENTRY_URL);
     expect((error as Error).message).toContain('Network error fetching chunk source');
   });

@@ -191,6 +191,9 @@ function asLoadError(error: unknown): MfeLoadError {
   return error;
 }
 
+/** The URL of the file a request failure names. */
+const urlOf = (error: MfeLoadError): string => (error as MfeLoadError & { url: string }).url;
+
 const settle = (loading: Promise<unknown>): Promise<unknown> =>
   loading.then(
     () => undefined,
@@ -548,7 +551,7 @@ describe('acceptance: concurrent entry module request', () => {
       const error = await settled;
       expect(error).toBeInstanceOf(MfeLoadError);
       expect(asLoadError(error).message).toContain(ENTRY_URL);
-      expect(asLoadError(error).entryTypeId).toBe(ENTRY_URL);
+      expect(asLoadError(error).entryTypeId).toBe(ENTRY_ID);
       // The unit resolving afterwards is discarded.
       net.ok(ITEM_URL, ITEM_TEXT);
       await drained();
@@ -571,7 +574,7 @@ describe('acceptance: concurrent entry module request', () => {
       const error = await settled;
       expect(error).toBeInstanceOf(MfeLoadError);
       expect(asLoadError(error).message).toContain(ENTRY_URL);
-      expect(asLoadError(error).entryTypeId).toBe(ENTRY_URL);
+      expect(asLoadError(error).entryTypeId).toBe(ENTRY_ID);
       expect(net.issued).toEqual([ENTRY_URL, ITEM_URL]);
       expect(unhandled).toEqual([]);
     });
@@ -595,7 +598,7 @@ describe('acceptance: concurrent entry module request', () => {
       minted.restore();
       expect(error).toBeInstanceOf(MfeLoadError);
       expect(asLoadError(error).message).toContain(ENTRY_URL);
-      expect(asLoadError(error).entryTypeId).toBe(ENTRY_URL);
+      expect(asLoadError(error).entryTypeId).toBe(ENTRY_ID);
       expect(unhandled).toEqual([]);
     });
 
@@ -612,7 +615,7 @@ describe('acceptance: concurrent entry module request', () => {
       const error = await settled;
       expect(error).toBeInstanceOf(MfeLoadError);
       expect(asLoadError(error).message).toContain(ITEM_URL);
-      expect(asLoadError(error).entryTypeId).toBe(ITEM_URL);
+      expect(asLoadError(error).entryTypeId).toBe(ENTRY_ID);
       net.fail(ENTRY_URL, new TypeError('offline'));
       await turn();
       expect(net.issued).toEqual([ENTRY_URL, ITEM_URL]);
@@ -631,7 +634,9 @@ describe('acceptance: concurrent entry module request', () => {
       entryFirst.status404(ENTRY_URL);
       await drained();
       entryFirst.status404(ITEM_URL);
-      expect(asLoadError(await a).entryTypeId).toBe(ENTRY_URL);
+      const first = asLoadError(await a);
+      expect(first.entryTypeId).toBe(ENTRY_ID);
+      expect(urlOf(first)).toBe(ENTRY_URL);
       vi.restoreAllMocks();
 
       const unitFirst = controlledFetch();
@@ -645,7 +650,9 @@ describe('acceptance: concurrent entry module request', () => {
       unitFirst.status404(ITEM_URL);
       await drained();
       unitFirst.status404(ENTRY_URL);
-      expect(asLoadError(await b).entryTypeId).toBe(ITEM_URL);
+      const second = asLoadError(await b);
+      expect(second.entryTypeId).toBe(ENTRY_ID);
+      expect(urlOf(second)).toBe(ITEM_URL);
       expect(unhandled).toEqual([]);
     });
 
@@ -661,7 +668,7 @@ describe('acceptance: concurrent entry module request', () => {
       const error = await settled;
       await turn();
       expect(error).toBeInstanceOf(MfeLoadError);
-      expect(asLoadError(error).entryTypeId).toBe(ENTRY_URL);
+      expect(asLoadError(error).entryTypeId).toBe(ENTRY_ID);
       expect(net.issued).toEqual([ENTRY_URL]);
     });
 
@@ -686,7 +693,7 @@ describe('acceptance: concurrent entry module request', () => {
       );
       await until(() => net.count(ENTRY_URL) === 2, 'load B entry request');
       net.status404(ENTRY_URL, 1);
-      expect(asLoadError(await b).entryTypeId).toBe(ENTRY_URL);
+      expect(asLoadError(await b).entryTypeId).toBe(ENTRY_ID);
 
       net.fail(ITEM_URL, new TypeError('offline'));
       await a;
@@ -716,8 +723,9 @@ describe('acceptance: concurrent entry module request', () => {
         await turn();
         expect(error).toBeInstanceOf(MfeLoadError);
         // One error names the load: the failure recorded first.
-        expect([ENTRY_URL, ITEM_URL]).toContain(error.entryTypeId);
-        expect(error.message).toContain(error.entryTypeId);
+        expect(error.entryTypeId).toBe(ENTRY_ID);
+        expect([ENTRY_URL, ITEM_URL]).toContain(urlOf(error));
+        expect(error.message).toContain(urlOf(error));
         expect(net.issued).toEqual([ENTRY_URL, ITEM_URL]);
         expect(unhandled).toEqual([]);
       },
@@ -746,7 +754,7 @@ describe('acceptance: concurrent entry module request', () => {
       expect(published).not.toContain(`chunk:${sha256Hex(ITEM_TEXT)}`);
     });
 
-    it('fails two loads sharing one in-flight entry request with the same error and issues no further request', async () => {
+    it('fails two loads sharing one in-flight entry request, each with its own error over the one request error, and issues no further request', async () => {
       const net = controlledFetch();
       const handler = newHandler(ENTRY_BASE_ID, { errorsHandlingStrategy: new TransientRetryErrorsHandlingStrategy({ retries: 0 }) });
       const a = settle(handler.load(buildEntry(listManifest()), 'ext-share-a'));
@@ -757,7 +765,9 @@ describe('acceptance: concurrent entry module request', () => {
       const [errA, errB] = [await a, await b];
       await turn();
       expect(errA).toBeInstanceOf(MfeLoadError);
-      expect(errB).toBe(errA);
+      expect(errB).not.toBe(errA);
+      expect((errB as MfeLoadError).cause).toBe((errA as MfeLoadError).cause);
+      expect((errB as MfeLoadError).entryTypeId).toBe(ENTRY_ID);
       expect(net.count(ENTRY_URL)).toBe(1);
       expect(net.issued).toEqual([ENTRY_URL, ITEM_URL]);
       expect(unhandled).toEqual([]);
@@ -779,7 +789,7 @@ describe('acceptance: concurrent entry module request', () => {
       await turn();
       expect(error).toBeInstanceOf(MfeLoadError);
       expect(error.message).toContain(ITEM_URL);
-      expect(error.entryTypeId).toBe(ITEM_URL);
+      expect(error.entryTypeId).toBe(ENTRY_ID);
       expect(net.issued).toEqual([ENTRY_URL, ITEM_URL]);
       expect(unhandled).toEqual([]);
     });
