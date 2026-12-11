@@ -254,7 +254,8 @@ export class DefaultMountManager extends MountManager {
 
     // @cpt-begin:cpt-frontx-flow-mfe-registry-register-validate-mount:p1:inst-flow-rvm-fetch-noop
     // Loading, loaded and mounted extensions already have (or are getting)
-    // what a fetch would download: nothing to do.
+    // what a fetch would download: nothing to do, and the fetch succeeds
+    // whatever the outcome of an in-flight load.
     if (extensionState.loadState === 'loading' || extensionState.loadState === 'loaded') {
       return;
     }
@@ -276,7 +277,9 @@ export class DefaultMountManager extends MountManager {
       }
       // @cpt-begin:cpt-frontx-flow-mfe-registry-register-validate-mount:p1:inst-flow-rvm-fetch-fail
       // A rejection propagates: the fetch action fails and its chain's
-      // `fallback` runs. The load state is left as it was.
+      // `fallback` runs. The load state is left as it was; a load that shared
+      // the failed download fails its attempt the same way and its strategy
+      // decides whether to repeat it.
       await handler.fetch(entry, extensionState.extension.id);
       // @cpt-end:cpt-frontx-flow-mfe-registry-register-validate-mount:p1:inst-flow-rvm-fetch-fail
     })().finally(() => {
