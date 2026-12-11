@@ -1,5 +1,5 @@
 import type { OwnershipBoundary } from '../manifest/types';
-import { pathsNest } from '../paths/relative-path';
+import { pathsNest, pathWithinSubtree } from '../paths/relative-path';
 import type { StagedAssembly } from './types';
 import type { BoundaryConflictEntry, ConflictVerdict, OccupiedBoundaryEntry } from './state';
 
@@ -25,10 +25,13 @@ interface BoundaryClaim {
  * `cpt-frontx-algo-cli-scaffolding-conflict-check`. Combines the STAGED
  * assembly's declared ownership boundaries with the boundaries already
  * occupied by the repository's applied templates, compares every pair of
- * boundary claims in which at least one side is staged, and detects three clash
+ * boundary claims in which at least one side is staged, and detects four clash
  * kinds: an exclusive-subtree clash
  * (two templates claiming overlapping exclusive subtrees — the same subtree,
- * the same directory under two spellings, or one nested inside the other), an
+ * the same directory under two spellings, or one nested inside the other), a
+ * cross-kind clash (one template's exclusive subtree containing a shared-file
+ * path another template declares — an exclusive subtree admits no other writer
+ * at any depth, whatever merge strategy the other declares), an
  * exclusive shared-file clash (two templates claiming the same shared-file path
  * where either both declare merge strategy `exclusive`, or one declares
  * `exclusive` while the other declares `region-union` — whole-file ownership of
@@ -44,10 +47,12 @@ interface BoundaryClaim {
  * it judges - the A2 reframe relocated arbitration OUT of composed-provenance
  * recursive resolution (`cpt-frontx-algo-composed-provenance-recursive-resolution`)
  * INTO this check, and nothing downstream re-examines what it waves through. The
- * shapes are exclusive subtree against exclusive subtree and shared file against
- * shared file; a cross-kind collision, where one template's exclusive subtree
- * contains another's declared shared-file path, is compared by neither loop and
- * is not yet judged anywhere (issue #546).
+ * shapes are exclusive subtree against exclusive subtree, exclusive subtree
+ * against shared file, and shared file against shared file. Without the
+ * cross-kind pairing a shared file inside another template's subtree reached
+ * composition unarbitrated, which then refused it mid-way (`region-union`) or
+ * dropped the file with neither template's content written (`exclusive`)
+ * (issue #546).
  */
 export function checkAssemblyConflicts(
   assembly: StagedAssembly,
@@ -116,6 +121,32 @@ export function checkAssemblyConflicts(
           });
           // @cpt-end:cpt-frontx-algo-cli-scaffolding-conflict-check:p1:inst-cc-record-subtree-conflict
         }
+      }
+      // @cpt-begin:cpt-frontx-algo-cli-scaffolding-conflict-check:p1:inst-cc-if-cross-kind-clash
+      // One template's exclusive subtree contains a shared-file path the other
+      // declares. Checked in both directions; segment containment
+      // (`pathWithinSubtree`), the same predicate the assembler scopes
+      // contributions by, so `src` contains `src/config.json` but not
+      // `src-app/config.json`.
+      const crossKind: string[] = [
+        ...claimA.boundary.exclusiveSubtrees.flatMap((subtree) =>
+          claimB.boundary.sharedFiles
+            .filter((shared) => pathWithinSubtree(shared.path, subtree))
+            .map((shared) => `${subtree} contains shared file ${shared.path}`),
+        ),
+        ...claimB.boundary.exclusiveSubtrees.flatMap((subtree) =>
+          claimA.boundary.sharedFiles
+            .filter((shared) => pathWithinSubtree(shared.path, subtree))
+            .map((shared) => `shared file ${shared.path} lies inside ${subtree}`),
+        ),
+      ];
+      // @cpt-end:cpt-frontx-algo-cli-scaffolding-conflict-check:p1:inst-cc-if-cross-kind-clash
+      for (const ground of crossKind) {
+        // @cpt-begin:cpt-frontx-algo-cli-scaffolding-conflict-check:p1:inst-cc-record-cross-kind-conflict
+        // The ground names the subtree and the shared file in the order
+        // `contestants` names their templates.
+        conflicts.push({ ground, contestants: [claimA.templateName, claimB.templateName] });
+        // @cpt-end:cpt-frontx-algo-cli-scaffolding-conflict-check:p1:inst-cc-record-cross-kind-conflict
       }
       for (const sharedA of claimA.boundary.sharedFiles) {
         for (const sharedB of claimB.boundary.sharedFiles) {
