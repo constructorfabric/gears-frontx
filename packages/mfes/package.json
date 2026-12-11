@@ -1,6 +1,6 @@
 {
   "name": "@gears-frontx/mfes",
-  "version": "0.9.1",
+  "version": "0.9.2",
   "description": "MFE runtime substrate for FrontX — registration, loading, extension-domain governance, mediation, and isolation",
   "type": "module",
   "main": "./dist/index.cjs",
@@ -62,6 +62,7 @@
     "@gears-frontx/build-tools": "0.1.0-alpha.0",
     "@types/node": "^24.0.0",
     "@vitest/coverage-v8": "4.1.4",
+    "fast-check": "4.10.3",
     "jsdom": "26.1.0",
     "tsup": "8.5.1",
     "typescript": "5.9.3",

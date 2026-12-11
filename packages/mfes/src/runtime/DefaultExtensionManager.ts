@@ -41,6 +41,13 @@ export class DefaultExtensionManager extends ExtensionManager {
   private readonly triggerLifecycle: LifecycleTriggerCallback;
   private readonly triggerDomainOwnLifecycle: DomainLifecycleTriggerCallback;
   private readonly unmountExtension: (extensionId: string) => Promise<void>;
+  /**
+   * Resolves once the mount of the extension that is in progress, if any,
+   * has settled — successfully or not. Never rejects. Waits only for that
+   * extension's own mount, never for queued requests or for other
+   * extensions' work (`inst-state-el-13`).
+   */
+  private readonly awaitMountSettled: (extensionId: string) => Promise<void>;
   private readonly releaseExtensionBridge: (extensionId: string) => void;
   private readonly validateEntryType: (entryTypeId: string) => void;
   /**
@@ -59,6 +66,7 @@ export class DefaultExtensionManager extends ExtensionManager {
     triggerLifecycle: LifecycleTriggerCallback;
     triggerDomainOwnLifecycle: DomainLifecycleTriggerCallback;
     unmountExtension: (extensionId: string) => Promise<void>;
+    awaitMountSettled: (extensionId: string) => Promise<void>;
     releaseExtension: (extensionId: string) => void;
     validateEntryType: (entryTypeId: string) => void;
     router?: RouterPort;
@@ -68,6 +76,7 @@ export class DefaultExtensionManager extends ExtensionManager {
     this.triggerLifecycle = config.triggerLifecycle;
     this.triggerDomainOwnLifecycle = config.triggerDomainOwnLifecycle;
     this.unmountExtension = config.unmountExtension;
+    this.awaitMountSettled = config.awaitMountSettled;
     this.releaseExtensionBridge = config.releaseExtension;
     this.validateEntryType = config.validateEntryType;
     this.router = config.router;
@@ -384,6 +393,18 @@ export class DefaultExtensionManager extends ExtensionManager {
     if (!extensionState) {
       return;
     }
+
+    // @cpt-begin:cpt-frontx-state-mfe-registry-entry-lifecycle:p2:inst-state-el-13
+    // A mount still in progress is not interrupted: the extension stays
+    // registered until that mount settles, so the mount completes against a
+    // live registration. If it succeeded, the extension is now 'mounted' and
+    // is unmounted below like any other mounted extension; if it failed,
+    // there is nothing to unmount. Either way nothing it rendered is left
+    // without an owner.
+    if (extensionState.mountState === 'mounting') {
+      await this.awaitMountSettled(extensionId);
+    }
+    // @cpt-end:cpt-frontx-state-mfe-registry-entry-lifecycle:p2:inst-state-el-13
 
     if (extensionState.mountState === 'mounted') {
       await this.unmountExtension(extensionId);
