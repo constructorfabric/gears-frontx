@@ -155,7 +155,7 @@ Internal system functions and procedures that do not interact with actors direct
    1. [x] - `p1` - **IF** the entry's supported-actions set does not contain this action - `inst-cm-rule2-check`
       1. [x] - `p1` - Append an unsupported-action error naming the required but missing action - `inst-cm-rule2-error`
 4. [x] - `p1` - **FOR EACH** domain-capability action required by the entry - `inst-cm-rule3-loop`
-   1. [x] - `p1` - **IF** this action belongs to the infrastructure lifecycle action set (load_ext, mount_ext, unmount_ext) - `inst-cm-rule3-exempt`
+   1. [x] - `p1` - **IF** this action belongs to the infrastructure lifecycle action set (fetch_ext, load_ext, mount_ext, unmount_ext) - `inst-cm-rule3-exempt`
       1. [x] - `p1` - Skip this action (infrastructure lifecycle actions are exempted; they are wired by the runtime, not entry cross-domain requirements) - `inst-cm-rule3-skip`
    2. [x] - `p1` - **IF** the domain's supported-actions set does not contain this action - `inst-cm-rule3-check`
       1. [x] - `p1` - Append an unhandled-domain-action error naming the unsupported action - `inst-cm-rule3-error`
@@ -189,7 +189,7 @@ Internal system functions and procedures that do not interact with actors direct
 5. [x] - `p1` - **FOR EACH** action listed in declaration.actions - `inst-sc-handler-required-loop`
    1. [x] - `p1` - **IF** no handler was registered (via `ctx.registerHandler`) for this action - `inst-sc-handler-missing-check`
       1. [x] - `p1` - **RETURN** domain rejected, naming the declared action with no registered handler - `inst-sc-handler-missing-fail`
-6. [x] - `p1` - **FOR EACH** handler registered via `ctx.registerHandler`, excluding handlers pre-populated by the registry itself (e.g. the infrastructure `load_ext` handler) - `inst-sc-handler-extra-loop`
+6. [x] - `p1` - **FOR EACH** handler registered via `ctx.registerHandler`, excluding handlers pre-populated by the registry itself (the infrastructure `fetch_ext` and `load_ext` handlers) - `inst-sc-handler-extra-loop`
    1. [x] - `p1` - **IF** this handler's action is not present in declaration.actions - `inst-sc-handler-extra-check`
       1. [x] - `p1` - **RETURN** domain rejected, naming the handler-registered action absent from the declaration - `inst-sc-handler-extra-fail`
 7. [x] - `p1` - **RETURN** domain accepted; the strategy instance is registered as the domain's mount executor - `inst-sc-accept`
@@ -448,7 +448,7 @@ The system **MUST**, where the registry holding a domain was built with a router
 - [x] Contract matching rejects an extension whose required property is absent from the domain's shared-property set, and the error names the missing property.
 - [x] Contract matching rejects an extension that does not support an action the domain requires of its occupants, and the error names the unsupported action.
 - [x] Contract matching rejects an extension that requires a domain action (excluding infrastructure lifecycle actions) the domain does not support, and the error names the unhandled action.
-- [x] Infrastructure lifecycle actions (load_ext, mount_ext, unmount_ext) appearing in an entry's required-domain-actions set do not by themselves cause contract matching to fail.
+- [x] Infrastructure lifecycle actions (fetch_ext, load_ext, mount_ext, unmount_ext) appearing in an entry's required-domain-actions set do not by themselves cause contract matching to fail.
 - [x] A domain composed with ConcurrentMountStrategy that declares both mount_ext and unmount_ext is accepted; one that omits either is rejected at registration.
 - [x] A domain composed with OptionalMountStrategy that declares both mount_ext and unmount_ext is accepted; one that omits either is rejected at registration.
 - [x] A domain composed with ExclusiveMountStrategy that declares mount_ext without unmount_ext is accepted; one that omits mount_ext is rejected at registration.
