@@ -30,8 +30,10 @@ export abstract class MountManager {
    * loading or mounting it. Resolves without work when the extension is
    * loading, loaded or mounted; concurrent calls for one extension join one
    * fetch; a failed fetch rejects and leaves the load state as it was (a load
-   * that shared the failed download fails its attempt the same way). A fetch
-   * of a loading extension succeeds whatever that load's outcome.
+   * that joined a failed download of the entry module or of an own chunk fails
+   * its attempt the same way; a shared unit whose joined download failed is
+   * requested again by the load itself). A fetch of a loading extension
+   * succeeds whatever that load's outcome.
    */
   abstract fetchExtension(extensionId: string): Promise<void>;
   abstract prepareExtension(extensionId: string): Promise<void>;
