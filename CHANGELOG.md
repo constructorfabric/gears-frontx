@@ -16,6 +16,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `TypeSystemPlugin.register(entity, { replace: false })`: an optional second argument. An entity whose id is held with the same content is a no-op, and one held with different content is refused by an error naming the id, leaving the stored entity unchanged; omitted or `replace: true` replaces as before. The GTS plugin implements it, and the handler registers a provided manifest this way, so a provided manifest never replaces a registered one.
 - `TypeSystemPlugin.query(pattern)`: matches registered type ids against a pattern. The runtime sends a type id followed by `*` (prefix match), which every provider must support; the GTS plugin delegates to the GTS store.
 - `ErrorsHandlingStrategy` and `TransientRetryErrorsHandlingStrategy`, exported from `@gears-frontx/mfes`: the strategy runs a whole load operation and decides whether a failure is retried; `TransientRetryErrorsHandlingStrategy` is the default and owns the retry count. The load failures are typed, each extending `MfeLoadError`: `HttpStatusLoadError`, `NetworkLoadError`, `LoadTimeoutError`, `InvalidResponseLoadError`, `ManifestDataLoadError`, `ManifestProvisionLoadError`, `EvaluationLoadError` and `StylesheetLoadError` (carries the stylesheet URL).
+- `fetch_ext` basic action and `FetchExtPayload`: a host asks for an extension's files to be downloaded without evaluating them or mounting it. The action runs through `execute`; a failed fetch fails the action, so the chain's `fallback` applies, and a handler with nothing to prefetch succeeds.
+- `MfeHandler.fetch`: a no-op by default. `MfeHandlerMF` downloads the first round of a load's files, runs through the errors handling strategy, and also adds stylesheet preload hints; a failure rejects with the typed load error. (`MountManager.preloadExtension` is renamed `prepareExtension`; it is not exported.)
 
 ### Changed
 
@@ -31,6 +33,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Behaviour change — a `provideManifest` failure or timeout is a `ManifestProvisionLoadError`.** It carries the original error as its cause and is not retried.
 - **Between package copies, a load only fails with the error of a request it issued itself.** When a load joins a shared in-flight fetch that fails, it waits on a replacement and, if that fails too, issues its own request.
 - **The stylesheet wait at mount runs through `executeOptional`.** A failed or timed-out stylesheet is a `StylesheetLoadError` that the strategy handles; if the strategy's `executeOptional` rejects, the screen is not revealed until the container's next mount or unmount.
+- **Breaking — `TypeSystemPlugin` gains `resolveFetchExtActionId()`.** The method is required; every implementer of the port must add it.
 
 ### Fixed
 
@@ -40,7 +43,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Notes
 
-- Closes #716. CSS that lazily imported chunks need (#788) is out of scope.
+- Closes #716; part of #717. CSS that lazily imported chunks need (#788) is out of scope.
 
 ## [0.1.0] - 2025-10-21
 
