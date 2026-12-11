@@ -103,8 +103,16 @@ export abstract class MfeRegistry {
 
   /**
    * Unregister an extension from the registry.
-   * If the extension is currently mounted, it will be unmounted first.
-   * The extension is removed from the registry and its domain.
+   * If a mount of the extension is running, it is not interrupted: the
+   * unregistration waits for it to settle. If the extension is mounted, it is
+   * unmounted first. A mount that starts in the meantime is waited for and
+   * unmounted too. The extension is then removed from the registry and its
+   * domain.
+   *
+   * The wait has no time limit. While a mount never settles, the returned
+   * promise stays pending, and so does a later `registerExtension` or
+   * `load_ext` for the same id. An MFE must therefore not await its own
+   * unregistration inside its lifecycle `mount`.
    *
    * @param extensionId - ID of the extension to unregister
    * @returns Promise resolving when unregistration is complete

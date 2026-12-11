@@ -41,6 +41,12 @@ export class DefaultExtensionManager extends ExtensionManager {
   private readonly triggerLifecycle: LifecycleTriggerCallback;
   private readonly triggerDomainOwnLifecycle: DomainLifecycleTriggerCallback;
   private readonly unmountExtension: (extensionId: string) => Promise<void>;
+  /**
+   * The settlement of the mount of the extension that is running, or
+   * `undefined` when none is. Never reports a queued request or another
+   * extension's work (`inst-state-el-13`).
+   */
+  private readonly runningMount: (extensionId: string) => Promise<void> | undefined;
   private readonly releaseExtensionBridge: (extensionId: string) => void;
   private readonly validateEntryType: (entryTypeId: string) => void;
   /**
@@ -59,6 +65,7 @@ export class DefaultExtensionManager extends ExtensionManager {
     triggerLifecycle: LifecycleTriggerCallback;
     triggerDomainOwnLifecycle: DomainLifecycleTriggerCallback;
     unmountExtension: (extensionId: string) => Promise<void>;
+    runningMount: (extensionId: string) => Promise<void> | undefined;
     releaseExtension: (extensionId: string) => void;
     validateEntryType: (entryTypeId: string) => void;
     router?: RouterPort;
@@ -68,6 +75,7 @@ export class DefaultExtensionManager extends ExtensionManager {
     this.triggerLifecycle = config.triggerLifecycle;
     this.triggerDomainOwnLifecycle = config.triggerDomainOwnLifecycle;
     this.unmountExtension = config.unmountExtension;
+    this.runningMount = config.runningMount;
     this.releaseExtensionBridge = config.releaseExtension;
     this.validateEntryType = config.validateEntryType;
     this.router = config.router;
@@ -390,9 +398,31 @@ export class DefaultExtensionManager extends ExtensionManager {
       return;
     }
 
-    if (extensionState.mountState === 'mounted') {
-      await this.unmountExtension(extensionId);
+    // @cpt-begin:cpt-frontx-state-mfe-registry-entry-lifecycle:p2:inst-state-el-13
+    // The extension stays registered across both waits below, so a mount
+    // request can start another mount during either: the state is read again
+    // after each one, and the extension is removed only once no mount of it is
+    // running and it is not mounted. No `await` separates that last reading
+    // from the removal below, so no mount starts in between.
+    for (;;) {
+      const { mountState } = extensionState;
+      if (mountState !== 'mounting' && mountState !== 'mounted') {
+        break;
+      }
+      // Also read when 'mounted': the state changes before the strategy has
+      // recorded how to destroy the container it created.
+      const runningMount = this.runningMount(extensionId);
+      if (runningMount) {
+        // Never interrupted; its outcome belongs to its own callers.
+        await runningMount.catch(() => undefined);
+      } else if (mountState === 'mounted') {
+        await this.unmountExtension(extensionId);
+      } else {
+        // 'mounting' outside the domain's `mount_ext` path: nothing to wait on.
+        break;
+      }
     }
+    // @cpt-end:cpt-frontx-state-mfe-registry-entry-lifecycle:p2:inst-state-el-13
 
     // @cpt-begin:cpt-frontx-algo-mfe-registry-lifecycle-stage-triggering:p1:inst-algo-lst-sites
     // Non-blocking: the extension's own `destroyed` stage is triggered

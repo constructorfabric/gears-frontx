@@ -28,6 +28,8 @@ import { OccupancyEntry, type OccupancyOperation } from './OccupancyEntry';
  */
 export class DomainOccupancyCoordinator {
   private running: OccupancyEntry | undefined;
+  /** The settlement of the running entry's task, while `running` is set. */
+  private runningTask: Promise<void> | undefined;
   private pending: OccupancyEntry | undefined;
   private readonly started = new StartedWorkTracker();
   /** Set by `close()`: the suffix every later request's failure message carries. */
@@ -93,6 +95,19 @@ export class DomainOccupancyCoordinator {
   /** Registers one request (its handling and settle command) as in flight until it settles. */
   track(work: Promise<void>): void {
     this.started.track(work);
+  }
+
+  /**
+   * The settlement of the running entry's task when the running entry is
+   * `operation` on `subject` and has started, otherwise `undefined`. A
+   * pending entry is never reported. Used by an extension's unregistration
+   * to wait for that extension's own running mount (`inst-state-el-13`).
+   */
+  runningSettlement(operation: OccupancyOperation, subject: string): Promise<void> | undefined {
+    if (!this.running || !this.running.matches(operation, subject)) {
+      return undefined;
+    }
+    return this.runningTask;
   }
 
   /**
@@ -275,6 +290,7 @@ export class DomainOccupancyCoordinator {
    */
   private startRunning(entry: OccupancyEntry): void {
     this.running = entry;
+    this.runningTask = undefined;
     let settlement: Promise<void>;
     try {
       settlement = entry.run();
@@ -282,6 +298,7 @@ export class DomainOccupancyCoordinator {
       this.finishRunning(entry, { success: false, error });
       return;
     }
+    this.runningTask = settlement;
     settlement.then(
       () => this.finishRunning(entry, { success: true }),
       (error) => this.finishRunning(entry, { success: false, error })
@@ -301,6 +318,7 @@ export class DomainOccupancyCoordinator {
   ): void {
     if (this.running === entry) {
       this.running = undefined;
+      this.runningTask = undefined;
     }
     entry.settleAll(outcome);
 

@@ -385,6 +385,7 @@ export class DefaultMfeRegistry extends MfeRegistry {
       // DefaultExtensionMounter keeps mount-set bookkeeping (removeMountedExtension)
       // and DOM container teardown centralized while still avoiding the lock.
       unmountExtension: (extensionId) => this.bypassUnmountExtension(extensionId),
+      runningMount: (extensionId) => this.runningMount(extensionId),
       releaseExtension: (extensionId) => this.mountManager.releaseExtension(extensionId),
       validateEntryType: (entryTypeId) => this.validateEntryType(entryTypeId),
       router: this.router,
@@ -820,6 +821,34 @@ export class DefaultMfeRegistry extends MfeRegistry {
       return;
     }
     await this.mountManager.unmountExtension(extensionId);
+  }
+
+  /**
+   * Internal: the settlement of the mount of `extensionId` that is running,
+   * if any, awaited by `DefaultExtensionManager.unregisterExtension`
+   * (`inst-state-el-13`).
+   *
+   * Covers the whole mount execution of the domain — the Concurrent
+   * execution of a mount of this extension, or the running entry of an
+   * Optional or Exclusive domain's occupancy queue when that entry is a
+   * mount of this extension — so once it settles, the strategy's container
+   * bookkeeping and the mount-set update have finished too. A pending queue
+   * entry and another extension's work are never reported: a pending mount
+   * of this extension finds it no longer admitted at its turn and takes its
+   * own `fallback` (`inst-me-queue-eligibility-at-turn`).
+   *
+   * The runtime's own mount path never takes this extension's serializer
+   * lock, so the parent `unregisterExtension` can wait while holding it.
+   */
+  private runningMount(extensionId: string): Promise<void> | undefined {
+    const domainId = this.extensionManager.getExtensionState(extensionId)?.extension.domain;
+    if (domainId === undefined) {
+      return undefined;
+    }
+    return (
+      this.concurrentJoinersByDomain.get(domainId)?.inFlight(extensionId) ??
+      this.occupancyCoordinatorsByDomain.get(domainId)?.runningSettlement('mount', extensionId)
+    );
   }
 
   /**

@@ -321,8 +321,11 @@ async function leftAfterTeardownDuringMount(
     f.handler.releaseMount('A');
     await disposed;
   } else {
-    await f.registry.unregisterExtension('A');
+    // Started, not awaited, before the release: the unregistration waits for
+    // the mount in progress (`inst-state-el-13`), as `dispose()` does above.
+    const unregistered = f.registry.unregisterExtension('A');
     f.handler.releaseMount('A');
+    await unregistered;
   }
 
   const outcome = await first;
