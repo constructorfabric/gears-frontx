@@ -80,8 +80,9 @@ describe('checkAssemblyConflicts — F12 pre-flight assembly conflict check (cpt
     ]);
   });
 
-  // A degenerate claim reaches this check because the manifest contract admits
-  // it (issue #546), and the assembler hands it no file: `src//` matches no
+  // The manifest contract now refuses a degenerate claim (issue #546), but the
+  // check takes boundaries as given and must stay sane if one reaches it: the
+  // assembler hands it no file: `src//` matches no
   // content path. Refusing an assembly over it would be a refusal naming ground
   // that no template can occupy and no developer can vacate — the claim is not
   // a near-miss for `src`, it is a claim on nothing. The two claims here are
@@ -286,6 +287,85 @@ describe('checkAssemblyConflicts — F12 pre-flight assembly conflict check (cpt
       ]),
     );
     expect(verdict.conflicts).toHaveLength(2);
+  });
+
+  // Issue #546 shape 2 — inst-cc-if-cross-kind-clash / inst-cc-record-cross-kind-conflict.
+  // An exclusive subtree admits no other writer at any depth, so a shared file
+  // another template declares inside it is contested whatever its strategy.
+  it.each(['exclusive', 'region-union'] as const)(
+    'refuses a %s shared file declared inside another template\'s exclusive subtree, naming both',
+    (mergeStrategy) => {
+      const assembly = assemblyOf(
+        contribution('owner', { exclusiveSubtrees: ['src/'], sharedFiles: noSharedFiles }),
+        contribution('sharer', {
+          exclusiveSubtrees: [],
+          sharedFiles: [{ path: 'src/config.json', mergeStrategy, ownedRegions: mergeStrategy === 'exclusive' ? [] : ['k'] }],
+        }),
+      );
+
+      expect(checkAssemblyConflicts(assembly, [])).toEqual({
+        ok: false,
+        conflicts: [{ ground: 'src/ contains shared file src/config.json', contestants: ['owner', 'sharer'] }],
+      });
+    },
+  );
+
+  it('names the shared file first when the template holding it is listed first', () => {
+    const assembly = assemblyOf(
+      contribution('sharer', {
+        exclusiveSubtrees: [],
+        sharedFiles: [{ path: 'package.json', mergeStrategy: 'region-union', ownedRegions: ['scripts'] }],
+      }),
+      contribution('owner', { exclusiveSubtrees: ['package.json'], sharedFiles: noSharedFiles }),
+    );
+
+    expect(checkAssemblyConflicts(assembly, [])).toEqual({
+      ok: false,
+      conflicts: [{ ground: 'shared file package.json lies inside package.json', contestants: ['sharer', 'owner'] }],
+    });
+  });
+
+  it('refuses a staged shared file inside an already-applied template\'s exclusive subtree, and the reverse', () => {
+    const occupiedOwner: OccupiedBoundaryEntry[] = [
+      { templateName: 'applied-owner', boundary: { exclusiveSubtrees: ['cfg'], sharedFiles: noSharedFiles } },
+    ];
+    const stagedSharer = assemblyOf(
+      contribution('new-sharer', {
+        exclusiveSubtrees: [],
+        sharedFiles: [{ path: 'cfg/app.json', mergeStrategy: 'exclusive', ownedRegions: [] }],
+      }),
+    );
+    expect(checkAssemblyConflicts(stagedSharer, occupiedOwner)).toEqual({
+      ok: false,
+      conflicts: [{ ground: 'shared file cfg/app.json lies inside cfg', contestants: ['new-sharer', 'applied-owner'] }],
+    });
+
+    const occupiedSharer: OccupiedBoundaryEntry[] = [
+      {
+        templateName: 'applied-sharer',
+        boundary: { exclusiveSubtrees: [], sharedFiles: [{ path: 'cfg/app.json', mergeStrategy: 'region-union', ownedRegions: ['k'] }] },
+      },
+    ];
+    const stagedOwner = assemblyOf(contribution('new-owner', { exclusiveSubtrees: ['cfg/'], sharedFiles: noSharedFiles }));
+    expect(checkAssemblyConflicts(stagedOwner, occupiedSharer)).toEqual({
+      ok: false,
+      conflicts: [{ ground: 'cfg/ contains shared file cfg/app.json', contestants: ['new-owner', 'applied-sharer'] }],
+    });
+  });
+
+  it('passes a shared file whose path only shares a string prefix with another template\'s subtree', () => {
+    const assembly = assemblyOf(
+      contribution('owner', { exclusiveSubtrees: ['src'], sharedFiles: noSharedFiles }),
+      contribution('sharer', {
+        exclusiveSubtrees: [],
+        sharedFiles: [
+          { path: 'src-app/config.json', mergeStrategy: 'exclusive', ownedRegions: [] },
+          { path: 'srcx.json', mergeStrategy: 'region-union', ownedRegions: ['k'] },
+        ],
+      }),
+    );
+
+    expect(checkAssemblyConflicts(assembly, []).ok).toBe(true);
   });
 
   it('refuses BEFORE any file write — the verdict carries no write side-effect and materialization must gate on it', async () => {

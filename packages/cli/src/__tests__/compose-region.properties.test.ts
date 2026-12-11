@@ -291,13 +291,13 @@ describe('a passing conflict check means compose never reaches its invariant ref
     );
   });
 
-  // Issue #546: the check compares subtree-to-subtree and shared-to-shared, so a
-  // template whose exclusive subtree contains another template's declared
-  // shared-file path is waved through; compose then refuses it
-  // (`exclusive-contested`) or drops the file without a word. Violates
-  // cpt-frontx-algo-cli-scaffolding-conflict-check (sole arbiter, refusal
-  // before any file is written). The plain example below is the shrunk shape.
-  it.fails('known failure #546: also holds when a subtree contains another claim\'s shared-file path', async () => {
+  // Issue #546: the check used to compare subtree-to-subtree and
+  // shared-to-shared only, so a template whose exclusive subtree contains
+  // another template's declared shared-file path was waved through; compose then
+  // refused it (`exclusive-contested`) or dropped the file without a word. The
+  // check now pairs subtrees with shared files as well
+  // (cpt-frontx-algo-cli-scaffolding-conflict-check, inst-cc-if-cross-kind-clash).
+  it('#546: also holds when a subtree contains another claim\'s shared-file path', async () => {
     const shared = SHARED_PATHS.map((p) => `cfg/${p}`);
     await fc.assert(
       fc.asyncProperty(
@@ -339,20 +339,17 @@ describe('a passing conflict check means compose never reaches its invariant ref
     };
   };
 
-  it.fails('known failure #546 (example): subtree `src` plus region-union `src/x` passes the check, compose refuses', async () => {
-    const assembly = crossKind('region-union');
-    expect(checkAssemblyConflicts(assembly, []).ok).toBe(true);
-    const result = await composeSharedFiles(assembly, ROOT, async () => undefined, async () => null);
-    // Expected by the spec: the check refuses before compose is reached. Actual:
-    // the check passes and compose returns reason "exclusive-contested".
-    expect(result.ok || !MATERIALIZATION_INVARIANTS.includes(result.reason)).toBe(true);
+  it('#546 (example): subtree `src` plus region-union `src/x` is refused by the check, before compose', () => {
+    expect(checkAssemblyConflicts(crossKind('region-union'), [])).toEqual({
+      ok: false,
+      conflicts: [{ ground: 'src contains shared file src/x', contestants: ['tpl-a', 'tpl-b'] }],
+    });
   });
 
-  it.fails('known failure #546 (example): subtree `src` plus exclusive shared `src/x` passes the check, file silently unwritten', async () => {
-    const assembly = crossKind('exclusive');
-    expect(checkAssemblyConflicts(assembly, []).ok).toBe(true);
-    const result = await composeSharedFiles(assembly, ROOT, async () => undefined, async () => null);
-    // Actual: ok:true with `files` lacking `src/x` — neither owner's content is written.
-    expect(result.ok && result.files.some((f) => f.path === 'src/x')).toBe(true);
+  it('#546 (example): subtree `src` plus exclusive shared `src/x` is refused by the check, not silently dropped', () => {
+    expect(checkAssemblyConflicts(crossKind('exclusive'), [])).toEqual({
+      ok: false,
+      conflicts: [{ ground: 'src contains shared file src/x', contestants: ['tpl-a', 'tpl-b'] }],
+    });
   });
 });
