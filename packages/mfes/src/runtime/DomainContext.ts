@@ -47,7 +47,8 @@ export interface DomainContext {
 
   /**
    * The injected type-system plugin. Use `typeSystem.resolveMountExtActionId()`
-   * / `resolveUnmountExtActionId()` / `resolveLoadExtActionId()` to obtain the
+   * / `resolveUnmountExtActionId()` / `resolveLoadExtActionId()` /
+   * `resolveFetchExtActionId()` to obtain the
    * framework's well-known lifecycle action IDs in the active plugin's own
    * notation — domain authors never import a concrete type-format literal.
    * Does not throw after invalidation (read-only reference, not a mutator).

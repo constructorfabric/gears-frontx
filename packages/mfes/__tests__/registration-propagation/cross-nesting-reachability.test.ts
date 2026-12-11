@@ -108,6 +108,9 @@ function createMockPlugin(entries: Map<string, MfeEntry>): TypeSystemPlugin {
     validateInstance() {
       return { valid: true, errors: [] };
     },
+    resolveFetchExtActionId(): string {
+      return 'mock.action.v1~fetch_ext.v1~';
+    },
     resolveLoadExtActionId(): string {
       return LOAD_EXT;
     },

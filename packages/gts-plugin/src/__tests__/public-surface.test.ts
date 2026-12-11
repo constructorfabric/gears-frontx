@@ -11,6 +11,7 @@ describe('public surface', () => {
   it('exports exactly the production surface; the loader stays internal and the options type is not exported', () => {
     expect(Object.keys(entry).sort()).toEqual(
       [
+        'FRONTX_ACTION_FETCH_EXT',
         'FRONTX_ACTION_LOAD_EXT',
         'FRONTX_ACTION_MOUNT_EXT',
         'FRONTX_ACTION_UNMOUNT_EXT',
@@ -35,6 +36,7 @@ describe('public surface', () => {
         'query',
         'register',
         'registerSchema',
+        'resolveFetchExtActionId',
         'resolveLifecycleStageActivatedId',
         'resolveLifecycleStageDeactivatedId',
         'resolveLifecycleStageDestroyedId',

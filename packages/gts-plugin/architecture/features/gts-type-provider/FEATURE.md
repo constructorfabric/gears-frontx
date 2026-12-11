@@ -43,7 +43,7 @@ description: Specifies the GTS default type-system provider that implements the 
 
 <!-- /toc -->
 
-- [ ] `p1` - **ID**: `cpt-frontx-featstatus-gts-type-provider`
+- [x] `p1` - **ID**: `cpt-frontx-featstatus-gts-type-provider`
 ## 1. Feature Context
 
 - [x] `p2` - `cpt-frontx-feature-gts-type-provider`
@@ -373,14 +373,14 @@ Internal system functions and procedures that do not interact with actors direct
 
 ### Well-Known Identifier Resolution
 
-- [ ] `p1` - **ID**: `cpt-frontx-algo-gts-type-provider-well-known-ids`
+- [x] `p1` - **ID**: `cpt-frontx-algo-gts-type-provider-well-known-ids`
 
 **Input**: None; each resolver takes no argument.
 
 **Output**: The provider's own GTS identifier for a framework well-known lifecycle action type or lifecycle stage type.
 
 **Steps**:
-1. [ ] - `p1` - Resolve this plugin's own GTS action-type ID for the framework's well-known `fetch_ext` lifecycle action - `inst-tr-fetch-ext`
+1. [x] - `p1` - Resolve this plugin's own GTS action-type ID for the framework's well-known `fetch_ext` lifecycle action - `inst-tr-fetch-ext`
 2. [x] - `p1` - Resolve this plugin's own GTS action-type ID for the framework's well-known `load_ext` lifecycle action - `inst-tr-04`
 3. [x] - `p1` - Resolve this plugin's own GTS action-type ID for the framework's well-known `mount_ext` lifecycle action - `inst-tr-05`
 4. [x] - `p1` - Resolve this plugin's own GTS action-type ID for the framework's well-known `unmount_ext` lifecycle action - `inst-tr-06`

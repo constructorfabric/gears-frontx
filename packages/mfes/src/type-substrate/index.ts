@@ -188,12 +188,22 @@ export interface TypeSystemPlugin<TSchema = unknown> {
 
   // === Well-Known Lifecycle Actions ===
   //
-  // The MFE Runtime's mount/unmount/load lifecycle is a fixed, framework-owned
+  // The MFE Runtime's fetch/load/mount/unmount lifecycle is a fixed, framework-owned
   // concept — every plugin MUST supply its own notation-native type ID for
-  // each one. Modeled as three explicit methods (not a single method keyed by
+  // each one. Modeled as four explicit methods (not a single method keyed by
   // a string) so implementers get a compile-time-enforced, discoverable
   // contract: TypeScript rejects an incomplete `implements TypeSystemPlugin`
   // rather than letting an unsupported string key silently resolve to nothing.
+
+  /**
+   * Resolve this plugin's concrete type ID for the framework's `fetch_ext`
+   * lifecycle action (pre-populated on every domain by the runtime).
+   *
+   * @returns This plugin's concrete type ID for `fetch_ext`
+   */
+  // @cpt-begin:cpt-frontx-algo-type-substrate-port-type-of-resolution:p2:inst-resolve-fetch-ext
+  resolveFetchExtActionId(): string;
+  // @cpt-end:cpt-frontx-algo-type-substrate-port-type-of-resolution:p2:inst-resolve-fetch-ext
 
   /**
    * Resolve this plugin's concrete type ID for the framework's `load_ext`
@@ -286,7 +296,7 @@ export interface TypeSystemPlugin<TSchema = unknown> {
 
 /**
  * Is `actionType` one of the framework's well-known infrastructure lifecycle
- * actions (`load_ext`, `mount_ext`, `unmount_ext`)?
+ * actions (`fetch_ext`, `load_ext`, `mount_ext`, `unmount_ext`)?
  *
  * Resolves each action ID from the injected plugin and compares `actionType`
  * to it by exact identity — never against a literal.
@@ -296,7 +306,7 @@ export interface TypeSystemPlugin<TSchema = unknown> {
  *
  * @param actionType - The action type ID to check (opaque string)
  * @param typeSystem - The injected type-system plugin to resolve IDs from
- * @returns true if `actionType` is load_ext, mount_ext, or unmount_ext
+ * @returns true if `actionType` is fetch_ext, load_ext, mount_ext, or unmount_ext
  */
 // @cpt-begin:cpt-frontx-algo-type-substrate-port-type-of-resolution:p2:inst-is-infrastructure-action
 export function isInfrastructureLifecycleAction(
@@ -304,6 +314,7 @@ export function isInfrastructureLifecycleAction(
   typeSystem: TypeSystemPlugin
 ): boolean {
   return (
+    actionType === typeSystem.resolveFetchExtActionId() ||
     actionType === typeSystem.resolveLoadExtActionId() ||
     actionType === typeSystem.resolveMountExtActionId() ||
     actionType === typeSystem.resolveUnmountExtActionId()

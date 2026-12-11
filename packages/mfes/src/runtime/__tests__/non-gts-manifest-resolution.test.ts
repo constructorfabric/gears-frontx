@@ -93,6 +93,7 @@ function createNonGtsPlugin(): TypeSystemPlugin {
     validateInstance() {
       return { valid: true, errors: [] };
     },
+    resolveFetchExtActionId: () => 'mock.action.v1~fetch_ext.v1~',
     resolveLoadExtActionId: () => FAKE_ACTION_LOAD_EXT,
     resolveMountExtActionId: () => FAKE_ACTION_MOUNT_EXT,
     resolveUnmountExtActionId: () => FAKE_ACTION_UNMOUNT_EXT,

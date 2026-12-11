@@ -162,6 +162,7 @@ function createPlugin(): TypeSystemPlugin {
     register() {},
     isTypeOf(typeId: string, baseTypeId: string) { return typeId === baseTypeId || typeId.startsWith(baseTypeId); },
     validateInstance() { return { valid: true, errors: [] }; },
+    resolveFetchExtActionId: () => 'mock.action.v1~fetch_ext.v1~',
     resolveLoadExtActionId: () => 'mock.action~load_ext.v1~',
     resolveMountExtActionId: () => 'mock.action~mount_ext.v1~',
     resolveUnmountExtActionId: () => 'mock.action~unmount_ext.v1~',

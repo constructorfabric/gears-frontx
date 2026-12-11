@@ -38,6 +38,7 @@ export function createFakeTypeSystem(
     validateInstance() {
       return { valid: true, errors: [] };
     },
+    resolveFetchExtActionId: () => 'mock.action.v1~fetch_ext.v1~',
     resolveLoadExtActionId: () => 'mock.action.v1~load_ext.v1~',
     resolveMountExtActionId: () => 'mock.action.v1~mount_ext.v1~',
     resolveUnmountExtActionId: () => 'mock.action.v1~unmount_ext.v1~',

@@ -15,6 +15,7 @@ import type {
   DomainContext,
   Extension,
   ExtensionDomain,
+  FetchExtPayload,
   HistoryIntent,
   LifecycleHook,
   LifecycleStage,
@@ -84,6 +85,7 @@ const TYPE_ONLY_EXPORTS = [
   'DomainContext',
   'Extension',
   'ExtensionDomain',
+  'FetchExtPayload',
   'HistoryIntent',
   'LifecycleHook',
   'LifecycleStage',
@@ -123,6 +125,7 @@ describe('root barrel — exact public surface', () => {
     expectTypeOf<Extension>().toBeObject();
     expectTypeOf<ExtensionDomain>().toBeObject();
     expectTypeOf<LifecycleHook>().toBeObject();
+    expectTypeOf<FetchExtPayload>().toBeObject();
     expectTypeOf<LoadExtPayload>().toBeObject();
     expectTypeOf<MfeEntry>().toBeObject();
     expectTypeOf<MfeEntryLifecycle>().toBeObject();
