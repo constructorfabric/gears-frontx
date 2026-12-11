@@ -7,7 +7,13 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { MfeLoadError } from '../../../errors';
+import {
+  HttpStatusLoadError,
+  InvalidResponseLoadError,
+  LoadTimeoutError,
+  MfeLoadError,
+  NetworkLoadError,
+} from '../../../errors';
 import { RealmSharedDepTextCacheProvider } from '../RealmSharedDepTextCacheProvider';
 import { SharedUnitFetcher } from '../SharedUnitFetcher';
 import { resetRealmSharedDepTextCache } from './helpers/realm-cache';
@@ -117,6 +123,34 @@ describe('SharedUnitFetcher', () => {
     expect((error as MfeLoadError).entryTypeId).toBe('my-label');
     expect((error as MfeLoadError).message).toContain('https://a.test/f.js');
     expect((error as MfeLoadError).cause).toBe(original);
+  });
+
+  it('keeps the class of the underlying failure, with the label and the cause', async () => {
+    const url = 'https://a.test/f.js';
+    const cases: Array<[Error, unknown]> = [
+      [new HttpStatusLoadError('s', 'x', undefined, url, 503), HttpStatusLoadError],
+      [new NetworkLoadError('n', 'x', undefined, url), NetworkLoadError],
+      [new InvalidResponseLoadError('i', 'x', undefined, url), InvalidResponseLoadError],
+      [new LoadTimeoutError('t', 'x', undefined, 5), LoadTimeoutError],
+      [new TypeError('plain throw'), NetworkLoadError],
+    ];
+    for (const [underlying, expected] of cases) {
+      resetRealmSharedDepTextCache();
+      const fetcher = new SharedUnitFetcher(async () => {
+        throw underlying;
+      }, 'my-label');
+      const error = await fetcher.fetch(url, HASH).catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(expected);
+      expect((error as MfeLoadError).entryTypeId).toBe('my-label');
+      expect((error as MfeLoadError).cause).toBe(underlying);
+    }
+    resetRealmSharedDepTextCache();
+    const status = await new SharedUnitFetcher(async () => {
+      throw new HttpStatusLoadError('s', 'x', undefined, url, 404);
+    }, 'l')
+      .fetch(url, HASH)
+      .catch((e: unknown) => e);
+    expect((status as HttpStatusLoadError).status).toBe(404);
   });
 
   it('evicts a rejected fetch only while the cache still holds that promise', async () => {

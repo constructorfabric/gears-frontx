@@ -15,7 +15,7 @@
  * @internal
  */
 
-import { MfeLoadError } from '../../errors';
+import { ManifestDataLoadError } from '../../errors';
 import { AssetBaseUrl } from './AssetBaseUrl';
 import { SharedLocationRule } from './SharedLocationRule';
 
@@ -34,7 +34,7 @@ export class SharedAssetUrlResolver {
    */
   static resolve(location: string, assetBase: string, entryId: string): string {
     const rejection = (reason: string) =>
-      new MfeLoadError(
+      new ManifestDataLoadError(
         `shared-file location "${String(location)}" is neither an http(s) ` +
           'URL of a file nor a file path that stays under the shared ' +
           `asset base location: it ${reason}.`,

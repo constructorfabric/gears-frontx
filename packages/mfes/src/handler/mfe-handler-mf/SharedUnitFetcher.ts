@@ -13,7 +13,12 @@
  * @packageDocumentation
  */
 
-import { MfeLoadError } from '../../errors';
+import {
+  HttpStatusLoadError,
+  InvalidResponseLoadError,
+  LoadTimeoutError,
+  NetworkLoadError,
+} from '../../errors';
 import { RealmSharedDepTextCacheProvider } from './RealmSharedDepTextCacheProvider';
 import { SharedTextAdmission } from './SharedTextAdmission';
 
@@ -45,8 +50,8 @@ export class SharedUnitFetcher {
   /**
    * Fetch the list item at `url` and admit its text to the realm cache
    * under `chunk:<contentHash>`; a rejected fetch is evicted and rejects
-   * with an `MfeLoadError` carrying the label and naming the file, the
-   * original error kept as its cause.
+   * with a typed `MfeLoadError` of the underlying failure's class, carrying
+   * the label and naming the file, the original error kept as its cause.
    */
   async fetch(url: string, contentHash: string): Promise<string> {
     try {
@@ -61,11 +66,27 @@ export class SharedUnitFetcher {
       // @cpt-end:cpt-frontx-flow-unit-format-contract-host-admission:p1:inst-host-fetch
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error);
+      const message = `shared unit '${url}' could not be fetched: ${reason}`;
+      const cause = error instanceof Error ? error : undefined;
+      // @cpt-begin:cpt-frontx-flow-unit-format-contract-host-admission:p1:inst-host-typed-error
+      // The failure keeps the class of the underlying failure; a throw that
+      // is none of the typed request failures is a failed request.
+      if (error instanceof HttpStatusLoadError) {
+        throw new HttpStatusLoadError(message, this.label, cause, error.url, error.status);
+      }
+      if (error instanceof InvalidResponseLoadError) {
+        throw new InvalidResponseLoadError(message, this.label, cause, error.url);
+      }
+      if (error instanceof LoadTimeoutError) {
+        throw new LoadTimeoutError(message, this.label, cause, error.budgetMs);
+      }
+      // @cpt-end:cpt-frontx-flow-unit-format-contract-host-admission:p1:inst-host-typed-error
       // @cpt-begin:cpt-frontx-flow-unit-format-contract-host-admission:p1:inst-host-return
-      throw new MfeLoadError(
-        `shared unit '${url}' could not be fetched: ${reason}`,
+      throw new NetworkLoadError(
+        message,
         this.label,
-        error instanceof Error ? error : undefined,
+        cause,
+        error instanceof NetworkLoadError ? error.url : url,
       );
       // @cpt-end:cpt-frontx-flow-unit-format-contract-host-admission:p1:inst-host-return
     }

@@ -5,6 +5,12 @@
  */
 import { describe, expect, it, vi } from 'vitest';
 
+import {
+  HttpStatusLoadError,
+  InvalidResponseLoadError,
+  LoadTimeoutError,
+  NetworkLoadError,
+} from '../../../errors';
 import { SharedTextAdmission } from '../SharedTextAdmission';
 import { AttemptSourceTextLedger } from '../AttemptSourceTextLedger';
 import type { SharedDepTextCache } from '../RealmSharedDepTextCacheProvider';
@@ -103,5 +109,62 @@ describe('SharedTextAdmission — a load that has already failed', () => {
     const text = 'export const x = 1; // not what any digest says';
     await expect(new SharedTextAdmission(cache).admit(KEY, 'https://b.test/f.js', async () => text)).resolves.toBe(text);
     await expect(map.get(KEY)).resolves.toBe(text);
+  });
+});
+
+describe('SharedTextAdmission — errors never cross loads', () => {
+  it('has a third load issue its own request once the first two downloads fail', async () => {
+    const { cache } = setup();
+    const downloads: Array<{ reject: (e: Error) => void }> = [];
+    const fetchFor = (label: string) =>
+      vi.fn((url: string) => {
+        void label;
+        return new Promise<string>((_resolve, reject) => {
+          downloads.push({ reject });
+          void url;
+        });
+      });
+    const first = fetchFor('first');
+    const second = fetchFor('second');
+    const third = fetchFor('third');
+    const loadOne = new SharedTextAdmission(cache, new AttemptSourceTextLedger());
+    const loadTwo = new SharedTextAdmission(cache, new AttemptSourceTextLedger());
+    const loadThree = new SharedTextAdmission(cache, new AttemptSourceTextLedger());
+
+    const outcomeOne = loadOne.admit(KEY, 'https://a.test/f.js', first).catch((e: unknown) => e);
+    const outcomeTwo = loadTwo.admit(KEY, 'https://b.test/f.js', second).catch((e: unknown) => e);
+    const outcomeThree = loadThree.admit(KEY, 'https://c.test/f.js', third).catch((e: unknown) => e);
+    expect(first).toHaveBeenCalledTimes(1);
+    expect(second).not.toHaveBeenCalled();
+
+    // The first download fails with an error of its own request's class.
+    downloads[0].reject(new NetworkLoadError('first download', 'a', undefined, 'https://a.test/f.js'));
+    await vi.waitFor(() => expect(second).toHaveBeenCalledTimes(1));
+    expect(third).not.toHaveBeenCalled();
+    expect(await outcomeOne).toBeInstanceOf(NetworkLoadError);
+
+    // The replacement download (the second load's own) fails too.
+    downloads[1].reject(new HttpStatusLoadError('second download', 'b', undefined, 'https://b.test/f.js', 503));
+    await vi.waitFor(() => expect(third).toHaveBeenCalledTimes(1));
+    expect(third).toHaveBeenCalledWith('https://c.test/f.js');
+    expect(await outcomeTwo).toBeInstanceOf(HttpStatusLoadError);
+
+    // The third load fails only with the error of the request it issued.
+    downloads[2].reject(new InvalidResponseLoadError('third download', 'c', undefined, 'https://c.test/f.js'));
+    const error = await outcomeThree;
+    expect(error).toBeInstanceOf(InvalidResponseLoadError);
+    expect((error as InvalidResponseLoadError).url).toBe('https://c.test/f.js');
+    expect(Reflect.get(error as object, Symbol.for('@gears-frontx/mfes:retryable-load-error:1'))).toBeUndefined();
+  });
+
+  it('raises a LoadTimeoutError instead of requesting once the load has failed', async () => {
+    const { cache } = setup();
+    const ledger = new AttemptSourceTextLedger();
+    ledger.fail();
+    const fetchText = vi.fn(async () => 'x');
+    await expect(
+      new SharedTextAdmission(cache, ledger).admit(KEY, 'https://a.test/f.js', fetchText),
+    ).rejects.toBeInstanceOf(LoadTimeoutError);
+    expect(fetchText).not.toHaveBeenCalled();
   });
 });

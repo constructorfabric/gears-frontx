@@ -97,6 +97,7 @@
 import type { StaticImportRecord } from '../../unit-format/dynamic-import-scan';
 import type { SourceEdit } from './SourceSplice';
 import { LAZY_LOADER_KEY_NAME } from '../../lazy-loader/LazyLoaderRegistry';
+import { EvaluationLoadError } from '../../errors';
 
 /**
  * The audited dynamic-module operations kernel. All members are static and
@@ -246,8 +247,10 @@ export class DynamicModuleOps {
     // @cpt-begin:cpt-frontx-algo-mfe-isolation-trust-kernel-import:p1:inst-if-invalid-scheme
     if (!DynamicModuleOps.inlineContentSchemes().some((scheme) => blobUrl.startsWith(scheme))) {
       // @cpt-begin:cpt-frontx-algo-mfe-isolation-trust-kernel-import:p1:inst-reject-scheme
-      throw new TypeError(
+      throw new EvaluationLoadError(
         `importBlobModule accepts only ${DynamicModuleOps.inlineContentSchemes().join(' or ')} URLs, received: ${blobUrl}`,
+        blobUrl,
+        undefined,
       );
       // @cpt-end:cpt-frontx-algo-mfe-isolation-trust-kernel-import:p1:inst-reject-scheme
     }

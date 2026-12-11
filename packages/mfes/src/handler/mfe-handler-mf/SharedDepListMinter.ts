@@ -27,7 +27,7 @@
  * @internal
  */
 
-import { MfeLoadError } from '../../errors';
+import { ManifestDataLoadError } from '../../errors';
 import { DynamicModuleOps } from './mf-dynamic-module-ops';
 import { SharedDepSpecifierScan } from './mf-shared-dep-specifier-scan';
 import { DynamicImportScan } from '../../unit-format/dynamic-import-scan';
@@ -125,7 +125,7 @@ export class SharedDepListMinter {
           typeof edge !== 'string' &&
           ![...items.values()].some((item) => item.contentHash === edge.unit)
         ) {
-          throw new MfeLoadError(
+          throw new ManifestDataLoadError(
             `shared unit '${record.item.location}' imports the unit ` +
               `${edge.unit}, which no unit of the manifest carries, so it ` +
               'can never be minted.',
@@ -270,7 +270,7 @@ export class SharedDepListMinter {
         // the unit is refused rather than minted to fail on evaluation.
         const relativeSurvivor = SharedDepSpecifierScan.findSurvivingRelative(surviving);
         if (relativeSurvivor !== undefined) {
-          throw new MfeLoadError(
+          throw new ManifestDataLoadError(
             `shared unit '${record.item.location}' still imports the ` +
               `relative specifier '${relativeSurvivor}' after rewriting, for ` +
               `microfrontend '${entryId}'. No unit of the load is located ` +
@@ -291,7 +291,7 @@ export class SharedDepListMinter {
             ),
           );
           if (survivor !== undefined) {
-            throw new MfeLoadError(
+            throw new ManifestDataLoadError(
               `shared unit '${record.item.location}' still imports the ` +
                 `bare specifier '${survivor}' after rewriting, for ` +
                 `microfrontend '${entryId}'. Every specifier a unit of ` +
@@ -351,7 +351,7 @@ export class SharedDepListMinter {
         const names = [...pending.values()]
           .map((r) => `'${r.item.location}' (${r.item.contentHash.slice(0, 12)}…)`)
           .join(', ');
-        throw new MfeLoadError(
+        throw new ManifestDataLoadError(
           'circular shared-dependency items: no minting order exists over ' +
             `${names}.`,
           entryId,

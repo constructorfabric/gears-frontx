@@ -18,8 +18,7 @@ vi.mock('../../mf-dynamic-module-ops', async (importOriginal) => {
 });
 
 import { newHandler } from '../helpers/registered-manifest';
-import { MfeLoadError } from '../../../../errors';
-import { RetryableLoadError } from '../../RetryableLoadError';
+import { ManifestDataLoadError, MfeLoadError } from '../../../../errors';
 import { LazyLoaderRegistry } from '../../../../lazy-loader/LazyLoaderRegistry';
 import type { MfManifest } from '../../../../manifest/mf-manifest';
 import {
@@ -68,7 +67,7 @@ describe('acceptance: a manifest that names lists refuses what they cannot deliv
     const error = await load(manifest).catch((e: unknown) => e);
     expect(error).toBeInstanceOf(MfeLoadError);
     expect(String((error as Error).message)).toContain('./lifecycle');
-    expect(error).not.toBeInstanceOf(RetryableLoadError);
+    expect(error).toBeInstanceOf(ManifestDataLoadError);
     expect(router.calls).toEqual([]);
   });
 
@@ -84,7 +83,7 @@ describe('acceptance: a manifest that names lists refuses what they cannot deliv
     const error = await load(manifest).catch((e: unknown) => e);
     expect(error).toBeInstanceOf(MfeLoadError);
     expect(String((error as Error).message)).toContain('ownChunks');
-    expect(error).not.toBeInstanceOf(RetryableLoadError);
+    expect(error).toBeInstanceOf(ManifestDataLoadError);
     expect(router.calls).toEqual([]);
   });
 
@@ -102,7 +101,7 @@ describe('acceptance: a manifest that names lists refuses what they cannot deliv
       expect(message).toContain(`ownChunks entry "${location}"`);
       expect(message).toContain('does not resolve to a URL');
       expect(message).toContain('mock.mfe.entry.v1~test.entry.v1');
-      expect(error).not.toBeInstanceOf(RetryableLoadError);
+      expect(error).toBeInstanceOf(ManifestDataLoadError);
       expect(router.calls).toEqual([]);
     },
   );
@@ -118,7 +117,7 @@ describe('acceptance: a manifest that names lists refuses what they cannot deliv
     expect(message).toContain('exposes.module "http://"');
     expect(message).toContain('does not resolve to a URL');
     expect(message).toContain('mock.mfe.entry.v1~test.entry.v1');
-    expect(error).not.toBeInstanceOf(RetryableLoadError);
+    expect(error).toBeInstanceOf(ManifestDataLoadError);
     expect(router.calls).toEqual([]);
   });
 
@@ -138,7 +137,7 @@ describe('acceptance: a manifest that names lists refuses what they cannot deliv
       expect(message).toContain(`exposes.css entry "${location}"`);
       expect(message).toContain('does not resolve to a URL');
       expect(message).toContain('mock.mfe.entry.v1~test.entry.v1');
-      expect(error).not.toBeInstanceOf(RetryableLoadError);
+      expect(error).toBeInstanceOf(ManifestDataLoadError);
       expect(router.calls).toEqual([]);
     },
   );
@@ -157,7 +156,7 @@ describe('acceptance: a manifest that names lists refuses what they cannot deliv
       .catch((e: unknown) => e);
     expect(error).toBeInstanceOf(MfeLoadError);
     expect(String((error as Error).message)).toContain('exposes.css entry');
-    expect(error).not.toBeInstanceOf(RetryableLoadError);
+    expect(error).toBeInstanceOf(ManifestDataLoadError);
     expect(router.calls).toEqual([]);
   });
 });
@@ -181,7 +180,7 @@ describe('acceptance: a declared specifier that survives a rewrite fails the loa
     expect(message).toContain('assets/lifecycle.js');
     expect(message).toContain("'lodash'");
     expect(message).toContain('mock.mfe.entry.v1~test.entry.v1');
-    expect(error).not.toBeInstanceOf(RetryableLoadError);
+    expect(error).toBeInstanceOf(ManifestDataLoadError);
     expect(router.calls.filter((c) => c.endsWith('assets/lifecycle.js'))).toHaveLength(1);
   });
 
@@ -201,7 +200,7 @@ describe('acceptance: a declared specifier that survives a rewrite fails the loa
     expect(message).toContain('shared/item/index.ghi.js');
     expect(message).toContain("'lodash'");
     expect(message).toContain('mock.mfe.entry.v1~test.entry.v1');
-    expect(error).not.toBeInstanceOf(RetryableLoadError);
+    expect(error).toBeInstanceOf(ManifestDataLoadError);
     expect(router.calls.length).toBeGreaterThan(0);
   });
 
@@ -275,7 +274,7 @@ describe('acceptance: a fetch list whose unminted items form an import cycle', (
     expect(message).toContain('shared/a.js');
     expect(message).toContain('shared/b.js');
     expect(message).toContain('mock.mfe.entry.v1~test.entry.v1');
-    expect(error).not.toBeInstanceOf(RetryableLoadError);
+    expect(error).toBeInstanceOf(ManifestDataLoadError);
     expect(router.calls.filter((c) => c.endsWith('shared/a.js'))).toHaveLength(1);
   });
 });

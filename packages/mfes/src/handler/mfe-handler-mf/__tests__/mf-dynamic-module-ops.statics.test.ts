@@ -6,6 +6,7 @@
  * export them.
  */
 import { describe, expect, it } from 'vitest';
+import { EvaluationLoadError } from '../../../errors';
 import { DynamicModuleOps } from '../mf-dynamic-module-ops';
 import { SharedDepSpecifierScan } from '../mf-shared-dep-specifier-scan';
 import { SourceSplice } from '../SourceSplice';
@@ -127,11 +128,11 @@ describe('dynamic-module ops — statics', () => {
 
   describe('importBlobModule', () => {
     it.each(['https://example.com/evil.js', 'file:///etc/passwd', './relative.js', '/abs.js'])(
-      'rejects the non-inline-content URL %s with the scheme-guard TypeError',
+      'rejects the non-inline-content URL %s with the scheme-guard EvaluationLoadError',
       async (url) => {
         const result = importBlobModule(url);
         expect(result).toBeInstanceOf(Promise);
-        await expect(result).rejects.toThrow(TypeError);
+        await expect(result).rejects.toBeInstanceOf(EvaluationLoadError);
         await expect(importBlobModule(url)).rejects.toThrow(
           `importBlobModule accepts only blob: or data: URLs, received: ${url}`,
         );
@@ -141,7 +142,7 @@ describe('dynamic-module ops — statics', () => {
     it('admits blob: and data: URLs past the scheme guard', async () => {
       // Dynamic import() of a blob:/data: URL is unsupported under vitest's
       // jsdom module loader (see MfeHandlerMF.test.ts), so the import itself
-      // may reject — but never with the scheme-guard TypeError.
+      // may reject — but never with the scheme-guard EvaluationLoadError.
       for (const url of ['blob:http://localhost/x', 'data:text/javascript,export default 1']) {
         const outcome = await importBlobModule(url).then(
           () => undefined,
