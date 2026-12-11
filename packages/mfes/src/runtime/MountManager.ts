@@ -28,7 +28,7 @@ export abstract class MountManager {
   /**
    * Runs the extension's handler fetch (the first round of a load) without
    * loading or mounting it. Resolves without work when the extension is
-   * loading, loaded or mounted; concurrent calls for one extension join one
+   * loaded or mounted, or a load of it runs as a mount's preparation; concurrent calls for one extension join one
    * fetch; a failed fetch rejects and leaves the load state as it was (a load
    * that joined a failed download of the entry module or of an own chunk fails
    * its attempt the same way; a shared unit whose joined download failed is
