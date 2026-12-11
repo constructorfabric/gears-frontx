@@ -517,8 +517,22 @@ export class FrontXRouter {
     // @cpt-end:cpt-frontx-flow-routing-route-ownership-signal-deep-link-cold-mount:p1:inst-if-back-forward-dispatched
   }
 
-  /** The chains of an `initial` or `history` transition: removals first, then arrivals in URL order, each its own chain. */
+  /**
+   * The chains of an `initial` or `history` transition: removals first, then
+   * arrivals in URL order, each its own chain. A chain whose send throws holds
+   * back no later chain; once every chain has been sent, the failure is thrown
+   * again (one failure as it was thrown, several as an `AggregateError`), so
+   * the observer keeps its baseline and the fan-out reports it.
+   */
   private dispatch(state: RoutedDomain, transition: Transition<string>): void {
+    const failures: unknown[] = [];
+    const sendIsolated = (type: string, subject: string): void => {
+      try {
+        this.send(state.domainId, type, subject);
+      } catch (error) {
+        failures.push(error);
+      }
+    };
     // @cpt-begin:cpt-frontx-flow-routing-route-ownership-signal-deep-link-cold-mount:p1:inst-foreach-removed
     for (const name of transition.diff.removed) {
       // @cpt-begin:cpt-frontx-flow-routing-route-ownership-signal-deep-link-cold-mount:p1:inst-if-domain-declares-unmount
@@ -532,7 +546,7 @@ export class FrontXRouter {
       // @cpt-begin:cpt-frontx-flow-routing-route-ownership-signal-deep-link-cold-mount:p1:inst-router-sends-unmount-chain
       const departing = this.extensionIdOf(state, name);
       if (departing !== undefined) {
-        this.send(state.domainId, this.requireTypeSystem().resolveUnmountExtActionId(), departing);
+        sendIsolated(this.requireTypeSystem().resolveUnmountExtActionId(), departing);
       }
       // @cpt-end:cpt-frontx-flow-routing-route-ownership-signal-deep-link-cold-mount:p1:inst-router-sends-unmount-chain
       // @cpt-end:cpt-frontx-flow-routing-route-ownership-signal-deep-link-cold-mount:p1:inst-if-domain-declares-unmount
@@ -548,11 +562,17 @@ export class FrontXRouter {
     for (const entry of transition.entries) {
       if (entry.resolution.resolved && arrived.some((name) => namesEqual(name, entry.extension))) {
         // @cpt-begin:cpt-frontx-flow-routing-route-ownership-signal-deep-link-cold-mount:p1:inst-router-sends-mount-chain
-        this.send(state.domainId, this.requireTypeSystem().resolveMountExtActionId(), entry.resolution.routeOwner);
+        sendIsolated(this.requireTypeSystem().resolveMountExtActionId(), entry.resolution.routeOwner);
         // @cpt-end:cpt-frontx-flow-routing-route-ownership-signal-deep-link-cold-mount:p1:inst-router-sends-mount-chain
       }
     }
     // @cpt-end:cpt-frontx-flow-routing-route-ownership-signal-deep-link-cold-mount:p1:inst-foreach-added
+    if (failures.length === 1) {
+      throw failures[0];
+    }
+    if (failures.length > 1) {
+      throw new AggregateError(failures, `${PREFIX} ${failures.length} chains of one transition failed to send`);
+    }
   }
 
   /** The page load's one clear: every entry leaves the URL in one `replace`; the pathname, the hash and every foreign segment stay. */

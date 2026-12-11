@@ -42,13 +42,12 @@ async function routerWhoseUnmountThrows(): Promise<{ router: Awaited<ReturnType<
 }
 
 describe('a send that throws during a back or forward step', () => {
-  // KNOWN FAILURE — violates FEATURE (route-ownership-signal) §1.4 point 2
-  // ("a removal's failure holds back no addition"; flow instruction
-  // inst-router-sends-mount-chain). Counterexample: domain holding `alpha`,
-  // user steps back to a URL holding `beta`; the unmount chain for `alpha`
-  // throws from `executeActionsChain`; the `mount_ext` for `beta` is never
-  // sent, because `dispatch` (router.ts) has no isolation around `send`.
-  it.fails('still sends the additions when the removal chain throws', async () => {
+  // FEATURE (route-ownership-signal) §1.4 point 2 ("a removal's failure holds
+  // back no addition"; flow instruction inst-router-sends-mount-chain).
+  // Domain holding `alpha`, user steps back to a URL holding `beta`; the
+  // unmount chain for `alpha` throws from `executeActionsChain`; the
+  // `mount_ext` for `beta` is still sent (#804).
+  it('still sends the additions when the removal chain throws', async () => {
     const page = newPage('/en');
     const { router, delivered } = await routerWhoseUnmountThrows();
     const { domainId, route } = addDomain(router, EXTENSIONS);
@@ -63,6 +62,26 @@ describe('a send that throws during a back or forward step', () => {
       'test.unmount:extA',
       'test.mount:extB',
     ]);
+  });
+
+  // The removal's failure is not swallowed: once every chain is sent, the
+  // router throws it again, so the observer keeps its baseline (step 2.4.2)
+  // and the navigation fan-out reports it through `reportRoutingDefect`.
+  it('reports the removal failure once the additions are sent', async () => {
+    const page = newPage('/en');
+    const { router } = await routerWhoseUnmountThrows();
+    const { domainId, route } = addDomain(router, EXTENSIONS);
+    page.history.replace(`/en?${route}=alpha`);
+    router.startDomain(domainId);
+    router.reflect(domainId, ['extA'], 'replace');
+    vi.mocked(console.error).mockClear();
+
+    await userNavigates(page, `/en?${route}=beta`);
+
+    expect(console.error).toHaveBeenCalledWith(
+      expect.stringContaining('a navigation subscriber threw'),
+      expect.objectContaining({ message: 'executor failure' }),
+    );
   });
 
   // KNOWN FAILURE (spec gap between two commitments) — D2: the observer keeps
