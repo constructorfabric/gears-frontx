@@ -1,7 +1,7 @@
 // @cpt-flow:cpt-frontx-flow-cli-scaffolding-add-template:p1
 // @cpt-dod:cpt-frontx-dod-cli-scaffolding-add-undeclared-content:p1
 import { resolveComposition } from '../composition/resolve';
-import { pathWithinSubtree } from '../paths/relative-path';
+import { canAddressContent, pathsNest } from '../paths/relative-path';
 import { uniformApply } from '../scaffold/assembler';
 import { groupContributionsByPath } from '../scaffold/compose-shared-files';
 import { checkAssemblyConflicts } from '../scaffold/conflict';
@@ -17,7 +17,6 @@ import type { InstallRecordPort } from './install-record-guard';
 import type { CompositionEntry } from '../composition/types';
 import type { ReadProvenanceRecordsFn } from '../scaffold/materialize';
 import type { InventoryEntry } from '../inventory/types';
-import type { OwnershipBoundary } from '../manifest/types';
 import type { ReadContentItemsFn, ReadProjectFileFn, StagedAssembly, WriteFileFn } from '../scaffold/types';
 import type { BoundaryConflictEntry, OccupiedBoundaryEntry } from '../scaffold/state';
 import type { ProvenanceWriteFn } from '../provenance/types';
@@ -348,39 +347,18 @@ async function refuseUnlessGroundFree(
   // materialization creates it — so no path beneath it needs probing.
   if (targetState === 'absent') return undefined;
 
-  // Each contributor's own declared boundary, needed below to tell the ground an
-  // incoming claim SHARES with a recorded one from ground it merely falls
-  // inside.
-  const declaredByContributor = new Map(
-    assembly.contributions.map((contribution) => [contribution.templateName, contribution.ownershipBoundaries]),
-  );
-
   const occupiedPaths: string[] = [];
   // The paths this assembly would write, taken from the SAME grouping
   // materialization composes from (`groupContributionsByPath`), so the guard
   // cannot check a set the writes then differ from.
-  for (const [path, entries] of groupContributionsByPath(assembly)) {
-    const claimed = claimedGroundOf(entries.map((entry) => entry.templateName), declaredByContributor);
-    // Exempt only the ground an incoming claim and a recorded claim hold in
-    // COMMON — the same shared-file path, or the same exclusive subtree — which
-    // is exactly what the pre-flight conflict check compares (`subtreeA !==
-    // subtreeB`, `sharedA.path !== sharedB.path`). Two templates co-owning one
-    // `region-union` file, and re-applying a template over the subtree it
-    // already occupies, both land here and are left to that check, which reports
-    // them as the contested claims they are.
-    //
-    // A path that merely falls INSIDE another template's recorded subtree is not
-    // exempt, because nothing arbitrates it: the conflict check compares subtree
-    // strings for equality, so a nested subtree or a shared file declared under
-    // someone else's subtree passes it untouched, and exempting such a path here
-    // would hand it straight to a whole-file write over existing content. No
-    // supported flow needs the wider exemption — the reference templates declare
-    // disjoint ground on purpose, each claim as narrow as what the template
-    // actually ships: the shell claims `src-app/app/` and its siblings rather
-    // than `src-app/`, and the MFE template claims its own package directories
-    // under `src-app/mfe_packages/` rather than that directory itself, which is
-    // what lets a second template own a package beside them.
-    if (isArbitratedGround(path, claimed, occupied)) continue;
+  for (const path of groupContributionsByPath(assembly).keys()) {
+    // Ground a recorded claim holds is left to the pre-flight conflict check,
+    // which refuses every incoming claim on it and names both templates. The one
+    // pair it admits is two `region-union` claims on the same path, which
+    // materialization composes rather than overwrites. Refusing such a path here
+    // would say no applied template accounts for it and suggest deleting a file
+    // whose removal settles nothing.
+    if (isRecordedGround(path, occupied)) continue;
     if ((await readTargetPathStateFn(`${targetDir}/${path}`)) === 'absent') continue;
     occupiedPaths.push(path);
   }
@@ -408,52 +386,13 @@ async function refuseUnlessGroundFree(
   // @cpt-end:cpt-frontx-flow-cli-scaffolding-add-template:p1:inst-add-if-ground-occupied
 }
 
-// The ground the templates contributing one path declare for themselves — the
-// only ground of theirs a recorded claim can be compared against, since the
-// conflict check compares declared claims and nothing else.
-function claimedGroundOf(
-  contributors: string[],
-  declaredByContributor: Map<string, OwnershipBoundary>,
-): { subtrees: ReadonlySet<string>; sharedFiles: ReadonlySet<string> } {
-  const subtrees = new Set<string>();
-  const sharedFiles = new Set<string>();
-  for (const contributor of contributors) {
-    const boundary = declaredByContributor.get(contributor);
-    if (!boundary) continue;
-    for (const subtree of boundary.exclusiveSubtrees) subtrees.add(subtree);
-    for (const entry of boundary.sharedFiles) sharedFiles.add(entry.path);
-  }
-  return { subtrees, sharedFiles };
-}
-
-// Whether two subtree declarations address the same directory, which mutual
-// containment says exactly: `src` and `src/` each contain the other, while a
-// nested pair contains in one direction only. Nesting deliberately does NOT
-// qualify — the exemption below is for ground both sides declare, and a path
-// merely inside another template's subtree is arbitrated by nothing.
-function subtreesAddressSameDirectory(a: string, b: string): boolean {
-  return pathWithinSubtree(a, b) && pathWithinSubtree(b, a);
-}
-
-// Whether a repository-relative path stands on ground a recorded claim and an
-// incoming claim BOTH declare: the same shared-file path, or the same exclusive
-// subtree containing it. Both halves of that question are decided by
-// `pathWithinSubtree`, the same predicate the conflict check and the assembler
-// decide them by — matching the claims by raw string would refuse `src` against
-// an occupied `src/` here, as content no provenance accounts for, ahead of the
-// check whose job is to report that pair as the contest it is.
-function isArbitratedGround(
-  path: string,
-  claimed: { subtrees: ReadonlySet<string>; sharedFiles: ReadonlySet<string> },
-  occupied: OccupiedBoundaryEntry[],
-): boolean {
+// Whether a recorded claim holds a path the assembly would write, or lies under
+// it. A claim that can match no content path accounts for nothing: the conflict
+// check skips it as well, so a path exempted for it would reach the write.
+function isRecordedGround(path: string, occupied: OccupiedBoundaryEntry[]): boolean {
   return occupied.some(
     ({ boundary }) =>
-      (claimed.sharedFiles.has(path) && boundary.sharedFiles.some((entry) => entry.path === path)) ||
-      boundary.exclusiveSubtrees.some(
-        (subtree) =>
-          pathWithinSubtree(path, subtree) &&
-          [...claimed.subtrees].some((claimedSubtree) => subtreesAddressSameDirectory(claimedSubtree, subtree)),
-      ),
+      boundary.exclusiveSubtrees.some((subtree) => canAddressContent(subtree, { asSubtree: true }) && pathsNest(subtree, path)) ||
+      boundary.sharedFiles.some((shared) => canAddressContent(shared.path, { asSubtree: false }) && pathsNest(shared.path, path)),
   );
 }

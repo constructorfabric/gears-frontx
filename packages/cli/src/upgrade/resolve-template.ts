@@ -4,6 +4,7 @@
 // compute.ts, wrapping the lines that invoke this helper.
 import { parseSourceSpec } from '../spec-parser/parse';
 import { resolveToInventory } from '../resolver/resolve';
+import type { ManifestRules } from '../manifest/validate-contract';
 import type { FetchFn } from '../resolver/types';
 import { InventoryState } from '../inventory/types';
 import type { InventoryEntry } from '../inventory/types';
@@ -19,12 +20,14 @@ export type ResolveTemplateAtVersionResult =
  * selector with the requested version before fetching. This is the ONLY path the upgrade
  * engine uses to obtain baseline or target content; it never reads from the single-entry
  * local inventory, which retains only one version per entry and cannot supply an older
- * baseline once a newer version has replaced it there.
+ * baseline once a newer version has replaced it there. The baseline is resolved under the
+ * `published` manifest rules, since a project cannot change the version it was created from.
  */
 export async function resolveTemplateAtVersion(
   sourceSpec: string,
   version: string,
   fetchFn: FetchFn,
+  rules: ManifestRules = 'current',
 ): Promise<ResolveTemplateAtVersionResult> {
   const parsed = parseSourceSpec(sourceSpec);
   if (!parsed.ok) {
@@ -32,7 +35,7 @@ export async function resolveTemplateAtVersion(
   }
 
   const refAtVersion = { ...parsed.value, ref: version };
-  const resolved = await resolveToInventory(refAtVersion, fetchFn);
+  const resolved = await resolveToInventory(refAtVersion, fetchFn, rules);
   if (!resolved.ok) {
     return { ok: false, message: resolved.error.message };
   }

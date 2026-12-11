@@ -19,6 +19,15 @@ export function isSafeRelativePath(value: string): boolean {
   return value.split('/').every((segment) => segment !== '' && segment !== '.' && segment !== '..');
 }
 
+// A well-formed exclusive-subtree declaration: a safe relative path, optionally
+// spelled as a directory with ONE trailing slash. Anything looser - `src//`,
+// `./src`, `src\config`, ` src` - names no location `pathWithinSubtree` can
+// place a file in, so the claim would read as coverage while covering nothing
+// (issue #546).
+export function isWellFormedSubtreePath(value: string): boolean {
+  return isSafeRelativePath(withoutTrailingSlash(value));
+}
+
 // Characters that must never reach a filesystem adapter in a path-like value.
 // A control character (NUL among them) makes the platform API throw, which
 // escapes the result union every caller here returns instead. A colon carries a
@@ -63,6 +72,19 @@ function addressesNoLocation(value: string): boolean {
   return stripped === '' || stripped.endsWith('/');
 }
 
+// Whether a declared path can match a content path at all. Content paths come from
+// walking a directory, so none has an empty, "." or ".." segment, or a NUL.
+// Looser than `isSafeRelativePath`: a colon, a backslash or surrounding
+// whitespace is refused in a new manifest, but on Unix each can name a real file,
+// so a claim recorded before that rule still holds ground. A subtree's one
+// directory-spelling slash is the caller's to allow with `asSubtree`; a shared
+// file is matched by its exact path, so there the slash matches nothing.
+export function canAddressContent(value: string, { asSubtree }: { asSubtree: boolean }): boolean {
+  const target = asSubtree ? withoutTrailingSlash(value) : value;
+  if (target.includes('\0')) return false;
+  return target.split('/').every((segment) => segment !== '' && segment !== '.' && segment !== '..');
+}
+
 // Whether two paths address ground that cannot be held independently — the same
 // location, or one inside the other — which is `pathWithinSubtree` asked in both
 // directions, with the difference that BOTH sides here are declarations rather
@@ -77,7 +99,9 @@ function addressesNoLocation(value: string): boolean {
 // that leaves `src//main.ts` inside `src` is deliberate and stays: there the
 // value is a concrete content path, where a doubled separator still names a real
 // file in a real directory. Refusing the degenerate declaration outright is the
-// manifest contract's job, not this predicate's (issue #546).
+// manifest contract's job, not this predicate's, and the contract does refuse
+// it (issue #546); the guard stays for boundaries that reach a caller without
+// passing through manifest validation.
 //
 // Two IDENTICAL claims are the exception the equality test carries, and it has
 // to come first: `src//` against `src//` is one declaration two templates both

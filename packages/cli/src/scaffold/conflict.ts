@@ -1,5 +1,5 @@
 import type { OwnershipBoundary } from '../manifest/types';
-import { pathsNest } from '../paths/relative-path';
+import { canAddressContent, pathsNest, pathWithinSubtree } from '../paths/relative-path';
 import type { StagedAssembly } from './types';
 import type { BoundaryConflictEntry, ConflictVerdict, OccupiedBoundaryEntry } from './state';
 
@@ -25,10 +25,15 @@ interface BoundaryClaim {
  * `cpt-frontx-algo-cli-scaffolding-conflict-check`. Combines the STAGED
  * assembly's declared ownership boundaries with the boundaries already
  * occupied by the repository's applied templates, compares every pair of
- * boundary claims in which at least one side is staged, and detects three clash
+ * boundary claims in which at least one side is staged, and detects five clash
  * kinds: an exclusive-subtree clash
  * (two templates claiming overlapping exclusive subtrees — the same subtree,
- * the same directory under two spellings, or one nested inside the other), an
+ * the same directory under two spellings, or one nested inside the other), a
+ * cross-kind clash (one template's exclusive subtree containing a shared-file
+ * path another template declares — an exclusive subtree admits no other writer
+ * at any depth, whatever merge strategy the other declares — or lying under one,
+ * since a path cannot be both a file and a directory), a shared-file nesting
+ * clash (one template's shared file being a parent path of another's), an
  * exclusive shared-file clash (two templates claiming the same shared-file path
  * where either both declare merge strategy `exclusive`, or one declares
  * `exclusive` while the other declares `region-union` — whole-file ownership of
@@ -44,10 +49,12 @@ interface BoundaryClaim {
  * it judges - the A2 reframe relocated arbitration OUT of composed-provenance
  * recursive resolution (`cpt-frontx-algo-composed-provenance-recursive-resolution`)
  * INTO this check, and nothing downstream re-examines what it waves through. The
- * shapes are exclusive subtree against exclusive subtree and shared file against
- * shared file; a cross-kind collision, where one template's exclusive subtree
- * contains another's declared shared-file path, is compared by neither loop and
- * is not yet judged anywhere (issue #546).
+ * shapes are exclusive subtree against exclusive subtree, exclusive subtree
+ * against shared file, and shared file against shared file. Without the
+ * cross-kind pairing a shared file inside another template's subtree reached
+ * composition unarbitrated, which then refused it mid-way (`region-union`) or
+ * dropped the file with neither template's content written (`exclusive`)
+ * (issue #546).
  */
 export function checkAssemblyConflicts(
   assembly: StagedAssembly,
@@ -118,8 +125,39 @@ export function checkAssemblyConflicts(
           // @cpt-end:cpt-frontx-algo-cli-scaffolding-conflict-check:p1:inst-cc-record-subtree-conflict
         }
       }
+      // @cpt-begin:cpt-frontx-algo-cli-scaffolding-conflict-check:p1:inst-cc-if-cross-kind-clash
+      // One template's exclusive subtree and a shared-file path the other
+      // declares nest, whichever of the two contains the other and whichever
+      // template is listed first.
+      const crossKind = [
+        ...claimA.boundary.exclusiveSubtrees.flatMap((subtree) =>
+          claimB.boundary.sharedFiles.map((shared) => crossKindGround(subtree, shared.path, true)),
+        ),
+        ...claimB.boundary.exclusiveSubtrees.flatMap((subtree) =>
+          claimA.boundary.sharedFiles.map((shared) => crossKindGround(subtree, shared.path, false)),
+        ),
+      ].filter((ground): ground is string => ground !== undefined);
+      // @cpt-end:cpt-frontx-algo-cli-scaffolding-conflict-check:p1:inst-cc-if-cross-kind-clash
+      for (const ground of crossKind) {
+        // @cpt-begin:cpt-frontx-algo-cli-scaffolding-conflict-check:p1:inst-cc-record-cross-kind-conflict
+        // The ground names the subtree and the shared file in the order
+        // `contestants` names their templates.
+        conflicts.push({ ground, contestants: [claimA.templateName, claimB.templateName] });
+        // @cpt-end:cpt-frontx-algo-cli-scaffolding-conflict-check:p1:inst-cc-record-cross-kind-conflict
+      }
       for (const sharedA of claimA.boundary.sharedFiles) {
         for (const sharedB of claimB.boundary.sharedFiles) {
+          // @cpt-begin:cpt-frontx-algo-cli-scaffolding-conflict-check:p1:inst-cc-if-shared-file-nesting
+          // One shared file is a parent path of the other, so it would have to be
+          // a file and a directory at once, whatever the merge strategies.
+          const nesting = nestedSharedFilesGround(sharedA.path, sharedB.path);
+          if (nesting !== undefined) {
+            // @cpt-end:cpt-frontx-algo-cli-scaffolding-conflict-check:p1:inst-cc-if-shared-file-nesting
+
+            // @cpt-begin:cpt-frontx-algo-cli-scaffolding-conflict-check:p1:inst-cc-record-shared-file-nesting
+            conflicts.push({ ground: nesting, contestants: [claimA.templateName, claimB.templateName] });
+            // @cpt-end:cpt-frontx-algo-cli-scaffolding-conflict-check:p1:inst-cc-record-shared-file-nesting
+          }
           if (sharedA.path !== sharedB.path) continue;
 
           // @cpt-begin:cpt-frontx-algo-cli-scaffolding-conflict-check:p1:inst-cc-if-exclusive-clash
@@ -189,4 +227,40 @@ export function checkAssemblyConflicts(
 // developer has to reconcile.
 function contestedSubtreeGround(subtreeA: string, subtreeB: string): string {
   return subtreeA === subtreeB ? subtreeA : `${subtreeA} overlaps ${subtreeB}`;
+}
+
+// The contested ground of an exclusive subtree and a shared file that nest, or
+// `undefined` when they do not. Compared by whole path segments, so `src` nests
+// with `src/config.json` but not with `src-app/config.json`. The two directions
+// are different impossibilities: a shared file inside the subtree is a second
+// writer there, and a shared file that is a parent of the subtree would have to
+// be a file and a directory at once, which fails part-way through writing.
+//
+// A recorded claim can predate the manifest rule and carry a spelling it now
+// refuses. One that can match no content path, such as `src//`, is skipped
+// rather than normalized into ground its template never held. One that can still
+// name a real file, such as `src/foo:bar`, is compared like any other.
+function crossKindGround(subtree: string, sharedPath: string, subtreeFirst: boolean): string | undefined {
+  if (!canAddressContent(subtree, { asSubtree: true }) || !canAddressContent(sharedPath, { asSubtree: false })) return undefined;
+  if (pathWithinSubtree(sharedPath, subtree)) {
+    return subtreeFirst ? `${subtree} contains shared file ${sharedPath}` : `shared file ${sharedPath} lies inside ${subtree}`;
+  }
+  if (pathWithinSubtree(subtree, sharedPath)) {
+    return subtreeFirst
+      ? `${subtree} lies under shared file ${sharedPath}`
+      : `shared file ${sharedPath} is a parent path of ${subtree}`;
+  }
+  return undefined;
+}
+
+// The contested ground of two shared files where one is a parent path of the
+// other, or `undefined` when neither is. The paths are named in the order
+// `contestants` names their templates. A recorded path that can match no content
+// path is skipped, as in `crossKindGround`.
+function nestedSharedFilesGround(pathA: string, pathB: string): string | undefined {
+  if (pathA === pathB) return undefined;
+  if (![pathA, pathB].every((path) => canAddressContent(path, { asSubtree: false }))) return undefined;
+  if (pathWithinSubtree(pathB, pathA)) return `shared file ${pathA} is a parent path of shared file ${pathB}`;
+  if (pathWithinSubtree(pathA, pathB)) return `shared file ${pathA} lies under shared file ${pathB}`;
+  return undefined;
 }

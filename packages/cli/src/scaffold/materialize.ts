@@ -99,7 +99,9 @@ export function occupiedBoundariesFromProvenance(
     if (claimed.has(entry.name)) continue;
     claimed.add(entry.name);
 
-    const manifestResult = readManifestFromContent(entry.content);
+    // This template is already applied here, so its manifest is read under the
+    // rules for a template in use: reinstalling the same version cannot change it.
+    const manifestResult = readManifestFromContent(entry.content, 'published');
     // @cpt-begin:cpt-frontx-flow-cli-scaffolding-add-template:p1:inst-add-check-occupied
     if (!manifestResult.ok) {
       // @cpt-begin:cpt-frontx-flow-cli-scaffolding-add-template:p1:inst-add-abort-occupied-unknown

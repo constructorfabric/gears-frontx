@@ -1,6 +1,7 @@
 // @cpt-algo:cpt-frontx-algo-template-resolution-resolve-to-inventory:p1
 // @cpt-dod:cpt-frontx-dod-template-resolution-manifest-identity:p1
 import { readManifestFromContent } from '../manifest/validate-contract';
+import type { ManifestRules } from '../manifest/validate-contract';
 import { isSafeRelativePath } from '../paths/relative-path';
 import type { StructuredRef } from '../spec-parser/types';
 import { formatTemplateAddress } from '../spec-parser/parse';
@@ -10,6 +11,7 @@ import type { FetchFn, ResolveResult } from './types';
 export async function resolveToInventory(
   ref: StructuredRef,
   fetchFn: FetchFn,
+  rules: ManifestRules = 'current',
 ): Promise<ResolveResult> {
   // @cpt-begin:cpt-frontx-algo-template-resolution-resolve-to-inventory:p1:inst-resolve-addr
   const source = buildSourceSpec(ref);
@@ -53,7 +55,7 @@ export async function resolveToInventory(
   // Identity is what the template's own manifest declares, not the repository
   // the reference named: one repository may publish several templates
   // (cpt-frontx-cli-adr-template-manifest-contract).
-  const manifestResult = readManifestFromContent(content);
+  const manifestResult = readManifestFromContent(content, rules);
   // @cpt-end:cpt-frontx-algo-template-resolution-resolve-to-inventory:p1:inst-resolve-name
 
   // @cpt-begin:cpt-frontx-algo-template-resolution-resolve-to-inventory:p1:inst-resolve-identity-missing
