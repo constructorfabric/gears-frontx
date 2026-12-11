@@ -77,7 +77,9 @@ function addressesNoLocation(value: string): boolean {
 // that leaves `src//main.ts` inside `src` is deliberate and stays: there the
 // value is a concrete content path, where a doubled separator still names a real
 // file in a real directory. Refusing the degenerate declaration outright is the
-// manifest contract's job, not this predicate's (issue #546).
+// manifest contract's job, not this predicate's, and the contract does refuse
+// it (issue #546); the guard stays for boundaries that reach a caller without
+// passing through manifest validation.
 //
 // Two IDENTICAL claims are the exception the equality test carries, and it has
 // to come first: `src//` against `src//` is one declaration two templates both

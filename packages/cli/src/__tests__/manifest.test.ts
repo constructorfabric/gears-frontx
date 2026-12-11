@@ -410,6 +410,82 @@ describe('validateManifestContract', () => {
   });
 });
 
+// Issue #546: boundary declarations that pass every other check yet name ground
+// that cannot be held - shape 1 (one manifest claiming the same ground twice)
+// and shape 3 (spellings the segment comparison places no file inside).
+describe('validateManifestContract — #546 boundary declarations', () => {
+  function boundariesOf(exclusiveSubtrees: unknown[], sharedFiles: unknown[] = []): string {
+    return JSON.stringify({ name: 'my-tpl', version: '1.0.0', ownershipBoundaries: { exclusiveSubtrees, sharedFiles } });
+  }
+
+  function violationsOf(raw: string) {
+    const result = validateManifestContract(raw);
+    return result.status === 'REJECTED' ? result.violations : [];
+  }
+
+  // inst-if-subtree-self-overlap / inst-add-subtree-self-overlap-violation
+  it.each([
+    { subtrees: ['src/', 'src/config/'], later: 'src/config/', earlier: 'src/' },
+    { subtrees: ['src/config', 'src'], later: 'src', earlier: 'src/config' },
+    { subtrees: ['src', 'src/'], later: 'src/', earlier: 'src' },
+    { subtrees: ['src', 'src'], later: 'src', earlier: 'src' },
+  ])('rejects self-overlapping subtrees $subtrees, naming both claims', ({ subtrees, later, earlier }) => {
+    expect(violationsOf(boundariesOf(subtrees))).toEqual([
+      {
+        field: 'ownershipBoundaries.exclusiveSubtrees[1]',
+        message:
+          `exclusive subtree "${later}" overlaps "${earlier}" (exclusiveSubtrees[0]) in the same manifest: ` +
+          'declare each piece of ground once, by its outermost subtree',
+      },
+    ]);
+  });
+
+  it('admits sibling subtrees that only share a string prefix', () => {
+    expect(validateManifestContract(boundariesOf(['src', 'src-app/', 'srcx.ts'])).status).toBe('VALIDATED');
+  });
+
+  // inst-if-shared-file-duplicate / inst-add-shared-file-duplicate-violation
+  it('rejects the same shared-file path declared twice in one manifest', () => {
+    const raw = boundariesOf(
+      [],
+      [
+        { path: 'package.json', mergeStrategy: 'region-union', ownedRegions: ['a'] },
+        { path: 'package.json', mergeStrategy: 'exclusive', ownedRegions: [] },
+      ],
+    );
+    expect(violationsOf(raw)).toEqual([
+      {
+        field: 'ownershipBoundaries.sharedFiles[1].path',
+        message: 'shared-file path "package.json" is already declared at sharedFiles[0]: declare each shared file once',
+      },
+    ]);
+  });
+
+  // inst-if-subtree-invalid / inst-add-subtree-violation
+  it.each(['src//', '/', '//', './src', 'src/./config', 'src\\config', ' src', 'src ', 'src/../x', 'C:/src', ''])(
+    'rejects the degenerate subtree spelling %j',
+    (subtree) => {
+      const violations = violationsOf(boundariesOf([subtree]));
+      expect(violations.map((v) => v.field)).toEqual(['ownershipBoundaries.exclusiveSubtrees[0]']);
+      expect(violations[0]?.message).toMatch(/^exclusive subtree must be a well-formed repository-relative path/);
+    },
+  );
+
+  it.each(['src', 'src/', 'src/config/', 'package.json', '.frontx/ai/my-tpl/'])('admits the subtree spelling %j', (subtree) => {
+    expect(validateManifestContract(boundariesOf([subtree])).status).toBe('VALIDATED');
+  });
+
+  // inst-if-shared-file-path-malformed / inst-add-shared-file-path-violation
+  it.each(['./package.json', 'cfg//package.json', 'cfg/', '/package.json', 'cfg\\package.json', ' package.json'])(
+    'rejects the degenerate shared-file path %j',
+    (sharedPath) => {
+      const violations = violationsOf(boundariesOf([], [{ path: sharedPath, mergeStrategy: 'exclusive', ownedRegions: [] }]));
+      expect(violations.map((v) => v.field)).toEqual(['ownershipBoundaries.sharedFiles[0].path']);
+      expect(violations[0]?.message).toMatch(/^a shared-file path must be a well-formed repository-relative file path/);
+    },
+  );
+});
+
 describe('validateCommand', () => {
   // inst-if-manifest-absent / inst-return-manifest-absent
   it('returns FAIL + non-zero exit code when manifest absent', async () => {

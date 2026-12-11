@@ -1,6 +1,6 @@
 // @cpt-algo:cpt-frontx-algo-template-manifest-validate-contract:p1
 import { readBundleFiles } from '../bundle/envelope';
-import { isSafeRelativePath, pathWithinSubtree } from '../paths/relative-path';
+import { isSafeRelativePath, pathsNest, pathWithinSubtree } from '../paths/relative-path';
 import { MANIFEST_FILENAME } from './types';
 import type { ManifestViolation, ManifestValidationResult, TemplateManifest } from './types';
 
@@ -45,12 +45,16 @@ export function readManifestFromContent(content: string): ReadManifestResult {
   return { ok: true, manifest: JSON.parse(manifestText) as TemplateManifest };
 }
 
-// A well-formed repository-relative path: a non-empty string that is not
-// absolute and does not escape the repository root via a `..` segment.
-function isWellFormedRepoRelativePath(value: unknown): value is string {
-  if (typeof value !== 'string' || value.trim() === '') return false;
-  if (value.startsWith('/')) return false;
-  return !value.split(/[\\/]/).includes('..');
+// A well-formed exclusive-subtree declaration: a safe relative path
+// (`isSafeRelativePath`), optionally spelled as a directory with ONE trailing
+// slash. Anything looser - `src//`, `./src`, `src\config`, ` src` - names no
+// location the segment comparison (`pathWithinSubtree`) can place a file in, so
+// the claim would read as coverage while covering nothing, and it would escape
+// the conflict check's overlap test against a claim it was meant to contest
+// (issue #546).
+function isWellFormedSubtreeDeclaration(value: unknown): value is string {
+  if (typeof value !== 'string') return false;
+  return isSafeRelativePath(value.endsWith('/') ? value.slice(0, -1) : value);
 }
 
 // Environment-owned names no template may declare as ownership ground, at the
@@ -192,11 +196,14 @@ export function validateManifestContract(raw: string): ManifestValidationResult 
   for (let i = 0; i < exclusiveSubtrees.length; i++) {
     const subtree = exclusiveSubtrees[i];
     // @cpt-begin:cpt-frontx-algo-template-manifest-validate-contract:p1:inst-if-subtree-invalid
-    if (!isWellFormedRepoRelativePath(subtree)) {
+    if (!isWellFormedSubtreeDeclaration(subtree)) {
       // @cpt-begin:cpt-frontx-algo-template-manifest-validate-contract:p1:inst-add-subtree-violation
       violations.push({
         field: `ownershipBoundaries.exclusiveSubtrees[${i}]`,
-        message: 'exclusive subtree must be a well-formed repository-relative path',
+        message:
+          'exclusive subtree must be a well-formed repository-relative path: no leading "/", no backslash, ' +
+          'no ":" or control character, no surrounding whitespace, no empty, "." or ".." segment, ' +
+          'and at most one trailing "/"',
       });
       // @cpt-end:cpt-frontx-algo-template-manifest-validate-contract:p1:inst-add-subtree-violation
     }
@@ -218,6 +225,30 @@ export function validateManifestContract(raw: string): ManifestValidationResult 
     // @cpt-end:cpt-frontx-algo-template-manifest-validate-contract:p1:inst-if-subtree-reserved
   }
   // @cpt-end:cpt-frontx-algo-template-manifest-validate-contract:p1:inst-for-each-subtree
+
+  // @cpt-begin:cpt-frontx-algo-template-manifest-validate-contract:p1:inst-if-subtree-self-overlap
+  // One manifest claiming the same ground twice - `src/` and `src/config/`, or
+  // `src` and `src/` - states nothing the outer claim does not, and the conflict
+  // check never sees it because it compares the claims of two templates only.
+  // Refused here, at authoring time, so every claim a template publishes names
+  // ground no other claim of its own already covers.
+  for (let j = 0; j < exclusiveSubtrees.length; j++) {
+    const later = exclusiveSubtrees[j];
+    if (!isWellFormedSubtreeDeclaration(later)) continue;
+    for (let i = 0; i < j; i++) {
+      const earlier = exclusiveSubtrees[i];
+      if (!isWellFormedSubtreeDeclaration(earlier) || !pathsNest(earlier, later)) continue;
+      // @cpt-begin:cpt-frontx-algo-template-manifest-validate-contract:p1:inst-add-subtree-self-overlap-violation
+      violations.push({
+        field: `ownershipBoundaries.exclusiveSubtrees[${j}]`,
+        message:
+          `exclusive subtree "${later}" overlaps "${earlier}" (exclusiveSubtrees[${i}]) in the same manifest: ` +
+          'declare each piece of ground once, by its outermost subtree',
+      });
+      // @cpt-end:cpt-frontx-algo-template-manifest-validate-contract:p1:inst-add-subtree-self-overlap-violation
+    }
+  }
+  // @cpt-end:cpt-frontx-algo-template-manifest-validate-contract:p1:inst-if-subtree-self-overlap
 
   // @cpt-begin:cpt-frontx-algo-template-manifest-validate-contract:p1:inst-for-each-shared-file
   for (let i = 0; i < sharedFiles.length; i++) {
@@ -243,6 +274,44 @@ export function validateManifestContract(raw: string): ManifestValidationResult 
       // @cpt-end:cpt-frontx-algo-template-manifest-validate-contract:p1:inst-add-shared-file-violation
     }
     // @cpt-end:cpt-frontx-algo-template-manifest-validate-contract:p1:inst-if-shared-file-invalid
+
+    // @cpt-begin:cpt-frontx-algo-template-manifest-validate-contract:p1:inst-if-shared-file-path-malformed
+    // A shared file is one file, so its path is a safe relative path with no
+    // directory slash at all. A looser spelling (`./package.json`,
+    // `cfg//package.json`) addresses the same file under a second name, which
+    // the conflict check compares by string and segment and would not match
+    // against the claim it contests (issue #546).
+    if (typeof path === 'string' && path.trim() !== '' && !isSafeRelativePath(path)) {
+      // @cpt-begin:cpt-frontx-algo-template-manifest-validate-contract:p1:inst-add-shared-file-path-violation
+      violations.push({
+        field: `ownershipBoundaries.sharedFiles[${i}].path`,
+        message:
+          'a shared-file path must be a well-formed repository-relative file path: no leading "/", no backslash, ' +
+          'no ":" or control character, no surrounding whitespace, no trailing "/", and no empty, "." or ".." segment',
+      });
+      // @cpt-end:cpt-frontx-algo-template-manifest-validate-contract:p1:inst-add-shared-file-path-violation
+    }
+    // @cpt-end:cpt-frontx-algo-template-manifest-validate-contract:p1:inst-if-shared-file-path-malformed
+
+    // @cpt-begin:cpt-frontx-algo-template-manifest-validate-contract:p1:inst-if-shared-file-duplicate
+    // The same shared-file path declared twice in one manifest: composition
+    // reads the first entry and ignores the second, so the second entry's merge
+    // strategy and region keys would read as declared while doing nothing.
+    const firstIndex =
+      typeof path === 'string'
+        ? sharedFiles.findIndex(
+            (other) => typeof other === 'object' && other !== null && (other as Record<string, unknown>)['path'] === path,
+          )
+        : i;
+    if (firstIndex !== i) {
+      // @cpt-begin:cpt-frontx-algo-template-manifest-validate-contract:p1:inst-add-shared-file-duplicate-violation
+      violations.push({
+        field: `ownershipBoundaries.sharedFiles[${i}].path`,
+        message: `shared-file path "${String(path)}" is already declared at sharedFiles[${firstIndex}]: declare each shared file once`,
+      });
+      // @cpt-end:cpt-frontx-algo-template-manifest-validate-contract:p1:inst-add-shared-file-duplicate-violation
+    }
+    // @cpt-end:cpt-frontx-algo-template-manifest-validate-contract:p1:inst-if-shared-file-duplicate
 
     const mergeStrategyIsWellFormedString = typeof mergeStrategy === 'string' && mergeStrategy.trim() !== '';
 

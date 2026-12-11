@@ -369,9 +369,9 @@ describe('a passing conflict check means compose never reaches its invariant ref
     );
   });
 
-  // The #546 gap: tpl-a claims subtree `src`, tpl-b declares `src/x` as a
-  // shared file, and the check compares subtree-to-subtree and
-  // shared-to-shared only.
+  // The #546 shape: tpl-a claims subtree `src`, tpl-b declares `src/x` as a
+  // shared file. The check used to compare subtree-to-subtree and
+  // shared-to-shared only; it now pairs subtrees with shared files as well.
   const crossKind = (strategy: 'exclusive' | 'region-union'): StagedAssembly => {
     const owner: OwnershipBoundary = { exclusiveSubtrees: ['src'], sharedFiles: [] };
     const sharer: OwnershipBoundary = {
@@ -395,15 +395,15 @@ describe('a passing conflict check means compose never reaches its invariant ref
     };
   };
 
-  // Known failure, tracked in #546 (cpt-frontx-algo-cli-scaffolding-conflict-check,
-  // inst-cc-foreach-pair: the check is the sole arbiter and refuses before any
-  // file is written). The check waves through a template whose exclusive subtree
-  // contains another template's declared shared-file path; compose then refuses
-  // it (`exclusive-contested`) or drops the file without a word. Only ~3% of
-  // random scenarios reach this, so a fixed seed plus the shrunk scenario as an
-  // example keep `it.fails` deterministic. Flip to `it` once #546 is resolved:
-  // the check then refuses and fc.pre skips the example.
-  it.fails('known failure #546: also holds when a subtree contains another claim\'s shared-file path', async () => {
+  // Issue #546 (cpt-frontx-algo-cli-scaffolding-conflict-check,
+  // inst-cc-if-cross-kind-clash: the check is the sole arbiter and refuses before
+  // any file is written). A template whose exclusive subtree contains another
+  // template's declared shared-file path used to be waved through, after which
+  // compose refused it (`exclusive-contested`) or dropped the file without a
+  // word. Only ~3% of random scenarios reach this shape, so a fixed seed plus the
+  // shrunk scenario as an example keep the property deterministic; the check now
+  // refuses that example and fc.pre skips it.
+  it('#546: also holds when a subtree contains another claim\'s shared-file path', async () => {
     const shared = SHARED_PATHS.map((p) => `cfg/${p}`);
     await fc.assert(
       fc.asyncProperty(
@@ -426,24 +426,21 @@ describe('a passing conflict check means compose never reaches its invariant ref
     );
   });
 
-  // The two examples below fail while #546 is open (cpt-frontx-algo-cli-scaffolding-conflict-check,
-  // inst-cc-foreach-pair). They assert only the outcome the spec wants: the
-  // check refuses, or compose neither returns an invariant reason nor loses the
-  // file. They hold after a fix whichever of the two the fix picks, so flip
-  // them to `it` then.
-  it.fails('known failure #546 (example): subtree `src` plus region-union `src/x` passes the check, compose refuses', async () => {
+  // The two #546 examples (cpt-frontx-algo-cli-scaffolding-conflict-check,
+  // inst-cc-if-cross-kind-clash). They assert only the outcome the spec wants:
+  // the check refuses, or compose neither returns an invariant reason nor loses
+  // the file.
+  it('#546 (example): subtree `src` plus region-union `src/x` never reaches a compose invariant refusal', async () => {
     const assembly = crossKind('region-union');
     if (!checkAssemblyConflicts(assembly, []).ok) return;
     const result = await composeSharedFiles(assembly, ROOT, async () => undefined, async () => null);
-    // Actual today: the check passes and compose returns reason "exclusive-contested".
     expect(result.ok || !MATERIALIZATION_INVARIANTS.includes(result.reason)).toBe(true);
   });
 
-  it.fails('known failure #546 (example): subtree `src` plus exclusive shared `src/x` passes the check, file silently unwritten', async () => {
+  it('#546 (example): subtree `src` plus exclusive shared `src/x` is never silently left unwritten', async () => {
     const assembly = crossKind('exclusive');
     if (!checkAssemblyConflicts(assembly, []).ok) return;
     const result = await composeSharedFiles(assembly, ROOT, async () => undefined, async () => null);
-    // Actual today: ok:true with `files` lacking `src/x` — neither owner's content is written.
     expect(result.ok && result.files.some((f) => f.path === 'src/x')).toBe(true);
   });
 });
