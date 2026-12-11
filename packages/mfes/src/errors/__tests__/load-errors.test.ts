@@ -60,11 +60,11 @@ describe('typed load errors', () => {
     expect(error.url).toBe('https://x/a.js');
   });
 
-  it('StylesheetLoadError carries the stylesheet url', () => {
-    const error = new StylesheetLoadError('css', 'e', cause, 'https://x/a.css');
+  it('StylesheetLoadError carries the stylesheet urls', () => {
+    const error = new StylesheetLoadError('css', 'e', cause, ['https://x/a.css', 'https://x/b.css']);
     expect(error).toBeInstanceOf(MfeLoadError);
     expect(error.name).toBe('StylesheetLoadError');
-    expect([error.url, error.cause]).toEqual(['https://x/a.css', cause]);
+    expect([error.urls, error.cause]).toEqual([['https://x/a.css', 'https://x/b.css'], cause]);
   });
 
   it('carries no retryable brand', () => {
