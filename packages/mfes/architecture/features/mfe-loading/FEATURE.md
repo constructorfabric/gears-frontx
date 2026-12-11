@@ -33,7 +33,7 @@ description: Specifies microfrontend loading from the registered MFE entry and t
 
 <!-- /toc -->
 
-- [ ] `p1` - **ID**: `cpt-frontx-featstatus-mfe-loading`
+- [x] `p1` - **ID**: `cpt-frontx-featstatus-mfe-loading`
 
 ## 1. Feature Context
 
@@ -259,22 +259,22 @@ Internal system functions and procedures that do not interact with actors direct
 
 ### Fetch the First Round of a Load
 
-- [ ] `p1` - **ID**: `cpt-frontx-algo-mfe-loading-fetch-ext`
+- [x] `p1` - **ID**: `cpt-frontx-algo-mfe-loading-fetch-ext`
 
 **Input**: The registered MFE entry, the handler the extension resolves to, its `timeout`, its `ErrorsHandlingStrategy` and the attempt's record of source text; asked for by the fetch action (`cpt-frontx-adr-mfe-load-stages`)
 
 **Output**: Success once the first round of a load has been requested and has settled, with its text in the caches a load reads; or the typed failure that ended the attempt
 
 **Steps**:
-1. [ ] - `p1` - Resolve the manifest and the entry's `exposes` record as a load does (`cpt-frontx-algo-mfe-loading-manifest-discovery`, `inst-md-find-manifest`, `inst-md-provide-manifest`), the host's `provideManifest` running through the strategy's `execute` as it does for a load - `inst-fe-resolve-manifest`
-2. [ ] - `p1` - Add the stylesheet preload hints of the expose as a load adds them as its first step (`inst-collect-css`); the hints stay outside the strategy - `inst-fe-preload-hints`
-3. [ ] - `p1` - Issue the first round of a load into the caches a load reads: the entry module, every list unit missing from the realm cache and every entry of the list's `ownChunks`, together, with the entry module at high fetch priority (`inst-md-read-expose-chunk`, `inst-md-admit-under-declared-identity`); a load starts from this same round, so a load that follows finds the text this round downloaded and requests it no more than once - `inst-fe-first-round`
-4. [ ] - `p1` - Request no lazy-import target, no lazy fetch list and nothing else beyond the first round: a lazy target's round stays with its first use (`cpt-frontx-algo-mfe-loading-lazy-import-abi`) - `inst-fe-no-lazy-targets`
-5. [ ] - `p1` - Stop before rewriting: the fetch rewrites no text, mints no inline-content reference and evaluates no module, so it shares source text with the loads that follow and nothing else (`cpt-frontx-adr-mfe-load-isolation`) - `inst-fe-stop-before-rewrite`
-6. [ ] - `p1` - Run the fetch as one attempt under the per-attempt budget and record the cache entries it waits on in the attempt's record of source text, as a load attempt does (`cpt-frontx-algo-mfe-loading-attempt-timeout`, `inst-lto-race-attempt`, `inst-lto-release-abandoned-source-text`), and hand it to the strategy's `execute`, which alone decides whether it is repeated - `inst-fe-run-through-execute`
-7. [ ] - `p1` - **IF** the attempt fails, **RETURN** its typed failure to the caller, so the fetch action fails and the `fallback` of its chain runs; the failure is raised as a load's is (`inst-lto-raise-typed-failure`), and a timed-out fetch leaves its requests running (`inst-lto-no-cancel`) - `inst-fe-fail-action`
-8. [ ] - `p1` - Give the handler contract a fetch operation that does nothing and succeeds unless a handler overrides it, so a handler with nothing to prefetch succeeds and a handler written without the operation keeps working - `inst-fe-default-noop`
-9. [ ] - `p1` - **RETURN** success once the round has settled - `inst-fe-return`
+1. [x] - `p1` - Resolve the manifest and the entry's `exposes` record as a load does (`cpt-frontx-algo-mfe-loading-manifest-discovery`, `inst-md-find-manifest`, `inst-md-provide-manifest`), the host's `provideManifest` running through the strategy's `execute` as it does for a load - `inst-fe-resolve-manifest`
+2. [x] - `p1` - Add the stylesheet preload hints of the expose as a load adds them as its first step (`inst-collect-css`); the hints stay outside the strategy - `inst-fe-preload-hints`
+3. [x] - `p1` - Issue the first round of a load into the caches a load reads: the entry module, every list unit missing from the realm cache and every entry of the list's `ownChunks`, together, with the entry module at high fetch priority (`inst-md-read-expose-chunk`, `inst-md-admit-under-declared-identity`); a load starts from this same round, so a load that follows finds the text this round downloaded and requests it no more than once - `inst-fe-first-round`
+4. [x] - `p1` - Request no lazy-import target, no lazy fetch list and nothing else beyond the first round: a lazy target's round stays with its first use (`cpt-frontx-algo-mfe-loading-lazy-import-abi`) - `inst-fe-no-lazy-targets`
+5. [x] - `p1` - Stop before rewriting: the fetch rewrites no text, mints no inline-content reference and evaluates no module, so it shares source text with the loads that follow and nothing else (`cpt-frontx-adr-mfe-load-isolation`) - `inst-fe-stop-before-rewrite`
+6. [x] - `p1` - Run the fetch as one attempt under the per-attempt budget and record the cache entries it waits on in the attempt's record of source text, as a load attempt does (`cpt-frontx-algo-mfe-loading-attempt-timeout`, `inst-lto-race-attempt`, `inst-lto-release-abandoned-source-text`), and hand it to the strategy's `execute`, which alone decides whether it is repeated - `inst-fe-run-through-execute`
+7. [x] - `p1` - **IF** the attempt fails, **RETURN** its typed failure to the caller, so the fetch action fails and the `fallback` of its chain runs; the failure is raised as a load's is (`inst-lto-raise-typed-failure`), and a timed-out fetch leaves its requests running (`inst-lto-no-cancel`) - `inst-fe-fail-action`
+8. [x] - `p1` - Give the handler contract a fetch operation that does nothing and succeeds unless a handler overrides it, so a handler with nothing to prefetch succeeds and a handler written without the operation keeps working - `inst-fe-default-noop`
+9. [x] - `p1` - **RETURN** success once the round has settled - `inst-fe-return`
 
 ## 4. States (CDSL)
 

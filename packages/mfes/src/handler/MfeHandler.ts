@@ -177,4 +177,20 @@ export abstract class MfeHandler<TEntry extends MfeEntry = MfeEntry, TBridge ext
     entry: TEntry,
     extensionId: string
   ): Promise<MfeEntryLifecycle<ChildMfeBridge>>;
+
+  /**
+   * Download what a later `load` of this extension would need first, without
+   * loading it. The default does nothing and succeeds, so a handler with
+   * nothing to prefetch succeeds and a handler written without this
+   * operation keeps working; a handler that can prefetch overrides it.
+   *
+   * @param _entry - The entry the extension resolves to
+   * @param _extensionId - The extension instance ID
+   * @returns Promise resolving once the prefetch has settled
+   */
+  // @cpt-begin:cpt-frontx-algo-mfe-loading-fetch-ext:p1:inst-fe-default-noop
+  async fetch(_entry: TEntry, _extensionId: string): Promise<void> {
+    return;
+  }
+  // @cpt-end:cpt-frontx-algo-mfe-loading-fetch-ext:p1:inst-fe-default-noop
 }
