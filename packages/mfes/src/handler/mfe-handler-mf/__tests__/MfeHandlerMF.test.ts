@@ -29,6 +29,7 @@
  * recover the real origin at runtime, so an unresolved "auto" must fail
  * loudly rather than silently building a bogus same-origin relative URL).
  */
+import type { ErrorsHandlingStrategy } from '../../errors-handling/ErrorsHandlingStrategy';
 import { TransientRetryErrorsHandlingStrategy } from '../../errors-handling/TransientRetryErrorsHandlingStrategy';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -66,7 +67,7 @@ import { MfeHandlerMF } from '../MfeHandlerMF';
 import { newHandler } from './helpers/registered-manifest';
 import { buildEntry as sharedBuildEntry, sha256Hex } from './helpers/manifest-builder';
 import { LruCache } from '../LruCache';
-import { MfeLoadError } from '../../../errors';
+import { MfeLoadError, StylesheetLoadError } from '../../../errors';
 import type { MfeEntryMF } from '../../../types/mfe-entry-mf';
 import type { MfManifest } from '../../../manifest/mf-manifest';
 import { ChildMfeBridge } from '../../ChildMfeBridge';
@@ -1655,6 +1656,14 @@ describe('MfeHandlerMF — undeclared specifier diagnostic (warn, never fail)', 
  * removes the stylesheets only after the MFE's own `unmount` settles.
  */
 describe('MfeHandlerMF - stylesheet wrapper keeps the mount contract', () => {
+  // The reveal runs when the strategy has resolved the stylesheet wait, a few
+  // microtasks after the last link settles; this lets them run.
+  async function settleReveal(): Promise<void> {
+    for (let i = 0; i < 20; i++) {
+      await Promise.resolve();
+    }
+  }
+
   class InertBridge extends ChildMfeBridge {
     readonly extDomainId = 'mock.domain';
     readonly extensionId = 'mock.extension';
@@ -1686,7 +1695,8 @@ describe('MfeHandlerMF - stylesheet wrapper keeps the mount contract', () => {
     // An MFE is untyped code loaded from a blob: its `mount` can return
     // anything, a plain handle object included, so the override is not held
     // to the lifecycle's own `void | Promise<void>`.
-    mountOverride?: () => unknown
+    mountOverride?: () => unknown,
+    strategy: ErrorsHandlingStrategy = new TransientRetryErrorsHandlingStrategy({ retries: 0 })
   ) {
     const entry = buildEntry(buildManifest(publicPath), undefined, cssPaths);
     const { fetchImpl } = createFetchRouter({
@@ -1723,7 +1733,7 @@ describe('MfeHandlerMF - stylesheet wrapper keeps the mount contract', () => {
       },
     };
     try {
-      return await newHandler(ENTRY_BASE_ID, { errorsHandlingStrategy: new TransientRetryErrorsHandlingStrategy({ retries: 0 }) }).load(
+      return await newHandler(ENTRY_BASE_ID, { errorsHandlingStrategy: strategy }).load(
         entry,
         extensionId
       );
@@ -1902,6 +1912,7 @@ describe('MfeHandlerMF - stylesheet wrapper keeps the mount contract', () => {
     expect(shadowRoot.querySelector('style')).not.toBeNull();
 
     links[1].dispatchEvent(new Event('load'));
+    await settleReveal();
     expect(shadowRoot.querySelector('style')).toBeNull();
     expect(host.getAttributeNames()).toEqual(attributesBeforeMount);
     expect(host.getAttribute('style')).toBeNull();
@@ -1930,9 +1941,10 @@ describe('MfeHandlerMF - stylesheet wrapper keeps the mount contract', () => {
       links[0].dispatchEvent(new Event('load'));
       links[1].dispatchEvent(new Event('error'));
 
+      await settleReveal();
       expect(shadowRoot.querySelector('style')).toBeNull();
       expect(warnSpy).toHaveBeenCalledTimes(1);
-      expect(String(warnSpy.mock.calls[0][0])).toContain(
+      expect(String((warnSpy.mock.calls[0][1] as Error).message)).toContain(
         `${PUBLIC_PATH}assets/style-b.css`
       );
     } finally {
@@ -1971,7 +1983,11 @@ describe('MfeHandlerMF - stylesheet wrapper keeps the mount contract', () => {
 
       expect(shadowRoot.querySelector('style')).toBeNull();
       expect(warnSpy).toHaveBeenCalledTimes(1);
-      const message = String(warnSpy.mock.calls[0][0]);
+      const reported = warnSpy.mock.calls[0][1];
+      expect(reported).toBeInstanceOf(StylesheetLoadError);
+      expect((reported as StylesheetLoadError).url).toContain('assets/style-a.css');
+      const message = String((reported as Error).message);
+      await settleReveal();
       expect(message).toContain('assets/style-a.css');
       expect(message).toContain('assets/style-b.css');
     } finally {
@@ -2017,6 +2033,7 @@ describe('MfeHandlerMF - stylesheet wrapper keeps the mount contract', () => {
     try {
       shadowRoot.querySelector('link')!.dispatchEvent(new Event('load'));
 
+      await settleReveal();
       expect(reads).toEqual([
         {
           isHost: true,
@@ -2118,6 +2135,7 @@ describe('MfeHandlerMF - stylesheet wrapper keeps the mount contract', () => {
     try {
       shadowRoot.querySelector('link')!.dispatchEvent(new Event('load'));
 
+      await settleReveal();
       expect(computedSpy).toHaveBeenCalled();
       expect(shadowRoot.querySelector('style')).toBeNull();
       expect(escaped).toEqual([]);
@@ -2205,6 +2223,7 @@ describe('MfeHandlerMF - stylesheet wrapper keeps the mount contract', () => {
         shadowRoot.querySelectorAll('link')
       );
       secondAttemptLinks.forEach((link) => link.dispatchEvent(new Event('load')));
+      await settleReveal();
       expect(shadowRoot.querySelector('style')).toBeNull();
     } finally {
       warnSpy.mockRestore();
@@ -2230,6 +2249,7 @@ describe('MfeHandlerMF - stylesheet wrapper keeps the mount contract', () => {
       await lifecycle.mount(shadowRoot, new InertBridge());
       const firstLinks = Array.from(shadowRoot.querySelectorAll('link'));
       firstLinks[0]!.dispatchEvent(new Event('error'));
+      await settleReveal();
       expect(shadowRoot.querySelector('style')).toBeNull();
 
       // A later mount into the same container without an unmount: a link
@@ -2243,6 +2263,7 @@ describe('MfeHandlerMF - stylesheet wrapper keeps the mount contract', () => {
       expect(shadowRoot.querySelector('style')).not.toBeNull();
 
       secondLinks[0]!.dispatchEvent(new Event('load'));
+      await settleReveal();
       expect(shadowRoot.querySelector('style')).toBeNull();
       expect(warnSpy).toHaveBeenCalledTimes(1);
     } finally {
@@ -2348,6 +2369,7 @@ describe('MfeHandlerMF - stylesheet wrapper keeps the mount contract', () => {
 
       // The replacement's gate still reveals on its links' load.
       links.forEach((link) => link.dispatchEvent(new Event('load')));
+      await settleReveal();
       expect(shadowRoot.querySelector('style')).toBeNull();
       expect(warnSpy).not.toHaveBeenCalled();
     } finally {
@@ -2390,6 +2412,7 @@ describe('MfeHandlerMF - stylesheet wrapper keeps the mount contract', () => {
       expect(shadowRoot.querySelector('style')).not.toBeNull();
 
       links[0].dispatchEvent(new Event('load'));
+      await settleReveal();
       expect(shadowRoot.querySelector('style')).toBeNull();
       expect(warnSpy).not.toHaveBeenCalled();
     } finally {
@@ -2517,6 +2540,7 @@ describe('MfeHandlerMF - stylesheet wrapper keeps the mount contract', () => {
     // for its load event, which settles the attempt as a browser would.
     expect(shadowRoot.querySelector('style')).not.toBeNull();
     shadowRoot.querySelector('link')!.dispatchEvent(new Event('load'));
+    await settleReveal();
     expect(shadowRoot.querySelector('style')).toBeNull();
     expect(shadowRoot.querySelectorAll('link')).toHaveLength(1);
   });
@@ -2539,6 +2563,7 @@ describe('MfeHandlerMF - stylesheet wrapper keeps the mount contract', () => {
     // and its load event reveals that attempt's gate, so the only gate the
     // rest of the test can see is the remount's own.
     firstLinks[0]!.dispatchEvent(new Event('load'));
+    await settleReveal();
     expect(shadowRoot.querySelector('style')).toBeNull();
 
     // A later mount into the same container wants a different stylesheet in
@@ -2560,6 +2585,7 @@ describe('MfeHandlerMF - stylesheet wrapper keeps the mount contract', () => {
     // the new attempt.
     expect(shadowRoot.querySelector('style')).not.toBeNull();
     secondLinks[0]!.dispatchEvent(new Event('load'));
+    await settleReveal();
     expect(shadowRoot.querySelector('style')).toBeNull();
   });
 
@@ -3356,6 +3382,7 @@ describe('MfeHandlerMF - stylesheet wrapper keeps the mount contract', () => {
       links.forEach(applyStylesheet);
       frames.runAnimationFrames();
 
+      await settleReveal();
       expect(shadowRoot.querySelector('style')).toBeNull();
       expect(frames.pendingFrameCount()).toBe(0);
       expect(warnSpy).not.toHaveBeenCalled();
@@ -3395,6 +3422,7 @@ describe('MfeHandlerMF - stylesheet wrapper keeps the mount contract', () => {
       applyStylesheet(links[1]!);
       frames.runAnimationFrames();
 
+      await settleReveal();
       expect(shadowRoot.querySelector('style')).toBeNull();
       expect(frames.pendingFrameCount()).toBe(0);
       expect(warnSpy).not.toHaveBeenCalled();
@@ -3446,6 +3474,7 @@ describe('MfeHandlerMF - stylesheet wrapper keeps the mount contract', () => {
       expect(frames.pendingFrameCount()).toBe(1);
 
       links[0]!.dispatchEvent(new Event('load'));
+      await settleReveal();
       expect(shadowRoot.querySelector('style')).toBeNull();
       expect(warnSpy).not.toHaveBeenCalled();
     } finally {
@@ -3494,6 +3523,7 @@ describe('MfeHandlerMF - stylesheet wrapper keeps the mount contract', () => {
       expect(shadowRoot.querySelector('style')).not.toBeNull();
 
       links[0]!.dispatchEvent(new Event('load'));
+      await settleReveal();
       expect(shadowRoot.querySelector('style')).toBeNull();
     } finally {
       vi.unstubAllGlobals();
@@ -3525,6 +3555,7 @@ describe('MfeHandlerMF - stylesheet wrapper keeps the mount contract', () => {
 
     const secondLinks = Array.from(shadowRoot.querySelectorAll('link'));
     expect(secondLinks[0]).toBe(firstLinks[0]);
+    await settleReveal();
     expect(shadowRoot.querySelector('style')).toBeNull();
   });
 
@@ -3558,6 +3589,7 @@ describe('MfeHandlerMF - stylesheet wrapper keeps the mount contract', () => {
       expect(shadowRoot.querySelector('style')).not.toBeNull();
 
       firstLinks[0]!.dispatchEvent(new Event('load'));
+      await settleReveal();
       expect(shadowRoot.querySelector('style')).toBeNull();
     } finally {
       vi.unstubAllGlobals();
@@ -3592,6 +3624,7 @@ describe('MfeHandlerMF - stylesheet wrapper keeps the mount contract', () => {
       expect(shadowRoot.querySelector('style')).not.toBeNull();
 
       firstLinks[0]!.dispatchEvent(new Event('load'));
+      await settleReveal();
       expect(shadowRoot.querySelector('style')).toBeNull();
 
       warnSpy.mockClear();
@@ -3606,6 +3639,7 @@ describe('MfeHandlerMF - stylesheet wrapper keeps the mount contract', () => {
 
       const secondLinks = Array.from(shadowRoot.querySelectorAll('link'));
       expect(secondLinks[0]).toBe(firstLinks[0]);
+      await settleReveal();
       expect(shadowRoot.querySelector('style')).toBeNull();
       expect(warnSpy).not.toHaveBeenCalled();
     } finally {
@@ -3656,6 +3690,7 @@ describe('MfeHandlerMF - stylesheet wrapper keeps the mount contract', () => {
       expect(shadowRoot.querySelector('style')).not.toBeNull();
 
       links[0]!.dispatchEvent(new Event('load'));
+      await settleReveal();
       expect(shadowRoot.querySelector('style')).toBeNull();
     } finally {
       vi.unstubAllGlobals();
@@ -3687,6 +3722,7 @@ describe('MfeHandlerMF - stylesheet wrapper keeps the mount contract', () => {
 
     const secondLinks = Array.from(shadowRoot.querySelectorAll('link'));
     expect(secondLinks[0]).toBe(firstLinks[0]);
+    await settleReveal();
     expect(shadowRoot.querySelector('style')).toBeNull();
   });
 
@@ -3742,6 +3778,7 @@ describe('MfeHandlerMF - stylesheet wrapper keeps the mount contract', () => {
       // The scan stops at the style rule: the pending import behind it is
       // never read, the sheet counts as clear and the gate reveals.
       expect(probe.importRuleStyleSheetReads()).toBe(0);
+      await settleReveal();
       expect(shadowRoot.querySelector('style')).toBeNull();
       expect(frames.pendingFrameCount()).toBe(0);
     } finally {
@@ -3788,6 +3825,7 @@ describe('MfeHandlerMF - stylesheet wrapper keeps the mount contract', () => {
       expect(frames.pendingFrameCount()).toBe(1);
 
       links[0]!.dispatchEvent(new Event('load'));
+      await settleReveal();
       expect(shadowRoot.querySelector('style')).toBeNull();
     } finally {
       vi.unstubAllGlobals();
@@ -3842,6 +3880,7 @@ describe('MfeHandlerMF - stylesheet wrapper keeps the mount contract', () => {
       expect(shadowRoot.querySelector('style')).not.toBeNull();
 
       links[0]!.dispatchEvent(new Event('load'));
+      await settleReveal();
       expect(shadowRoot.querySelector('style')).toBeNull();
     } finally {
       vi.unstubAllGlobals();
@@ -3893,6 +3932,7 @@ describe('MfeHandlerMF - stylesheet wrapper keeps the mount contract', () => {
       expect(frames.pendingFrameCount()).toBe(1);
 
       links[0]!.dispatchEvent(new Event('load'));
+      await settleReveal();
       expect(shadowRoot.querySelector('style')).toBeNull();
     } finally {
       vi.unstubAllGlobals();
@@ -3935,6 +3975,7 @@ describe('MfeHandlerMF - stylesheet wrapper keeps the mount contract', () => {
     const secondLinks = Array.from(shadowRoot.querySelectorAll('link'));
     secondLinks[0]!.dispatchEvent(new Event('load'));
 
+    await settleReveal();
     expect(shadowRoot.querySelector('style')).toBeNull();
   });
 
@@ -3961,6 +4002,7 @@ describe('MfeHandlerMF - stylesheet wrapper keeps the mount contract', () => {
     expect(secondLinks[0]).toBe(firstLinks[0]);
     expect(shadowRoot.querySelector('style')).not.toBeNull();
     secondLinks[0]!.dispatchEvent(new Event('load'));
+    await settleReveal();
     expect(shadowRoot.querySelector('style')).toBeNull();
   });
 
@@ -3984,6 +4026,7 @@ describe('MfeHandlerMF - stylesheet wrapper keeps the mount contract', () => {
 
       links.forEach(applyStylesheet);
       frames.runAnimationFrames();
+      await settleReveal();
       expect(shadowRoot.querySelector('style')).toBeNull();
       expect(frames.pendingFrameCount()).toBe(0);
     } finally {
@@ -4045,6 +4088,7 @@ describe('MfeHandlerMF - stylesheet wrapper keeps the mount contract', () => {
       const links = Array.from(shadowRoot.querySelectorAll('link'));
       links.forEach(applyStylesheet);
       frames.runAnimationFrames();
+      await settleReveal();
       expect(shadowRoot.querySelector('style')).toBeNull();
       expect(frames.pendingFrameCount()).toBe(0);
     } finally {
@@ -4073,6 +4117,7 @@ describe('MfeHandlerMF - stylesheet wrapper keeps the mount contract', () => {
       const links = Array.from(shadowRoot.querySelectorAll('link'));
       links.forEach(applyStylesheet);
       frames.runAnimationFrames();
+      await settleReveal();
       expect(shadowRoot.querySelector('style')).toBeNull();
 
       links[0]!.dispatchEvent(new Event('load'));
@@ -4112,6 +4157,7 @@ describe('MfeHandlerMF - stylesheet wrapper keeps the mount contract', () => {
       expect(shadowRoot.querySelector('style')).not.toBeNull();
       links[1]!.dispatchEvent(new Event('load'));
 
+      await settleReveal();
       expect(shadowRoot.querySelector('style')).toBeNull();
       expect(warnSpy).not.toHaveBeenCalled();
     } finally {
@@ -4152,7 +4198,8 @@ describe('MfeHandlerMF - stylesheet wrapper keeps the mount contract', () => {
 
       expect(shadowRoot.querySelector('style')).toBeNull();
       expect(warnSpy).toHaveBeenCalledTimes(1);
-      expect(String(warnSpy.mock.calls[0][0])).toContain(
+      await settleReveal();
+      expect(String((warnSpy.mock.calls[0][1] as Error).message)).toContain(
         'assets/style-a.css'
       );
     } finally {
@@ -4160,5 +4207,116 @@ describe('MfeHandlerMF - stylesheet wrapper keeps the mount contract', () => {
       vi.unstubAllGlobals();
       warnSpy.mockRestore();
     }
+  });
+  describe('the stylesheet wait runs through executeOptional', () => {
+    function recordingStrategy(outcome: 'pass' | 'reject') {
+      const waits: Promise<void>[] = [];
+      const strategy: ErrorsHandlingStrategy = {
+        execute: <T,>(operation: () => Promise<T>) => operation(),
+        executeOptional: (operation: () => Promise<void>) => {
+          waits.push(operation());
+          return outcome === 'reject'
+            ? Promise.reject(new Error('strategy refused'))
+            : waits[waits.length - 1];
+        },
+      };
+      return { strategy, waits };
+    }
+
+    async function mountWith(
+      id: string,
+      strategy: ErrorsHandlingStrategy,
+      cssPaths: string[] = ['assets/style-a.css']
+    ) {
+      const lifecycle = await loadStyledLifecycle(
+        id, [], PUBLIC_PATH, () => {}, cssPaths, undefined, strategy
+      );
+      const shadowRoot = document.createElement('div').attachShadow({ mode: 'open' });
+      await lifecycle.mount(shadowRoot, new InertBridge());
+      return { lifecycle, shadowRoot };
+    }
+
+    it('resolves the wait when every link has settled, then reveals', async () => {
+      const { strategy, waits } = recordingStrategy('pass');
+      const { shadowRoot } = await mountWith('ext-gate-opt-resolve', strategy);
+      expect(waits).toHaveLength(1);
+      shadowRoot.querySelector('link')!.dispatchEvent(new Event('load'));
+      await expect(waits[0]).resolves.toBeUndefined();
+      await settleReveal();
+      expect(shadowRoot.querySelector('style')).toBeNull();
+    });
+
+    it('rejects the wait with a StylesheetLoadError carrying the URL on a failed link', async () => {
+      const { strategy, waits } = recordingStrategy('pass');
+      const { shadowRoot } = await mountWith('ext-gate-opt-fail', strategy);
+      shadowRoot.querySelector('link')!.dispatchEvent(new Event('error'));
+      const error = await waits[0].catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(StylesheetLoadError);
+      expect((error as StylesheetLoadError).url).toBe(`${PUBLIC_PATH}assets/style-a.css`);
+    });
+
+    it('rejects the wait with a StylesheetLoadError when the bound passes', async () => {
+      vi.useFakeTimers();
+      try {
+        const { strategy, waits } = recordingStrategy('pass');
+        await mountWith('ext-gate-opt-timeout', strategy);
+        const outcome = waits[0].catch((e: unknown) => e);
+        await vi.advanceTimersByTimeAsync(10_000);
+        const error = await outcome;
+        expect(error).toBeInstanceOf(StylesheetLoadError);
+        expect((error as StylesheetLoadError).url).toBe(`${PUBLIC_PATH}assets/style-a.css`);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('does not reveal and raises no unhandled rejection when executeOptional rejects', async () => {
+      const unhandled = vi.fn();
+      process.on('unhandledRejection', unhandled);
+      try {
+        const { strategy } = recordingStrategy('reject');
+        const { shadowRoot } = await mountWith('ext-gate-opt-reject', strategy);
+        shadowRoot.querySelector('link')!.dispatchEvent(new Event('load'));
+        await settleReveal();
+        await new Promise((r) => setTimeout(r, 0));
+        expect(shadowRoot.querySelector('style')).not.toBeNull();
+        expect(unhandled).not.toHaveBeenCalled();
+      } finally {
+        process.off('unhandledRejection', unhandled);
+      }
+    });
+
+    it('warns once and still reveals with the default strategy when a stylesheet fails', async () => {
+      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      try {
+        const { shadowRoot } = await mountWith(
+          'ext-gate-opt-default',
+          new TransientRetryErrorsHandlingStrategy({ retries: 0 })
+        );
+        warnSpy.mockClear();
+        shadowRoot.querySelector('link')!.dispatchEvent(new Event('error'));
+        await settleReveal();
+        expect(warnSpy).toHaveBeenCalledTimes(1);
+        expect(warnSpy.mock.calls[0][1]).toBeInstanceOf(StylesheetLoadError);
+        expect(shadowRoot.querySelector('style')).toBeNull();
+      } finally {
+        warnSpy.mockRestore();
+      }
+    });
+
+    it('lets an unmount cancel the pending wait without a warning or a rejection', async () => {
+      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      try {
+        const { strategy, waits } = recordingStrategy('pass');
+        const { lifecycle, shadowRoot } = await mountWith('ext-gate-opt-unmount', strategy);
+        warnSpy.mockClear();
+        await lifecycle.unmount(shadowRoot);
+        await expect(waits[0]).resolves.toBeUndefined();
+        expect(warnSpy).not.toHaveBeenCalled();
+        expect(shadowRoot.querySelector('style')).toBeNull();
+      } finally {
+        warnSpy.mockRestore();
+      }
+    });
   });
 });

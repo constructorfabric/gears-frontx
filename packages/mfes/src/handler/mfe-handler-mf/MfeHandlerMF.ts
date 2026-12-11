@@ -57,6 +57,7 @@ import {
   ManifestProvisionLoadError,
   MfeLoadError,
   NetworkLoadError,
+  StylesheetLoadError,
 } from '../../errors';
 import type { ErrorsHandlingStrategy } from '../errors-handling/ErrorsHandlingStrategy';
 import { MfeBridgeFactoryDefault } from '../../bridge/MfeBridgeFactoryDefault';
@@ -325,11 +326,35 @@ class StylesheetGateAttempt {
   private readonly listeners = new AbortController();
   private readonly gate: HTMLStyleElement;
   private cancelled = false;
+  private ended = false;
   private sealed = false;
   private timer: ReturnType<typeof setTimeout> | undefined;
   private frameHandle: number | undefined;
+  private firstFailure: StylesheetLoadError | undefined;
+  private resolveWait!: () => void;
+  private rejectWait!: (error: StylesheetLoadError) => void;
 
-  constructor(private readonly shadowRoot: ShadowRoot, private readonly links: HTMLLinkElement[]) {
+  /**
+   * The wait for the stylesheets of the mount. It resolves when every
+   * injected link has settled without a failure, or when the attempt is
+   * cancelled, and rejects with a `StylesheetLoadError` naming the URL when
+   * a link failed (after every link has settled) or when the bound passed.
+   * The gate stays up until {@link reveal} is called.
+   */
+  readonly wait: Promise<void>;
+
+  constructor(
+    private readonly shadowRoot: ShadowRoot,
+    private readonly links: HTMLLinkElement[],
+    private readonly entryTypeId: string
+  ) {
+    this.wait = new Promise<void>((resolve, reject) => {
+      this.resolveWait = resolve;
+      this.rejectWait = reject;
+    });
+    // A side branch keeps a rejection nobody consumed from surfacing as an
+    // unhandled rejection; the consumer of `wait` still sees it.
+    this.wait.catch(() => {});
     const gate = shadowRoot.ownerDocument.createElement('style');
     gate.id = STYLESHEET_GATE_STYLE_ID;
     gate.textContent = STYLESHEET_GATE_CSS;
@@ -337,18 +362,24 @@ class StylesheetGateAttempt {
     this.gate = gate;
     this.timer = setTimeout(() => {
       this.timer = undefined;
-      if (this.cancelled || this.settled.size >= this.links.length) {
+      if (this.cancelled || this.ended || this.settled.size >= this.links.length) {
         return;
       }
       const pending = this.links
         .filter((link) => !this.settled.has(link))
         .map((link) => link.href);
-      console.warn(
-        'a stylesheet injected for a microfrontend did not settle within ' +
-          `${STYLESHEET_GATE_TIMEOUT_MS} ms; showing the screen without it. ` +
-          `Stylesheets still pending: ${pending.join(', ')}`
+      // @cpt-begin:cpt-frontx-flow-mfe-isolation-load:p1:inst-wrap-gate-stylesheet-error
+      this.endWait(
+        new StylesheetLoadError(
+          'a stylesheet injected for a microfrontend did not settle within ' +
+            `${STYLESHEET_GATE_TIMEOUT_MS} ms. ` +
+            `Stylesheets still pending: ${pending.join(', ')}`,
+          this.entryTypeId,
+          undefined,
+          pending[0]
+        )
       );
-      this.reveal();
+      // @cpt-end:cpt-frontx-flow-mfe-isolation-load:p1:inst-wrap-gate-stylesheet-error
     }, STYLESHEET_GATE_TIMEOUT_MS);
   }
 
@@ -365,7 +396,7 @@ class StylesheetGateAttempt {
    * attempt.
    */
   trackLink(link: HTMLLinkElement): void {
-    if (this.cancelled || this.settled.has(link)) {
+    if (this.cancelled || this.ended || this.settled.has(link)) {
       return;
     }
     if (sheetReportsReady(link)) {
@@ -380,27 +411,31 @@ class StylesheetGateAttempt {
     link.addEventListener(
       'error',
       () => {
-        if (this.cancelled || this.settled.has(link)) {
+        if (this.cancelled || this.ended || this.settled.has(link)) {
           return;
         }
-        console.warn(
-          'a stylesheet injected for a microfrontend failed to load; ' +
-            `showing the screen without it: ${link.href}`
+        // @cpt-begin:cpt-frontx-flow-mfe-isolation-load:p1:inst-wrap-gate-stylesheet-error
+        this.firstFailure ??= new StylesheetLoadError(
+          `a stylesheet injected for a microfrontend failed to load: ${link.href}`,
+          this.entryTypeId,
+          undefined,
+          link.href
         );
+        // @cpt-end:cpt-frontx-flow-mfe-isolation-load:p1:inst-wrap-gate-stylesheet-error
         this.markSettled(link);
       },
       { signal: this.listeners.signal }
     );
   }
 
-  /** Close the injection; every link is registered, so the gate can reveal. */
+  /** Close the injection; every link is registered, so the wait can end. */
   seal(): void {
-    if (this.cancelled) {
+    if (this.cancelled || this.ended) {
       return;
     }
     this.sealed = true;
     if (this.settled.size >= this.links.length) {
-      this.reveal();
+      this.endWait(this.firstFailure);
       return;
     }
     // The loop starts at the seal, not at the construction: before the seal
@@ -445,7 +480,7 @@ class StylesheetGateAttempt {
    */
   private revealAppliedStylesheets(): void {
     this.frameHandle = undefined;
-    if (this.cancelled) {
+    if (this.cancelled || this.ended) {
       return;
     }
     this.links.forEach((link) => {
@@ -453,9 +488,9 @@ class StylesheetGateAttempt {
         this.markSettled(link);
       }
     });
-    // `markSettled` may have revealed the attempt, and the reveal tears the
-    // loop down; asking for another frame after that would leak one.
-    if (!this.cancelled) {
+    // `markSettled` may have ended the wait, and the end tears the loop
+    // down; asking for another frame after that would leak one.
+    if (!this.cancelled && !this.ended) {
       this.startFrameLoop();
     }
   }
@@ -468,16 +503,36 @@ class StylesheetGateAttempt {
     }
     this.cancelled = true;
     this.teardown();
+    this.resolveWait();
   }
 
   private markSettled(link: HTMLLinkElement): void {
     this.settled.add(link);
     if (this.sealed && this.settled.size >= this.links.length) {
-      this.reveal();
+      this.endWait(this.firstFailure);
     }
   }
 
-  private reveal(): void {
+  /**
+   * End the wait: resolve it, or reject it with the failure. The gate stays
+   * up; the caller reveals it once the strategy has dealt with the outcome.
+   * Listeners, timer and frame check are released here.
+   */
+  private endWait(failure: StylesheetLoadError | undefined): void {
+    if (this.cancelled || this.ended) {
+      return;
+    }
+    this.ended = true;
+    this.releaseWatchers();
+    if (failure) {
+      this.rejectWait(failure);
+    } else {
+      this.resolveWait();
+    }
+  }
+
+  /** Show the screen: the gate is removed with nothing of it left. */
+  reveal(): void {
     if (this.cancelled) {
       return;
     }
@@ -521,7 +576,7 @@ class StylesheetGateAttempt {
     }
   }
 
-  private teardown(): void {
+  private releaseWatchers(): void {
     if (this.timer !== undefined) {
       clearTimeout(this.timer);
       this.timer = undefined;
@@ -531,6 +586,10 @@ class StylesheetGateAttempt {
       this.frameHandle = undefined;
     }
     this.listeners.abort();
+  }
+
+  private teardown(): void {
+    this.releaseWatchers();
     this.gate.remove();
   }
 }
@@ -1210,7 +1269,8 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
     return this.wrapLifecycleWithStylesheets(
       loadedModule,
       stylesheetPaths,
-      baseUrl
+      baseUrl,
+      entry.id
     );
     // @cpt-end:cpt-frontx-flow-mfe-loading-on-demand-load:p1:inst-return-lifecycle
   }
@@ -1595,7 +1655,8 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
   private wrapLifecycleWithStylesheets(
     lifecycle: MfeEntryLifecycle<ChildMfeBridge>,
     stylesheetPaths: string[],
-    baseUrl: string
+    baseUrl: string,
+    entryTypeId: string
   ): MfeEntryLifecycle<ChildMfeBridge> {
     if (stylesheetPaths.length === 0) {
       return lifecycle;
@@ -1613,7 +1674,7 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
       mount: (container, bridge, mountContext) => {
         // @cpt-begin:cpt-frontx-flow-mfe-isolation-load:p1:inst-wrap-mount-gate
         const gateLinks: HTMLLinkElement[] = [];
-        const gate = this.beginStylesheetGate(container, gateLinks);
+        const gate = this.beginStylesheetGate(container, gateLinks, entryTypeId);
         try {
           this.injectRemoteStylesheets(
             container,
@@ -1627,6 +1688,21 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
               : undefined
           );
           gate?.seal();
+          if (gate) {
+            // @cpt-begin:cpt-frontx-flow-mfe-isolation-load:p1:inst-wrap-gate-through-optional
+            // Started, not awaited: the wrapper's `mount` stays synchronous.
+            // The screen is revealed when the strategy resolves the wait. A
+            // strategy whose `executeOptional` rejects ends this path
+            // without a reveal; the rejection is observed here so it never
+            // becomes an unhandled rejection.
+            this.config.errorsHandlingStrategy
+              .executeOptional(() => gate.wait)
+              .then(
+                () => gate.reveal(),
+                () => {}
+              );
+            // @cpt-end:cpt-frontx-flow-mfe-isolation-load:p1:inst-wrap-gate-through-optional
+          }
           const mounted = lifecycle.mount(container, bridge, mountContext);
           // A mount whose returned promise rejects cancels its attempt the
           // same way a throwing one does. The rejection is observed on a
@@ -1703,14 +1779,15 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
    */
   private beginStylesheetGate(
     container: Element | ShadowRoot,
-    links: HTMLLinkElement[]
+    links: HTMLLinkElement[],
+    entryTypeId: string
   ): StylesheetGateAttempt | undefined {
     stylesheetGateAttempts.get(container)?.cancel();
     stylesheetGateAttempts.delete(container);
     if (!(container instanceof ShadowRoot)) {
       return undefined;
     }
-    const attempt = new StylesheetGateAttempt(container, links);
+    const attempt = new StylesheetGateAttempt(container, links, entryTypeId);
     stylesheetGateAttempts.set(container, attempt);
     return attempt;
   }
