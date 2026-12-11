@@ -62,6 +62,9 @@ function createMockPlugin(): TypeSystemPlugin<MockSchema> {
     validateInstance(_instanceId: string) {
       return { valid: true, errors: [] };
     },
+    resolveFetchExtActionId(): string {
+      return 'mock.action.v1~fetch_ext.v1~';
+    },
     resolveLoadExtActionId(): string {
       return FRONTX_ACTION_LOAD_EXT;
     },

@@ -22,6 +22,13 @@ import { GtsPlugin } from '../plugin';
 const plugin = new GtsPlugin();
 
 describe('GtsPlugin resolves the framework well-known action ids', () => {
+  it('answers the fetch_ext action with its GTS id, byte for byte', () => {
+    // inst-tr-fetch-ext
+    expect(plugin.resolveFetchExtActionId()).toBe(
+      'gts.frontx.mfes.comm.action.v1~frontx.mfes.ext.fetch_ext.v1~'
+    );
+  });
+
   it('answers the load_ext action with its GTS id, byte for byte', () => {
     // inst-tr-04
     expect(plugin.resolveLoadExtActionId()).toBe(

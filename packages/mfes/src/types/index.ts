@@ -195,6 +195,15 @@ export interface SharedProperty {
 // ---------------------------------------------------------------------------
 
 /**
+ * Payload for fetch_ext action.
+ * Fetch an extension's bundle without evaluating or mounting it.
+ */
+export interface FetchExtPayload {
+  /** The extension ID to fetch (GTS subject reference) */
+  subject: string;
+}
+
+/**
  * Payload for load_ext action.
  * Preload an extension's bundle without mounting.
  */

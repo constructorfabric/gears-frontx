@@ -17,6 +17,7 @@ export type {
   Extension,
   MfeEntry,
   SharedProperty,
+  FetchExtPayload,
   LoadExtPayload,
   MountExtPayload,
   UnmountExtPayload,

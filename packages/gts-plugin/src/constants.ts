@@ -7,7 +7,7 @@
  * (init, activated, deactivated, destroyed). Owned exclusively by this
  * plugin — the generic runtime never spells these literals; it asks the
  * injected `TypeSystemPlugin` to resolve them via
- * `resolveLoadExtActionId()` / `resolveMountExtActionId()` /
+ * `resolveFetchExtActionId()` / `resolveFetchExtActionId()` / `resolveLoadExtActionId()` / `resolveMountExtActionId()` /
  * `resolveUnmountExtActionId()` for actions, and
  * `resolveLifecycleStageInitId()` / `resolveLifecycleStageActivatedId()` /
  * `resolveLifecycleStageDeactivatedId()` / `resolveLifecycleStageDestroyedId()`
@@ -18,6 +18,7 @@
  * @packageDocumentation
  */
 
+export const FRONTX_ACTION_FETCH_EXT = 'gts.frontx.mfes.comm.action.v1~frontx.mfes.ext.fetch_ext.v1~';
 export const FRONTX_ACTION_LOAD_EXT = 'gts.frontx.mfes.comm.action.v1~frontx.mfes.ext.load_ext.v1~';
 export const FRONTX_ACTION_MOUNT_EXT = 'gts.frontx.mfes.comm.action.v1~frontx.mfes.ext.mount_ext.v1~';
 export const FRONTX_ACTION_UNMOUNT_EXT = 'gts.frontx.mfes.comm.action.v1~frontx.mfes.ext.unmount_ext.v1~';

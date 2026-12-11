@@ -1,0 +1,35 @@
+{
+  "$id": "gts://gts.frontx.mfes.comm.action.v1~frontx.mfes.ext.fetch_ext.v1~",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$comment": "Schema for fetch_ext extension actions. Self-contained and closed: re-declares every property action.v1 would otherwise provide and rejects any undeclared field, on itself and on its own payload (cpt-frontx-dod-gts-type-provider-infra-schema-ownership). fetch_ext carries no history intent — that applies only to mount_ext and unmount_ext.",
+  "type": "object",
+  "unevaluatedProperties": false,
+  "properties": {
+    "type": {
+      "x-gts-type-ref": "/$id",
+      "$comment": "Self-reference to this action's schema type ID"
+    },
+    "target": {
+      "x-gts-instance-ref": "gts.frontx.mfes.ext.domain.v1~*",
+      "$comment": "Lifecycle actions target domains only — the extension is identified via payload.subject"
+    },
+    "payload": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "subject": {
+          "x-gts-instance-ref": "gts.frontx.mfes.ext.extension.v1~*",
+          "$comment": "Extension ID that this action targets"
+        }
+      },
+      "required": ["subject"],
+      "$comment": "Action payload with required extension reference"
+    },
+    "timeout": {
+      "type": "number",
+      "minimum": 1,
+      "$comment": "Optional timeout override in milliseconds"
+    }
+  },
+  "required": ["type", "target", "payload"]
+}

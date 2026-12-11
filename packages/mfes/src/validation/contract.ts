@@ -37,7 +37,7 @@ export interface ContractValidationResult {
  * 3. entry.domainActions \ {infrastructure lifecycle actions} ⊆ domain.actions
  *
  * @param typeSystem - Injected plugin used to resolve rule 3's
- * infrastructure-action exemption (load_ext/mount_ext/unmount_ext) — never a
+ * infrastructure-action exemption (fetch_ext/load_ext/mount_ext/unmount_ext) — never a
  * literal comparison.
  */
 export function validateContract(

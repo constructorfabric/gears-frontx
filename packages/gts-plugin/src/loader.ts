@@ -26,6 +26,7 @@ import entryMfSchema from './frontx.mfes/schemas/mfe/entry_mf.v1.json';
 // every property action.v1 would otherwise provide (additionalProperties: false on
 // itself and on its own payload); action.v1 itself stays open for derivation.
 // mount_ext and unmount_ext also declare the optional history enum (none/replace/push).
+import fetchExtActionSchema from './frontx.mfes/schemas/ext/fetch_ext.v1.json';
 import loadExtActionSchema from './frontx.mfes/schemas/ext/load_ext.v1.json';
 import mountExtActionSchema from './frontx.mfes/schemas/ext/mount_ext.v1.json';
 import unmountExtActionSchema from './frontx.mfes/schemas/ext/unmount_ext.v1.json';
@@ -69,6 +70,7 @@ export function loadSchemas(): JSONSchema[] {
     actionsChainSchema as JSONSchema,
     lifecycleStageSchema as JSONSchema,
     lifecycleHookSchema as JSONSchema,
+    fetchExtActionSchema as JSONSchema,
     loadExtActionSchema as JSONSchema,
     mountExtActionSchema as JSONSchema,
     unmountExtActionSchema as JSONSchema,

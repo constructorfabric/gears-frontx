@@ -15,6 +15,7 @@ import { resetRealm } from './realm-support';
 const SCHEMA = 'https://json-schema.org/draft/2020-12/schema';
 const STAGE_INIT = 'gts.frontx.mfes.lifecycle.stage.v1~frontx.mfes.lifecycle.init.v1';
 const MOUNT_EXT = 'gts.frontx.mfes.comm.action.v1~frontx.mfes.ext.mount_ext.v1~';
+const FETCH_EXT = 'gts.frontx.mfes.comm.action.v1~frontx.mfes.ext.fetch_ext.v1~';
 const LOAD_EXT = 'gts.frontx.mfes.comm.action.v1~frontx.mfes.ext.load_ext.v1~';
 const UNMOUNT_EXT = 'gts.frontx.mfes.comm.action.v1~frontx.mfes.ext.unmount_ext.v1~';
 const DOMAIN_TYPE = 'gts.frontx.mfes.ext.domain.v1~';
@@ -107,7 +108,7 @@ describe('final types reject an unknown top-level property', () => {
     rejects(entry({ unknown: 1 }));
   });
 
-  it.each([MOUNT_EXT, UNMOUNT_EXT, LOAD_EXT])('action %s', (type) => {
+  it.each([MOUNT_EXT, UNMOUNT_EXT, LOAD_EXT, FETCH_EXT])('action %s', (type) => {
     accepts({ type, target: DOMAIN_ID, payload: { subject: EXT_ID } });
     rejects({ type, target: DOMAIN_ID, payload: { subject: EXT_ID }, unknown: 1 });
   });
@@ -143,7 +144,7 @@ describe('final types reject an unknown property in each inline object', () => {
     rejects(entry({ manifest: 'x', exposedModule: './lifecycle' }));
   });
 
-  it.each([MOUNT_EXT, UNMOUNT_EXT, LOAD_EXT])('payload of action %s', (type) => {
+  it.each([MOUNT_EXT, UNMOUNT_EXT, LOAD_EXT, FETCH_EXT])('payload of action %s', (type) => {
     rejects({ type, target: DOMAIN_ID, payload: { subject: EXT_ID, unknown: 1 } });
   });
 });

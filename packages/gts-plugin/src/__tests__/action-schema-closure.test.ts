@@ -19,6 +19,7 @@ import type { JSONSchema } from '../types';
 
 const MOUNT_EXT = 'gts.frontx.mfes.comm.action.v1~frontx.mfes.ext.mount_ext.v1~';
 const UNMOUNT_EXT = 'gts.frontx.mfes.comm.action.v1~frontx.mfes.ext.unmount_ext.v1~';
+const FETCH_EXT = 'gts.frontx.mfes.comm.action.v1~frontx.mfes.ext.fetch_ext.v1~';
 const LOAD_EXT = 'gts.frontx.mfes.comm.action.v1~frontx.mfes.ext.load_ext.v1~';
 
 const DOMAIN_ID = 'gts.frontx.mfes.ext.domain.v1~test.schemaclosure.fixture.domain.v1';
@@ -39,7 +40,7 @@ describe('closed concrete action schemas (mount_ext, unmount_ext, load_ext)', ()
     const domain: ExtensionDomain = {
       id: DOMAIN_ID,
       sharedProperties: [],
-      actions: [MOUNT_EXT, UNMOUNT_EXT, LOAD_EXT],
+      actions: [MOUNT_EXT, UNMOUNT_EXT, LOAD_EXT, FETCH_EXT],
       extensionsActions: [],
       defaultActionTimeout: 5000,
       lifecycleStages: [],
@@ -100,6 +101,16 @@ describe('closed concrete action schemas (mount_ext, unmount_ext, load_ext)', ()
     const action: Action = { type: LOAD_EXT, target: DOMAIN_ID, payload: { subject: EXT_ID, history: 'push' } };
     // load_ext carries no history intent — only mount_ext/unmount_ext do.
     expect(() => plugin.register(action)).toThrow();
+  });
+
+  it('rejects a fetch_ext payload carrying an undeclared field', () => {
+    const action: Action = { type: FETCH_EXT, target: DOMAIN_ID, payload: { subject: EXT_ID, history: 'push' } };
+    expect(() => plugin.register(action)).toThrow();
+  });
+
+  it('accepts a well-formed fetch_ext', () => {
+    const action: Action = { type: FETCH_EXT, target: DOMAIN_ID, payload: { subject: EXT_ID } };
+    expect(() => plugin.register(action)).not.toThrow();
   });
 
   it('accepts a well-formed load_ext', () => {

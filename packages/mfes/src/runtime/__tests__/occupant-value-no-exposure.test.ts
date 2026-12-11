@@ -56,6 +56,7 @@ function createPlugin(): TypeSystemPlugin<MockSchema> {
     register() {},
     isTypeOf(typeId, baseTypeId) { return typeId === baseTypeId || typeId.startsWith(baseTypeId); },
     validateInstance() { return { valid: true, errors: [] }; },
+    resolveFetchExtActionId: () => 'mock.action.v1~fetch_ext.v1~',
     resolveLoadExtActionId: () => ACTION_LOAD_EXT,
     resolveMountExtActionId: () => ACTION_MOUNT_EXT,
     resolveUnmountExtActionId: () => ACTION_UNMOUNT_EXT,

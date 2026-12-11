@@ -32,6 +32,7 @@ import {
 } from '@globaltypesystem/gts-ts';
 import type { TypeSystemPlugin, ValidationResult } from '@gears-frontx/mfes';
 import {
+  FRONTX_ACTION_FETCH_EXT,
   FRONTX_ACTION_LOAD_EXT,
   FRONTX_ACTION_MOUNT_EXT,
   FRONTX_ACTION_UNMOUNT_EXT,
@@ -446,6 +447,20 @@ export class GtsPlugin implements TypeSystemPlugin<JSONSchema> {
     return false;
     // @cpt-end:cpt-frontx-algo-gts-type-provider-typof-resolution:p1:inst-tr-03
   }
+
+  /**
+   * Resolve this plugin's GTS action-type ID for the framework's well-known
+   * `fetch_ext` lifecycle action.
+   *
+   * @returns The GTS action-type ID for `fetch_ext`
+   */
+  // @cpt-begin:cpt-frontx-algo-gts-type-provider-well-known-ids:p1:inst-tr-fetch-ext
+  resolveFetchExtActionId(): string {
+    // @cpt-begin:cpt-frontx-algo-gts-type-provider-well-known-ids:p1:inst-tr-11
+    return FRONTX_ACTION_FETCH_EXT;
+    // @cpt-end:cpt-frontx-algo-gts-type-provider-well-known-ids:p1:inst-tr-11
+  }
+  // @cpt-end:cpt-frontx-algo-gts-type-provider-well-known-ids:p1:inst-tr-fetch-ext
 
   /**
    * Resolve this plugin's GTS action-type ID for the framework's well-known

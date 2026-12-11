@@ -23,7 +23,7 @@
     "domainActions": {
       "type": "array",
       "items": { "x-gts-type-ref": "gts.frontx.mfes.comm.action.v1~*" },
-      "$comment": "Action type IDs the parent extension domain must support for this entry to be injectable. Each one, apart from the infrastructure lifecycle actions (load_ext, mount_ext, unmount_ext), must appear in the domain's actions."
+      "$comment": "Action type IDs the parent extension domain must support for this entry to be injectable. Each one, apart from the infrastructure lifecycle actions (fetch_ext, load_ext, mount_ext, unmount_ext), must appear in the domain's actions."
     }
   },
   "required": ["id", "requiredProperties", "actions", "domainActions"]
