@@ -37,8 +37,38 @@
     color 150ms ease;
 }
 
-.attachment:focus-within {
-  box-shadow: 0 0 0 1px color-mix(in oklab, var(--ring) 50%, transparent);
+/*
+ * The trigger's keyboard focus indicator, drawn on the card INSIDE its
+ * bounds: outline-offset: calc(-1 * var(--border-width-focus)), the inset
+ * form the kit uses wherever an outside ring would be clipped
+ * (page-header.module.css's .pageHeaderEyebrow a:focus-visible). An
+ * AttachmentGroup is a scroll container that clips what lies outside its
+ * cards, so a ring hanging past a card's edge would be cut at the row's
+ * edges; inset, the row does not cut it. In a card that has an
+ * AttachmentContent child nothing paints into the ring's band: the
+ * full-card trigger overlay is transparent, and the media and actions sit
+ * inside the card's padding. A card made of AttachmentMedia alone has no
+ * padding (the padding rules apply under :has(> .attachmentContent)): its
+ * media starts 1px inside the border edge and paints over the inner pixel
+ * of the ring, which is then 1px wide there. Keyed on the DIRECT
+ * child trigger's :focus-visible, so a mouse press draws nothing and an
+ * AttachmentAction's focus does not light the card ring (the action keeps
+ * its own Button outline, which marks the control that actually has
+ * focus). The class selector covers a link trigger too - AttachmentTrigger
+ * supplies its class regardless of `render`.
+ */
+.attachment:has(> .attachmentTrigger:focus-visible) {
+  outline: var(--border-width-focus) solid var(--ring);
+  outline-offset: calc(-1 * var(--border-width-focus));
+}
+
+/* Forced colors flattens the author --ring, so pin the ring colour to the
+ * system Highlight; width, style and offset already come from the base rule
+ * above (the same split button.module.css makes). */
+@media (forced-colors: active) {
+  .attachment:has(> .attachmentTrigger:focus-visible) {
+    outline-color: Highlight;
+  }
 }
 
 /* Whole-card hover tint — only for a card whose ENTIRE surface is
@@ -276,9 +306,12 @@
    * The trigger renders a bare <button> (see attachment.tsx), so the
    * browser's own button box (fill, border, padding, font) would paint
    * through the overlay; erase it. The cursor is the pointer the kit's
-   * Button draws. `outline` stays none: the card's :focus-within ring
-   * above is the trigger's keyboard focus indicator (see
-   * attachment.contract.yaml's focus-shows-on-the-card invariant).
+   * Button draws. `outline` stays none: the card's
+   * :has(> .attachmentTrigger:focus-visible) ring above is the trigger's
+   * keyboard focus indicator (see attachment.contract.yaml's
+   * focus-shows-on-the-card invariant) - and an AttachmentAction keeps its
+   * own Button outline and must not light the card ring, which is why the
+   * card rule keys on the trigger alone.
    */
   appearance: none;
   background-color: transparent;
@@ -307,14 +340,22 @@
 
 /* The row is a tab stop while it overflows (see attachment.tsx), drawn
  * with the borderless focus-stop ring of table.module.css's
- * .tableContainer. The `scroll-fade-x` mask clips everything outside the
- * border box and fades the inline edges, the outline included, so the mask
- * is dropped while the ring shows: the ring marks the row's bounds then. */
+ * .tableContainer. The `scroll-fade-x` mask fades the group's inline
+ * edges, and an edge card lies under that fade, so the mask fades whatever
+ * that card paints, its inset focus ring included - the card's own bounds
+ * sit inside the faded band even though the ring never leaves the card.
+ * The mask is dropped while the ring shows: the ring marks the row's
+ * bounds then. The same applies while a card inside the row has keyboard
+ * focus; a mouse focus draws no outline and keeps the fade. */
+.attachmentGroup:focus-visible,
+.attachmentGroup:has(:focus-visible) {
+  -webkit-mask-image: none;
+  mask-image: none;
+}
+
 .attachmentGroup:focus-visible {
   outline: var(--border-width-focus) solid var(--ring);
   outline-offset: 2px;
-  -webkit-mask-image: none;
-  mask-image: none;
 }
 
 /* Forced-colors mode flattens the author --ring colour, so pin the ring to

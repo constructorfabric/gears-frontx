@@ -6,7 +6,7 @@ import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import { createRef } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { declarationMap, declaredIn, extractRules } from '../../__test-utils__/css-rules';
+import { declarationMap, declaredIn, extractRules, splitConditionalBlocks } from '../../__test-utils__/css-rules';
 import {
   Attachment,
   AttachmentAction,
@@ -208,12 +208,104 @@ describe('Attachment parts', () => {
 
     it('keeps the pointer cursor the kit buttons draw and the focus handoff to the card', () => {
       expect(declared('cursor')).toBe('pointer');
-      // `outline: none` stays: the card's own :focus-within ring (see
-      // .attachment above in the module) is the trigger's keyboard focus
-      // indicator, exactly as attachment.contract.yaml's
-      // focus-shows-on-the-card invariant states it.
+      // `outline: none` stays: the card's
+      // :has(> .attachmentTrigger:focus-visible) ring (see .attachment in
+      // the module) is the trigger's keyboard focus indicator, exactly as
+      // attachment.contract.yaml's focus-shows-on-the-card invariant
+      // states it.
       expect(declared('outline')).toBe('none');
       expect(rule('.attachmentTrigger:disabled', 'cursor')).toBe('default');
+    });
+  });
+
+  /*
+   * The trigger's keyboard focus indicator. WCAG 1.4.11 asks 3:1 against the
+   * page: the full `--ring` reaches that, a 50% mix of it does not. It keys
+   * on the trigger's :focus-visible, so a mouse press draws nothing, and it
+   * has a forced-colors form, which flattens the author colour. The ring is
+   * drawn inside the card's bounds, because the group clips what lies
+   * outside its cards. jsdom applies no stylesheet, so the module source is
+   * read, as for the reset above.
+   */
+  describe('AttachmentTrigger keyboard focus indicator', () => {
+    const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'attachment.module.css'), 'utf8');
+    const rules = extractRules(css);
+    const forTriggerFocusVisible = rules.filter((rule) =>
+      rule.selector.includes('.attachmentTrigger:focus-visible'),
+    );
+
+    it('draws the full ring colour for the trigger\'s keyboard focus', () => {
+      const ring = forTriggerFocusVisible.flatMap((rule) =>
+        [...declarationMap(rule.body)].filter(
+          ([prop, value]) =>
+            (prop.startsWith('outline') || prop === 'box-shadow') &&
+            value.includes('var(--ring)') &&
+            !value.includes('color-mix'),
+        ),
+      );
+      expect(ring.length, 'a rule keyed on .attachmentTrigger:focus-visible draws var(--ring)').toBeGreaterThan(0);
+    });
+
+    it('has a forced-colors form drawn in Highlight, and only under forced colors', () => {
+      // extractRules flattens @media, so the source is split first: the
+      // unconditional rules keep the author ring, the forced-colors block
+      // alone pins Highlight.
+      const { base, blocks } = splitConditionalBlocks(css);
+      const keyed = (rule: { selector: string }) => rule.selector.includes('.attachmentTrigger:focus-visible');
+      const unconditional = extractRules(base).filter(keyed);
+      expect(unconditional.length).toBeGreaterThan(0);
+      expect(
+        unconditional.filter((rule) => rule.body.includes('Highlight')).map((rule) => rule.selector),
+        'no unconditional rule keyed on .attachmentTrigger:focus-visible uses Highlight',
+      ).toEqual([]);
+      const forced = blocks
+        .filter((block) => /^@media\s*\(forced-colors:\s*active\)$/.test(block.prelude))
+        .flatMap((block) => extractRules(block.inner))
+        .filter(keyed);
+      expect(
+        forced.map((rule) => declarationMap(rule.body).get('outline-color')),
+        'the forced-colors block pins the card ring to Highlight',
+      ).toContain('Highlight');
+    });
+
+    it('draws the ring inside the card on the negative token offset', () => {
+      const cardRing = rules.find(
+        (rule) => rule.selector === '.attachment:has(> .attachmentTrigger:focus-visible)',
+      );
+      expect(cardRing, 'the card draws the ring for the direct-child trigger focus').toBeDefined();
+      const declarations = declarationMap(cardRing?.body ?? '');
+      expect(declarations.get('outline')).toBe('var(--border-width-focus) solid var(--ring)');
+      // The inset offset is the form the kit uses where an outside ring
+      // would be clipped: the group clips what lies outside its cards.
+      expect(declarations.get('outline-offset')).toBe('calc(-1 * var(--border-width-focus))');
+    });
+
+    it('declares no padding-inline and no margin-inline on the group', () => {
+      // The ring is drawn inside the card, so the group needs no room for it;
+      // inline padding or margin moves the cards and the snap positions
+      // against the content edge.
+      const groupRules = rules.filter((rule) => rule.selector === '.attachmentGroup');
+      const declared = groupRules.flatMap((rule) => [...declarationMap(rule.body).keys()]);
+      expect(declared).toContain('padding-block');
+      expect(declared).not.toContain('padding-inline');
+      expect(declared).not.toContain('margin-inline');
+    });
+
+    it('drops the group edge mask for the row\'s focus and for a descendant\'s keyboard focus', () => {
+      // The mask fades the group's inline edges, and an edge card lies
+      // under that fade, so the mask is dropped while anything inside has
+      // keyboard focus even though the card ring is inset inside the card.
+      const unmaskRule = rules.find(
+        (rule) =>
+          rule.selector
+            .split(',')
+            .map((part) => part.trim())
+            .includes('.attachmentGroup:has(:focus-visible)') && rule.body.includes('mask-image: none'),
+      );
+      expect(
+        unmaskRule?.selector.split(',').map((part) => part.trim()),
+        'the edge mask is dropped for the row\'s own focus and for a descendant\'s keyboard focus',
+      ).toEqual(['.attachmentGroup:focus-visible', '.attachmentGroup:has(:focus-visible)']);
     });
   });
 

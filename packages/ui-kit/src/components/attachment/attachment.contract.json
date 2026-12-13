@@ -80,7 +80,7 @@
     },
     {
       "id": "focus-shows-on-the-card",
-      "text": "The root draws a 1px ring while any descendant has focus (`.attachment:focus-within`), which is the only focus indication an AttachmentTrigger gets, since the trigger sets `outline: none`."
+      "text": "The trigger's keyboard focus draws the ring on the card inside its bounds: the full --ring at --border-width-focus with outline-offset: calc(-1 * var(--border-width-focus)), keyed on the direct-child AttachmentTrigger's :focus-visible (a link trigger included), which is the only focus indication the trigger gets, since it sets `outline: none`. The ring is inset because an AttachmentGroup is a scroll container that clips what lies outside its cards, so a ring past a card's edge would be cut at the row's edges. A focused AttachmentAction shows its own Button ring and does not light the card ring. An overflowing AttachmentGroup drops its edge fade while a descendant has keyboard focus, so the inset ring of an edge card is not faded by the mask at the row's edges."
     }
   ],
   "anti_patterns": [

@@ -241,7 +241,14 @@ real `<button>` (or your element via `render`).
   of its own — give it an `aria-label` for what activating it does. It
   sits behind the actions in the stacking order, so an `AttachmentAction`
   and the `AttachmentTrigger` never trap each other — both remain
-  separately focusable and clickable.
+  separately focusable and clickable. The trigger's keyboard focus draws
+  the ring on the card inside its bounds (the full `--ring` at
+  `--border-width-focus`, inset with
+  `outline-offset: calc(-1 * var(--border-width-focus))`, because the
+  group clips what lies outside its cards), so a mouse press draws nothing
+  and a focused `AttachmentAction` shows only its own Button ring, marking
+  the control that actually has focus. In forced-colors mode the ring is
+  drawn in the system Highlight.
 - **Keyboard scrolling.** `AttachmentGroup` scrolls horizontally with a
   hidden scrollbar. While its attachments overflow the row, the group puts
   itself in the tab order, so a keyboard user can focus it and scroll with
@@ -252,7 +259,10 @@ real `<button>` (or your element via `render`).
   attachments resize and as attachments come or go; a focused row keeps its
   stop until it loses focus. Pass `label` so the
   focused row announces what it holds (`role="group"`, not a landmark, so
-  a thread with many rows does not flood landmark navigation).
+  a thread with many rows does not flood landmark navigation). The row's
+  edge fade eats its inline edges, and a focused edge card lies under the
+  faded band, so the row drops its fade while anything inside has keyboard
+  focus and the card's inset ring shows whole at the row's edges.
 - **Meaning beyond color.** The `error` state uses a destructive color —
   keep the failure reason in `AttachmentDescription` so the state is not
   conveyed by color alone.
