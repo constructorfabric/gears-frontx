@@ -4,14 +4,15 @@ import {
   dropTargetForElements,
 } from '@atlaskit/pragmatic-drag-and-drop/element/adapter';
 import { pointerOutsideOfPreview } from '@atlaskit/pragmatic-drag-and-drop/element/pointer-outside-of-preview';
-import { setCustomNativeDragPreview } from '@atlaskit/pragmatic-drag-and-drop/element/set-custom-native-drag-preview';
 import { attachClosestEdge } from '@atlaskit/pragmatic-drag-and-drop-hitbox/closest-edge';
 import { cx } from 'class-variance-authority';
 import { useEffect, useRef, useState } from 'react';
 import { createPortal, flushSync } from 'react-dom';
+import { useResolvedPortalContainer } from '../../../../portal-container/portal-container';
 import { TableRow } from '../../../../table/public.js';
 import type { DataGridItem } from '../../../data-grid-types';
 import { useDataGridContext } from '../../../services/core/data-grid-context';
+import { useDataGridPortalContainer } from '../../../services/core/data-grid-portal-container-context';
 import type { DataGridRecord } from '../../../services/storage/storage-types';
 import { DataGridCell } from '../../../services/table/components/data-grid-cell';
 import { DataGridExtraBodyColumns } from '../../../services/table/components/data-grid-extra-body-columns';
@@ -21,7 +22,7 @@ import { resolveBodyCellProps } from '../../../services/table/resolve-body-cell-
 import type { DataGridTableColumn } from '../../../services/table/table-types';
 import { useLatest } from '../../../utils/use-latest';
 import type { DataGridDragDropPluginApi } from '../drag-drop-types';
-import { buildClonedRowPreview } from '../drag-preview';
+import { buildClonedRowPreview, mountDragPreview, resolveDragPreviewParent } from '../drag-preview';
 import styles from './data-grid-drag-drop.module.css';
 
 interface DataGridDragDropRowProps<TItem extends DataGridItem> {
@@ -37,6 +38,8 @@ export function DataGridDragDropRow<TItem extends DataGridItem>({
   const recordRef = useLatest(record);
 
   const [previewContainer, setPreviewContainer] = useState<HTMLElement | null>(null);
+  // The preview goes where the grid's popups go, read when a drag starts.
+  const portalContainerRef = useLatest(useResolvedPortalContainer(useDataGridPortalContainer()));
 
   const context = useDataGridContext<TItem>();
   const tableService = context.table;
@@ -63,6 +66,8 @@ export function DataGridDragDropRow<TItem extends DataGridItem>({
 
     const handleEl = rowRef.current.querySelector<HTMLElement>('[data-drag-handle]');
 
+    let removePreview: (() => void) | undefined;
+
     return combine(
       draggable({
         element: rowRef.current,
@@ -74,10 +79,13 @@ export function DataGridDragDropRow<TItem extends DataGridItem>({
           record: recordRef.current,
         }),
         onGenerateDragPreview: ({ nativeSetDragImage }) => {
-          setCustomNativeDragPreview({
+          const parent = resolveDragPreviewParent(portalContainerRef.current);
+          if (!parent) return;
+          removePreview = mountDragPreview({
+            parent,
             nativeSetDragImage,
             getOffset: pointerOutsideOfPreview({ x: '8px', y: '8px' }),
-            render: ({ container }) => {
+            render: (container) => {
               if (renderDragPreview) {
                 // Render the consumer's preview inside the live React tree (so it
                 // keeps context); flushSync commits the portal before the browser
@@ -108,8 +116,10 @@ export function DataGridDragDropRow<TItem extends DataGridItem>({
             { input, element, allowedEdges: ['top', 'bottom'] },
           ),
       }),
+      // A row that unmounts in the middle of a drag takes its preview with it.
+      () => removePreview?.(),
     );
-  }, [record.id, useDragDropStore, renderDragPreview, recordRef]);
+  }, [record.id, useDragDropStore, renderDragPreview, recordRef, portalContainerRef]);
 
   return (
     <DataGridRecordProvider value={record}>
