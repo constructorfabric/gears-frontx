@@ -33,9 +33,8 @@ invariants:
       `collapsible="none"` Sidebar inside it sticks to the top of the
       container with a --sidebar-border line toward the content, and below
       768px the wrapper stacks the sidebar above the content, full width
-      with the line below it, and caps the SidebarContent at 190px. A
-      contained provider reads and writes no `sidebar_state` cookie and
-      registers no Cmd/Ctrl+B shortcut.
+      with the line below it, and caps the SidebarContent at 190px.
+      `contained` implies `isolated`.
   - id: open-wins-over-default-open
     text: >-
       `open` and `defaultOpen` are both accepted; `defaultOpen` seeds the
@@ -44,14 +43,24 @@ invariants:
   - id: desktop-state-persists-in-a-cookie
     text: >-
       Every desktop expand or collapse writes the `sidebar_state` cookie
-      (path `/`, seven days), controlled or not. With `defaultOpen` omitted
-      the provider renders expanded first and restores the cookie's value
-      after mount; with `defaultOpen` given, the cookie is not read.
+      (path `/`, seven days), controlled or not - unless the provider is
+      `isolated` (or `contained`, which implies it). With `defaultOpen`
+      omitted the provider renders expanded first and restores the cookie's
+      value after mount; with `defaultOpen` given, the cookie is not read
+      but still written.
   - id: keyboard-shortcut-toggles
     text: >-
       Cmd+B or Ctrl+B pressed anywhere in the window toggles the sidebar
       (the event's default is prevented), the same call SidebarTrigger and
-      SidebarRail make.
+      SidebarRail make - unless the provider is `isolated` (or `contained`,
+      which implies it), which registers no shortcut.
+  - id: isolated-keeps-its-own-state
+    text: >-
+      `isolated` cuts the provider off from the document-wide integrations
+      without touching the layout: it reads no `sidebar_state` cookie,
+      writes none and answers no Cmd/Ctrl+B. A second provider on a page
+      (a gallery, a split view, a docs example) passes it so it does not
+      move with the page's app sidebar.
   - id: mobile-toggle-bypasses-open
     text: >-
       Below a 768px viewport a toggle opens or closes the mobile sheet

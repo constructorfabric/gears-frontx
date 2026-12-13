@@ -117,17 +117,30 @@ needed for the normal case, where the shell IS the page.
 
 | Prop | Type | Default |
 |------|------|---------|
-| `defaultOpen` | `boolean` — starting state AND an opt-out of the cookie | persisted cookie, else `true` |
+| `defaultOpen` | `boolean` - starting state for the first render (the server-read cookie's answer is handed down here) | persisted cookie, else `true` |
 | `open` | `boolean` — controlled desktop open state | — |
 | `onOpenChange` | `(open: boolean) => void` | — |
-| `contained` | `boolean` - lay the sidebar out inside a bounded container instead of against the viewport (see "Inside a container") | `false` |
+| `contained` | `boolean` - lay the sidebar out inside a bounded container instead of against the viewport (see "Inside a container"); implies `isolated` | `false` |
+| `isolated` | `boolean` - cut the provider off from the shared cookie and the Cmd/Ctrl+B shortcut; layout untouched | `false` |
 
 Omit `defaultOpen` and the provider restores whatever was last persisted
-(`sidebar_state`, 7 days). Pass it and it wins outright, cookie ignored.
-That opt-out matters because the cookie is a single key for the whole
-document: two providers on one page would otherwise read the same key and
-move together, and `defaultOpen={false}` would silently do nothing as soon
-as anything had ever been toggled.
+(`sidebar_state`, 7 days). Pass it and it decides the first render, cookie
+ignored - but the provider keeps writing the cookie and keeps answering
+Cmd/Ctrl+B, because the server-read model in "Not reproduced from
+upstream" depends
+on exactly that: an app that reads the cookie on the server and hands it
+down as `defaultOpen` needs its toggles written back for the next visit,
+and the shell needs its shortcut. A second provider on a page that must
+not move with the first is `isolated` instead - the cookie is a single
+key for the whole document, and an isolated provider neither reads nor
+writes it and does not answer the shortcut.
+
+| Prop | Reads the cookie | Writes the cookie | Answers Cmd/Ctrl+B | Changes layout |
+|------|------------------|-------------------|--------------------|----------------|
+| none | yes | yes | yes | - |
+| `defaultOpen` | no | yes | yes | - |
+| `isolated` | no | no | no | - |
+| `contained` | no | no | no | yes |
 
 `SidebarProvider` also wraps its subtree in a `TooltipProvider` with
 `delay={0}` (upstream does the same). Collapsed to the icon rail the
@@ -234,8 +247,9 @@ the content, the content scrolls inside the container, and on a narrow
 screen the sidebar stacks above the content with its list capped at 190px
 and scrolling. A contained provider keeps its own state: it reads and
 writes no `sidebar_state` cookie and does not answer Cmd/Ctrl+B, so it
-never moves with the page's app sidebar. Set the width through
-`--sidebar-width` as above (the drawn explorer uses `14rem`).
+never moves with the page's app sidebar - `contained` implies `isolated`
+(the layout difference stays keyed on `contained` alone). Set the width
+through `--sidebar-width` as above (the drawn explorer uses `14rem`).
 
 ```tsx
 <Card variant="panel">

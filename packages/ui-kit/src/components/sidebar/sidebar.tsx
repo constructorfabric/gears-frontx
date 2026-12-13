@@ -113,16 +113,18 @@ export function useSidebar(): SidebarContextValue {
 export interface SidebarProviderProps extends Omit<ComponentProps<'div'>, 'className'> {
   className?: string;
   /**
-   * Initial expanded/collapsed state for an uncontrolled Sidebar, and an
-   * opt-OUT of the persisted cookie: pass it and it wins outright; omit it
-   * and the last persisted state is restored instead (falling back to
-   * expanded on a first visit).
+   * Initial expanded/collapsed state for an uncontrolled Sidebar. Pass it
+   * and it wins over the persisted cookie on the first render; omit it and
+   * the last persisted state is restored instead (falling back to expanded
+   * on a first visit).
    *
-   * The distinction matters because the cookie is one global key for the
-   * whole document. Without the opt-out, two Providers on one page — a
-   * gallery, a split view, a docs page with several examples — would each
-   * read the same key and move together, and `defaultOpen={false}` would
-   * silently do nothing as soon as anything had ever toggled anything.
+   * It is NOT an opt-out of the cookie: a provider given `defaultOpen`
+   * still writes the cookie on every desktop toggle and still answers
+   * Cmd/Ctrl+B. That is what the server-read model in sidebar.md depends
+   * on - an app that reads `sidebar_state` on the server and hands it down
+   * as `defaultOpen` needs its toggles written back for the next visit.
+   * A second provider on a page that must not move with the first is
+   * `isolated` instead.
    */
   defaultOpen?: boolean;
   /** Controlled desktop open state — pass with `onOpenChange` to own it entirely. */
@@ -142,14 +144,33 @@ export interface SidebarProviderProps extends Omit<ComponentProps<'div'>, 'class
    * Sidebar sticks to the top of it with a border toward the content. On a
    * narrow screen the sidebar stacks above the content and its list caps
    * its height and scrolls.
+   *
+   * A contained sidebar is one section of a page, not the shell, so being
+   * contained also implies `isolated`: it reads and writes no
+   * `sidebar_state` cookie and does not answer Cmd/Ctrl+B. Layout itself
+   * is keyed on this prop alone.
    * @default false
    */
   contained?: boolean;
+  /**
+   * Cut this provider off from the document-wide sidebar integrations: it
+   * reads no `sidebar_state` cookie, writes none, and does not answer
+   * Cmd/Ctrl+B. Layout is untouched - the wrapper, the panel and the
+   * mobile sheet behave exactly as without it. This is what a second
+   * provider on a page (a gallery, a split view, a docs example) passes so
+   * it does not move with (or move) the page's app sidebar.
+   *
+   * Implied by `contained`. `defaultOpen` keeps its exact meaning (see
+   * above) and is not an isolation switch.
+   * @default false
+   */
+  isolated?: boolean;
 }
 
 export function SidebarProvider({
   defaultOpen,
   contained = false,
+  isolated = false,
   open: openProp,
   onOpenChange,
   className,
@@ -183,16 +204,20 @@ export function SidebarProvider({
   // it with one frame of expanded sidebar before a persisted collapsed
   // state applies. An app that owns a server render and wants that frame
   // back reads the cookie there and hands the answer down as
-  // `defaultOpen` — upstream's own model, and the opt-out this prop
-  // already documents.
+  // `defaultOpen` - upstream's own model: a given `defaultOpen` skips the
+  // restore below, while the cookie writes and the shortcut stay on (see
+  // its JSDoc).
   const [uncontrolledOpen, setUncontrolledOpen] = useState(defaultOpen ?? true);
   const open = openProp ?? uncontrolledOpen;
 
-  // A contained provider is one section of a page, not its shell: it keeps
+  // An isolated provider is one section of a page, not its shell: it keeps
   // its own state, out of the shared cookie and the global shortcut, so it
-  // never moves with (or against) the page's app sidebar.
+  // never moves with (or against) the page's app sidebar. `contained`
+  // implies it (a contained sidebar is equally not the shell); layout
+  // stays keyed on `contained` alone.
+  const isIsolated = isolated || contained;
   useEffect(() => {
-    if (defaultOpen !== undefined || contained) {
+    if (defaultOpen !== undefined || isIsolated) {
       return;
     }
     // Reading a browser-owned store that has no render-time equivalent is
@@ -201,7 +226,7 @@ export function SidebarProvider({
     // (same call, same reasoning, as carousel.tsx's embla snapshot).
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setUncontrolledOpen(readOpenCookie(true));
-  }, [defaultOpen, contained]);
+  }, [defaultOpen, isIsolated]);
 
   // setOpen keeps its identity across renders (it must not change on every
   // toggle - the context value and the shortcut listener depend on it), so
@@ -233,11 +258,11 @@ export function SidebarProvider({
       onOpenChange?.(next);
       setUncontrolledOpen(next);
       rerender();
-      if (!contained) {
+      if (!isIsolated) {
         writeOpenCookie(next);
       }
     },
-    [onOpenChange, contained],
+    [onOpenChange, isIsolated],
   );
 
   const toggleSidebar = useCallback(() => {
@@ -251,7 +276,7 @@ export function SidebarProvider({
   // Cmd/Ctrl+B toggles the sidebar from anywhere in the document —
   // upstream's own shortcut, kept at the same key.
   useEffect(() => {
-    if (contained) {
+    if (isIsolated) {
       return;
     }
     function handleKeyDown(event: KeyboardEvent) {
@@ -262,7 +287,7 @@ export function SidebarProvider({
     }
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [toggleSidebar, contained]);
+  }, [toggleSidebar, isIsolated]);
 
   const state: SidebarContextValue['state'] = open ? 'expanded' : 'collapsed';
 

@@ -503,6 +503,84 @@ describe('SidebarProvider open state', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
+  it('toggles one of two providers on one Ctrl+B', () => {
+    render(
+      <>
+        <SidebarProvider>
+          <State label="shell" />
+        </SidebarProvider>
+        <SidebarProvider isolated defaultOpen>
+          <State label="example" />
+        </SidebarProvider>
+      </>,
+    );
+    fireEvent.keyDown(window, { key: 'b', ctrlKey: true });
+    const states = [screen.getByTestId('shell').textContent, screen.getByTestId('example').textContent];
+    expect(states.filter((state) => state === 'collapsed')).toHaveLength(1);
+  });
+
+  it('keeps a provider that opted out of the cookie from writing it', () => {
+    render(
+      <SidebarProvider isolated defaultOpen={false}>
+        <SidebarTrigger />
+      </SidebarProvider>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Toggle Sidebar' }));
+    expect(document.cookie).not.toContain('sidebar_state');
+  });
+
+  it('keeps writing the cookie and answering the shortcut with defaultOpen (the SSR model)', () => {
+    // The server-read model in sidebar.md: the app reads `sidebar_state`
+    // on the server and hands it down as `defaultOpen`; for the next visit
+    // to see the new state, that provider must still write the cookie, and
+    // the app shell must keep Cmd/Ctrl+B.
+    document.cookie = 'sidebar_state=; path=/; max-age=0';
+    render(
+      <SidebarProvider defaultOpen>
+        <Sidebar />
+        <SidebarTrigger />
+      </SidebarProvider>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Toggle Sidebar' }));
+    expect(document.cookie).toContain('sidebar_state=false');
+    fireEvent.keyDown(window, { key: 'b', ctrlKey: true });
+    expect(desktopRoot()?.getAttribute('data-state')).toBe('expanded');
+  });
+
+  it('does not read an existing cookie when isolated', () => {
+    document.cookie = 'sidebar_state=false; path=/';
+    render(
+      <SidebarProvider isolated>
+        <Sidebar />
+      </SidebarProvider>,
+    );
+    expect(desktopRoot()?.getAttribute('data-state')).toBe('expanded');
+    document.cookie = 'sidebar_state=; path=/; max-age=0';
+  });
+
+  it('implies isolation from the cookie and the shortcut when contained', () => {
+    document.cookie = 'sidebar_state=; path=/; max-age=0';
+    const onOpenChange = vi.fn();
+    const { container } = render(
+      <SidebarProvider contained onOpenChange={onOpenChange}>
+        <Sidebar />
+        <SidebarTrigger />
+      </SidebarProvider>,
+    );
+    // Layout key stays `contained`: the wrapper gets the contained class.
+    expect(container.firstElementChild?.className).toContain(styles.contained);
+    // A cookie left by an earlier visit is not read...
+    expect(desktopRoot()?.getAttribute('data-state')).toBe('expanded');
+    // ...a toggle still reports but writes no cookie...
+    fireEvent.click(screen.getByRole('button', { name: 'Toggle Sidebar' }));
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+    expect(document.cookie).not.toContain('sidebar_state');
+    // ...and the shortcut does nothing.
+    fireEvent.keyDown(window, { key: 'b', ctrlKey: true });
+    expect(onOpenChange).toHaveBeenCalledTimes(1);
+    document.cookie = 'sidebar_state=; path=/; max-age=0';
+  });
+
   it('applies two functional updates in one batch as two changes', () => {
     const onOpenChange = vi.fn();
     // The setter reaches the test through a holder filled in an effect:

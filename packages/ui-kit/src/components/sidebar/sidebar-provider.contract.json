@@ -35,7 +35,7 @@
   "invariants": [
     {
       "id": "contained-fills-its-parent",
-      "text": "With `contained` the wrapper fills its parent (height 100%, no viewport minimum) instead of the screen height; a `collapsible=\"none\"` Sidebar inside it sticks to the top of the container with a --sidebar-border line toward the content, and below 768px the wrapper stacks the sidebar above the content, full width with the line below it, and caps the SidebarContent at 190px. A contained provider reads and writes no `sidebar_state` cookie and registers no Cmd/Ctrl+B shortcut."
+      "text": "With `contained` the wrapper fills its parent (height 100%, no viewport minimum) instead of the screen height; a `collapsible=\"none\"` Sidebar inside it sticks to the top of the container with a --sidebar-border line toward the content, and below 768px the wrapper stacks the sidebar above the content, full width with the line below it, and caps the SidebarContent at 190px. `contained` implies `isolated`."
     },
     {
       "id": "open-wins-over-default-open",
@@ -43,11 +43,15 @@
     },
     {
       "id": "desktop-state-persists-in-a-cookie",
-      "text": "Every desktop expand or collapse writes the `sidebar_state` cookie (path `/`, seven days), controlled or not. With `defaultOpen` omitted the provider renders expanded first and restores the cookie's value after mount; with `defaultOpen` given, the cookie is not read."
+      "text": "Every desktop expand or collapse writes the `sidebar_state` cookie (path `/`, seven days), controlled or not - unless the provider is `isolated` (or `contained`, which implies it). With `defaultOpen` omitted the provider renders expanded first and restores the cookie's value after mount; with `defaultOpen` given, the cookie is not read but still written."
     },
     {
       "id": "keyboard-shortcut-toggles",
-      "text": "Cmd+B or Ctrl+B pressed anywhere in the window toggles the sidebar (the event's default is prevented), the same call SidebarTrigger and SidebarRail make."
+      "text": "Cmd+B or Ctrl+B pressed anywhere in the window toggles the sidebar (the event's default is prevented), the same call SidebarTrigger and SidebarRail make - unless the provider is `isolated` (or `contained`, which implies it), which registers no shortcut."
+    },
+    {
+      "id": "isolated-keeps-its-own-state",
+      "text": "`isolated` cuts the provider off from the document-wide integrations without touching the layout: it reads no `sidebar_state` cookie, writes none and answers no Cmd/Ctrl+B. A second provider on a page (a gallery, a split view, a docs example) passes it so it does not move with the page's app sidebar."
     },
     {
       "id": "mobile-toggle-bypasses-open",
@@ -170,6 +174,10 @@
       },
       "defaultOpen": {
         "type": "boolean"
+      },
+      "isolated": {
+        "type": "boolean",
+        "default": false
       },
       "onOpenChange": {
         "description": "Partially typed: ((open: boolean) => void) | undefined. The compiler emits one JSON type per property and none for this one; shape checked by tsc, see x-uikit.partially_typed_props. onOpenChange is a function called with the next desktop open value, not a value. A function type has no JSON Schema representation. It fires on every desktop toggle whether or not `open` is controlled, and never for the mobile sheet."
