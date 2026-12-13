@@ -3,6 +3,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { StrictMode, useEffect, useLayoutEffect } from 'react';
 import { hydrateRoot } from 'react-dom/client';
 import { renderToString } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -176,6 +177,33 @@ describe('Sidebar', () => {
     expect(onOpenChange).toHaveBeenCalledWith(false);
     // The prop was never updated by the (test-harness) consumer, so the
     // rendered state must not have moved on its own.
+    expect(desktopRoot()?.getAttribute('data-state')).toBe('expanded');
+  });
+
+  it('keeps reporting the parent\'s value on every toggle the parent ignores', () => {
+    // A controlled provider whose parent never writes `open` back is the
+    // case the internal ref must re-sync for: after the first toggle the
+    // rendered value is still the parent's, and a later functional update
+    // that read the ref without a re-sync in between would report the
+    // ref's own (rejected) value instead of the parent's. Four clicks and
+    // two shortcut presses: the third and sixth toggles are the ones that
+    // expose a ref left holding a rejected value, because the second and
+    // fifth ignored `false` cause no render of their own.
+    const onOpenChange = vi.fn();
+    render(
+      <SidebarProvider open onOpenChange={onOpenChange}>
+        <Sidebar />
+        <SidebarTrigger />
+      </SidebarProvider>,
+    );
+    const trigger = screen.getByRole('button', { name: 'Toggle Sidebar' });
+    fireEvent.click(trigger);
+    fireEvent.click(trigger);
+    fireEvent.click(trigger);
+    fireEvent.click(trigger);
+    fireEvent.keyDown(window, { key: 'b', ctrlKey: true });
+    fireEvent.keyDown(window, { key: 'b', ctrlKey: true });
+    expect(onOpenChange.mock.calls).toEqual([[false], [false], [false], [false], [false], [false]]);
     expect(desktopRoot()?.getAttribute('data-state')).toBe('expanded');
   });
 
@@ -421,6 +449,179 @@ describe('sidebar.module.css horizontal geometry', () => {
     );
     expect(insetRule?.selector).toBe(qualifier);
     expect(declarationMap(insetRule?.body ?? '').get('width')).toBe('auto');
+  });
+});
+
+describe('SidebarProvider open state', () => {
+  const originalMatchMedia = window.matchMedia;
+  afterEach(() => {
+    window.matchMedia = originalMatchMedia;
+  });
+
+  function State({ label }: { label: string }) {
+    const { state } = useSidebar();
+    return <span data-testid={label}>{state}</span>;
+  }
+
+  it('does not reopen the mobile sheet after a resize to desktop and back', async () => {
+    const listeners: Array<() => void> = [];
+    window.matchMedia = ((query: string) => ({
+      matches: false,
+      media: query,
+      onchange: null,
+      addEventListener: (_type: string, listener: () => void) => listeners.push(listener),
+      removeEventListener: () => {},
+      addListener: () => {},
+      removeListener: () => {},
+      dispatchEvent: () => false,
+    })) as unknown as typeof window.matchMedia;
+    const resize = (width: number) =>
+      act(() => {
+        setViewportWidth(width);
+        for (const listener of listeners) listener();
+      });
+
+    setViewportWidth(375);
+    render(
+      <SidebarProvider>
+        <Sidebar>
+          <SidebarContent>Mobile nav</SidebarContent>
+        </Sidebar>
+        <SidebarTrigger />
+      </SidebarProvider>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Toggle Sidebar' }));
+    await waitFor(() => expect(screen.getByRole('dialog')).toBeTruthy());
+
+    resize(1024);
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    resize(375);
+    // Absence can't be waited for positively - give the Sheet a moment to
+    // have opened if the stale openMobile survived the round trip.
+    await new Promise((resolve) => setTimeout(resolve, 50));
+
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('applies two functional updates in one batch as two changes', () => {
+    const onOpenChange = vi.fn();
+    // The setter reaches the test through a holder filled in an effect:
+    // assigning an outer variable during render is the side effect
+    // react-hooks/globals rejects, and an effect runs before the act block
+    // below (render flushes it), so the capture is ready by then either way.
+    const capture: { current: ReturnType<typeof useSidebar>['setOpen'] } = { current: () => {} };
+    function CaptureSetOpen() {
+      const { setOpen } = useSidebar();
+      useEffect(() => {
+        capture.current = setOpen;
+      });
+      return null;
+    }
+    render(
+      <SidebarProvider defaultOpen onOpenChange={onOpenChange}>
+        <CaptureSetOpen />
+        <State label="state" />
+      </SidebarProvider>,
+    );
+    act(() => {
+      capture.current((value) => !value);
+      capture.current((value) => !value);
+    });
+    expect(onOpenChange.mock.calls).toEqual([[false], [true]]);
+    expect(screen.getByTestId('state').textContent).toBe('expanded');
+  });
+
+  it('applies two functional updates in one batch as two changes under StrictMode', () => {
+    const onOpenChange = vi.fn();
+    const capture: { current: ReturnType<typeof useSidebar>['setOpen'] } = { current: () => {} };
+    function CaptureSetOpen() {
+      const { setOpen } = useSidebar();
+      useEffect(() => {
+        capture.current = setOpen;
+      });
+      return null;
+    }
+    render(
+      <SidebarProvider defaultOpen onOpenChange={onOpenChange}>
+        <CaptureSetOpen />
+        <State label="state" />
+      </SidebarProvider>,
+      { wrapper: StrictMode },
+    );
+    act(() => {
+      capture.current((value) => !value);
+      capture.current((value) => !value);
+    });
+    expect(onOpenChange.mock.calls).toEqual([[false], [true]]);
+    expect(screen.getByTestId('state').textContent).toBe('expanded');
+  });
+
+  it('keeps reporting the parent\'s value on every ignored toggle under StrictMode', () => {
+    const onOpenChange = vi.fn();
+    render(
+      <SidebarProvider open onOpenChange={onOpenChange}>
+        <Sidebar />
+        <SidebarTrigger />
+      </SidebarProvider>,
+      { wrapper: StrictMode },
+    );
+    const trigger = screen.getByRole('button', { name: 'Toggle Sidebar' });
+    fireEvent.click(trigger);
+    fireEvent.click(trigger);
+    fireEvent.click(trigger);
+    fireEvent.click(trigger);
+    fireEvent.keyDown(window, { key: 'b', ctrlKey: true });
+    fireEvent.keyDown(window, { key: 'b', ctrlKey: true });
+    expect(onOpenChange.mock.calls).toEqual([[false], [false], [false], [false], [false], [false]]);
+    expect(desktopRoot()?.getAttribute('data-state')).toBe('expanded');
+  });
+
+  it('keeps one setOpen identity across toggles', () => {
+    const seen = new Set<ReturnType<typeof useSidebar>['setOpen']>();
+    function CollectSetOpen() {
+      const { setOpen } = useSidebar();
+      useEffect(() => {
+        seen.add(setOpen);
+      });
+      return null;
+    }
+    render(
+      <SidebarProvider defaultOpen>
+        <CollectSetOpen />
+        <SidebarTrigger />
+      </SidebarProvider>,
+    );
+    const trigger = screen.getByRole('button', { name: 'Toggle Sidebar' });
+    fireEvent.click(trigger);
+    fireEvent.click(trigger);
+    expect(seen.size).toBe(1);
+  });
+
+  it('reads the rendered value in a child layout effect of the commit that changes a controlled open', () => {
+    // A child's layout effect runs before its provider's effects in the
+    // same commit. A functional update made there, in the commit where the
+    // parent moved `open` from true to false, must start from the `false`
+    // the child rendered with, so it reports `true`.
+    const onOpenChange = vi.fn();
+    function ToggleOnClose() {
+      const { open, setOpen } = useSidebar();
+      useLayoutEffect(() => {
+        if (!open) {
+          setOpen((value) => !value);
+        }
+      }, [open, setOpen]);
+      return null;
+    }
+    function Parent({ open }: { open: boolean }) {
+      return (
+        <SidebarProvider open={open} onOpenChange={onOpenChange}>
+          <ToggleOnClose />
+        </SidebarProvider>
+      );
+    }
+    const { rerender } = render(<Parent open />);
+    rerender(<Parent open={false} />);
+    expect(onOpenChange.mock.calls).toEqual([[true]]);
   });
 });
 

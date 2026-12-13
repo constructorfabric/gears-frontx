@@ -3,7 +3,8 @@
 A composable application-shell sidebar: an expand/collapse state machine
 (`SidebarProvider` + `useSidebar`) plus ~20 layout parts composed under it.
 Persists its desktop open state in a cookie, toggles on Cmd/Ctrl+B, and
-switches to a slide-in `Sheet` on mobile automatically. Built entirely from
+switches to a slide-in `Sheet` on mobile automatically (the sheet closes
+when the viewport leaves the mobile range). Built entirely from
 other kit parts — `Sheet`, `Button`, `Input`, `Separator`, `Skeleton`,
 `Tooltip` — plus an internal `useIsMobile` hook (not exported; if a
 consumer needs the same breakpoint elsewhere, write their own).

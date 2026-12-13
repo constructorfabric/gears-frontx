@@ -15,7 +15,10 @@ import {
   useContext,
   useEffect,
   useId,
+  useInsertionEffect,
   useMemo,
+  useReducer,
+  useRef,
   useState,
   type ComponentProps,
   type CSSProperties,
@@ -157,6 +160,20 @@ export function SidebarProvider({
   const isMobile = useIsMobile();
   const [openMobile, setOpenMobile] = useState(false);
 
+  // Adjust state when isMobile changes (the render-time form, no effect):
+  // the mobile sheet's openMobile is never reset by anything else, and
+  // Sidebar unmounts the Sheet while the viewport is desktop-wide, so a
+  // sheet left open would remount open when the viewport returns to the
+  // mobile range - close it the moment the viewport leaves the mobile
+  // range.
+  const [wasMobile, setWasMobile] = useState(isMobile);
+  if (wasMobile !== isMobile) {
+    setWasMobile(isMobile);
+    if (!isMobile) {
+      setOpenMobile(false);
+    }
+  }
+
   // Deterministic first render, cookie restored after mount. Reading
   // `document.cookie` in the state initializer instead would make the
   // first client render disagree with the server's (which has no cookie
@@ -186,16 +203,41 @@ export function SidebarProvider({
     setUncontrolledOpen(readOpenCookie(true));
   }, [defaultOpen, contained]);
 
+  // setOpen keeps its identity across renders (it must not change on every
+  // toggle - the context value and the shortcut listener depend on it), so
+  // it cannot close over `open`: two functional updates in one batch would
+  // otherwise read the same value twice and collapse into one change. A ref
+  // that setOpen advances itself answers that, and the insertion effect
+  // below re-syncs the ref with the rendered value on every commit. An
+  // insertion effect, not a layout effect: React runs the insertion effects
+  // of a commit before any layout effect in it, and a child's layout effect
+  // runs before its parent's, so a child that calls setOpen from its own
+  // layout effect in the commit that changed `open` already reads the value
+  // it rendered with. A render React discards commits nothing, so it runs no
+  // effect and leaves the ref alone. setOpen also triggers a render of its
+  // own (the rerender tick): a controlled provider whose parent ignores a
+  // change re-renders with the same `open`, and without the tick a second
+  // ignored change would cause no render at all, so the ref would keep the
+  // rejected value and the next call would report it. With the tick every
+  // setOpen is followed by a commit, and the insertion effect puts the ref
+  // back to the rendered `open` before the next call reads it.
+  const openRef = useRef(open);
+  useInsertionEffect(() => {
+    openRef.current = open;
+  });
+  const [, rerender] = useReducer((count: number) => count + 1, 0);
   const setOpen = useCallback<Dispatch<SetStateAction<boolean>>>(
     (value) => {
-      const next = typeof value === 'function' ? value(open) : value;
+      const next = typeof value === 'function' ? value(openRef.current) : value;
+      openRef.current = next;
       onOpenChange?.(next);
       setUncontrolledOpen(next);
+      rerender();
       if (!contained) {
         writeOpenCookie(next);
       }
     },
-    [open, onOpenChange, contained],
+    [onOpenChange, contained],
   );
 
   const toggleSidebar = useCallback(() => {
