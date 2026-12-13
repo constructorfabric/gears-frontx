@@ -56,25 +56,27 @@ document for their own orientation.
 
 ## Examples
 
+A size number means pixels; a string with `%` is a share of the group.
+
 ```tsx
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '@gears-frontx/ui-kit';
 
 // Two-panel horizontal split
 <ResizablePanelGroup style={{ height: 300 }}>
-  <ResizablePanel defaultSize={30} minSize={20}>Sidebar</ResizablePanel>
+  <ResizablePanel defaultSize="30%" minSize="20%">Sidebar</ResizablePanel>
   <ResizableHandle withHandle />
   <ResizablePanel>Content</ResizablePanel>
 </ResizablePanelGroup>
 
 // Vertical split nested inside one side of a horizontal split
 <ResizablePanelGroup style={{ height: 300 }}>
-  <ResizablePanel defaultSize={30}>Sidebar</ResizablePanel>
+  <ResizablePanel defaultSize="30%">Sidebar</ResizablePanel>
   <ResizableHandle withHandle />
   <ResizablePanel>
     <ResizablePanelGroup orientation="vertical">
       <ResizablePanel>Editor</ResizablePanel>
       <ResizableHandle withHandle />
-      <ResizablePanel defaultSize={25}>Console</ResizablePanel>
+      <ResizablePanel defaultSize="25%">Console</ResizablePanel>
     </ResizablePanelGroup>
   </ResizablePanel>
 </ResizablePanelGroup>
