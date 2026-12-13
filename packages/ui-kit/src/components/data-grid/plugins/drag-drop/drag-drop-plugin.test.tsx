@@ -1,8 +1,10 @@
+import { monitorForElements } from '@atlaskit/pragmatic-drag-and-drop/element/adapter';
 import { act, createEvent, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import type { ReactNode } from 'react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { render } from '../../../../__test-utils__/render-with-user';
+import { PortalContainerProvider } from '../../../portal-container/portal-container';
 import { DataGrid } from '../../data-grid';
 import type { DataGridLoadResult } from '../../data-grid-types';
 import { messages } from '../../messages';
@@ -56,9 +58,14 @@ function createDragSession() {
   // The preview is built, handed to `setDragImage` and torn down within a frame, so it is copied
   // at the moment it is handed over.
   const previews: Node[] = [];
+  // Where the preview sat in the document at that moment, and the element itself.
+  const previewParents: Array<Node | null> = [];
+  const previewElements: Element[] = [];
   const dataTransfer = {
     setDragImage: vi.fn((element: Element) => {
       previews.push(element.cloneNode(true));
+      previewParents.push(element.parentNode);
+      previewElements.push(element);
     }),
     setData: vi.fn(),
     getData: vi.fn(),
@@ -84,6 +91,8 @@ function createDragSession() {
   return {
     dataTransfer,
     previews,
+    previewParents,
+    previewElements,
     /** Starts dragging a row, by its handle unless `from` is the element the pointer is on. */
     async start(row: HTMLElement, from: Element | null = row.querySelector('[data-drag-handle]')) {
       under = from;
@@ -507,6 +516,317 @@ describe('createDataGridDragDropPlugin', () => {
 
       expect(api).toBeDefined();
       expect(api?.renderDragPreview).toBeUndefined();
+    });
+
+    // The preview carries the grid's CSS Module classes, so it has to be built where the grid's
+    // popups go: a node inside a shadow root that holds the kit's CSS, or a themed container.
+    it('is built inside the grid\'s portalContainer, where the grid\'s popups go', async () => {
+      const host = document.createElement('div');
+      document.body.appendChild(host);
+      const DragDrop = createDataGridDragDropPlugin<Item>({ onDrop: vi.fn() });
+      render(
+        <DataGrid name="drag_drop_preview_container" persistent="memory" load={load} columns={columns} portalContainer={host}>
+          <DragDrop />
+        </DataGrid>,
+      );
+      const rows = await bodyRows();
+
+      await session.start(rows[0]);
+
+      expect(session.dataTransfer.setDragImage).toHaveBeenCalledOnce();
+      const [parent] = session.previewParents;
+      expect(host.contains(parent ?? null), 'the preview sits inside portalContainer').toBe(true);
+      host.remove();
+    });
+
+    describe('under a theme scoped to a container', () => {
+      // A light-DOM grid under a `data-theme` container that is not <html> or <body>: the preview
+      // takes the scope's tokens only if it is built inside the scope.
+      function themedScope() {
+        const scope = document.createElement('div');
+        scope.setAttribute('data-theme', 'dark');
+        document.body.appendChild(scope);
+        onTestFinished(() => scope.remove());
+        return scope;
+      }
+
+      it('is built inside the scope given as portalContainer', async () => {
+        const scope = themedScope();
+        const DragDrop = createDataGridDragDropPlugin<Item>({ onDrop: vi.fn() });
+        render(
+          <DataGrid name="drag_drop_scope_prop" persistent="memory" load={load} columns={columns} portalContainer={scope}>
+            <DragDrop />
+          </DataGrid>,
+          { container: scope },
+        );
+        const rows = await bodyRows();
+
+        await session.start(rows[0]);
+
+        const [parent] = session.previewParents;
+        expect(parent).toBe(scope);
+      });
+
+      it('is built inside the scope given as the PortalContainerProvider value', async () => {
+        const scope = themedScope();
+        const DragDrop = createDataGridDragDropPlugin<Item>({ onDrop: vi.fn() });
+        render(
+          <PortalContainerProvider value={scope}>
+            <DataGrid name="drag_drop_scope_provider" persistent="memory" load={load} columns={columns}>
+              <DragDrop />
+            </DataGrid>
+          </PortalContainerProvider>,
+          { container: scope },
+        );
+        const rows = await bodyRows();
+
+        await session.start(rows[0]);
+
+        const [parent] = session.previewParents;
+        expect(parent).toBe(scope);
+      });
+
+      it('puts the renderDragPreview preview in the same scope', async () => {
+        const scope = themedScope();
+        const renderDragPreview = (item: Item) => <b>Moving {item.name}</b>;
+        const DragDrop = createDataGridDragDropPlugin<Item>({ onDrop: vi.fn(), renderDragPreview });
+        render(
+          <DataGrid name="drag_drop_scope_custom" persistent="memory" load={load} columns={columns} portalContainer={scope}>
+            <DragDrop />
+          </DataGrid>,
+          { container: scope },
+        );
+        const rows = await bodyRows();
+
+        await session.start(rows[1]);
+
+        const [parent] = session.previewParents;
+        expect(parent).toBe(scope);
+        expect(session.previews[0].textContent).toBe('Moving Beta');
+      });
+    });
+
+    it('is built in the body when neither portalContainer nor a provider is set', async () => {
+      const DragDrop = createDataGridDragDropPlugin<Item>({ onDrop: vi.fn() });
+      renderGrid('drag_drop_preview_body', <DragDrop />);
+      const rows = await bodyRows();
+
+      await session.start(rows[0]);
+
+      const [parent] = session.previewParents;
+      expect(parent).toBe(document.body);
+    });
+
+    it('is removed when the drag starts', async () => {
+      const DragDrop = createDataGridDragDropPlugin<Item>({ onDrop: vi.fn() });
+      renderGrid('drag_drop_preview_start', <DragDrop />);
+      const rows = await bodyRows();
+
+      await session.start(rows[0]);
+
+      const [preview] = session.previewElements;
+      expect(preview.isConnected).toBe(false);
+    });
+
+    // The drag library always reports the start before the drop, so the drop removes the preview
+    // only when the start never reached the preview's own listener: an earlier listener threw. The
+    // error surfaces as an uncaught one from the animation frame the start is reported in.
+    function failAtDragStart() {
+      const errors: unknown[] = [];
+      const onError = (event: ErrorEvent) => {
+        event.preventDefault();
+        errors.push(event.error);
+      };
+      window.addEventListener('error', onError);
+      const unbind = monitorForElements({
+        onDragStart() {
+          throw new Error('A listener failed');
+        },
+      });
+      onTestFinished(() => {
+        unbind();
+        window.removeEventListener('error', onError);
+      });
+      return errors;
+    }
+
+    it('is removed when the drag is dropped, if the start did not remove it', async () => {
+      const DragDrop = createDataGridDragDropPlugin<Item>({ onDrop: vi.fn() });
+      renderGrid('drag_drop_preview_drop', <DragDrop />);
+      const rows = await bodyRows();
+      const errors = failAtDragStart();
+
+      await session.start(rows[0]);
+      const [preview] = session.previewElements;
+      expect(errors).toEqual([new Error('A listener failed')]);
+      expect(preview.isConnected, 'still there after the failed start').toBe(true);
+      await session.over(rows[2]);
+      await session.drop();
+
+      expect(preview.isConnected).toBe(false);
+    });
+
+    it('is removed when the drag is cancelled, if the start did not remove it', async () => {
+      const onDrop = vi.fn();
+      const DragDrop = createDataGridDragDropPlugin<Item>({ onDrop });
+      renderGrid('drag_drop_preview_cancel', <DragDrop />);
+      const rows = await bodyRows();
+      const errors = failAtDragStart();
+
+      await session.start(rows[0]);
+      const [preview] = session.previewElements;
+      expect(errors).toEqual([new Error('A listener failed')]);
+      expect(preview.isConnected, 'still there after the failed start').toBe(true);
+      await session.end();
+
+      expect(preview.isConnected).toBe(false);
+      expect(onDrop).not.toHaveBeenCalled();
+    });
+
+    // Ends the drag a test starts by hand, also when an assertion fails first, so the drag library
+    // is idle for the next test.
+    function endDragAfterTest() {
+      onTestFinished(async () => {
+        await act(async () => {
+          fireEvent(document.body, createEvent.dragEnd(document.body, { dataTransfer: session.dataTransfer }));
+          await new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0)));
+        });
+      });
+    }
+
+    // The drag library reports the start of a drag a frame after the preview is built, so a grid
+    // unmounted in that frame has to remove the preview itself.
+    it('is removed when the grid unmounts before the drag library reports the start', async () => {
+      const host = document.createElement('div');
+      document.body.appendChild(host);
+      onTestFinished(() => host.remove());
+      const DragDrop = createDataGridDragDropPlugin<Item>({ onDrop: vi.fn() });
+      const { unmount } = render(
+        <DataGrid name="drag_drop_preview_unmount" persistent="memory" load={load} columns={columns} portalContainer={host}>
+          <DragDrop />
+        </DataGrid>,
+      );
+      const rows = await bodyRows();
+      document.elementsFromPoint = () => [rows[0].querySelector('[data-drag-handle]')!];
+
+      const dragStart = createEvent.dragStart(rows[0], { dataTransfer: session.dataTransfer });
+      Object.defineProperties(dragStart, { clientX: { value: 20 }, clientY: { value: rowHeight / 2 } });
+      endDragAfterTest();
+      act(() => {
+        fireEvent(rows[0], dragStart);
+        unmount();
+      });
+      await act(() => Promise.resolve());
+
+      // The microtask after the unmount finds the preview out of the document and hands the
+      // browser nothing: it keeps its own drag image.
+      expect(session.dataTransfer.setDragImage).not.toHaveBeenCalled();
+      expect(host.childElementCount).toBe(0);
+    });
+
+    // The same frame, with the grid still mounted but its portal container taken out of the
+    // document: the preview inside it is disconnected, so it is not captured, and it is removed.
+    it('is not captured, and is removed, when the portal container leaves the document before the capture', async () => {
+      const host = document.createElement('div');
+      document.body.appendChild(host);
+      onTestFinished(() => host.remove());
+      const DragDrop = createDataGridDragDropPlugin<Item>({ onDrop: vi.fn() });
+      render(
+        <DataGrid name="drag_drop_preview_host_removed" persistent="memory" load={load} columns={columns} portalContainer={host}>
+          <DragDrop />
+        </DataGrid>,
+      );
+      const rows = await bodyRows();
+      document.elementsFromPoint = () => [rows[0].querySelector('[data-drag-handle]')!];
+
+      const dragStart = createEvent.dragStart(rows[0], { dataTransfer: session.dataTransfer });
+      Object.defineProperties(dragStart, { clientX: { value: 20 }, clientY: { value: rowHeight / 2 } });
+      endDragAfterTest();
+      act(() => {
+        fireEvent(rows[0], dragStart);
+        host.remove();
+      });
+      await act(() => Promise.resolve());
+
+      expect(session.dataTransfer.setDragImage).not.toHaveBeenCalled();
+      expect(host.childElementCount, 'the pending cleanup removed the preview').toBe(0);
+    });
+
+    // Mirrors the drag library's own preview helper, which does this in Safari only: in any WebKit
+    // that is not Chrome, with or without a `Safari/` token in the user agent, and never under
+    // NODE_ENV `test`.
+    async function previewLeft(name: string, userAgentString: string, nodeEnv: string) {
+      const userAgent = vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(userAgentString);
+      const rect = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 608, 49));
+      vi.stubEnv('NODE_ENV', nodeEnv);
+      onTestFinished(() => {
+        userAgent.mockRestore();
+        rect.mockRestore();
+        vi.unstubAllEnvs();
+      });
+      const DragDrop = createDataGridDragDropPlugin<Item>({ onDrop: vi.fn() });
+      renderGrid(name, <DragDrop />);
+      const rows = await bodyRows();
+
+      await session.start(rows[0]);
+
+      const [preview] = session.previews;
+      return preview instanceof HTMLElement ? preview.style.left : null;
+    }
+
+    const SAFARI =
+      'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15';
+    const WEBVIEW = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148';
+    const CHROME =
+      'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36';
+
+    it('is moved almost off screen in Safari, which would otherwise draw what is behind it into it', async () => {
+      expect(await previewLeft('drag_drop_preview_safari', SAFARI, 'production')).toBe('-607.9999px');
+    });
+
+    it('is moved almost off screen in a WebKit host whose user agent has no Safari token', async () => {
+      expect(await previewLeft('drag_drop_preview_webview', WEBVIEW, 'production')).toBe('-607.9999px');
+    });
+
+    it('stays at the left edge in Chrome', async () => {
+      expect(await previewLeft('drag_drop_preview_chrome', CHROME, 'production')).toBe('0px');
+    });
+
+    it('stays at the left edge under NODE_ENV test, even with a Safari user agent', async () => {
+      expect(await previewLeft('drag_drop_preview_test_env', SAFARI, 'test')).toBe('0px');
+    });
+  });
+
+  describe('a grid inside a shadow root', () => {
+    // A row drag does not start inside a shadow root: the drag library
+    // (@atlaskit/pragmatic-drag-and-drop 1.7.7) listens for dragstart on
+    // `document` and looks the row up by `event.target`, which there is the
+    // shadow host, so it finds no row. `it.fails` keeps this test running:
+    // it starts failing the day the drag works there.
+    it.fails('starts a drag from a row\'s handle', async () => {
+      const shadowHost = document.createElement('div');
+      document.body.appendChild(shadowHost);
+      onTestFinished(() => shadowHost.remove());
+      const mountPoint = document.createElement('div');
+      shadowHost.attachShadow({ mode: 'open' }).appendChild(mountPoint);
+      const DragDrop = createDataGridDragDropPlugin<Item>({ onDrop: vi.fn() });
+      render(
+        <DataGrid name="drag_drop_shadow_root" persistent="memory" load={load} columns={columns} portalContainer={mountPoint}>
+          <DragDrop />
+        </DataGrid>,
+        { container: mountPoint },
+      );
+      const table = await within(mountPoint).findByRole('table');
+      await within(mountPoint).findByText('Alpha');
+      const rows = within(table)
+        .getAllByRole('row')
+        .filter((row) => row.closest('tbody'));
+      layOutRows(rows);
+
+      await session.start(rows[0]);
+
+      expect(rows[0].className).toContain(styles.dragRowDragging);
+      expect(session.dataTransfer.setDragImage).toHaveBeenCalledOnce();
     });
   });
 

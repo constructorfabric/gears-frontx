@@ -324,15 +324,17 @@ identity merges again and re-renders every string.
 
 The popups the grid and its plugins open render in a portal: the filter
 popovers and their narrow-screen panel, the All filters panel, the sort and
-table configuration popovers, and the actions menu. `portalContainer` moves
-them all to another node, the way `container` does on a kit popup.
+table configuration popovers, and the actions menu. The drag and drop plugin
+builds its drag preview in the same place. `portalContainer` moves them all to
+another node, the way `container` does on a kit popup.
 
 Pass it when `<body>` is not where the kit's styles or theme reach: a grid in a
 shadow root whose CSS is injected into that root, or a grid under a
 `data-theme` container that is not `<html>` or `<body>`. The node takes a
 shadow root, an element or a ref. With `portalContainer` unset, the popups
 follow the kit overlay order ([PortalContainer](portal-container.md) states it), so one provider over a
-subtree covers grids too.
+subtree covers grids too. Inside a shadow root rows cannot be dragged yet (see Known
+limitations).
 
 ```tsx
 <div data-theme="dark" ref={themedRef}>
@@ -1156,6 +1158,17 @@ way to move a row. While a row is dragged it is tinted, the row under the pointe
 and has a line on its top or bottom edge, and a drop on the grid outside every row outlines the
 whole grid. A drop outside the grid does nothing.
 
+The preview that follows the pointer, the copy of the row or what `renderDragPreview` returns, is
+built where the grid's popups go: in `portalContainer`, else by the kit overlay order (see
+`portalContainer` above), so it gets the kit's styles and a scoped theme's tokens. With neither
+set it goes to `<body>`. One step of that order differs: inside a kit popup (a Dialog, a Sheet) a
+`PortalContainerProvider` placed outside the popup does not reach the grid, so the popups go into
+that popup's portal node, which the preview cannot reach, and the preview goes to `<body>`. Put
+the provider between the popup and the grid, or pass `portalContainer` to the grid. An explicit
+`null` (a target that is not there yet) leaves the browser's own drag image.
+
+Inside a shadow root dragging a row does not start (see Known limitations).
+
 When `onDrop` returns a promise, the handle of the dragged row shows a spinner until it settles.
 A rejection is swallowed and the spinner stops: handle errors inside `onDrop`. A callback that
 returns anything else is done at once. One that throws has its error reported as uncaught, on
@@ -1479,6 +1492,10 @@ columns' minimum content widths.
 - The line on a drop target's edge is the edge the pointer entered the row by: it does not
   follow the pointer inside the row. The grid's outline for a drop on the grid shows once the
   pointer has been over another row first, since a drag starts over its own row.
+- With the drag and drop plugin, dragging a row does not start inside a shadow root. The drag
+  library listens on the document, and there a drag from inside a shadow root appears to come from
+  the shadow host, so the library cannot find the row. Rows can still be reordered wherever the
+  grid is not inside a shadow root.
 - In lazy mode, the load of a row's children replaces the `total` that the pagination plugin
   shows and that row select mirrors with the children's own: after a row is opened the pager
   counts its children until the next load of the rows. The export of a lazy tree does the same,

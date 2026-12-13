@@ -150,12 +150,14 @@ export interface DataGridProps<TItem extends DataGridItem> extends Pick<
   label?: string;
   /**
    * Where the popups the grid and its plugins open are portaled: the filter popovers and their
-   * narrow-screen panel, the all-filters panel, the sort and table configuration popovers, and the
-   * actions menu. Without it they follow the kit overlay order (the order is in
-   * portal-container.md). Pass a node inside a shadow root when the kit's CSS is injected only
-   * there, or a themed container when the theme is scoped to a subtree, so the popups get the
-   * kit's styles and the theme's tokens. A popup a consumer component opens inside the grid, such
-   * as a row actions menu, takes its own `container`.
+   * narrow-screen panel, the all-filters panel, the sort and table configuration popovers, the
+   * actions menu, and the drag and drop plugin's drag preview. Without it they follow the kit
+   * overlay order (the order is in portal-container.md), except that the drag preview of a grid
+   * inside a kit popup goes to `<body>` (data-grid.md has the details). Pass a node inside a
+   * shadow root when the kit's CSS is injected only there, or a themed container when the theme
+   * is scoped to a subtree, so the popups get the kit's styles and the theme's tokens. A popup
+   * a consumer component opens inside the grid, such as a row actions menu, takes its own
+   * `container`.
    */
   portalContainer?: PopoverContentProps['container'];
   /**

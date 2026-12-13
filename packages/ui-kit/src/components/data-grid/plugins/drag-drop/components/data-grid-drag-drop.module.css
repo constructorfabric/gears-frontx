@@ -72,9 +72,10 @@
 }
 
 /*
- * The preview that follows the pointer is a clone of the row in a table of its own, which
- * `setCustomNativeDragPreview` appends to the body, outside the grid. It takes the source table's
- * classes, so cell padding and type match, and is rounded and lifted like a popup.
+ * The preview that follows the pointer is a clone of the row in a table of its own, built outside
+ * the grid where the grid's popups go (its `portalContainer`, else the kit overlay order, else the
+ * body). It takes the source table's classes, so cell padding and type match, and is rounded and
+ * lifted like a popup.
  */
 .dragPreview {
   overflow: hidden;
