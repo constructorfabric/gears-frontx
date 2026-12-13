@@ -1,6 +1,7 @@
 import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 
+import { declaredIn } from '../../__test-utils__/css-rules';
 import { Bubble, BubbleContent, BubbleGroup, BubbleReactions } from './bubble';
 import styles from './bubble.module.css';
 
@@ -128,5 +129,34 @@ describe('BubbleReactions', () => {
       </BubbleReactions>,
     );
     expect(screen.getByTestId('reactions').className).toContain(alignClass);
+  });
+});
+
+/*
+ * The fills that differ between the themes read the theme's recipe terms
+ * (--dark-surface-weight: 0% light, 100% dark; --destructive-tint: 10%
+ * light, 20% dark; both pinned per theme block in tokens.test.ts) instead
+ * of a `[data-theme='dark']` rule, which a shadow root or a nested light
+ * scope would not follow. Light: outline and ghost hover --muted, the
+ * destructive tint 10% (hover 20%). Dark: outline hover --input at 30%,
+ * ghost hover --muted at 50%, destructive 20% (hover 30%).
+ */
+describe('Bubble theme-dependent fills', () => {
+  const declared = declaredIn(import.meta.url, 'bubble.module.css');
+  const fill = (selector: string) => declared(selector, 'background-color')?.replace(/\s+/g, ' ');
+
+  it('reads the theme terms in the hover and destructive recipes', () => {
+    expect(fill('.bubble.variantOutline > .bubbleContent:is(button, a):hover')).toBe(
+      'color-mix( in oklab, color-mix(in oklab, var(--input) var(--dark-surface-weight), var(--muted)) calc(100% - var(--dark-surface-weight) * 0.7), transparent )',
+    );
+    expect(fill('.bubble.variantGhost > .bubbleContent:is(button, a):hover')).toBe(
+      'color-mix(in oklab, var(--muted) calc(100% - var(--dark-surface-weight) * 0.5), transparent)',
+    );
+    expect(fill('.bubble.variantDestructive > .bubbleContent')).toBe(
+      'color-mix(in oklab, var(--destructive) var(--destructive-tint), transparent)',
+    );
+    expect(fill('.bubble.variantDestructive > .bubbleContent:is(button, a):hover')).toBe(
+      'color-mix(in oklab, var(--destructive) calc(var(--destructive-tint) + 10%), transparent)',
+    );
   });
 });

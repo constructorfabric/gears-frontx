@@ -656,6 +656,28 @@ describe('theme tokens', () => {
     expect(withoutAttributeSelectorValues(declarationCase).match(RAW_COLOR)?.[0]).toBe('#ccc');
   });
 
+  // A theme reaches a component only through the custom properties the theme
+  // blocks of theme.css declare, never through a selector on a theme
+  // ancestor. `[data-theme='dark'] .x` cannot cross a shadow boundary, a
+  // shadow tree has no `:root`, and a dark ancestor still matches through a
+  // nearer `data-theme="light"` scope; an inherited property has none of
+  // those faults, because the nearest theme scope re-declares it. So no kit
+  // stylesheet other than theme.css may name `[data-theme` or `:root` in a
+  // selector. Comments are stripped first: prose may name both. No file is
+  // exempt today; one that needs an exemption is listed here with its reason.
+  it('keeps theme selectors in theme.css alone', () => {
+    const THEME_SELECTOR = /\[data-theme|:root/;
+    const cssFiles = readdirSync(srcDir, { recursive: true, encoding: 'utf8' })
+      .filter((file) => file.endsWith('.css'))
+      .map((file) => file.split(sep).join('/'))
+      .filter((file) => file !== 'styles/theme.css');
+    expect(cssFiles).toContain('styles/utilities.css');
+    const offenders = cssFiles.filter((file) =>
+      THEME_SELECTOR.test(readFileSync(join(srcDir, file), 'utf8').replace(/\/\*[\s\S]*?\*\//g, ' ')),
+    );
+    expect(offenders).toEqual([]);
+  });
+
   // The drawn field corner is 10, which --radius-lg carries. Every control
   // that presents as a field binds it: Input, Textarea, Select's trigger,
   // InputGroup's group, NativeSelect, and Combobox's own field, its
@@ -871,10 +893,12 @@ describe('theme tokens', () => {
     });
 
     // A consequence of splitting shape/scrim onto their own :root-only block:
-    // the light block now holds color tokens exclusively, so parity with the
-    // dark blocks needs no exemption list — every light token must appear in
-    // both. Don't reintroduce an exemption here; add a new entry to
-    // THEME_INVARIANT_TOKENS (and to theme.css's invariants block) instead.
+    // the light block holds only what differs between the themes (the color
+    // tokens, `color-scheme`, and the theme-dependent recipe terms checked
+    // below), so parity with the dark blocks needs no exemption list - every
+    // light token must appear in both. Don't reintroduce an exemption here;
+    // add a new entry to THEME_INVARIANT_TOKENS (and to theme.css's
+    // invariants block) instead.
     it('redefines every light token in both dark blocks', () => {
       for (const token of Array.from(lightTokens.keys())) {
         expect(darkAttrTokens.has(token), `${token} missing from [data-theme='dark']`).toBe(true);
@@ -882,6 +906,35 @@ describe('theme tokens', () => {
           darkMediaTokens.has(token),
           `${token} missing from the prefers-color-scheme block`,
         ).toBe(true);
+      }
+    });
+
+    // The theme-dependent recipe terms: the numbers and the keyword by which
+    // a component recipe differs between the themes, read by the components
+    // in place of a `[data-theme='dark'] .x` rule (see "keeps theme selectors
+    // in theme.css alone"). Each theme block declares every term, so the
+    // nearest theme scope decides it: an inner `data-theme="light"` re-declares
+    // the light value under a dark page, and the values inherit through a
+    // shadow host. jsdom does not resolve inherited custom properties through
+    // the cascade reliably, so the behaviour is proven in a browser; this pins
+    // the declarations it rests on, with the values the replaced rules had.
+    it('declares every recipe term in each theme block with its value', () => {
+      const terms: Record<string, [light: string, dark: string]> = {
+        '--destructive-tint': ['10%', '20%'],
+        '--primary-tint': ['10%', '40%'],
+        '--highlight-lightness-floor': ['0', '0.8'],
+        '--highlight-lightness-lift': ['0', '0.4'],
+        '--highlight-alpha-scale': ['0.2', '1'],
+        '--highlight-alpha-lift': ['0', '0.4'],
+        '--hairline-blend': ['darken', 'lighten'],
+        '--dark-surface-weight': ['0%', '100%'],
+      };
+      for (const [name, [light, dark]] of Object.entries(terms)) {
+        expect(lightTokens.get(name), `light ${name}`).toBe(light);
+        expect(darkAttrTokens.get(name), `[data-theme='dark'] ${name}`).toBe(dark);
+        expect(darkMediaTokens.get(name), `prefers-color-scheme ${name}`).toBe(dark);
+        expect(THEME_INVARIANT_TOKENS.has(name), `${name} is theme-dependent`).toBe(false);
+        expect(invariantTokensDeclared.has(name), `${name} on the invariants block`).toBe(false);
       }
     });
 

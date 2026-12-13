@@ -265,6 +265,17 @@ describe('Avatar drawn geometry', () => {
   });
 });
 
+// The ring's blend flips with the theme (darken in light, lighten in dark)
+// through the theme's --hairline-blend, pinned per theme block in
+// tokens.test.ts, not through a `[data-theme='dark']` rule of its own.
+describe('Avatar ring blend', () => {
+  it('reads the blend mode from the theme', () => {
+    const declared = declaredIn(import.meta.url, 'avatar.module.css');
+    expect(declared('.avatar::after', 'mix-blend-mode')).toBe('var(--hairline-blend)');
+    expect(declared("[data-theme='dark'] .avatar::after", 'mix-blend-mode')).toBeUndefined();
+  });
+});
+
 describe('Avatar soft status tones', () => {
   const declared = declaredIn(import.meta.url, 'avatar.module.css');
 

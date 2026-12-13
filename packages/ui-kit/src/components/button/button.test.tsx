@@ -436,11 +436,13 @@ describe('Button destructive tint', () => {
     }
   });
 
-  it('carries the drawn per-theme strength and the --destructive label', () => {
-    expect(declaredFor('.variantDestructive', '--tint')).toBe('10%');
-    expect(declaredFor('.variantDestructive', '--tint-hover')).toBe('20%');
-    expect(declaredFor("[data-theme='dark'] .variantDestructive", '--tint')).toBe('20%');
-    expect(declaredFor("[data-theme='dark'] .variantDestructive", '--tint-hover')).toBe('30%');
+  // The per-theme strength (10% light, 20% dark) is the theme's
+  // --destructive-tint, which tokens.test.ts pins in each theme block; the
+  // variant reads it instead of a `[data-theme='dark']` override of its own.
+  it('reads the per-theme strength from the theme and carries the --destructive label', () => {
+    expect(declaredFor('.variantDestructive', '--tint')).toBe('var(--destructive-tint)');
+    expect(declaredFor('.variantDestructive', '--tint-hover')).toBe('calc(var(--destructive-tint) + 10%)');
+    expect(rules.some((rule) => /\[data-theme|:root/.test(rule.selector))).toBe(false);
     expect(declaredFor('.variantDestructive', 'color')).toBe('var(--button-fg, var(--destructive))');
   });
 });

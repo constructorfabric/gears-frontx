@@ -178,19 +178,17 @@
   color: var(--foreground);
 }
 
+/* Hover: --muted in light, --input at 30% over transparent in dark. The
+ * theme's --dark-surface-weight (0% light, 100% dark) moves the fill from
+ * the first to the second: it picks the token, then the strength. */
 .bubble.variantOutline > .bubbleContent:is(button, a):hover {
-  background-color: var(--muted);
+  background-color: color-mix(
+    in oklab,
+    color-mix(in oklab, var(--input) var(--dark-surface-weight), var(--muted))
+      calc(100% - var(--dark-surface-weight) * 0.7),
+    transparent
+  );
   color: var(--foreground);
-}
-
-[data-theme='dark'] .bubble.variantOutline > .bubbleContent:is(button, a):hover {
-  background-color: color-mix(in oklab, var(--input) 30%, transparent);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme='light']) .bubble.variantOutline > .bubbleContent:is(button, a):hover {
-    background-color: color-mix(in oklab, var(--input) 30%, transparent);
-  }
 }
 
 /*
@@ -209,19 +207,11 @@
   padding: 0;
 }
 
+/* Hover: --muted, at full strength in light and at 50% over transparent in
+ * dark, by the theme's --dark-surface-weight (0% light, 100% dark). */
 .bubble.variantGhost > .bubbleContent:is(button, a):hover {
-  background-color: var(--muted);
+  background-color: color-mix(in oklab, var(--muted) calc(100% - var(--dark-surface-weight) * 0.5), transparent);
   color: var(--foreground);
-}
-
-[data-theme='dark'] .bubble.variantGhost > .bubbleContent:is(button, a):hover {
-  background-color: color-mix(in oklab, var(--muted) 50%, transparent);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme='light']) .bubble.variantGhost > .bubbleContent:is(button, a):hover {
-    background-color: color-mix(in oklab, var(--muted) 50%, transparent);
-  }
 }
 
 /*
@@ -229,10 +219,11 @@
  * mode reads at double the light-mode alpha (20% vs. 10%, hover 30% vs.
  * 20%) — a tinted fill this faint needs more opacity on a dark surface to
  * stay legibly tinted at all, the same reasoning button.module.css's own
- * destructive hover mix documents.
+ * destructive hover mix documents. The strength is the theme's
+ * --destructive-tint, shared with Button and Badge; hover adds 10%.
  */
 .bubble.variantDestructive > .bubbleContent {
-  background-color: color-mix(in oklab, var(--destructive) 10%, transparent);
+  background-color: color-mix(in oklab, var(--destructive) var(--destructive-tint), transparent);
   /* --danger, not --destructive — the same foreground-vs-fill distinction
    * theme.css draws between the two tokens; this text sits on a tint of
    * --destructive close to --card/--background, not under
@@ -241,25 +232,7 @@
 }
 
 .bubble.variantDestructive > .bubbleContent:is(button, a):hover {
-  background-color: color-mix(in oklab, var(--destructive) 20%, transparent);
-}
-
-[data-theme='dark'] .bubble.variantDestructive > .bubbleContent {
-  background-color: color-mix(in oklab, var(--destructive) 20%, transparent);
-}
-
-[data-theme='dark'] .bubble.variantDestructive > .bubbleContent:is(button, a):hover {
-  background-color: color-mix(in oklab, var(--destructive) 30%, transparent);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme='light']) .bubble.variantDestructive > .bubbleContent {
-    background-color: color-mix(in oklab, var(--destructive) 20%, transparent);
-  }
-
-  :root:not([data-theme='light']) .bubble.variantDestructive > .bubbleContent:is(button, a):hover {
-    background-color: color-mix(in oklab, var(--destructive) 30%, transparent);
-  }
+  background-color: color-mix(in oklab, var(--destructive) calc(var(--destructive-tint) + 10%), transparent);
 }
 
 .bubbleReactions {

@@ -77,6 +77,13 @@ Rules for generated code:
   shadow root - through `PortalContainerProvider` or `container` - or it
   renders outside the shadow root, unstyled, and an outside press closes
   it; see [PortalContainer](dist/docs/portal-container.md).
+- The theme-dependent parts of components (tint strengths, a blend mode,
+  the shimmer highlight) follow the theme through inherited CSS properties
+  declared in each theme block of `theme.css`, not through selectors on a
+  themed ancestor. A theme set on the document, on a subtree or by the OS
+  preference therefore also reaches components inside a shadow root, as far
+  as the tokens reach it, and a `data-theme` scope nested in another wins
+  for its own subtree.
 - Brand/appearance changes go through theme tokens (CSS variables in
   `theme.css`, light/dark via `data-theme`), never through inline styles or
   overriding kit class names.

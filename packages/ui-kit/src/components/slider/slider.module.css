@@ -44,23 +44,16 @@
   flex-grow: 1;
   overflow: hidden;
   border-radius: var(--radius-full);
-  background-color: var(--secondary);
-}
-
-/*
- * In dark the --secondary fill (one slate step above the page) leaves the
- * --primary range at 2.77:1 against the rest of the track, under the 3:1 a
- * graphic needs, so the dark track takes the page-level --muted value
- * instead (the range then reads 3.38:1 against it, as it always has).
- */
-[data-theme='dark'] .track {
-  background-color: var(--muted);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme='light']) .track {
-    background-color: var(--muted);
-  }
+  /*
+   * In dark the --secondary fill (one slate step above the page) leaves the
+   * --primary range at 2.77:1 against the rest of the track, under the 3:1 a
+   * graphic needs, so the dark track takes the page-level --muted value
+   * instead (the range reads 3.38:1 against it).
+   * The theme's --dark-surface-weight picks between the two: 0% in light
+   * (all --secondary), 100% in dark (all --muted). Both tokens are read
+   * here, so an override of either below the theme scope still applies.
+   */
+  background-color: color-mix(in srgb, var(--muted) var(--dark-surface-weight), var(--secondary));
 }
 
 .control[data-orientation='horizontal'] .track {

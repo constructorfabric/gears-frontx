@@ -521,7 +521,24 @@
 .shimmer {
   --_spread: var(--shimmer-spread, calc(3ch + 40px));
   --_base: currentColor;
-  --_highlight: var(--shimmer-color, oklch(from currentColor l c h / calc(alpha * 0.2)));
+  /* Dark mode brightens the highlight instead of just tinting it (a
+   * 20%-alpha mix of currentColor reads too subtly once the surrounding text
+   * is already light). The terms that differ come from the theme blocks of
+   * theme.css (--highlight-*: lightness floor and lift, alpha scale and
+   * lift; light 0, 0, 0.2, 0; dark 0.8, 0.4, 1, 0.4), so the nearest theme
+   * scope decides them, in a shadow root too; --shimmer-color and
+   * currentColor resolve here, on .shimmer. Each read falls back to the
+   * light value: where the kit CSS reaches an element but no theme block
+   * does (the stylesheet only inside a shadow root), the highlight is the
+   * light one instead of an invalid gradient that hides the text. */
+  --_highlight: var(
+    --shimmer-color,
+    oklch(
+      from currentColor
+        max(var(--highlight-lightness-floor, 0), calc(l + var(--highlight-lightness-lift, 0))) c h /
+        calc(alpha * var(--highlight-alpha-scale, 0.2) + var(--highlight-alpha-lift, 0))
+    )
+  );
 
   /* The angle falls back to 20deg, its registered initial value: without
    * it the whole gradient is invalid where the registration does not
@@ -544,23 +561,6 @@
   -webkit-background-clip: text;
   -webkit-text-fill-color: var(--shimmer-text-fill, transparent);
   animation: shimmer-sweep var(--shimmer-duration, 2s) linear infinite;
-}
-
-/*
- * Dark mode brightens the highlight instead of just tinting it (a 20%-alpha
- * mix of currentColor reads too subtly once the surrounding text is
- * already light) — same explicit-attribute-wins-over-media-query cascade
- * theme.css's own dark blocks use, so this tracks whichever theme actually
- * applies rather than only the OS preference.
- */
-[data-theme='dark'] .shimmer {
-  --_highlight: var(--shimmer-color, oklch(from currentColor max(0.8, calc(l + 0.4)) c h / calc(alpha + 0.4)));
-}
-
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme='light']) .shimmer {
-    --_highlight: var(--shimmer-color, oklch(from currentColor max(0.8, calc(l + 0.4)) c h / calc(alpha + 0.4)));
-  }
 }
 
 /* The sweep direction is a reading-direction concept (which edge it starts
