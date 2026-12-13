@@ -30,6 +30,15 @@ without this import they are inert and the components simply render without
 the effect. Import it once alongside `theme.css` if you use either
 component, or want the utilities for your own markup.
 
+Known limit of the scroll fade inside a shadow root: the fade eases with
+the scroll position only where its `@property` registrations apply, and a
+browser ignores `@property` rules in a shadow root's own stylesheet. A
+document that loads `utilities.css` (or the whole kit stylesheet) in its
+host document registers the properties, and the fade inside the root eases
+again; a root whose document has not loaded the stylesheet fades in
+discrete steps instead. The utility resets its own state per element, so
+nesting one scroll fade inside another stays correct either way.
+
 `typeset.css` styles blocks of rendered markdown or HTML the app does not
 author itself — chat messages, docs, CMS content: wrap them in
 `<div class="typeset">`. See [typeset.md](src/styles/typeset.md) for the
