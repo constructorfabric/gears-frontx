@@ -21,15 +21,20 @@
  * row would leave the last one alone on a second line. It is doubled to out-specify the kit's own
  * `.content`, which is a flex row.
  *
- * Each button keeps the gap to the next as a margin on its start and bottom, and the list takes
- * the first of those back, so a pager that fits is as tall and as wide as the flex row it replaces,
- * and the buttons stay centred. It is the start side because the list sits at the grid's end edge
- * when the pager fits, where a margin taken back on the end would push the list out of the grid
- * and give the page a horizontal scroll.
+ * Each button keeps the gap to the next as a margin on its start side on both axes, and the list
+ * takes the first of those back, so a pager that fits is as tall and as wide as the flex row it
+ * replaces, and the buttons stay centred. Taking a margin back leaves the list's own box that much
+ * past its flex line, so it is the start side on both axes, because the end sides are the grid's
+ * edges. The list sits at the grid's inline end when the pager fits, where a margin taken back on
+ * the end would push the list out of the grid and give the page a horizontal scroll. The pager is
+ * the last thing in the grid, where a margin taken back on the block end would leave the list 2-4px
+ * below the grid's bottom edge: the grid's scroll height would pass its client height, the block
+ * after the grid would be overlapped, and an ancestor that clips or scrolls would cut or scroll
+ * it. On the block start the list overlaps only the space above the pager.
  */
 .pages.pages {
   display: block;
-  margin-block-end: calc(var(--space-1) * -1);
+  margin-block-start: calc(var(--space-1) * -1);
   margin-inline-start: calc(var(--space-1) * -1);
   text-align: center;
   text-wrap: balance;
@@ -37,7 +42,7 @@
 
 .pages > li {
   display: inline-flex;
-  margin-block-end: var(--space-1);
+  margin-block-start: var(--space-1);
   margin-inline-start: var(--space-1);
   vertical-align: middle;
 }
