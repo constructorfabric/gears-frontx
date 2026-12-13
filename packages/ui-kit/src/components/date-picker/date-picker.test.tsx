@@ -4,6 +4,8 @@ import { useState } from 'react';
 import type { DateRange } from 'react-day-picker';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { declaredIn } from '../../__test-utils__/css-rules';
+
 import { DatePicker } from './date-picker';
 
 afterEach(cleanup);
@@ -210,5 +212,21 @@ describe('DatePicker captionLayout passthrough', () => {
     openTrigger('Pick a date');
     // Portaled to document.body (see popover.tsx) — outside `container`.
     expect(document.querySelectorAll('select').length).toBe(2);
+  });
+});
+
+/*
+ * The popover caps its panel at the room there is and scrolls what does not
+ * fit (popover.module.css's `.popup`). The calendar's own popup rule
+ * outranks that rule, so it must leave the block axis scrollable: clipping
+ * it would cut the lower rows off with no way to reach them by pointer.
+ * jsdom applies no stylesheet, so the declarations are read.
+ */
+describe('DatePicker popup in a capped popover', () => {
+  it('clips the inline axis only and lets the block axis scroll', () => {
+    const declared = declaredIn(import.meta.url, 'date-picker.module.css');
+    expect(declared('.content.content', 'overflow')).toBeUndefined();
+    expect(declared('.content.content', 'overflow-x')).toBe('hidden');
+    expect(declared('.content.content', 'overflow-y')).toBe('auto');
   });
 });

@@ -56,6 +56,14 @@ describe('data-grid-table-configuration.module.css', () => {
     expect(rule('.content').get('overflow')).toBe('hidden auto');
   });
 
+  it('opts the panel back into shrinking, which the kit popover turns off for its direct children', () => {
+    // popover.module.css's `.popup > *` keeps children at their size so the panel scrolls
+    // content with no inner scroller. This panel has one (see `.content`), so it must shrink to
+    // the popup's room: the header stays and the list scrolls. Doubled over that rule so it wins
+    // whichever stylesheet loads last.
+    expect(rule('.tableConfiguration.tableConfiguration').get('flex-shrink')).toBe('1');
+  });
+
   it('reads both sizes from a hook an ancestor can set, never declares them on the panel itself', () => {
     // A hook declared on the element that reads it cannot be overridden from above.
     const panel = rule('.tableConfiguration');

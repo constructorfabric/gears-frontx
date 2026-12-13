@@ -152,4 +152,22 @@ describe('Popover drawn geometry', () => {
     expect(declared('.popup', 'width')).toBe('18rem');
     expect(declared('.popup', 'border-radius')).toBe('var(--radius-lg)');
   });
+
+  // Content taller than the room on its side must stay reachable: the panel
+  // is capped at the height Base UI measures for it, as Select's popup is,
+  // and what does not fit scrolls inside it.
+  it('caps the panel at the available height and scrolls what does not fit', () => {
+    expect(declared('.popup', 'max-height')).toBe('var(--available-height)');
+    expect(declared('.popup', 'overflow-y') ?? declared('.popup', 'overflow')).toBe('auto');
+  });
+
+  // The popup is a flex column, and flex items shrink before the container
+  // overflows - with the cap above, that would compress a child taller than
+  // the room instead of scrolling it. The direct children keep their size so
+  // the panel scrolls; a child with an inner scroller of its own (the
+  // data-grid's table configuration panel) opts back into shrinking in its
+  // own stylesheet.
+  it('keeps the direct children at their size so the panel scrolls instead of squashing them', () => {
+    expect(declared('.popup > *', 'flex-shrink')).toBe('0');
+  });
 });
