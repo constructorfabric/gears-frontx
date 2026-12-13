@@ -233,11 +233,32 @@ describe('Select drawn geometry', () => {
     expect(declaredValue('.trigger', 'padding-inline')).toBe('10px var(--space-2)');
   });
 
-  it('puts the two trigger heights on the drawn steps, with the corner to match', () => {
-    expect(declaredValue('.sizeDefault', 'height')).toBe('var(--control-height-sm)');
-    expect(declaredValue('.sizeSm', 'height')).toBe('var(--control-height-xs)');
+  it('puts the two trigger heights on their control steps, with the corner to match', () => {
+    // Default at lg (40) lines up with Input and NativeSelect default in a
+    // form row; sm takes the next step down (32), NativeSelect sm's pairing.
+    expect(declaredValue('.sizeDefault', 'height')).toBe('var(--control-height-lg)');
+    expect(declaredValue('.sizeSm', 'height')).toBe('var(--control-height-sm)');
     expect(declaredValue('.trigger', 'border-radius')).toBe('var(--radius-lg)');
     expect(declaredValue('.sizeSm', 'border-radius')).toBe('var(--radius-md)');
+  });
+
+  it('keeps the filter variant on the md step and the trigger\'s corner, after both size rules so it wins for either size', () => {
+    expect(declaredValue('.variantFilter', 'height')).toBe('var(--control-height-md)');
+    const indexOf = (leadingClass: string) =>
+      cssRules.findIndex((candidate) => candidate.selector.split(',')[0]?.trim() === leadingClass);
+    const filter = indexOf('.variantFilter');
+    // The variant ignores the size axis by source order: equal specificity,
+    // later rules, so the filter height holds whether size is default or sm.
+    expect(filter).toBeGreaterThan(indexOf('.sizeDefault'));
+    expect(filter).toBeGreaterThan(indexOf('.sizeSm'));
+    // Whatever a size sets, the variant sets too, so no size reaches it: the
+    // sm corner step included, which the chip overrides with the trigger's.
+    for (const size of ['.sizeDefault', '.sizeSm']) {
+      for (const prop of declarationMap(cssRules.find((rule) => rule.selector === size)?.body ?? '').keys()) {
+        expect(declaredValue('.variantFilter', prop), `${size} sets ${prop}`).toBeDefined();
+      }
+    }
+    expect(declaredValue('.variantFilter', 'border-radius')).toBe(declaredValue('.trigger', 'border-radius'));
   });
 
   it('gives the option row the drawn insets and corner', () => {

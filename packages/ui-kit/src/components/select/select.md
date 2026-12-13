@@ -33,8 +33,8 @@ raw value instead of the label until the popup has been opened once.
 
 | Prop | Type | Default |
 |------|------|---------|
-| `size` | `default` \| `sm` - a 32 or a 28 px trigger; the drawn 32 one is the omitted size, and both inset their label edge by 10 and their chevron edge by 8 | `default` |
-| `variant` | `default` \| `filter` — `filter` is the compact toolbar filter chip: 36px tall and the label stays `--muted-foreground` even with a value chosen (in a filter the message is "this narrows the list", not the picked value). Compose the visible label yourself, e.g. `Filter · {count}` | `default` |
+| `size` | `default` \| `sm` - a 40 or a 32 px trigger; both inset their label edge by 10 and their chevron edge by 8 | `default` |
+| `variant` | `default` \| `filter` - `filter` is the compact toolbar filter chip: 36px tall (the md step) with the trigger's corner whatever `size` is set - the filter ignores the size axis - and the label stays `--muted-foreground` even with a value chosen (in a filter the message is "this narrows the list", not the picked value). Compose the visible label yourself, e.g. `Filter · {count}` | `default` |
 | `className` | `string` — merged after the kit class | — |
 
 `SelectContent`:

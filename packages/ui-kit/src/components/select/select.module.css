@@ -9,7 +9,7 @@
    * .sizeDefault/.sizeSm (height + this class's own padding/border) on a
    * Base UI Select.Trigger, which renders a real <button> by default
    * (verified against the Base UI source) — already border-box via the
-   * UA stylesheet, so it measures correctly (36px) as shipped even
+   * UA stylesheet, so it measures correctly (40px) as shipped even
    * without this declaration. It's declared anyway for the same reason
    * as button.module.css's `.button`: SelectTriggerProps types both
    * `render` and `nativeButton` (via BaseUIComponentProps<'button', …>),
@@ -92,15 +92,17 @@
     var(--destructive);
 }
 
-/* The drawn trigger is 32, which is the omitted size. */
+/* The default trigger sits on the lg control step (40), the height Input,
+ * ComboboxInput, NativeSelect default and the DataGrid's filter chip
+ * share, so a form row of fields lines up. */
 .sizeDefault {
-  height: var(--control-height-sm);
+  height: var(--control-height-lg);
 }
 
-/* One step down the control ladder, with the corner one step down the
- * radius scale to match: a 28px control reads square at a 10px corner. */
+/* One step down the control ladder, the same 40/32 pairing NativeSelect
+ * already ships, with the corner one step down the radius scale to match. */
 .sizeSm {
-  height: var(--control-height-xs);
+  height: var(--control-height-sm);
   border-radius: var(--radius-md);
 }
 
@@ -109,13 +111,15 @@
 }
 
 /*
- * The filter chip (see select.tsx): 36px, the md step. Not drawn, so it
- * keeps its height. Declared after the size classes: equal specificity,
- * later source order, so the chip height wins over whichever size is
- * active.
+ * The filter chip (see select.tsx): the md step (36), not drawn, so it
+ * keeps its height and the trigger's corner whatever `size` is set - the
+ * size axis does not reach this variant. Declared after the size classes:
+ * equal specificity, later source order, so the chip's height and corner
+ * win over whichever size is active (.sizeSm steps the corner down).
  */
 .variantFilter {
   height: var(--control-height-md);
+  border-radius: var(--radius-lg);
   color: var(--muted-foreground);
 }
 

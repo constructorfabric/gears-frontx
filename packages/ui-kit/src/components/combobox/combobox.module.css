@@ -190,7 +190,10 @@
   display: flex;
   width: fit-content;
   max-width: 100%;
-  height: var(--control-height-sm);
+  /* Select's default step (lg), so a select-style combobox trigger and a
+   * SelectTrigger measure the same in a row; combobox.test.tsx pins the
+   * parity against select.module.css's .sizeDefault. */
+  height: var(--control-height-lg);
   align-items: center;
   justify-content: space-between;
   gap: var(--space-2);
@@ -600,7 +603,10 @@
  */
 .selectTrigger:has(.chips) {
   height: auto;
-  min-height: var(--control-height-sm);
+  /* The trigger's own lg minimum, the step .selectTrigger sits at, so a
+   * short or empty multiple-select trigger keeps the field height its
+   * single-value sibling has. */
+  min-height: var(--control-height-lg);
   padding-block: var(--space-1);
 }
 

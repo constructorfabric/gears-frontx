@@ -33,10 +33,11 @@ const triggerVariants = cva(styles.trigger, {
     },
     /*
      * `filter` is the same select compacted into a toolbar filter chip:
-     * 36px, label in --muted-foreground even with a value chosen, because
-     * in a filter the enduring message is "this narrows the list", not the
-     * picked value. The spec draws no filter chip, so the step is the kit's
-     * own and keeps its height.
+     * the md step (36) with the trigger's corner whatever `size` is set -
+     * the filter ignores the size axis - with the label in
+     * --muted-foreground even with a value chosen, because in a filter the
+     * enduring message is "this narrows the list", not the picked value.
+     * The spec draws no filter chip, so the step is the kit's own.
      */
     variant: {
       default: styles.variantDefault,
