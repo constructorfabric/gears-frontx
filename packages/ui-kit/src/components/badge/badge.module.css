@@ -196,12 +196,13 @@ a.variantSecondary:hover {
  * label below its floor. This mix is anchored to `transparent`, so that
  * failure mode does not apply.
  *
- * The strength is a local so the theme overrides below restate one number
- * instead of the whole recipe twice.
+ * The strength is the theme's --destructive-tint (10% light, 20% dark,
+ * shared with Button and Bubble), read into a local so the rest and hover
+ * recipes name one number each.
  */
 .variantDestructive {
-  --tint: 10%;
-  --tint-hover: 20%;
+  --tint: var(--destructive-tint);
+  --tint-hover: calc(var(--destructive-tint) + 10%);
   background-color: color-mix(in oklab, var(--destructive) var(--tint), transparent);
   /* The label is written like danger's, in the drawn text token: the fill
    * red is 3.66:1 on its light tint, the text token clears 4.5:1 in both
@@ -211,18 +212,6 @@ a.variantSecondary:hover {
 
 .variantDestructive .dot {
   background-color: var(--destructive);
-}
-
-[data-theme='dark'] .variantDestructive {
-  --tint: 20%;
-  --tint-hover: 30%;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme='light']) .variantDestructive {
-    --tint: 20%;
-    --tint-hover: 30%;
-  }
 }
 
 .variantDestructive:focus-visible {
@@ -241,23 +230,14 @@ a.variantDestructive:hover {
  * brand blue carrying 14% of --foreground, which is the drawn tone; unlike
  * the destructive recipe above, anchoring to --foreground is what the spec
  * draws here, and the label darkens in light and lightens in dark along
- * with the fill it sits on rather than against it.
+ * with the fill it sits on rather than against it. The strength is the
+ * theme's --primary-tint.
  */
 .variantCategory {
-  --tint: 10%;
+  --tint: var(--primary-tint);
   box-shadow: inset 0 0 0 var(--border-width) var(--primary);
   background-color: color-mix(in oklab, var(--primary) var(--tint), transparent);
   color: color-mix(in oklab, var(--foreground) 14%, var(--primary));
-}
-
-[data-theme='dark'] .variantCategory {
-  --tint: 40%;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme='light']) .variantCategory {
-    --tint: 40%;
-  }
 }
 
 /* The bordered variant's hairline, drawn as an inset shadow like the two

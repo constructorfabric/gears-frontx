@@ -85,6 +85,14 @@ For explicit control instead, set `data-theme="dark"` or `data-theme="light"`
 on `<html>` — or on any inner subtree, which then paints its own surface
 independently of the page around it.
 
+The parts of a component that differ between the themes (a tint strength, a
+blend mode, a highlight) follow the theme through inherited CSS properties
+that each theme block of `theme.css` declares, not through selectors on a
+themed ancestor. So a theme set on the document, on a subtree or by the OS
+preference also reaches components inside a shadow root, as far as the
+tokens reach it, and a `data-theme` scope nested in another wins for its own
+subtree.
+
 Text renders in `--font-sans` (Inter first, then system fallbacks), with
 `--font-mono` (JetBrains Mono) reserved for code-like text; theme.css sets
 the page font itself. The package ships no font files — load Inter/JetBrains

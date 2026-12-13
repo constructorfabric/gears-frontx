@@ -52,12 +52,23 @@
  * Basic branding happens on the consumer side by overriding these variables.
  * Dark mode: set data-theme="dark" on <html>/<body> for explicit control, or
  * rely on the prefers-color-scheme fallback below.
+ *
+ * Components follow the theme only through properties declared here: what
+ * differs between their light and dark forms is a theme-dependent recipe
+ * term in each theme block (see the light block), never a selector on a
+ * themed ancestor in a component stylesheet. Inherited properties cross a
+ * shadow host and are re-declared by the nearest theme scope, so a theme set
+ * on the document, on a subtree or by the OS preference also reaches
+ * components inside a shadow root, as far as the tokens reach it, and a
+ * nested data-theme scope wins for its own subtree. tokens.test.ts keeps
+ * theme selectors out of every other kit stylesheet.
  */
 
 /*
  * Theme-invariant tokens: shape, scale and scrim, not color. Deliberately
  * declared on `:root` alone, outside every theme block below — a theme scope
- * overrides colors, never shape or scale, so a `data-theme` subtree inherits
+ * overrides colors (and the recipe terms of the theme blocks), never shape
+ * or scale, so a `data-theme` subtree inherits
  * whatever the consumer set globally instead of snapping back to these kit
  * defaults. Filing them under a theme selector (e.g. `[data-theme='light']`)
  * would break that: a `<section data-theme="light">` nested under a
@@ -563,6 +574,33 @@
   --code-foreground: #334155;
 
   /*
+   * Theme-dependent recipe terms, not colour tokens for consumers: the
+   * numbers and the keyword by which a few component recipes differ between
+   * the themes. Each recipe keeps its own var(--token) reads and colour
+   * expression in its component; only the term that differs comes from
+   * here, so it inherits like every token (through a shadow host too) and
+   * the nearest theme scope decides it.
+   *   --destructive-tint: the strength of the destructive tint over
+   *     transparent (Button, Badge, Bubble; their hover adds 10%).
+   *   --primary-tint: the strength of a --primary tint over transparent
+   *     (Badge's category variant).
+   *   --highlight-*: the lightness floor and lift and the alpha scale and
+   *     lift of a highlight drawn from currentColor (the .shimmer sweep).
+   *   --hairline-blend: the blend mode that keeps a hairline edge visible
+   *     over any image (Avatar's ring).
+   *   --dark-surface-weight: how far the Slider track and the Bubble hover
+   *     fills move to their dark recipe (0% none, 100% all of it).
+   */
+  --destructive-tint: 10%;
+  --primary-tint: 10%;
+  --highlight-lightness-floor: 0;
+  --highlight-lightness-lift: 0;
+  --highlight-alpha-scale: 0.2;
+  --highlight-alpha-lift: 0;
+  --hairline-blend: darken;
+  --dark-surface-weight: 0%;
+
+  /*
    * Hands UA-owned surfaces (scrollbar, spellcheck underline, <input>
    * autofill, form-control chrome) the light palette. The dark blocks below
    * set this to `dark`; without it those surfaces keep following the OS
@@ -635,6 +673,16 @@
   --code-background: #090b10;
   --code-foreground: #e2e8f0;
 
+  /* Theme-dependent recipe terms: see the light block. */
+  --destructive-tint: 20%;
+  --primary-tint: 40%;
+  --highlight-lightness-floor: 0.8;
+  --highlight-lightness-lift: 0.4;
+  --highlight-alpha-scale: 1;
+  --highlight-alpha-lift: 0.4;
+  --hairline-blend: lighten;
+  --dark-surface-weight: 100%;
+
   /* See the light block's color-scheme comment above for why this exists. */
   color-scheme: dark;
 }
@@ -698,6 +746,16 @@
     --sidebar-ring: #0065e3;
     --code-background: #090b10;
     --code-foreground: #e2e8f0;
+
+    /* Theme-dependent recipe terms: see the light block. */
+    --destructive-tint: 20%;
+    --primary-tint: 40%;
+    --highlight-lightness-floor: 0.8;
+    --highlight-lightness-lift: 0.4;
+    --highlight-alpha-scale: 1;
+    --highlight-alpha-lift: 0.4;
+    --hairline-blend: lighten;
+    --dark-surface-weight: 100%;
 
     /* See the light block's color-scheme comment above for why this exists. */
     color-scheme: dark;

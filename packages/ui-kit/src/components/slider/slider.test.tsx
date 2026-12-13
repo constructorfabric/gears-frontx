@@ -136,12 +136,20 @@ describe('Slider names', () => {
 });
 
 describe('Slider dark track', () => {
+  // --secondary in light, the page-level --muted in dark: the theme's
+  // --dark-surface-weight (0% light, 100% dark, pinned in tokens.test.ts)
+  // picks between the two tokens, which the track itself reads.
+
+  // Whitespace collapsed, also inside the parentheses, so a reflowed
+  // declaration reads the same.
+  const collapsed = (value: string | undefined) =>
+    value?.replace(/\s+/g, ' ').replace(/\(\s/g, '(').replace(/\s\)/g, ')');
+
   it('keeps the dark track at the page-level --muted so the range reads at 3:1', () => {
     const declared = declaredIn(import.meta.url, 'slider.module.css');
-    expect(declared('.track', 'background-color')).toBe('var(--secondary)');
-    expect(declared("[data-theme='dark'] .track", 'background-color')).toBe('var(--muted)');
-    expect(declared(":root:not([data-theme='light']) .track", 'background-color')).toBe(
-      'var(--muted)',
+    expect(collapsed(declared('.track', 'background-color'))).toBe(
+      'color-mix(in srgb, var(--muted) var(--dark-surface-weight), var(--secondary))',
     );
+    expect(declared("[data-theme='dark'] .track", 'background-color')).toBeUndefined();
   });
 });

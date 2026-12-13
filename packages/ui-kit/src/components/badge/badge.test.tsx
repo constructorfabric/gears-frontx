@@ -107,7 +107,9 @@ describe('Badge', () => {
 
   // The drawn destructive badge is a tint under its own label, and the
   // drawn category chip a tint under a ring; both carry a per-theme
-  // strength, which is what the local holds.
+  // strength, which the local reads from the theme's recipe terms
+  // (--destructive-tint, shared with Button, and --primary-tint; their
+  // values per theme block are pinned in tokens.test.ts).
   it('tints the destructive and category variants rather than filling them', () => {
     const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'badge.module.css'), 'utf8');
     const declared = (selector: string, prop: string) => {
@@ -118,8 +120,8 @@ describe('Badge', () => {
       'color-mix(in oklab, var(--destructive) var(--tint), transparent)',
     );
     expect(declared('.variantDestructive', 'color')).toBe('var(--danger-foreground)');
-    expect(declared('.variantDestructive', '--tint')).toBe('10%');
-    expect(declared("[data-theme='dark'] .variantDestructive", '--tint')).toBe('20%');
+    expect(declared('.variantDestructive', '--tint')).toBe('var(--destructive-tint)');
+    expect(declared('.variantDestructive', '--tint-hover')).toBe('calc(var(--destructive-tint) + 10%)');
     expect(declared('.variantCategory', 'box-shadow')).toBe(
       'inset 0 0 0 var(--border-width) var(--primary)',
     );
@@ -129,7 +131,8 @@ describe('Badge', () => {
     expect(declared('.variantCategory', 'color')).toBe(
       'color-mix(in oklab, var(--foreground) 14%, var(--primary))',
     );
-    expect(declared("[data-theme='dark'] .variantCategory", '--tint')).toBe('40%');
+    expect(declared('.variantCategory', '--tint')).toBe('var(--primary-tint)');
+    expect(extractRules(css).some((rule) => /\[data-theme|:root/.test(rule.selector))).toBe(false);
   });
 
   it('renders the status dot ahead of the label, hidden from assistive tech', () => {

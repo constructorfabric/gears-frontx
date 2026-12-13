@@ -158,26 +158,15 @@
  * label rather than a pale one, so that failure mode does not apply, and
  * the per-file guard that rejects foreground-anchored mixes still stands.
  *
- * The strength is a local so the theme overrides below restate one number
- * instead of the whole recipe twice.
+ * The strength is the theme's --destructive-tint (10% light, 20% dark,
+ * shared with Badge and Bubble), read into a local so the rest and hover
+ * recipes below each name one number.
  */
 .variantDestructive {
-  --tint: 10%;
-  --tint-hover: 20%;
+  --tint: var(--destructive-tint);
+  --tint-hover: calc(var(--destructive-tint) + 10%);
   background-color: var(--button-bg, color-mix(in oklab, var(--destructive) var(--tint), transparent));
   color: var(--button-fg, var(--destructive));
-}
-
-[data-theme='dark'] .variantDestructive {
-  --tint: 20%;
-  --tint-hover: 30%;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme='light']) .variantDestructive {
-    --tint: 20%;
-    --tint-hover: 30%;
-  }
 }
 
 /* Hover is the same tint one step stronger, in the same idiom, so the

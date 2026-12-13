@@ -46,11 +46,8 @@
  * border on a light one). `mix-blend-mode` needs the opposite blend per
  * theme to keep darkening the edge either way (light theme: `darken`
  * mixes toward the shadow end; dark theme: `lighten` mixes toward the
- * opposite end) — mirrors theme.css's own dual
- * dark-mode selector (`[data-theme='dark']` + the `prefers-color-scheme`
- * media query guarded by `:not([data-theme='light'])`), applied here at
- * the component level since no other component needs a non-color property
- * to flip with the theme.
+ * opposite end). The keyword is the theme's --hairline-blend, declared
+ * in each theme block of theme.css, so the nearest theme scope decides it.
  */
 /* An INSET ring, not a border: an absolutely positioned pseudo-element
  * with `inset: 0` and a border paints one pixel outside the root's own box
@@ -63,18 +60,8 @@
   inset: 0;
   box-shadow: inset 0 0 0 var(--border-width) var(--border);
   border-radius: inherit;
-  mix-blend-mode: darken;
+  mix-blend-mode: var(--hairline-blend);
   pointer-events: none;
-}
-
-[data-theme='dark'] .avatar::after {
-  mix-blend-mode: lighten;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme='light']) .avatar::after {
-    mix-blend-mode: lighten;
-  }
 }
 
 .sizeSm {
