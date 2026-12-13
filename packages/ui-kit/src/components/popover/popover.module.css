@@ -21,6 +21,17 @@
   display: flex;
   flex-direction: column;
   width: 18rem;
+  /*
+   * Cap the panel at the room Base UI measures into --available-height
+   * (the same token select.module.css caps its popup with) and scroll what
+   * does not fit inside it: the popup is positioned against the viewport,
+   * so content taller than the room otherwise spills past the window with
+   * no way to reach the cut part. Select's popup clips instead and its
+   * inner list scrolls; Popover has no inner scroller, so the panel scrolls
+   * its own content.
+   */
+  max-height: var(--available-height);
+  overflow-y: auto;
   /* The drawn panel insets its content by 10 and sets the same 10 between
    * its stacked regions. Neither sits on the spacing scale, which has no
    * step between --space-2 (8) and --space-3 (12); rounding either would be
@@ -41,6 +52,19 @@
   transition:
     opacity 100ms ease,
     transform 100ms ease;
+}
+
+/*
+ * The popup is a flex column, and flex items shrink before the container
+ * overflows - with the cap above, that would squash a child taller than the
+ * room instead of scrolling it. The direct children keep their size, so the
+ * panel reaches its cap and scrolls. A child that carries an inner scroller
+ * of its own (the data-grid's table configuration panel) opts back into
+ * shrinking in its own stylesheet, so its header stays put and its list
+ * scrolls.
+ */
+.popup > * {
+  flex-shrink: 0;
 }
 
 /*

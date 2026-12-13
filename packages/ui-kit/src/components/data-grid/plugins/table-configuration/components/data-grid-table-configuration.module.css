@@ -30,6 +30,17 @@
   );
 }
 
+/*
+ * The kit popover keeps its direct children at their size so a child with no inner scroller is
+ * scrolled by the panel instead of squashed (popover.module.css's `.popup > *`). This panel is
+ * the child that is MEANT to shrink: it gives way to the room the popup has, the header stays
+ * above the list, and the list scrolls (see `.content`). Stated twice over that rule so it wins
+ * whichever stylesheet loads last.
+ */
+.tableConfiguration.tableConfiguration {
+  flex-shrink: 1;
+}
+
 .header {
   flex: none;
   padding-block: var(--space-3);

@@ -29,10 +29,16 @@
  * plain source order within one file). Matches the recipe's `w-auto p-0`:
  * the calendar dictates its own width, and the popup's own padding would
  * otherwise double up with the calendar's inherent one.
+ *
+ * Only the inline axis clips. The popover caps its height at the room it
+ * has and scrolls what does not fit there, so the block axis keeps that
+ * scroll: where the calendar is taller than the room, its lower rows stay
+ * reachable by pointer as well as by keyboard.
  */
 .content.content {
   width: auto;
   gap: 0;
   padding: 0;
-  overflow: hidden;
+  overflow-x: hidden;
+  overflow-y: auto;
 }
