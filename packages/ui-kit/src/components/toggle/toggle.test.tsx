@@ -58,9 +58,9 @@ describe('Toggle', () => {
 });
 
 /*
- * The drawn steel variant. Pressed has to hold its fill under the pointer,
- * which is a source-order relationship no rendered assertion reaches in
- * jsdom, so the rules are read off the stylesheet.
+ * The drawn steel variant: a hairline over nothing and a --muted hover
+ * fill, read off the stylesheet because jsdom computes no paint. Its
+ * pressed paint is pinned with the other variants' in the block below.
  */
 describe('Toggle steel variant', () => {
   const rules = extractRules(
@@ -90,11 +90,87 @@ describe('Toggle steel variant', () => {
     // by ownership; --muted is the kit-generic role at that value.
     expect(declared('.variantSteel:hover', 'background-color')).toBe('var(--muted)');
   });
+});
 
-  it('holds the pressed fill under the pointer', () => {
-    expect(
-      declared('.variantSteel[data-pressed],.variantSteel[data-pressed]:hover', 'background-color'),
-    ).toBe('var(--secondary)');
+/*
+ * The pressed paint, read off the stylesheet because jsdom computes no
+ * paint and the hover precedence is a source-order relationship no rendered
+ * assertion reaches. A pressed toggle wears the --primary pair (the checked
+ * Checkbox's paint) in all three variants, the pointer does not peel it
+ * off (a pressed arm under :hover outweighs the variant's own :hover rule),
+ * outline and steel press their border to --primary with the fill, and the
+ * focus ring reads --primary-ring rather than the page-wide --ring.
+ */
+describe('Toggle pressed paint', () => {
+  const rules = extractRules(
+    readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'toggle.module.css'), 'utf8'),
+  );
+  const VARIANTS = ['.toggle', '.variantOutline', '.variantSteel'];
+
+  const partsOf = (selector: string) => selector.split(',').map((part) => part.trim());
+
+  // A rule is found by any one selector of its list, so splitting a list
+  // into rules with the same declarations reads the same.
+  function declared(selector: string, prop: string) {
+    const rule = rules.find((candidate) => partsOf(candidate.selector).includes(selector));
+    return rule ? declarationMap(rule.body).get(prop) : undefined;
+  }
+
+  // Specificity of the compound selectors this stylesheet uses (classes,
+  // attributes and pseudo-classes, no ids or types), as one count. A
+  // functional pseudo-class would need its own rule, so it fails loudly.
+  function weight(part: string) {
+    if (part.includes('(')) throw new Error(`no weight rule for "${part}"`);
+    return (part.match(/\.[\w-]+|\[[^\]]+\]|:[\w-]+/g) ?? []).length;
+  }
+
+  it('paints the pressed state with the --primary pair in all three variants', () => {
+    for (const base of VARIANTS) {
+      const selector = `${base}[data-pressed]`;
+      expect(declared(selector, 'background-color'), selector).toBe('var(--primary)');
+      expect(declared(selector, 'color'), selector).toBe('var(--primary-foreground)');
+    }
+  });
+
+  it('presses the border to --primary on the two bordered variants', () => {
+    expect(declared('.variantOutline[data-pressed]', 'border-color')).toBe('var(--primary)');
+    expect(declared('.variantSteel[data-pressed]', 'border-color')).toBe('var(--primary)');
+  });
+
+  it('keeps the primary fill and label on a hovered pressed toggle in all three variants', () => {
+    // The outcome, not one rule shape: for each variant, an arm matching
+    // the pressed toggle under the pointer carries the --primary pair at
+    // no less than the weight of the variant's own :hover rule, so that
+    // rule cannot peel the paint off.
+    for (const base of VARIANTS) {
+      const hoverWeights = rules
+        .flatMap((rule) => partsOf(rule.selector))
+        .filter((part) => part.includes(base) && part.endsWith(':hover') && !part.includes('data-pressed'))
+        .map(weight);
+      expect(hoverWeights.length, `${base}:hover`).toBeGreaterThan(0);
+      const pressedHoverArms = rules.flatMap((rule) => {
+        const paint = declarationMap(rule.body);
+        const paints =
+          paint.get('background-color') === 'var(--primary)' &&
+          paint.get('color') === 'var(--primary-foreground)';
+        return paints
+          ? partsOf(rule.selector).filter(
+              (part) => part.includes(`${base}[data-pressed]`) && part.includes(':hover'),
+            )
+          : [];
+      });
+      expect(
+        pressedHoverArms.some((part) => weight(part) >= Math.max(...hoverWeights)),
+        `${base}: a pressed :hover arm with the --primary pair outweighs ${base}:hover`,
+      ).toBe(true);
+    }
+  });
+
+  it('reads the focus ring from --primary-ring at the drawn offset', () => {
+    expect(declared('.toggle:focus-visible', 'outline')).toBe(
+      'var(--border-width-focus) solid var(--primary-ring)',
+    );
+    expect(declared('.toggle:focus-visible', 'outline-offset')).toBe('2px');
   });
 });
 

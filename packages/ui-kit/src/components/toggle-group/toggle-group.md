@@ -122,8 +122,8 @@ The drawn group at `spacing={0}` has no height, no padding, no border and
 no fill of its own: the items carry everything. Adjoining items drop the
 border they share, the group's own outer corners are the only rounded ones
 (10px, or 8px when the group itself is sized `sm`), each item insets its
-label by 8, and the selected one takes the `--secondary` fill `Toggle`
-already paints for its pressed state.
+label by 8, and the selected one takes the `--primary` fill `Toggle`
+paints for its pressed state.
 
 Every `spacing={0}` group reaches that look, vertical ones on the block
 axis instead of the inline one. Upstream reaches it

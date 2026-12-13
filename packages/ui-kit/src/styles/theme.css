@@ -376,8 +376,12 @@
    * ever borders the page. */
   --primary-ring: #2668c5;
   /* The drawn secondary fill, which is also what a selected control paints
-   * (see toggle/toggle-group/tabs) and what a selected list row paints (see
-   * item.module.css). In dark it is one slate step above the page
+   * (see tabs) and what a selected list row paints (see
+   * item.module.css). The pressed Toggle is the one control outside this
+   * role: its pressed state paints from the --primary pair (see
+   * toggle.module.css), because this fill sits within 1.03-1.22:1 of the
+   * page in both themes and the pressed state has to read at a glance. In
+   * dark it is one slate step above the page
    * (slate-800 over the slate-900 page and card), so a selected row or a
    * secondary surface reads by its fill, not only by its text tone. */
   --secondary: #eef2f7;
@@ -415,7 +419,8 @@
    * Badge's accent tone, Bubble. The drawn role is an emphasis fill, not a
    * wash - the brand fill with white type in light, the dark slate with
    * white type in dark. A SELECTED control is a different role and paints
-   * from --secondary (see toggle/toggle-group/tabs); painting selection
+   * from --secondary (see tabs; the pressed Toggle paints from the
+   * --primary pair, see toggle.module.css); painting selection
    * from this pair would make a selected segment read as a focused menu
    * row. */
   --accent: #0065e3;
