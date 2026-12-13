@@ -72,8 +72,15 @@ asked to), plus:
 
 Both steps share the corner, the 12 px inline inset, the 14/20 label and
 the 16 px icon; a link carrying a description grows past its step rather
-than clipping. Hovering fills the row with `--muted`; the current link
-takes `--secondary` with a 1 px `--border` hairline.
+than clipping. A link with a leading icon lays the icon out before the
+label on the label's first line (a two-column grid keyed on an `svg` that
+is the link's first element child), with a description or a trailing icon
+stacking under the label, aligned under it rather than under the icon. An
+icon after the label, with no leading icon, sits under the label as any
+second child does. Bare text before an icon is not an element, so that
+icon still counts as leading: put such a label in a `span`. Hovering
+fills the row with `--muted`; the current link takes `--secondary` with
+a 1 px `--border` hairline.
 
 `navigationMenuTriggerStyle()` — a `cva()` className recipe (no variants
 yet) that makes a plain `NavigationMenuLink` look identical to a
