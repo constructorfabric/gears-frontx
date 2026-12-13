@@ -102,6 +102,24 @@ describe('data-grid-table-configuration.module.css', () => {
       expect(() => rule(".configurationItem:is(:hover, :focus) [role='switch']")).toThrow();
     });
 
+    it('paints a pressed pin as the row\'s pair inverted, with no box-shadow ring', () => {
+      // The pressed Toggle paints the --primary pair (toggle.module.css), and in the light theme
+      // --primary equals the row's --accent fill, so on the highlight pressed and unpressed pins
+      // would differ by nothing; the pressed pin paints the row's pair inverted instead: fill in
+      // the row's text colour, glyph in the fill colour. The Toggle declares no box-shadow of its
+      // own, and its focus outline sits 2px outside the box, so nothing draws a ring around the
+      // pressed pin on the highlight.
+      const pressed = rule('.configurationItem:is(:hover, :focus) .pin[data-pressed]');
+      expect(pressed.get('background-color')).toBe('var(--accent-foreground)');
+      expect(pressed.get('color')).toBe('var(--accent)');
+      expect(pressed.get('box-shadow')).toBeUndefined();
+      // No other pin rule draws the ring the inverted pair replaced.
+      const pinRing = extractRules(readFileSync(css, 'utf-8')).filter(
+        (candidate) => candidate.selector.includes('.pin') && candidate.body.includes('box-shadow'),
+      );
+      expect(pinRing).toEqual([]);
+    });
+
     it('keeps the pin icon readable: the row\'s text colour, unless the button has its own fill', () => {
       expect(
         rule('.configurationItem:is(:hover, :focus) .pin:not(:hover):not([data-pressed])').get(

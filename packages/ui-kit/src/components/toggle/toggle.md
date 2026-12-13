@@ -21,13 +21,19 @@ an item inside `ToggleGroup`.
 |------|------|---------|
 | `pressed` / `defaultPressed` | controlled / uncontrolled pressed state | `false` |
 | `onPressedChange` | `(pressed: boolean, eventDetails) => void` | — |
-| `variant` | `default` \| `outline` \| `steel` - `steel` is a hairline in `--border` over nothing, filling with `--muted` on hover and holding `--secondary` while pressed | `default` |
+| `variant` | `default` \| `outline` \| `steel` - `steel` is a hairline in `--border` over nothing, filling with `--muted` on hover and wearing the `--primary` fill with `--primary-foreground` type while pressed, as all three variants do | `default` |
 | `size` | `default` \| `sm` \| `lg` | `default` |
 | `iconOnly` | `boolean` - the toggle holds a glyph and nothing else: it squares up to its own size step (32 at `sm`) and draws the glyph at 18 | `false` |
 | `value` | identifies this toggle inside a `ToggleGroup` | — |
 | `className` | `string` — merged after variant/size classes | — |
 
 Other props follow Base UI Toggle (`disabled`, `render`, ...).
+
+## Known limits
+
+- A pressed toggle paints the `--primary` pair. On a dark `--secondary`
+  surface that fill is 2.77:1 against the surface, below the 3:1 a state
+  indicator is held to elsewhere.
 
 ## Examples
 

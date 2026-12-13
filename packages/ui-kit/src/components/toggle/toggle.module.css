@@ -44,18 +44,35 @@
 
 /*
  * Pressed (Base UI's `data-pressed`, the Toggle equivalent of Switch's
- * data-checked): the secondary pairing, which is what the spec paints a
- * SELECTED control with. --accent is the highlighted-row role instead, so
- * a pressed toggle wearing it would read as a focused menu row rather than
- * a chosen option.
+ * data-checked): the --primary pairing, background with
+ * --primary-foreground, the same paint a checked Checkbox wears
+ * (checkbox.module.css). --secondary is too close to the page to carry
+ * this state - it sits within 1.03-1.22:1 of the page in both themes, so
+ * a pressed toggle in it does not read as pressed at a glance; --accent
+ * stays out for the reason the theme comment gives: it is the
+ * highlighted-row role, and a pressed toggle wearing it would read as a
+ * focused menu row rather than a chosen option.
+ *
+ * The pressed state is restated for :hover explicitly rather than left to
+ * source order: a hovered pressed toggle keeps the primary fill and label
+ * in every variant, without relying on where the hover rule sits.
  */
-.toggle[data-pressed] {
-  background-color: var(--secondary);
-  color: var(--secondary-foreground);
+.toggle[data-pressed],
+.toggle[data-pressed]:hover {
+  background-color: var(--primary);
+  color: var(--primary-foreground);
 }
 
 .toggle:focus-visible {
-  outline: var(--border-width-focus) solid var(--ring);
+  /* --primary-ring, not the page-wide --ring: the ring sits outside a
+   * pressed toggle whose fill is --primary. The ring colour itself is
+   * near that fill (1.03:1 light, 2.08:1 dark) and is not what makes the
+   * indicator visible: the 2px offset gap of surface colour between the
+   * fill and the ring is, and against that gap the ring reads 4.83-5.43:1
+   * light and 5.76-7.03:1 dark. --primary-ring also holds a readable
+   * 5.76:1 against a dark --secondary surface, where --ring gives 2.77:1.
+   * Under forced colors the ring is Highlight (below). */
+  outline: var(--border-width-focus) solid var(--primary-ring);
   outline-offset: 2px;
 }
 
@@ -78,24 +95,30 @@
 
 /* The same neutral hover as the borderless toggle above: the drawn outline
  * `hover` specimen fills with --muted and keeps its border, leaving the
- * secondary fill to mean `pressed` on both variants alike. */
+ * pressed fill (--primary, per the pressed block above) to mean `pressed`
+ * on both variants alike. */
 .variantOutline:hover {
   background-color: var(--muted);
   color: var(--foreground);
 }
 
-.variantOutline[data-pressed] {
-  background-color: var(--secondary);
-  color: var(--secondary-foreground);
-  border-color: var(--border-strong);
+/* Restated for :hover for the same reason as the base pressed rule above:
+ * the pointer does not peel the primary paint off a pressed outline
+ * toggle. */
+.variantOutline[data-pressed],
+.variantOutline[data-pressed]:hover {
+  background-color: var(--primary);
+  color: var(--primary-foreground);
+  border-color: var(--primary);
 }
 
 /*
- * The drawn third variant: a hairline in --border over nothing, a --muted
- * hover, and the same secondary pairing for pressed. The spec binds a
- * product-owned neutral for the hover fill, which this kit excludes by
- * ownership; --muted is the kit-generic role at that value, the same
- * substitution the segmented group already makes.
+ * The drawn third variant: a hairline in --border over nothing and a
+ * --muted hover. Pressed wears the --primary pairing like the other two
+ * variants (see the pressed block above), with the border following the
+ * fill. The spec binds a product-owned neutral for the hover fill, which
+ * this kit excludes by ownership; --muted is the kit-generic role at that
+ * value, the same substitution the segmented group already makes.
  *
  * The name is the spec's own. shadcn has none for this look, and the word
  * carries no vendor or product term, so it is adopted as drawn.
@@ -110,13 +133,14 @@
   color: var(--foreground);
 }
 
-/* Declared after the hover rule: a pressed steel toggle ignores hover, so
- * the fill has to hold under the pointer. */
+/* Declared after the hover rule and restated for :hover: a pressed steel
+ * toggle ignores hover, so the primary fill and label have to hold under
+ * the pointer. */
 .variantSteel[data-pressed],
 .variantSteel[data-pressed]:hover {
-  background-color: var(--secondary);
-  color: var(--secondary-foreground);
-  border-color: var(--border);
+  background-color: var(--primary);
+  color: var(--primary-foreground);
+  border-color: var(--primary);
 }
 
 /* Toggles sit on the same control/height scale as Button. */

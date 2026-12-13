@@ -966,10 +966,11 @@ describe('theme tokens', () => {
         }
       });
 
-      // A selected row, a pressed toggle and a secondary button paint the
-      // --secondary pair: its text must read on it, and in dark the fill
-      // must differ from the page it sits on, or the selection shows only
-      // through its text tone.
+      // A selected row and a secondary button paint the
+      // --secondary pair (the pressed Toggle paints the --primary pair,
+      // see toggle.module.css): its text must read on it, and in dark the
+      // fill must differ from the page it sits on, or the selection shows
+      // only through its text tone.
       it('secondary text clears 4.5:1 on the secondary fill, which differs from the page', () => {
         for (const [themeName, tokens] of themes) {
           expect(

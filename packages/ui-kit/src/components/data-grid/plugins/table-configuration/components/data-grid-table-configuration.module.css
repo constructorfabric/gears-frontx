@@ -101,12 +101,33 @@
 /*
  * What a highlighted row holds has to stay readable on the fill. A switch that is on is the
  * brand colour, which in the light theme is the accent fill itself, so it gets a ring in the
- * row's text colour to stand out as a switch; one that is off already contrasts. A pin button
- * that is neither pressed nor hovered takes the row's text colour in place of its muted one,
- * which is faint on the accent; a pressed or hovered one keeps the kit's own fill and colour.
+ * row's text colour to stand out as a switch; one that is off already contrasts. The pin is a
+ * Toggle whose pressed state paints the --primary pair (toggle.module.css), and in the light
+ * theme --primary is the accent fill itself, so on the highlight a pressed pin would be
+ * indistinguishable from an unpressed one; a pressed pin paints the row's pair inverted
+ * instead - fill in the row's text colour, glyph in the fill colour - which reads as pressed
+ * in both themes and carries no ring of its own: the Toggle declares no box-shadow (only a
+ * transition), and its focus outline sits 2px outside the box. The two classes, the row state
+ * and the pressed attribute put the selector at (0,4,0), above every Toggle arm that repaints
+ * a pressed pin and applies here - `.toggle[data-pressed]` and its explicit :hover restatement
+ * are (0,2,0) and (0,3,0) - so the inverted pair wins regardless of stylesheet order; the
+ * outline/steel variant arms reach (0,4,0) but do not apply, because the pin renders Toggle's
+ * default variant and toggle.module.css declares no default-variant class. That variant's
+ * pressed state sets no border either (the pressed border rules in toggle.module.css belong
+ * to the outline and steel variants), so the transparent border of `.toggle` stays and no
+ * --primary edge shows around
+ * the inverted fill. :focus-visible draws only an outline and :disabled only an opacity, so
+ * neither competes for the paint. A pin that is neither pressed nor hovered takes the row's
+ * text colour in place of its muted one, which is faint on the accent; an unpressed hovered
+ * one keeps the kit's own hover fill and colour.
  */
 .configurationItem:is(:hover, :focus) [role='switch'][data-checked] {
   box-shadow: 0 0 0 var(--border-width) var(--accent-foreground);
+}
+
+.configurationItem:is(:hover, :focus) .pin[data-pressed] {
+  background-color: var(--accent-foreground);
+  color: var(--accent);
 }
 
 .configurationItem:is(:hover, :focus) .pin:not(:hover):not([data-pressed]) {
