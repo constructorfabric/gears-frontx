@@ -75,8 +75,8 @@
  * (and, under two other master names, on the same anatomy elsewhere).
  * `currentColor` rather than a rule per variant: every variant already sets
  * `color` to its own label tone, so the dot follows the tone for free
- * (success, warning and danger, whose label is the darker text token,
- * paint the dot in the tone itself further down), and
+ * (success and danger, whose label is the darker text token, still paint
+ * the dot in the tone itself further down), and
  * it sits in the badge's own `gap` so the spacing is not dot-specific.
  * 6px has no --space-* step and is not spacing anyway - it is the drawn
  * size of a shape.
@@ -292,8 +292,9 @@ a.variantLink:hover {
  * its label is written in"), which clears it in both themes; in dark the
  * text token equals the tone. Info has no drawn text tone and keeps
  * `--info`, which clears the floor already. tokens.test.ts checks every
- * pair. No local literal: the pairs are the theme's own. The dot keeps the
- * tone itself, as StatusDot's does.
+ * pair. No local literal: the pairs are the theme's own. Success and
+ * danger dots keep the tone itself, as StatusDot's do; warning's dot
+ * follows its label tone instead, for the reason the rule below gives.
  *
  * Hover does not recolor the fill. The idiom `a.variantDestructive` above
  * once used mixes toward --foreground, which flips direction with the
@@ -320,8 +321,13 @@ a.variantSuccess:hover {
   color: var(--warning-foreground);
 }
 
+/* The one dot that does not keep its base tone: --warning is 1.96-2.15:1
+ * on the light surfaces and 2.00:1 on this badge's own --warning-soft
+ * fill, below the 3:1 a graphical mark needs, so the dot takes the darker
+ * drawn text token --warning-foreground (6.59:1 on the soft fill). In
+ * dark it equals --warning. */
 .variantWarning .dot {
-  background-color: var(--warning);
+  background-color: var(--warning-foreground);
 }
 
 a.variantWarning:hover {

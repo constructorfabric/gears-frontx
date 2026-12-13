@@ -56,7 +56,7 @@
     },
     {
       "id": "tone-paints-dot-and-label-together",
-      "text": "The tone class sets `color` on the root and the dot fills from `currentColor`; the label inherits it, except for success, warning and danger, whose label is written in the tone's text token (--success-foreground, --warning-foreground, --danger-foreground) so it clears 4.5:1 in light, and equals the tone in dark. The resolved tone is reflected as `data-tone` on the root, and an explicit `tone={null}` resolves to neutral in both class and attribute."
+      "text": "The tone class sets `color` on the root and the dot fills from `currentColor`; the label inherits it, except for success, warning and danger, whose label is written in the tone's text token (--success-foreground, --warning-foreground, --danger-foreground) so it clears 4.5:1 in light, and equals the tone in dark. Warning's dot is written in that same text token, because the --warning fill sits below the 3:1 a graphical mark needs on the light surfaces; success and danger dots keep their base tone. The resolved tone is reflected as `data-tone` on the root, and an explicit `tone={null}` resolves to neutral in both class and attribute."
     },
     {
       "id": "live-pulses-only-the-dot-and-stops-under-reduced-motion",
@@ -81,7 +81,7 @@
   "attestations": {
     "a11y": {
       "outcome": "failed",
-      "by": "theme.css token contrast measured with src/__test-utils__/contrast.ts: every label clears 4.5:1 (tokens.test.ts checks the success, warning and danger text tokens on --background and --card in both themes), but a bare dot named with role=\"img\" is a graphic under WCAG 1.4.11, and the light `warning` fill misses its 3:1 (1.96:1 on --background). The accessible-name branches hold: status-dot.test.tsx asserts aria-hidden=\"true\" on a bare dot, role=\"img\" with the caller's aria-label or aria-labelledby, and no role or aria-hidden once a label is shown, also under `render`."
+      "by": "theme.css token contrast measured with src/__test-utils__/contrast.ts: every label clears 4.5:1 (tokens.test.ts checks the success, warning and danger text tokens on --background and --card in both themes). The static dots clear 3:1 in light too: the warning dot reads --warning-foreground (6.47:1 on --background), the tone the kit shares with the label. The outcome stays failed because a `live` dot pulses to opacity 0.4 and is fainter at that point, so no 3:1 is claimed for the pulsing mark. The accessible-name branches hold: status-dot.test.tsx asserts aria-hidden=\"true\" on a bare dot, role=\"img\" with the caller's aria-label or aria-labelledby, and no role or aria-hidden once a label is shown, also under `render`."
     },
     "rtl": {
       "outcome": "unknown"

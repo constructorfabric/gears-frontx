@@ -1,7 +1,8 @@
 # StatusDot
 
 An inline status indicator: a 6px round dot plus an optional 12/16 label,
-both painted in the tone. No Base UI primitive and no
+both painted in the tone (warning's dot in its darker text token, see the
+`tone` row below). No Base UI primitive and no
 interactive behaviour - a pure styling translation over native spans, like
 `Skeleton` and `Spinner`.
 
@@ -28,7 +29,7 @@ interactive behaviour - a pure styling translation over native spans, like
 
 | Prop | Type | Default |
 |------|------|---------|
-| `tone` | `'neutral' \| 'success' \| 'warning' \| 'danger' \| 'info'` - paints the dot in the tone (`--muted-foreground` for neutral, `--success` / `--warning` / `--danger` / `--info` for the rest) and the label in the same tone, written in the tone's text token (`--success-foreground` / `--warning-foreground` / `--danger-foreground`) where the fill tone is too light for 12px text; the root also carries `data-tone` | `'neutral'` |
+| `tone` | `'neutral' \| 'success' \| 'warning' \| 'danger' \| 'info'` - paints the dot in the tone (`--muted-foreground` for neutral, `--success` / `--danger` / `--info` for the rest) and the label in the same tone, written in the tone's text token (`--success-foreground` / `--warning-foreground` / `--danger-foreground`) where the fill tone is too light for 12px text; the warning dot takes `--warning-foreground` as well, because `--warning` sits below the 3:1 a graphical mark needs on the light surfaces (the darker text token clears it, and equals `--warning` in dark); the root also carries `data-tone` | `'neutral'` |
 | `label` | `ReactNode` - the text beside the dot; omitted renders the dot on its own | - |
 | `live` | `boolean` - the dot breathes on a 2s opacity cycle and the root carries `data-live`; off under `prefers-reduced-motion` | `false` |
 | `render` | `ReactElement` - replaces the root `span`, e.g. with an `<li>` inside a status list | - |
@@ -75,3 +76,9 @@ import { StatusDot } from '@gears-frontx/ui-kit';
   supposed to follow in both themes.
 - Do not use `live` for a status that has settled - a dot that keeps
   moving next to "Completed" reads as unfinished work.
+
+## Known limits
+
+- The live dot pulses to a low opacity and is fainter at that point - the
+  2s cycle dips to opacity 0.4 before coming back, so the mark drops below
+  its full-contrast seat for part of each cycle.

@@ -8,8 +8,10 @@ rendering as a link.
 
 Badge has two axes and one flag. `variant` is **paint only**, `size` is
 **geometry only** (18 or 20 px tall), and `dot` adds the drawn 6px status
-dot ahead of the label, in whatever tone the variant already paints the
-label.
+dot ahead of the label - in the tone the variant paints: the warning dot
+follows the label tone (`--warning-foreground`, the kit's darker warning
+tone, which clears 3:1 where `--warning` does not), while the success and
+danger dots keep their base tone.
 
 The `variant` axis carries two groups on one axis:
 
@@ -71,7 +73,7 @@ substitute for a state machine.
 |------|------|---------|
 | `variant` | `default` \| `secondary` \| `destructive` \| `outline` \| `ghost` \| `link` \| `category` \| `success` \| `warning` \| `danger` \| `info` \| `accent` | `default` |
 | `size` | `xs` \| `default` - 18 or 20 px tall; `xs` holds a count and keeps a 20 px minimum width (10/14 label), `default` is the drawn box (12/16 label) | `default` |
-| `dot` | `boolean` - renders a 6px round status dot ahead of the label, in the label's own tone | `false` |
+| `dot` | `boolean` - renders a 6px round status dot ahead of the label; the warning dot uses the label tone (`--warning-foreground`), success and danger dots their base tone (`--success` / `--danger`) | `false` |
 | `render` | `ReactElement` — replaces the root `span`, e.g. with an `<a>` | — |
 | `className` | `string` — merged after the variant class | — |
 

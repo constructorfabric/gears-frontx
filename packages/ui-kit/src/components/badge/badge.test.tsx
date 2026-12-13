@@ -263,8 +263,17 @@ describe('Badge status tone labels', () => {
       const Tone = tone.charAt(0).toUpperCase() + tone.slice(1);
       expect(declared(`.variant${Tone}`, 'background-color')).toBe(`var(--${tone}-soft)`);
       expect(declared(`.variant${Tone}`, 'color')).toBe(`var(--${tone}-foreground)`);
-      expect(declared(`.variant${Tone} .dot`, 'background-color')).toBe(`var(--${tone})`);
     }
+  });
+
+  it('paints the success and danger dots in the base tone, warning in the text token', () => {
+    // Success and danger clear the 3:1 a graphical mark needs; --warning
+    // does not (2.00:1 on the badge's own soft fill), so its dot takes the
+    // darker drawn text token --warning-foreground, which equals --warning
+    // in dark.
+    expect(declared('.variantSuccess .dot', 'background-color')).toBe('var(--success)');
+    expect(declared('.variantDanger .dot', 'background-color')).toBe('var(--danger)');
+    expect(declared('.variantWarning .dot', 'background-color')).toBe('var(--warning-foreground)');
   });
 });
 
