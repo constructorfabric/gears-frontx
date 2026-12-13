@@ -18,13 +18,13 @@ import styles from './table.module.css';
 /*
  * Resize behaviour constants. These are not style values: they decide how
  * the drag RESPONDS, not how anything looks, so they live here rather than
- * as unexplained numbers in the stylesheet. All four are the design spec's
- * own.
+ * as unexplained numbers in the stylesheet. All three are the design spec's
+ * own. (The handle's grab width is drawn geometry instead and lives in
+ * table.module.css's .columnResizer, which also keeps the last column's
+ * handle inside the cell - see the rule there.)
  */
 /** How far one arrow-key press moves the boundary. */
 const KEYBOARD_STEP = 12;
-/** The grab area straddling the column's trailing edge, half on each side. */
-const HANDLE_WIDTH = 8;
 /** A column carrying text needs room for a word. */
 const MIN_WIDTH_WITH_TEXT = 72;
 /** One carrying only a control (a checkbox, a row action) does not. */
@@ -163,9 +163,10 @@ interface TableColumnResizerProps {
 
 /*
  * The trailing-edge resize handle. Rendered inside its own <th>, which is
- * what it measures and resizes; the geometry it needs from JS (the grab
- * width and its half-overhang) comes from HANDLE_WIDTH above, and the
- * hairline it draws is the stylesheet's.
+ * what it measures and resizes; the geometry (the grab width and the
+ * overhang, and the last column's fully-inside variant) is the
+ * stylesheet's - .columnResizer in table.module.css, which keeps the width
+ * there so the last header cell's handle can sit wholly inside the cell.
  */
 function TableColumnResizer({ minWidth }: TableColumnResizerProps) {
   const handleRef = useRef<HTMLSpanElement>(null);
@@ -349,7 +350,6 @@ function TableColumnResizer({ minWidth }: TableColumnResizerProps) {
       onFocus={measure}
       tabIndex={0}
       className={styles.columnResizer}
-      style={{ width: HANDLE_WIDTH, insetInlineEnd: -HANDLE_WIDTH / 2 }}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={endDrag}

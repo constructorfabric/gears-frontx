@@ -525,6 +525,93 @@ describe('TableHead column resize', () => {
 });
 
 /*
+ * The handle's grab geometry. jsdom computes no layout, so the real check
+ * is the browser measurement (a resizable table's wrapper scrollWidth must
+ * equal its clientWidth, which the measurement harness runs separately);
+ * this guard pins the source decisions that produce it: the geometry lives
+ * in the stylesheet, the last header cell's own handle and hairline sit
+ * wholly inside the cell, and the component sets no inline style on the
+ * handle.
+ */
+describe('TableHead column resize geometry', () => {
+  const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'table.module.css'), 'utf8');
+  const rules = extractRules(css);
+  const LAST = 'th:last-child > .columnResizer';
+
+  it('keeps the handle geometry in the stylesheet and the last handle inside its cell', () => {
+    const resizer = declarationMap(rules.find((rule) => rule.selector === '.columnResizer')?.body ?? '');
+    expect(resizer.get('--_table-resizer-width')).toBe('8px');
+    expect(resizer.get('width')).toBe('var(--_table-resizer-width)');
+    expect(resizer.get('inset-inline-end')).toBe('calc(var(--_table-resizer-width) / -2)');
+
+    const last = declarationMap(rules.find((rule) => rule.selector === LAST)?.body ?? '');
+    expect(last.get('inset-inline-end')).toBe('0');
+
+    const lastHairline = declarationMap(rules.find((rule) => rule.selector === `${LAST}::after`)?.body ?? '');
+    expect(lastHairline.get('inset-inline-end')).toBe('0');
+    expect(lastHairline.get('left')).toBe('auto');
+    expect(lastHairline.get('translate')).toBe('none');
+  });
+
+  it('keys the last-handle rules on the handle of the last header cell only, not on a nested table\'s', () => {
+    // A table nested in the outer table's last header cell: its first
+    // handle sits inside that cell too, but is no handle OF that cell.
+    const selectors = rules
+      .filter((rule) => rule.selector.startsWith('th:last-child') && rule.selector.includes('.columnResizer'))
+      .map((rule) => rule.selector);
+    expect(selectors).toEqual([LAST, `${LAST}::after`]);
+    render(
+      <Table>
+        <TableHeader>
+          <TableRow>
+            <TableHead resizable>Outer first</TableHead>
+            <TableHead resizable>
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead resizable>Inner first</TableHead>
+                    <TableHead resizable>Inner last</TableHead>
+                  </TableRow>
+                </TableHeader>
+              </Table>
+            </TableHead>
+          </TableRow>
+        </TableHeader>
+      </Table>,
+    );
+    const live = LAST.replace('.columnResizer', `.${styles.columnResizer}`);
+    const handleOf = (name: string) => {
+      const cell = screen.getByText(name).closest('th');
+      return Array.from(cell?.children ?? []).find((child) => child.getAttribute('role') === 'separator');
+    };
+    const matched = (name: string) => handleOf(name)?.matches(live);
+    expect([matched('Outer first'), matched('Inner first'), matched('Inner last')]).toEqual([false, false, true]);
+    const outerLast = Array.from(document.querySelectorAll('thead')[0]?.rows[0]?.cells[1]?.children ?? []).find(
+      (child) => child.getAttribute('role') === 'separator',
+    );
+    expect(outerLast?.matches(live)).toBe(true);
+  });
+
+  it('sets no inline style on a rendered handle', () => {
+    render(
+      <Table>
+        <TableHeader>
+          <TableRow>
+            <TableHead resizable>Name</TableHead>
+            <TableHead resizable>Owner</TableHead>
+          </TableRow>
+        </TableHeader>
+      </Table>,
+    );
+    const handles = screen.getAllByRole('separator');
+    expect(handles).toHaveLength(2);
+    for (const handle of handles) {
+      expect(handle.getAttribute('style'), 'the handle takes its geometry from .columnResizer').toBeNull();
+    }
+  });
+});
+
+/*
  * The collection view's own metrics. jsdom computes no layout, so they are
  * asserted on the stylesheet, plus the one thing that is a rendering fact:
  * the omitted variant and variant="default" take the same code path.
