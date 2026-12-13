@@ -54,6 +54,10 @@
       "text": "Below a 768px viewport a toggle opens or closes the mobile sheet instead of changing `open`, so `onOpenChange` is not called for it."
     },
     {
+      "id": "mobile-sheet-closes-out-of-the-mobile-range",
+      "text": "The mobile sheet closes when the viewport leaves the mobile range, so a sheet left open is not still open when the viewport comes back."
+    },
+    {
       "id": "tooltips-inside-open-instantly",
       "text": "The provider wraps its subtree in a TooltipProvider with `delay` 0, so every Tooltip inside it opens with no wait unless a nearer TooltipProvider sets its own `delay`."
     },
