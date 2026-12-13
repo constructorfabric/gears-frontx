@@ -384,9 +384,12 @@
   --secondary-foreground: #0f172a;
   /* The design spec draws muted at the page value in light and at the card
    * surface in dark, and the kit carries exactly that. Muted is the kit's
-   * workhorse FILL (Skeleton, outline/ghost Button hover, Calendar's
+   * workhorse FILL (outline/ghost Button hover, Calendar's
    * outside days, a dozen more), so it sits flush with whichever of those
-   * two backdrops it is painted on. A consumer that needs a visible fill
+   * two backdrops it is painted on. That sameness is also why Skeleton
+   * does not read it - a placeholder has to be seen, so it takes
+   * --border-strong instead (see skeleton.module.css). A consumer that
+   * needs a visible fill
    * takes it from a drawn state, not from a kit-side step off the backdrop.
    * Every text seat stays clear either way (--muted-foreground on this fill
    * is 9.45:1 light / 6.96:1 dark). */

@@ -2,7 +2,9 @@
 
 A pulsing placeholder shape shown while real content is loading. Skeleton
 has no Base UI primitive — it's a styled `div` with no variants; you size
-and shape it yourself via `className`.
+and shape it yourself via `className`. The shape is painted with the
+`--border-strong` token, so it reads against the page and card surfaces in
+both themes.
 
 ## When to use
 
@@ -139,5 +141,17 @@ function LoadingCard() {
   `role="status"` already implies `aria-live="polite"`; the two together
   risk a duplicated announcement.
 - Do not restyle via the kit's class names — brand changes belong in theme
-  tokens (`--muted`, `--radius-md` here); size/shape are the one thing you
+  tokens (`--border-strong`, `--radius-md` here; note that overriding
+  `--border-strong` also recolours the kit's strong borders everywhere, so
+  a `className` carrying its own `background-color` is the per-use way to
+  tint one skeleton); size/shape are the one thing you
   do set per instance, via `className` or inline `style`.
+
+## Known limits
+
+- The shape is a faint mark. At full opacity its fill measures 1.36:1
+  against the light page, 1.48:1 against the light card and 1.72:1 against
+  the dark page and card (the dark card is the page colour). The pulse
+  fades it to opacity 0.5 at the middle of each 2 s cycle, where it
+  measures 1.16:1, 1.21:1 and 1.27:1 against the same surfaces. Under
+  reduced motion it stays at full opacity.

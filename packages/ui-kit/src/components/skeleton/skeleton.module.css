@@ -4,6 +4,15 @@
  *
  * Source (base-vega skeleton.tsx): "animate-pulse rounded-md bg-muted".
  *
+ * Departure from that recipe: the fill is --border-strong, not --muted.
+ * The source's bg-muted follows shadcn's own token mapping, but in this kit
+ * --muted equals the page in light and the card surface in dark, so a
+ * skeleton painted with it is invisible against both backdrops. The shape
+ * is a placeholder that has to be seen; --border-strong is the kit's
+ * neutral one step off those surfaces in both themes. At full opacity it
+ * measures 1.36:1 on the light page, 1.48:1 on the light card and 1.72:1
+ * on the dark page and card; at the pulse's low point (opacity 0.5)
+ * 1.16:1, 1.21:1 and 1.27:1.
  * No `box-sizing` declared, same reasoning as separator.module.css: this
  * class has only `background-color` and `border-radius` — no padding, no
  * border. Neither of those two properties adds to the box's rendered size,
@@ -14,7 +23,10 @@
  */
 .skeleton {
   border-radius: var(--radius-md);
-  background-color: var(--muted);
+  /* --border-strong, not the source's bg-muted: --muted equals the page in
+   * light and the card in dark here, so the shape does not show against
+   * either backdrop (see the file header). */
+  background-color: var(--border-strong);
   animation: pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
 }
 
