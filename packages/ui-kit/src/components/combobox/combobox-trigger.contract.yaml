@@ -49,7 +49,7 @@ invariants:
     text: >-
       With `variant` select the chevron is always rendered, after the
       children, and the button is not positioned: it is a bordered
-      field the height of a Select trigger (the small control step), its
+      field the height of a Select trigger (the lg control step), its
       a long text value cut with an ellipsis before the chevron (the value is
       a block container, so it needs inline content: text, a ComboboxValue,
       an inline icon in front of it), its text muted while nothing is chosen.

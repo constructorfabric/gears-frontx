@@ -579,7 +579,7 @@ describe('Combobox styling', () => {
     expect(declared(rules, '.selectTrigger .chips', 'border')).toBe('none');
     expect(declared(rules, '.selectTrigger .chips', 'padding')).toBe('0');
     expect(declared(rules, '.selectTrigger:has(.chips)', 'height')).toBe('auto');
-    expect(declared(rules, '.selectTrigger:has(.chips)', 'min-height')).toBe('var(--control-height-sm)');
+    expect(declared(rules, '.selectTrigger:has(.chips)', 'min-height')).toBe('var(--control-height-lg)');
   });
 
   // Regression guard for the shared inline-end slot: without .inputWrap's
