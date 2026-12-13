@@ -80,6 +80,17 @@
  * `@property` tells it these hold a <length-percentage>, not an opaque
  * string. --scroll-fade-mask is untyped (`syntax: "*"`) because it holds a
  * full `mask-image` value (a gradient function), not a single length.
+ *
+ * All five register with `inherits: false`. A browser honors that only
+ * where the registration applies - a shadow root ignores `@property` rules
+ * in its own stylesheet, and there these become plain custom properties
+ * that INHERIT, so an ancestor utility's animated edge or mask would leak
+ * into a descendant's. Every utility below therefore RESETS the
+ * non-inherited properties it reads (the typed edges to their registered
+ * initial 0px, the untyped mask to `initial` so its var() fallback
+ * applies), placed before any same-element modifier so `.scroll-fade-none`
+ * and the size steps still win. Deliberately inherited configuration (the
+ * fade sizes, the reveal distance) is not reset.
  */
 @property --scroll-fade-t {
   syntax: '<length-percentage>';
@@ -157,6 +168,12 @@
  */
 .scroll-fade,
 .scroll-fade-y {
+  /* Shadow-root resets, before everything this rule writes: without the
+   * registration these three would arrive inherited from an ancestor
+   * utility (see the @property comment above). */
+  --scroll-fade-t: 0px;
+  --scroll-fade-b: 0px;
+  --scroll-fade-mask: initial;
   --_scroll-fade-size-t: var(--scroll-fade-t-size, var(--scroll-fade-size, min(12%, calc(var(--space-1) * 10))));
   --_scroll-fade-size-b: var(--scroll-fade-b-size, var(--scroll-fade-size, min(12%, calc(var(--space-1) * 10))));
   --scroll-fade-block: linear-gradient(
@@ -202,6 +219,10 @@
 }
 
 .scroll-fade-x {
+  /* Shadow-root resets: see the @property comment above. */
+  --scroll-fade-s: 0px;
+  --scroll-fade-e: 0px;
+  --scroll-fade-mask: initial;
   --_scroll-fade-size-s: var(--scroll-fade-s-size, var(--scroll-fade-size, min(12%, calc(var(--space-1) * 10))));
   --_scroll-fade-size-e: var(--scroll-fade-e-size, var(--scroll-fade-size, min(12%, calc(var(--space-1) * 10))));
   --scroll-fade-inline: linear-gradient(
@@ -257,6 +278,9 @@
  * edge stays permanently crisp instead of also fading. */
 
 .scroll-fade-t {
+  /* Shadow-root reset: this rule reads only its own typed edge (it writes
+   * the whole mask itself, so the mask needs no reset here). */
+  --scroll-fade-t: 0px;
   --_scroll-fade-size-t: var(--scroll-fade-t-size, var(--scroll-fade-size, min(12%, calc(var(--space-1) * 10))));
   --scroll-fade-mask: linear-gradient(to bottom, transparent 0, #000 var(--scroll-fade-t, 0px), #000 100%);
   -webkit-mask-image: var(--scroll-fade-mask);
@@ -283,6 +307,8 @@
 }
 
 .scroll-fade-b {
+  /* Shadow-root reset: see .scroll-fade-t above. */
+  --scroll-fade-b: 0px;
   --_scroll-fade-size-b: var(--scroll-fade-b-size, var(--scroll-fade-size, min(12%, calc(var(--space-1) * 10))));
   --scroll-fade-mask: linear-gradient(
     to bottom,
@@ -314,6 +340,8 @@
 }
 
 .scroll-fade-l {
+  /* Shadow-root reset: see .scroll-fade-t above. */
+  --scroll-fade-s: 0px;
   --_scroll-fade-size-s: var(--scroll-fade-s-size, var(--scroll-fade-size, min(12%, calc(var(--space-1) * 10))));
   --scroll-fade-mask: linear-gradient(to right, transparent 0, #000 var(--scroll-fade-s, 0px), #000 100%);
   -webkit-mask-image: var(--scroll-fade-mask);
@@ -340,6 +368,8 @@
 }
 
 .scroll-fade-r {
+  /* Shadow-root reset: see .scroll-fade-t above. */
+  --scroll-fade-e: 0px;
   --_scroll-fade-size-e: var(--scroll-fade-e-size, var(--scroll-fade-size, min(12%, calc(var(--space-1) * 10))));
   --scroll-fade-mask: linear-gradient(
     to right,
@@ -373,6 +403,10 @@
 /* Logical inline edges — mirror in RTL, unlike -l/-r's physical edges. */
 
 .scroll-fade-s {
+  /* Shadow-root reset: see .scroll-fade-t above. The :where([dir='rtl'])
+   * modifier below only rewrites the mask, so the reset is not repeated
+   * there. */
+  --scroll-fade-s: 0px;
   --_scroll-fade-size-s: var(--scroll-fade-s-size, var(--scroll-fade-size, min(12%, calc(var(--space-1) * 10))));
   --scroll-fade-mask: linear-gradient(to right, transparent 0, #000 var(--scroll-fade-s, 0px), #000 100%);
   -webkit-mask-image: var(--scroll-fade-mask);
@@ -403,6 +437,8 @@
 }
 
 .scroll-fade-e {
+  /* Shadow-root reset: see .scroll-fade-t above. */
+  --scroll-fade-e: 0px;
   --_scroll-fade-size-e: var(--scroll-fade-e-size, var(--scroll-fade-size, min(12%, calc(var(--space-1) * 10))));
   --scroll-fade-mask: linear-gradient(
     to right,
@@ -490,7 +526,13 @@
  * (a background-image function, a paint value), not a single number. An
  * @property rule inside a shadow root's own stylesheet is ignored, so
  * there these properties are unregistered: every var() below carries a
- * fallback.
+ * fallback. --shimmer-angle and the untyped pair also differ in
+ * inheritance: the angle is `inherits: true` (deliberate configuration -
+ * set it on a wrapper and every .shimmer inside takes the tilt) and is NOT
+ * reset; the untyped pair is `inherits: false`, so .shimmer resets them to
+ * `initial` (before .shimmer-none below, which must keep winning) and the
+ * var() fallbacks supply the defaults where the registration does not
+ * apply.
  */
 @property --shimmer-angle {
   syntax: '<angle>';
@@ -519,6 +561,11 @@
 }
 
 .shimmer {
+  /* Shadow-root resets, before the reads and before .shimmer-none below:
+   * the untyped pair is inherits:false but unregistered inside a shadow
+   * root, where it would inherit from an ancestor utility instead. */
+  --shimmer-image: initial;
+  --shimmer-text-fill: initial;
   --_spread: var(--shimmer-spread, calc(3ch + 40px));
   --_base: currentColor;
   /* Dark mode brightens the highlight instead of just tinting it (a

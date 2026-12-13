@@ -25,6 +25,13 @@ Rules for generated code:
   HTML the app does not author (chat messages, docs, CMS content): wrap it
   in `<div class="typeset">`, optionally with a rhythm preset — see
   [Typeset](dist/docs/typeset.md).
+- Known limit of the scroll fade inside a shadow root: the fade eases with
+  scroll position only where its `@property` registrations apply, and a
+  browser ignores `@property` rules in a shadow root's own stylesheet.
+  When the host document loads the kit stylesheet (`utilities.css` or the
+  whole kit CSS) the fade inside the root eases again; otherwise it fades
+  in discrete steps. Nesting one scroll fade inside another stays correct
+  either way - each utility resets its own state per element.
 - Import components from the package root: `import { Button } from '@gears-frontx/ui-kit';`
   Each component ships its own CSS, pulled in automatically by importing the
   component — there is no separate stylesheet import for component styles.
