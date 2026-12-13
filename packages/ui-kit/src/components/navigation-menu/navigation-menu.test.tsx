@@ -14,6 +14,7 @@ import {
   NavigationMenuLink,
   NavigationMenuList,
   NavigationMenuTrigger,
+  navigationMenuTriggerStyle,
 } from './navigation-menu';
 import styles from './navigation-menu.module.css';
 
@@ -173,10 +174,161 @@ describe('NavigationMenuLink size axis', () => {
   });
 
   it('separates the hover fill from the current-page one', () => {
-    expect(declared('.link:hover,.link:focus', 'background-color')).toBe('var(--muted)');
+    // Whatever the link's own state rules look like, a --muted fill arm
+    // exists for the pointer and for focus (which links it scopes to is
+    // asserted on rendered links below).
+    const mutedStates = rules
+      .filter((rule) => declarationMap(rule.body).get('background-color') === 'var(--muted)')
+      .flatMap((rule) => rule.selector.split(',').map((part) => part.trim()))
+      .filter((part) => part.startsWith('.link'))
+      .map((part) => /:(hover|focus)$/.exec(part)?.[0]);
+    expect(mutedStates).toEqual(expect.arrayContaining([':hover', ':focus']));
     expect(declared('.link[data-active]', 'background-color')).toBe('var(--secondary)');
     expect(declared('.link[data-active]', 'box-shadow')).toBe(
       'inset 0 0 0 var(--border-width) var(--border)',
     );
+  });
+});
+
+/*
+ * navigationMenuTriggerStyle() on a top-level link: the docs and the link
+ * contract promise a link that looks identical to a trigger. The link also
+ * carries `.link` and its size class, so which declaration wins is a cascade
+ * question jsdom cannot answer (it applies no stylesheet). The module source
+ * answers it for the rules made of classes alone (with one optional
+ * attribute and one optional state pseudo-class): specificity is the count
+ * of classes, attribute and pseudo-class, and a tie goes to the later rule,
+ * as in the browser. A rule with anything else in its selector (`:where()`,
+ * `:has()`) is skipped by the resolver; a test below matches the
+ * link's own `:where()` state rules against rendered links (jsdom matches
+ * `:where()` and `:not()`), so a skipped rule that reaches the recipe link
+ * fails there. `padding` is read as the block and inline longhands it
+ * sets.
+ */
+describe('navigationMenuTriggerStyle on a link', () => {
+  const rules = extractRules(
+    readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'navigation-menu.module.css'), 'utf8'),
+  );
+  // The module object is a proxy with no keys of its own, so the reverse map
+  // is built from the class names the source declares.
+  const sourceName = new Map(
+    [...new Set(rules.flatMap((rule) => rule.selector.match(/\.[A-Za-z]+/g) ?? []))].map((dotted) => {
+      const name = dotted.slice(1);
+      return [(styles as Record<string, string>)[name] ?? name, name] as const;
+    }),
+  );
+
+  function longhands(prop: string, value: string): Array<[string, string]> {
+    if (prop !== 'padding') return [[prop, value]];
+    const [block, inline = block] = value.split(/\s+(?![^(]*\))/);
+    return [
+      ['padding-block', block ?? value],
+      ['padding-inline', inline],
+    ];
+  }
+
+  function resolved(classes: string[], prop: string, state = '', attributes: string[] = []) {
+    let best: { specificity: number; value: string } | undefined;
+    for (const rule of rules) {
+      for (const part of rule.selector.split(',').map((piece) => piece.trim())) {
+        const match = /^((?:\.[A-Za-z]+)+)(?:\[([a-z-]+)\])?(:[a-z-]+)?$/.exec(part);
+        if (!match?.[1] || (match[3] ?? '') !== '' && match[3] !== state) continue;
+        if (match[2] && !attributes.includes(match[2])) continue;
+        const needed = match[1].slice(1).split('.');
+        if (!needed.every((name) => classes.includes(name))) continue;
+        const specificity = needed.length + (match[2] ? 1 : 0) + (match[3] ? 1 : 0);
+        for (const [declared, raw] of declarationMap(rule.body)) {
+          for (const [name, value] of longhands(declared, raw)) {
+            if (name === prop && (!best || specificity >= best.specificity)) best = { specificity, value };
+          }
+        }
+      }
+    }
+    // An undeclared property computes to its initial value, so a rule that
+    // states that value outright still compares equal.
+    return best?.value ?? ({ 'flex-direction': 'row' } as Record<string, string>)[prop];
+  }
+
+  it('gives the link the trigger\'s label, inset, layout, hover fill, focus fill and focus offset', () => {
+    render(
+      <NavigationMenu>
+        <NavigationMenuList>
+          <NavigationMenuItem>
+            <NavigationMenuTrigger>Products</NavigationMenuTrigger>
+          </NavigationMenuItem>
+          <NavigationMenuItem>
+            <NavigationMenuLink className={navigationMenuTriggerStyle()} href="#pricing">
+              Pricing
+            </NavigationMenuLink>
+          </NavigationMenuItem>
+        </NavigationMenuList>
+      </NavigationMenu>,
+    );
+    const classesOf = (element: Element) => [...element.classList].map((name) => sourceName.get(name) ?? name);
+    const trigger = classesOf(screen.getByRole('button', { name: 'Products' }));
+    const link = classesOf(screen.getByRole('link', { name: 'Pricing' }));
+    const props = ['font-size', 'line-height', 'letter-spacing', 'padding-inline', 'padding-block', 'display', 'flex-direction', 'gap'];
+    expect(Object.fromEntries(props.map((prop) => [prop, resolved(link, prop)]))).toEqual(
+      Object.fromEntries(props.map((prop) => [prop, resolved(trigger, prop)])),
+    );
+    expect(resolved(link, 'background-color', ':hover')).toBe(resolved(trigger, 'background-color', ':hover'));
+    // A trigger has no fill while it holds focus, so neither has the link.
+    expect(resolved(link, 'background-color', ':focus')).toBe(resolved(trigger, 'background-color', ':focus'));
+    expect(resolved(link, 'outline-offset', ':focus-visible')).toBe(resolved(trigger, 'outline-offset', ':focus-visible'));
+  });
+
+  it('keeps the link\'s own hover, focus and focus-visible rules off a recipe link and on a plain one', () => {
+    render(
+      <NavigationMenu>
+        <NavigationMenuList>
+          <NavigationMenuItem>
+            <NavigationMenuLink href="#docs">Docs</NavigationMenuLink>
+          </NavigationMenuItem>
+          <NavigationMenuItem>
+            <NavigationMenuLink className={navigationMenuTriggerStyle()} href="#pricing">
+              Pricing
+            </NavigationMenuLink>
+          </NavigationMenuItem>
+        </NavigationMenuList>
+      </NavigationMenu>,
+    );
+    const plain = screen.getByRole('link', { name: 'Docs' });
+    const recipe = screen.getByRole('link', { name: 'Pricing' });
+    const live = (selector: string) =>
+      selector.replace(/\.([A-Za-z]+)/g, (_, name: string) => `.${(styles as Record<string, string>)[name] ?? name}`);
+    // Each state arm of the link's own scoped rules (a :where() or :not()
+    // after .link), with the state cut off: jsdom matches no :hover or
+    // :focus, but it matches what scopes the arm.
+    const arms = rules
+      .flatMap((rule) => rule.selector.split(',').map((part) => part.trim()))
+      .filter((part) => /^\.link:(?:where|not)\(/.test(part))
+      .map((part) => /^(.*)(:hover|:focus-visible|:focus)$/.exec(part))
+      .filter((match): match is RegExpExecArray => match !== null);
+    expect(arms.map((match) => match[2]).sort()).toEqual([':focus', ':focus-visible', ':hover']);
+    for (const [part, scope] of arms) {
+      expect(recipe.matches(live(scope ?? '')), part).toBe(false);
+      expect(plain.matches(live(scope ?? '')), part).toBe(true);
+    }
+  });
+
+  it('keeps the current-page fill of a recipe link under the pointer', () => {
+    render(
+      <NavigationMenu>
+        <NavigationMenuList>
+          <NavigationMenuItem>
+            <NavigationMenuLink active className={navigationMenuTriggerStyle()} href="#pricing">
+              Pricing
+            </NavigationMenuLink>
+          </NavigationMenuItem>
+        </NavigationMenuList>
+      </NavigationMenu>,
+    );
+    const element = screen.getByRole('link', { name: 'Pricing' });
+    expect(element).toHaveAttribute('data-active');
+    // A trigger has no current-page state; the recipe link keeps the link's.
+    const link = [...element.classList].map((name) => sourceName.get(name) ?? name);
+    expect(resolved(link, 'background-color', '', ['data-active'])).toBe('var(--secondary)');
+    expect(resolved(link, 'background-color', ':hover', ['data-active'])).toBe('var(--secondary)');
+    expect(resolved(link, 'background-color', ':focus', ['data-active'])).toBe('var(--secondary)');
   });
 });

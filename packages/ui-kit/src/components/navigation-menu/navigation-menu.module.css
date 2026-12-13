@@ -352,6 +352,36 @@
   padding-block: var(--space-1);
 }
 
+/*
+ * navigationMenuTriggerStyle() hands a top-level link the .trigger class
+ * beside .link and its size class, but the rules that lay a link out (.link
+ * and its size classes) are declared after .trigger and win by their later
+ * position or their higher specificity - without this block a recipe link
+ * renders body-typeset and column-stacked. This block restates the
+ * trigger's own declarations (same tokens, no new values) at .link.trigger,
+ * which those link rules cannot outrank, so the link reads like the trigger
+ * it sits beside. The link's hover, focus and focus-visible rules below
+ * leave a recipe link out, so the trigger's own :hover and :focus-visible
+ * rules above style it; .link[data-active], declared after .trigger:hover,
+ * keeps the current-page look of a recipe link, under the pointer too.
+ */
+.link.trigger {
+  display: inline-flex;
+  align-items: center;
+  /* The trigger's row is flex's initial direction, never declared there;
+   * restated so it outranks .link's column on the same element. */
+  flex-direction: row;
+  gap: var(--space-2);
+  height: var(--control-height-md);
+  padding: 0 var(--space-4);
+  /* Studio/Label metrics - the same field-text recipe as the trigger (see
+   * .trigger above), so the link reads at the trigger's scale. */
+  font-size: var(--text-label-size);
+  line-height: var(--text-label-line-height);
+  font-weight: var(--text-label-weight);
+  letter-spacing: var(--text-label-tracking);
+}
+
 /* The drawn link icon, one box at both steps. */
 .link svg {
   width: var(--icon-size-sm);
@@ -359,8 +389,11 @@
   flex-shrink: 0;
 }
 
-.link:hover,
-.link:focus {
+/* :where() adds no specificity, so .link[data-active] below still holds
+ * under the pointer; a recipe link (.trigger) is left out, see .link.trigger
+ * above. */
+.link:where(:not(.trigger)):hover,
+.link:where(:not(.trigger)):focus {
   background-color: var(--muted);
   color: var(--foreground);
 }
@@ -377,7 +410,7 @@
   box-shadow: inset 0 0 0 var(--border-width) var(--border);
 }
 
-.link:focus-visible {
+.link:where(:not(.trigger)):focus-visible {
   outline: var(--border-width-focus) solid var(--ring);
   outline-offset: -2px;
 }

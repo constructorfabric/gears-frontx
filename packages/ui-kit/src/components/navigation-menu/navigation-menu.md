@@ -79,7 +79,11 @@ takes `--secondary` with a 1 px `--border` hairline.
 yet) that makes a plain `NavigationMenuLink` look identical to a
 `NavigationMenuTrigger`, for a row entry that navigates directly with no
 dropdown (e.g. "Pricing" beside "Products"/"Solutions"). Same name and
-purpose as the upstream shadcn export.
+purpose as the upstream shadcn export. Identical includes the trigger's
+states: the `--accent` hover fill (not the link's `--muted`), no fill while
+focused, and the focus ring outside the box. A trigger has no current-page
+state, so a recipe link given `active` keeps the link's `--secondary` fill
+and hairline, under the pointer too.
 
 `NavigationMenuIcon` — the trigger's chevron, exported because it is a
 real Base UI part (state-aware: it reads "is this item's popup open" from
