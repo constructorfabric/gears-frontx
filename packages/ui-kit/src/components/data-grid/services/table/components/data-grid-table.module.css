@@ -43,6 +43,14 @@
   table-layout: fixed;
 }
 
+/* Works around an engine that takes the max-content size of a fixed-layout table as unbounded.
+ * Once that engine returns a finite value there, delete this block. */
+@supports (-moz-appearance: none) {
+  .table.layoutFixed {
+    min-inline-size: var(--data-grid-table-min-inline-size, min-content);
+  }
+}
+
 .table.layoutAuto {
   border-collapse: separate;
   border-spacing: 0;

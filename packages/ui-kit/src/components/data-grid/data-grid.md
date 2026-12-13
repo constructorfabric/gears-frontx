@@ -180,8 +180,10 @@ the slot layout below.
 
 In both modes the table never shrinks below its content's natural width
 (`min-inline-size: max-content`), so a grid with many columns scrolls sideways
-rather than squeezing every column; the floor is adjustable (see "CSS
-customization").
+rather than squeezing every column. In an engine that cannot size a fixed-layout
+table's natural width, `'fixed'` floors at `min-content` (the sum of the pixel
+column widths) instead; `--data-grid-table-min-inline-size` replaces the floor in
+every engine and both modes (see "CSS customization").
 
 Under `'fixed'` the three width props collapse into one track: a lone `width`,
 `minWidth` or `maxWidth` is the track, and combining them logs a development-only
@@ -206,11 +208,11 @@ column unconstrained to absorb the slack (a development-only warning says so).
    one column stays flexible; give every column a `width` and they all stretch in
    proportion. Several long-text columns share the slack evenly when none has a
    `width`. Extra columns a plugin adds with no width are flexible too.
-5. A flexible column in a narrow container can collapse to a word per line; a
-   definite track (a `width`, or a lone `minWidth`) gives it a floor while the
-   table scrolls around it. If the grid only starves in a narrow pane, raise the
-   table's floor with `--data-grid-table-min-inline-size` and leave the columns
-   alone.
+5. A flexible column in a narrow container can collapse to a word per line, and
+   in some engines to nothing beside pixel columns; a definite track (a `width`,
+   or a lone `minWidth`) gives it a floor while the table scrolls around it. If
+   the grid only starves in a narrow pane, raise the table's floor with
+   `--data-grid-table-min-inline-size` and leave the columns alone.
 6. Bodies default to `'wrap'` and headers to `'nowrap'`. Do not truncate
    identifier or code columns: they must stay readable and copyable in full.
 7. Reach for `tableLayout="auto"` only when a grid must shrink to its content or
@@ -1368,7 +1370,7 @@ Set these on the grid or any ancestor:
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `--data-grid-table-min-inline-size` | `max-content` | Floor for the table's width. Raise it for a narrow pane that starves flexible columns, set it to `0` for a grid that must fit its wrapper. |
+| `--data-grid-table-min-inline-size` | `max-content` (`min-content` for a fixed table in an engine that cannot size its natural width, see `tableLayout`) | Floor for the table's width. Raise it for a narrow pane that starves flexible columns, set it to `0` for a grid that must fit its wrapper. |
 | `--data-grid-header-background` | `var(--card)` | Fill of the header cells while `stickyHeader` is on |
 | `--data-grid-text-search-inline-size` | `initial` | Width of the search box; a fixed value stops it shifting as the clear button appears |
 | `--data-grid-table-configuration-min-inline-size` | `304px` | Minimum width of the table configuration panel. The panel renders in a portal: set it on `:root`, `body` or the grid's `portalContainer` (`:host` when that is a shadow root) |
