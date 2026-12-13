@@ -1,5 +1,11 @@
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
 import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
+
+import { declarationMap, extractRules } from '../../__test-utils__/css-rules';
 
 import { Skeleton } from './skeleton';
 import styles from './skeleton.module.css';
@@ -40,5 +46,24 @@ describe('Skeleton', () => {
   it('forwards native div props such as id', () => {
     render(<Skeleton id="avatar-placeholder" data-testid="skel" />);
     expect(screen.getByTestId('skel')).toHaveProperty('id', 'avatar-placeholder');
+  });
+});
+
+/*
+ * The fill is the kit's departure from the source recipe (bg-muted): this
+ * kit's --muted equals the page in light and the card in dark, so the shape
+ * is invisible against both backdrops. jsdom computes no paint, so the
+ * token binding is read off the stylesheet the same way toggle.test.tsx
+ * reads its pressed rules.
+ */
+describe('Skeleton fill', () => {
+  const rules = extractRules(
+    readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'skeleton.module.css'), 'utf8'),
+  );
+
+  it('paints the placeholder with --border-strong, not --muted', () => {
+    const rule = rules.find((candidate) => candidate.selector === '.skeleton');
+    expect(rule).toBeDefined();
+    expect(declarationMap(rule!.body).get('background-color')).toBe('var(--border-strong)');
   });
 });
