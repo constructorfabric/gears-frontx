@@ -9,8 +9,13 @@
  * token below is redefined per theme in theme.css). Same mechanism
  * badge.module.css's own dot uses. Success, warning and danger are fill
  * colours that miss 4.5:1 as 12px text in light, so their label takes the
- * tone's drawn text token (`--x-foreground`) instead; the dot keeps the
- * tone. In dark the text token equals the tone.
+ * tone's drawn text token (`--x-foreground`) instead. Warning's dot takes
+ * that token too: --warning is 1.96-2.15:1 on the light surfaces, below
+ * the 3:1 a graphical mark needs, and --warning-foreground is the kit's
+ * darker warning tone (6.47:1 on the page, 7.09:1 on a card). In dark it
+ * equals --warning. Success and danger dots take their base tone: both
+ * clear 3:1 on the light surfaces. In dark the text token equals the tone
+ * for every tone.
  */
 
 .statusDot {
@@ -57,8 +62,14 @@
   color: var(--success);
 }
 
+/* The one tone whose root does not read the base tone: --warning is
+ * 1.96-2.15:1 on the light surfaces, below the 3:1 a graphical mark needs,
+ * so the dot (which fills from currentColor) takes the darker drawn text
+ * token --warning-foreground instead (6.47:1 on the page, 7.09:1 on a
+ * card). In dark it equals --warning. Success and danger read their base
+ * tone. */
 .toneWarning {
-  color: var(--warning);
+  color: var(--warning-foreground);
 }
 
 .toneDanger {

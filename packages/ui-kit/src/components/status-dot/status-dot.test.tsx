@@ -199,11 +199,20 @@ describe('StatusDot drawn geometry', () => {
 describe('StatusDot label tone', () => {
   const declared = declaredIn(import.meta.url, 'status-dot.module.css');
 
-  it('writes the success, warning and danger labels in the tone text token, the dot in the tone', () => {
+  it('writes the success, warning and danger labels in the tone text token', () => {
     for (const tone of ['success', 'warning', 'danger']) {
       const Tone = tone.charAt(0).toUpperCase() + tone.slice(1);
-      expect(declared(`.tone${Tone}`, 'color')).toBe(`var(--${tone})`);
       expect(declared(`.tone${Tone} .label`, 'color')).toBe(`var(--${tone}-foreground)`);
     }
+  });
+
+  it('paints the success and danger dots in the base tone, warning in the text token', () => {
+    // Success and danger clear the 3:1 a graphical mark needs on the light
+    // surfaces; --warning does not (1.96-2.15:1), so its dot takes the
+    // darker drawn text token --warning-foreground, which equals --warning
+    // in dark.
+    expect(declared('.toneSuccess', 'color')).toBe('var(--success)');
+    expect(declared('.toneDanger', 'color')).toBe('var(--danger)');
+    expect(declared('.toneWarning', 'color')).toBe('var(--warning-foreground)');
   });
 });
