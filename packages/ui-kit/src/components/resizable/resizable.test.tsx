@@ -1,3 +1,7 @@
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
 import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 
@@ -117,5 +121,23 @@ describe('Resizable', () => {
     const handle = screen.getByRole('separator');
     expect(handle.querySelector('svg')).not.toBeNull();
     expect(handle.querySelector(`.${styles.grip}`)).not.toBeNull();
+  });
+});
+
+/*
+ * The wrapped panel library reads a number as pixels and a unitless string
+ * as a percentage (resizable-panel.contract.yaml lists `defaultSize={30}
+ * minSize={20}` as a bad example for that reason). The usage doc must write
+ * its sizes the way the contracts do.
+ */
+describe('Resizable usage doc', () => {
+  const doc = readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'resizable.md'), 'utf8');
+
+  it('writes no panel size as a bare number', () => {
+    const bareNumbers = doc
+      .split('```')
+      .filter((_, index) => index % 2 === 1)
+      .flatMap((fence) => fence.match(/\b(?:defaultSize|minSize|maxSize|collapsedSize)=\{\s*\d+(?:\.\d+)?\s*\}/g) ?? []);
+    expect(bareNumbers).toEqual([]);
   });
 });
