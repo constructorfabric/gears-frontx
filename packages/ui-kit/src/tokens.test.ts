@@ -524,6 +524,12 @@ describe('theme tokens', () => {
       // neither has a step and rounding either would change the drawn
       // track height. tabs.test.tsx pins the pair.
       'tabs.module.css|padding|2px 6px',
+      // A navigation-menu link icon is inset to the label's first 20px
+      // line: half of (one body line minus the icon token), not a step on
+      // any scale - the value exists to centre a 16px glyph on one
+      // line-height, whatever the tokens resolve to. navigation-menu
+      // .test.tsx pins the rule.
+      'navigation-menu.module.css|margin-block-start|calc((var(--text-body-line-height) - var(--icon-size-sm)) / 2)',
       // The drawn tooltip plate insets 6 on the block axis and sets the
       // same 6 between its parts. The spacing scale has no step between
       // --space-1 (4) and --space-2 (8); tooltip.test.tsx pins both.

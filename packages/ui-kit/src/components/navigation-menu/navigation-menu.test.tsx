@@ -332,3 +332,133 @@ describe('navigationMenuTriggerStyle on a link', () => {
     expect(resolved(link, 'background-color', ':focus', ['data-active'])).toBe('var(--secondary)');
   });
 });
+
+/*
+ * A link's icon belongs on its label's line, before it: the doc and the link
+ * contract give the link a 16 px icon at both steps and name the steps 36
+ * and 28 px, which a link with an icon meets only if the icon does not take
+ * a line of its own. A column on the base rule stacks every child, the icon
+ * included, so a link whose first element child is an svg is laid out as a
+ * two-column grid instead; the base .link keeps its column for the rest.
+ * jsdom lays nothing out, but it matches selectors (`:has()` included), so
+ * each layout rule's own selector, with the module's class names swapped
+ * in, is matched against rendered links.
+ */
+describe('NavigationMenuLink with an icon', () => {
+  const rules = extractRules(
+    readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'navigation-menu.module.css'), 'utf8'),
+  );
+  const live = (selector: string) =>
+    selector.replace(/\.([A-Za-z]+)/g, (_, name: string) => `.${(styles as Record<string, string>)[name] ?? name}`);
+  const ruleDeclaring = (prop: string, value: string) =>
+    rules.find((rule) => rule.selector.includes('.link') && declarationMap(rule.body).get(prop) === value);
+  const grid = ruleDeclaring('display', 'grid');
+  const icon = ruleDeclaring('grid-column', '1');
+  const others = ruleDeclaring('grid-column', '2');
+  const matches = (element: Element | null | undefined, rule: typeof grid) =>
+    Boolean(element && rule && element.matches(live(rule.selector)));
+
+  function renderLinks() {
+    render(
+      <NavigationMenu>
+        <NavigationMenuList>
+          <NavigationMenuItem>
+            <NavigationMenuLink href="#lead" data-testid="lead">
+              <svg />
+              <span>Guides</span>
+            </NavigationMenuLink>
+          </NavigationMenuItem>
+          <NavigationMenuItem>
+            <NavigationMenuLink href="#trail" data-testid="trail">
+              <span>Guides</span>
+              <svg />
+            </NavigationMenuLink>
+          </NavigationMenuItem>
+          <NavigationMenuItem>
+            <NavigationMenuLink href="#both" data-testid="both">
+              <svg />
+              <span>Guides</span>
+              <svg />
+            </NavigationMenuLink>
+          </NavigationMenuItem>
+          <NavigationMenuItem>
+            <NavigationMenuLink href="#desc" data-testid="desc">
+              <svg />
+              <span>Release notes</span>
+              <p>What changed</p>
+            </NavigationMenuLink>
+          </NavigationMenuItem>
+          <NavigationMenuItem>
+            <NavigationMenuLink className={navigationMenuTriggerStyle()} href="#recipe" data-testid="recipe">
+              <svg />
+              <span>Pricing</span>
+            </NavigationMenuLink>
+          </NavigationMenuItem>
+        </NavigationMenuList>
+      </NavigationMenu>,
+    );
+  }
+
+  it('lays a link out as a two-column grid, centred on the block axis, with the leading svg in column 1 row 1', () => {
+    const declarations = declarationMap(grid?.body ?? '');
+    expect(declarations.get('grid-template-columns')).toBe('auto minmax(0, 1fr)');
+    expect(declarations.get('column-gap')).toBe('var(--space-2)');
+    // The base link centres its content when it is taller than it (a link
+    // stretched by a taller sibling); the grid keeps that.
+    expect(declarations.get('align-content')).toBe('center');
+    const iconDeclarations = declarationMap(icon?.body ?? '');
+    expect(iconDeclarations.get('grid-row')).toBe('1');
+    // The icon sits on the label's first line: aligned to the row's start
+    // and moved down by half the gap between the line and the icon.
+    expect(iconDeclarations.get('align-self')).toBe('start');
+    expect(iconDeclarations.get('margin-block-start')?.replace(/\s+/g, ' ')).toBe(
+      'calc((var(--text-body-line-height) - var(--icon-size-sm)) / 2)',
+    );
+
+    renderLinks();
+    const lead = screen.getByTestId('lead');
+    expect(matches(lead, grid)).toBe(true);
+    expect(matches(lead.querySelector('svg'), icon)).toBe(true);
+    expect(matches(lead.querySelector('span'), others)).toBe(true);
+    // Every other element child goes to column 2, so a description flows
+    // into a second row under the label instead of under the icon.
+    expect(matches(screen.getByTestId('desc').querySelector('p'), others)).toBe(true);
+  });
+
+  it('keys the grid on a leading svg only, so a trailing icon never shares column 1 with it', () => {
+    renderLinks();
+    // An icon after the label, with none before it: the base column.
+    const trail = screen.getByTestId('trail');
+    expect(matches(trail, grid)).toBe(false);
+    expect(matches(trail.querySelector('svg'), icon)).toBe(false);
+
+    // Both: the leading icon alone in column 1, the trailing one in column 2.
+    const [leading, trailing] = screen.getByTestId('both').querySelectorAll('svg');
+    expect(matches(leading, icon)).toBe(true);
+    expect(matches(leading, others)).toBe(false);
+    expect(matches(trailing, icon)).toBe(false);
+    expect(matches(trailing, others)).toBe(true);
+  });
+
+  it('leaves a recipe (navigationMenuTriggerStyle) link with an icon on the trigger\'s row, its icon unmoved', () => {
+    renderLinks();
+    const recipe = screen.getByTestId('recipe');
+    const svg = recipe.querySelector('svg');
+    // No rule of the icon grid reaches the recipe link or its icon, so the
+    // icon centres on the trigger's row as the trigger's own icon does.
+    let checked = 0;
+    for (const rule of rules.filter((candidate) => {
+      const declared = declarationMap(candidate.body);
+      return ['display', 'align-self', 'margin-block-start', 'grid-column', 'grid-row'].some((prop) => declared.has(prop));
+    })) {
+      if (!rule.selector.includes(':has(')) continue;
+      expect(matches(recipe, rule), rule.selector).toBe(false);
+      expect(matches(svg, rule), rule.selector).toBe(false);
+      checked += 1;
+    }
+    expect(checked, 'the icon grid rules were found').toBeGreaterThan(0);
+    const trigger = declarationMap(rules.find((rule) => rule.selector === '.link.trigger')?.body ?? '');
+    expect(trigger.get('display')).toBe('inline-flex');
+    expect(trigger.get('align-items')).toBe('center');
+  });
+});

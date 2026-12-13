@@ -353,6 +353,55 @@
 }
 
 /*
+ * A link with a leading icon, an svg as its first element child (the drawn
+ * link icon, .link svg below): the base .link stacks every child in a
+ * column, which would put the icon on a line of its own above the label.
+ * Such a link becomes a two-column grid - the icon in column 1, every other
+ * element child in column 2 - so the icon sits before the label, and a
+ * description or a trailing icon stacks under the label, aligned under it
+ * rather than under the icon. A link whose first element child is not an
+ * svg keeps the base column, so an icon after the label sits under the
+ * label as in any link without an icon. A recipe link (.trigger) is left
+ * out: it keeps the trigger's row, where an icon centres on the row as it
+ * does in the trigger. Text written straight before the icon is no element,
+ * so such an icon still counts as leading; a label that precedes an icon
+ * takes an element of its own.
+ */
+.link:not(.trigger):has(> svg:first-child) {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  /* The base .link's block centring, for a link taller than its rows (one
+   * stretched by a taller sibling): without it the rows stretch and the
+   * label sits at the top. */
+  align-content: center;
+  /* The label-to-icon distance; the row gap between the label and a
+   * description stays the base .link's --space-1. */
+  column-gap: var(--space-2);
+}
+
+/* The leading icon sits explicitly in column 1, row 1, aligned with the
+ * label's FIRST line: top-aligned and inset by half the leading (one
+ * line-height minus the icon), so a label that wraps keeps the icon on its
+ * first line instead of centring it against the whole wrapped block. */
+.link:not(.trigger):has(> svg:first-child) > svg:first-child {
+  grid-column: 1;
+  grid-row: 1;
+  align-self: start;
+  margin-block-start: calc((var(--text-body-line-height) - var(--icon-size-sm)) / 2);
+}
+
+/* Every other ELEMENT child, a trailing icon included, is pinned to column
+ * 2, so auto-placement flows it into successive rows there instead of
+ * dropping the second one into column 1, under the icon. Bare text beside
+ * the icon becomes an anonymous grid item, which no selector can pin;
+ * auto-placement still lands it in column 2 row 1, because the explicitly
+ * placed icon already occupies the only cell (column 1, row 1) the flow
+ * would try before it. */
+.link:not(.trigger):has(> svg:first-child) > :not(svg:first-child) {
+  grid-column: 2;
+}
+
+/*
  * navigationMenuTriggerStyle() hands a top-level link the .trigger class
  * beside .link and its size class, but the rules that lay a link out (.link
  * and its size classes) are declared after .trigger and win by their later
@@ -363,7 +412,9 @@
  * it sits beside. The link's hover, focus and focus-visible rules below
  * leave a recipe link out, so the trigger's own :hover and :focus-visible
  * rules above style it; .link[data-active], declared after .trigger:hover,
- * keeps the current-page look of a recipe link, under the pointer too.
+ * keeps the current-page look of a recipe link, under the pointer too. The
+ * icon grid above leaves a recipe link out as well, so a recipe link with
+ * an icon keeps the trigger's row layout, as the link contract states.
  */
 .link.trigger {
   display: inline-flex;

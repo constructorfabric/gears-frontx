@@ -43,7 +43,13 @@ invariants:
   - id: descendant-svg-sized
     text: >-
       navigation-menu.module.css sizes every descendant `svg` of the link to
-      the small icon size and keeps it from shrinking.
+      the small icon size and keeps it from shrinking. An `svg` that is the
+      link's first element child (a leading icon) additionally lays the link
+      out as a two-column grid with that icon in the first column on the
+      label's first line and every other element child in the second
+      column, so a description or a trailing icon stacks under the label; a
+      link drawn with navigationMenuTriggerStyle() keeps the trigger's row
+      layout instead, with the icon centred on the row as in the trigger.
 
 anti_patterns:
   - dont: Style a direct top-level link by hand to match the triggers beside it
