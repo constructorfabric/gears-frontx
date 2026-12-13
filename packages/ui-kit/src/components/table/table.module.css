@@ -275,17 +275,23 @@
 }
 
 /*
- * The column-resize handle (TableHeadProps.resizable). Its grab width and
- * the half-overhang that straddles the column's trailing edge are set
- * inline from table.tsx's own constants: they decide where the drag can be
- * picked up, not how the column looks. What lives here is the hairline it
- * draws, which thickens and takes the brand colour while the boundary is
- * hovered, focused or being dragged.
+ * The column-resize handle (TableHeadProps.resizable): an 8px grab area
+ * that straddles the column's trailing edge, half on each side, and the
+ * hairline it draws, which thickens and takes the brand colour while the
+ * boundary is hovered, focused or being dragged. The width and the
+ * negative inset live here, so the LAST header cell's handle can be
+ * overridden to sit wholly inside its cell: an overhang past the table's
+ * edge would become scrollable width in the .tableContainer (a horizontal
+ * scrollbar on a table that fits). The private custom property holds the
+ * width once for the grab area and its inset.
  */
 .columnResizer {
+  --_table-resizer-width: 8px;
   position: absolute;
   top: 0;
   bottom: 0;
+  width: var(--_table-resizer-width);
+  inset-inline-end: calc(var(--_table-resizer-width) / -2);
   z-index: 1;
   padding: 0;
   border: 0;
@@ -294,6 +300,14 @@
   /* Or the browser claims the drag as a scroll gesture on touch. */
   touch-action: none;
   outline: none;
+}
+
+/* The last header cell's handle sits wholly inside the cell: no overhang
+ * past the table's edge, so the wrapper never scrolls for it. The grab
+ * area keeps its width but grows INWARD from the cell's inner end edge,
+ * which also keeps the thicker hover/focus hairline below inside. */
+th:last-child > .columnResizer {
+  inset-inline-end: 0;
 }
 
 .columnResizer::after {
@@ -308,6 +322,17 @@
   transition:
     width var(--duration-micro) var(--ease-standard),
     background-color var(--duration-micro) var(--ease-standard);
+}
+
+/* The hairline of the LAST handle sits at the cell's inner end edge (the
+ * table's edge, not half a handle outside it): the physical left/translate
+ * centring is reset and a logical inset anchors it, so the hairline - and
+ * its thicker hover/focus state, which grows inward from the same anchor -
+ * stays wholly inside. Other columns keep the centred hairline. */
+th:last-child > .columnResizer::after {
+  left: auto;
+  inset-inline-end: 0;
+  translate: none;
 }
 
 .columnResizer:hover::after,
