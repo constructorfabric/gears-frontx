@@ -95,3 +95,45 @@ export function declaredIn(
     return rule ? declarationMap(rule.body).get(prop) : undefined;
   };
 }
+
+export interface AtRuleBlock {
+  /** The at-rule's prelude, e.g. `@media (forced-colors: active)`. */
+  prelude: string;
+  /** The text between the block's braces. */
+  inner: string;
+}
+
+/*
+ * extractRules flattens nesting, so a rule inside `@media` or `@supports`
+ * comes out beside the unconditional ones. A guard that has to tell them
+ * apart splits the source here first: `base` is the source with every
+ * `@media`, `@supports` and `@container` block cut out wherever it sits (at
+ * the top level or inside another at-rule such as `@layer`; a conditional
+ * block inside another one stays in the outer block's `inner`), comments
+ * removed, and `blocks` holds each cut block, so extractRules(base) sees
+ * only the rules that always apply and extractRules(block.inner) the ones
+ * under a condition. Other at-rules (`@property`, `@keyframes`, `@layer`)
+ * stay in `base`.
+ */
+export function splitConditionalBlocks(css: string): { base: string; blocks: AtRuleBlock[] } {
+  const source = css.replace(/\/\*[\s\S]*?\*\//g, ' ');
+  const blocks: AtRuleBlock[] = [];
+  let base = '';
+  let index = 0;
+  const opening = /@(?:media|supports|container)\b[^{]*\{/g;
+  for (let match = opening.exec(source); match; match = opening.exec(source)) {
+    let depth = 1;
+    let end = opening.lastIndex;
+    while (depth > 0 && end < source.length) {
+      if (source[end] === '{') depth += 1;
+      else if (source[end] === '}') depth -= 1;
+      end += 1;
+    }
+    base += source.slice(index, match.index);
+    blocks.push({ prelude: match[0].slice(0, -1).trim(), inner: source.slice(opening.lastIndex, end - 1) });
+    index = end;
+    opening.lastIndex = end;
+  }
+  base += source.slice(index);
+  return { base, blocks };
+}
