@@ -3,8 +3,8 @@
 A pulsing placeholder shape shown while real content is loading. Skeleton
 has no Base UI primitive — it's a styled `div` with no variants; you size
 and shape it yourself via `className`. The shape is painted with the
-`--border-strong` token, so it reads against the page and card surfaces in
-both themes.
+`--border-strong` token, which differs from the page and card surfaces in
+both themes, at low contrast; Known limits lists the measured ratios.
 
 ## When to use
 
