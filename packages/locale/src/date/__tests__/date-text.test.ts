@@ -12,7 +12,7 @@ const editable = {
 } as const;
 
 it.each(['en-US', 'en-GB', 'de-DE', 'ar-EG', 'ja-JP', 'th-TH'])(
-  'round-trips the calendar-kit editable mask in %s',
+  'round-trips the editable Gregorian date format in %s',
   (locale) => {
     const value = calendarDate('2026-03-05');
     const text = formatCalendarDate(locale, value, editable);
@@ -24,7 +24,7 @@ it.each([
   ['en-US', '3/5/2026'],
   ['en-GB', '5/3/2026'],
   ['de-DE', '5.3.2026'],
-])('allows unpadded fields in the calendar-kit mask for %s', (locale, text) => {
+])('allows optional field padding in the editable Gregorian date format for %s', (locale, text) => {
   expect(parseCalendarDate(locale, text, editable)).toEqual({
     state: 'valid',
     value: '2026-03-05',

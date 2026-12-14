@@ -1,5 +1,5 @@
 ---
-description: Feature specification of the locale package's numbers entry point — formatting numbers, money, percents and units, scaling file sizes, and parsing localized number text into exact decimal strings.
+description: Feature specification of the locale package's numbers entry point — formatting numbers, money, percents and units, scaling file sizes, and parsing localized number text into exact decimal strings or infinity strings.
 ---
 
 # Feature: Numbers
@@ -38,11 +38,11 @@ The feature-entry identifier the kit's template places here is deliberately abse
 
 ### 1.1 Overview
 
-Covers the `./number` entry point: numeric values formatted as text or typed parts through `Intl.NumberFormat`, file sizes scaled and labelled, localized number text parsed in lenient and strict modes into decimal strings, and the digit normalization and shared number formatter it re-exports.
+Covers the `./number` entry point: numeric values formatted as text or typed parts through `Intl.NumberFormat`, file sizes scaled and labelled, localized number text parsed in lenient and strict modes into ASCII decimal strings for finite values or infinity strings, and the digit normalization and shared number formatter it re-exports.
 
 ### 1.2 Purpose
 
-Realizes the number requirements and the parsing policy for numbers. Money, percents and units are `Intl` number styles here, not functions of their own, and a parsed number is a decimal string so an amount keeps every typed digit.
+Realizes the number requirements and the parsing policy for numbers. Money, percents and units are `Intl` number styles here, not functions of their own, and a finite parsed number is an ASCII decimal string that keeps every typed digit. A matched infinity returns `"Infinity"` or `"-Infinity"`.
 
 **Requirements**: `cpt-frontx-locale-fr-number-formatting`, `cpt-frontx-locale-fr-file-size`, `cpt-frontx-locale-fr-number-parsing`, `cpt-frontx-locale-fr-ascii-digits`, `cpt-frontx-locale-fr-one-reading`, `cpt-frontx-locale-fr-round-trip`
 
@@ -111,7 +111,7 @@ Realizes the number requirements and the parsing policy for numbers. Money, perc
 2. [ ] - `p1` - Application calls the number parser with the locale, the text and the field's `Intl` number options, optionally a mode and input locales - `inst-call-parse-number`
 3. [ ] - `p1` - System parses the text (`cpt-frontx-locale-algo-numbers-parse`) - `inst-run-parse-number`
 4. [ ] - `p1` - **IF** the result is valid - `inst-if-number-valid`
-   1. [ ] - `p1` - **RETURN** the decimal string, which the number formatter takes back unchanged - `inst-return-number-valid`
+   1. [ ] - `p1` - **RETURN** the numeric string, which the number formatter takes back unchanged - `inst-return-number-valid`
 5. [ ] - `p1` - **RETURN** empty or invalid for the application to act on - `inst-return-number-not-valid`
 
 ## 3. Processes / Business Logic (CDSL)
@@ -138,7 +138,7 @@ Realizes the number requirements and the parsing policy for numbers. Money, perc
 
 **Input**: A locale argument, text, and `Intl` number options without notation or compact display, plus an optional mode and input locales
 
-**Output**: Valid with a decimal string, empty, or invalid
+**Output**: Valid with an ASCII decimal string, `"Infinity"` or `"-Infinity"`, empty, or invalid
 
 **Steps**:
 1. [ ] - `p1` - Obtain the cached number formatter for the locale and options and read its resolved options - `inst-parse-formatter`
@@ -151,7 +151,7 @@ Realizes the number requirements and the parsing policy for numbers. Money, perc
    1. [ ] - `p1` - **RETURN** the strict reading (`cpt-frontx-locale-algo-numbers-strict-reading`) - `inst-return-number-strict`
 6. [ ] - `p1` - Resolve the input locales and obtain a number formatter for each with the same options - `inst-number-grammars`
 7. [ ] - `p1` - **FOR EACH** input locale's formatter - `inst-foreach-number-grammar`
-   1. [ ] - `p1` - Collect every reading of the whole text under that locale (`cpt-frontx-locale-algo-numbers-lenient-reading`) into one set of distinct decimal strings - `inst-collect-number-readings`
+   1. [ ] - `p1` - Collect every reading of the whole text under that locale (`cpt-frontx-locale-algo-numbers-lenient-reading`) into one set of distinct numeric strings - `inst-collect-number-readings`
 8. [ ] - `p1` - **IF** the field has a currency, more than one input locale is read, and a marker in the text names another currency as standard or narrow symbol in any of those locales - `inst-if-foreign-marker`
    1. [ ] - `p1` - **RETURN** invalid, even when that locale's separators would not read the amount - `inst-return-foreign-marker`
 9. [ ] - `p1` - **IF** the set holds exactly one value - `inst-if-one-number-reading`
@@ -164,10 +164,10 @@ Realizes the number requirements and the parsing policy for numbers. Money, perc
 
 **Input**: One input locale's number formatter and the normalized text
 
-**Output**: The decimal strings the text can mean under that locale
+**Output**: The ASCII decimal or infinity strings the text can mean under that locale
 
 **Steps**:
-1. [ ] - `p1` - Derive the locale's digits, decimal and grouping separators, signs, currency and percent markers, and accounting parentheses from the formatter's own formatted parts - `inst-derive-number-grammar`
+1. [ ] - `p1` - Obtain number patterns and affix data from the formatter’s parts, deriving them on a cache miss where applicable. Include `"Infinity"` or `"-Infinity"` when the localized formatter output matches and any currency marker is accepted - `inst-derive-number-grammar`
 2. [ ] - `p1` - Accept an optional currency or percent marker before or after the amount, touching it or separated by a space; a sign may sit before the body or immediately after a leading marker - `inst-accept-marker-position`
 3. [ ] - `p1` - Accept as a currency marker the field currency's ISO code in any ASCII letter case, its localized name, or its standard symbol; accept another symbol form, narrow symbols included, only when no other currency of the locale uses that text as its standard or narrow symbol - `inst-accept-currency-marker`
 4. [ ] - `p1` - **IF** a marker identifies a currency other than the field's - `inst-if-other-currency`
@@ -179,9 +179,9 @@ Realizes the number requirements and the parsing policy for numbers. Money, perc
 7. [ ] - `p1` - **ELSE** the amount is unmarked - `inst-if-unmarked`
    1. [ ] - `p1` - Read the body with the plain decimal separators; keep a currency-pattern reading only when it agrees - `inst-read-plain-separators`
 8. [ ] - `p1` - Read the body: a leading `+`, hyphen-minus or Unicode minus, leading integer zeros, grouping separators only at the locale's group positions or none at all, any number of fraction digits after the locale's decimal separator, native or ASCII digits, and parentheses as a negative sign in locales that use accounting parentheses; a straight apostrophe stands for the Swiss right apostrophe - `inst-read-number-body`
-9. [ ] - `p1` - Convert each reading to a decimal string with ASCII digits without rounding; a distinct negative-zero display reads as `"-0"`, and identical zero displays read as `"0"` - `inst-to-decimal-string`
+9. [ ] - `p1` - Convert each finite reading to a decimal string with ASCII digits without rounding; a distinct negative-zero display reads as `"-0"`, and identical zero displays read as `"0"` - `inst-to-decimal-string`
 10. [ ] - `p1` - **IF** the style is percent - `inst-if-percent`
-    1. [ ] - `p1` - Shift the decimal point two places left, whether or not the percent sign was typed - `inst-percent-fraction`
+    1. [ ] - `p1` - For finite readings, shift the decimal point two places left, whether or not the percent sign was typed - `inst-percent-fraction`
 11. [ ] - `p1` - **RETURN** the readings - `inst-return-lenient-readings`
 
 ### Strict Reading
@@ -190,14 +190,14 @@ Realizes the number requirements and the parsing policy for numbers. Money, perc
 
 **Input**: The first resolved locale's number formatter and the normalized text
 
-**Output**: Valid with a decimal string, or invalid
+**Output**: Valid with an ASCII decimal string, `"Infinity"` or `"-Infinity"`, or invalid
 
 **Steps**:
-1. [ ] - `p1` - Collect styled readings using the formatter's digits (native or ASCII), signs, literals, marker form, placement and spacing. Ignore input locales - `inst-strict-grammar`
+1. [ ] - `p1` - Collect styled readings using the formatter's digits (native or ASCII), signs, literals, marker form, placement and spacing. Include matching localized infinity output. Ignore input locales - `inst-strict-grammar`
 2. [ ] - `p1` - **IF** there is no styled reading and the style is currency or percent - `inst-if-strict-unmarked`
-   1. [ ] - `p1` - Require the locale's plain decimal format, bidi marks included, and reject a currency amount the currency pattern reads differently - `inst-strict-unmarked`
+   1. [ ] - `p1` - Require the locale's plain number format, including its infinity output and bidi marks, and reject a currency amount the currency pattern reads differently - `inst-strict-unmarked`
 3. [ ] - `p1` - **IF** exactly one value is read - `inst-if-strict-one`
-   1. [ ] - `p1` - **RETURN** valid with the decimal string, as a fraction for the percent style - `inst-return-strict-number`
+   1. [ ] - `p1` - **RETURN** valid with the numeric string, as a fraction for finite percent values - `inst-return-strict-number`
 4. [ ] - `p1` - **RETURN** invalid - `inst-return-strict-invalid`
 
 ## 4. States (CDSL)
@@ -212,7 +212,7 @@ Realizes the number requirements and the parsing policy for numbers. Money, perc
 
 **Transitions**:
 1. [ ] - `p1` - **FROM** RECEIVED **TO** EMPTY **WHEN** nothing remains after nonbreaking spaces are replaced and surrounding whitespace is trimmed - `inst-st-received-empty`
-2. [ ] - `p1` - **FROM** RECEIVED **TO** READ **WHEN** the text is collected into the set of decimal readings, strict or lenient - `inst-st-received-read`
+2. [ ] - `p1` - **FROM** RECEIVED **TO** READ **WHEN** the text is collected into the set of numeric readings, strict or lenient - `inst-st-received-read`
 3. [ ] - `p1` - **FROM** READ **TO** VALID **WHEN** the set holds exactly one value and no marker names another currency - `inst-st-read-valid`
 4. [ ] - `p1` - **FROM** READ **TO** INVALID **WHEN** the set is empty, holds more than one value, or a marker names another currency - `inst-st-read-invalid`
 
@@ -222,7 +222,7 @@ Realizes the number requirements and the parsing policy for numbers. Money, perc
 
 - [ ] `p1` - **ID**: `cpt-frontx-locale-dod-numbers-format`
 
-The system **MUST** format numbers, bigints and decimal strings with any `Intl` number options as text or typed parts through the shared cached formatter, which it **MUST** also expose, and **MUST** pass decimal strings to `Intl` unchanged.
+The system **MUST** format numbers, bigints and decimal strings with the package’s recognized `Intl` number option keys as text or typed parts through the shared cached formatter, which it **MUST** also expose, and **MUST** pass decimal strings to `Intl` unchanged.
 
 **Implements**:
 - `cpt-frontx-locale-flow-numbers-format`
@@ -248,7 +248,7 @@ The system **MUST** scale byte counts by 1000 by default or 1024 on request thro
 
 - [ ] `p1` - **ID**: `cpt-frontx-locale-dod-numbers-parse`
 
-The system **MUST** return empty for blank text, valid with an ASCII decimal string for text with exactly one reading across the input locales, and invalid otherwise; **MUST** preserve the typed digits without rounding; **MUST** return percents as fractions; **MUST** refuse a marker naming another currency; **MUST** use the first resolved formatter's grammar in strict mode, with an unmarked localized decimal fallback for currency and percent when there is no styled reading; and **MUST** throw `RangeError` for nonstandard notation or a sign display of `never`.
+The system **MUST** return empty for blank text, valid with an ASCII decimal string for a finite reading or `"Infinity"` or `"-Infinity"` for an infinity reading when the text has exactly one reading across the input locales, and invalid otherwise; **MUST** preserve the typed digits without rounding; **MUST** return finite percents as fractions; **MUST** refuse a marker naming another currency; **MUST** use the first resolved formatter's grammar in strict mode, with an unmarked localized number fallback for currency and percent when there is no styled reading; and **MUST** throw `RangeError` for nonstandard notation or a sign display of `never`.
 
 **Implements**:
 - `cpt-frontx-locale-flow-numbers-parse`

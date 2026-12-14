@@ -145,16 +145,18 @@ Realizes the locale-handling and locale-fact requirements. The shared internals 
 
 - [ ] `p1` - **ID**: `cpt-frontx-locale-algo-locale-facts-cached-formatter`
 
-**Input**: A formatter kind, a locale argument, optional options, and for date-time formatters the runtime defaults the request inherits
+**Input**: A formatter kind, a locale argument and optional options
 
 **Output**: An `Intl` formatter of that kind
 
+When the runtime exposes Node’s main-thread check and the initial native `Intl.DateTimeFormat` is still active on that thread, an inherited time zone keys on `process.env.TZ`. The default locale is fixed at startup. Otherwise, check locale support with lookup matching. If no requested locale is supported, probe a default formatter's resolved locale and include its resolved time zone when inherited. If a requested locale is supported and the time zone is inherited, use `Temporal.Now.timeZoneId()` when available or probe a default formatter's resolved time zone.
+
 **Steps**:
 1. [ ] - `p1` - Canonicalize the locale argument (`cpt-frontx-locale-algo-locale-facts-canonicalize`) - `inst-cache-canonicalize`
-2. [ ] - `p1` - Read each option name the formatter kind accepts exactly once from the options, inherited properties and accessors included, into a snapshot that is used both to build the formatter and to key it - `inst-snapshot-options`
+2. [ ] - `p1` - Read each option key the package recognizes for the formatter kind exactly once from the options, inherited properties and accessors included, into a snapshot that is used both to build the formatter and to key it - `inst-snapshot-options`
 3. [ ] - `p1` - **IF** any read value is not a string, a boolean or a finite number - `inst-if-uncacheable`
    1. [ ] - `p1` - **RETURN** a new formatter built from the snapshot, unshared and uncached, so `Intl` alone coerces the value - `inst-return-uncached`
-4. [ ] - `p1` - Form the key from the canonical locales, the snapshot's entries, and for a date-time request the runtime default locale or time zone it inherits - `inst-form-key`
+4. [ ] - `p1` - Form the key from the canonical locales, the snapshot's entries, and, only for date-time formatters, the inherited-default key described below - `inst-form-key`
 5. [ ] - `p1` - **IF** the kind's cache holds the key - `inst-if-cached`
    1. [ ] - `p1` - **RETURN** the shared formatter - `inst-return-cached`
 6. [ ] - `p1` - Read the formatter constructor from `Intl` at this moment, so a polyfill installed after the package loaded is used, and build the formatter - `inst-build-formatter`
@@ -248,7 +250,7 @@ The system **MUST** accept a tag, an `Intl.Locale` or a list of either as the fi
 
 - [ ] `p1` - **ID**: `cpt-frontx-locale-dod-locale-facts-formatter-cache`
 
-The system **MUST** share one frozen formatter per formatter kind among equivalent requests, **MUST** keep at most 128 per kind, **MUST** build an uncached formatter when an option value is not a string, boolean or finite number, and **MUST** key date-time requests by the runtime default locale or time zone they inherit.
+The system **MUST** share one frozen formatter per formatter kind among equivalent requests, **MUST** keep at most 128 per kind, **MUST** build an uncached formatter when an option value is not a string, boolean or finite number, and **MUST** account for inherited runtime defaults in date-time cache keys.
 
 **Implements**:
 - `cpt-frontx-locale-algo-locale-facts-cached-formatter`

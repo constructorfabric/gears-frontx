@@ -33,7 +33,7 @@ The locale package exposes functions that format, parse and report facts about l
 
 * A developer who already knows the runtime's `Intl` API should need nothing new to call the package (`cpt-frontx-locale-fr-number-formatting`, `cpt-frontx-locale-fr-instant-formatting`).
 * The surface must not encode the habits of any one organization or product: names, defaults and option shapes have to make sense to an application nobody had in mind when the package was written.
-* Options the runtime gains later should reach the caller without the package renaming or re-describing them.
+* Supported options should keep their standard names and meanings as the runtime evolves.
 * Person names need a field model that works across scripts and name orders, which no single product's user model provides (`cpt-frontx-locale-fr-person-name`).
 
 ## Considered Options
@@ -44,12 +44,12 @@ The locale package exposes functions that format, parse and report facts about l
 
 ## Decision Outcome
 
-Chosen option: **Mirror ECMA-402 and CLDR**, because developers can reuse the vocabulary they already know from the standards wherever it applies. The locale argument is `Intl.LocalesArgument` everywhere, and an invalid tag throws `RangeError` exactly as `Intl` does. Number and instant formatting take `Intl.NumberFormatOptions` and `Intl.DateTimeFormatOptions` unchanged, so money, percents and units are `Intl`'s `currency`, `percent` and `unit` styles rather than functions of their own; a percent value is therefore a fraction, as `Intl` formats it, and parsing a percent returns a fraction too. Where the package defines a type of its own — a calendar date, a local time, a duration record, a parse result — it is a plain value in an ISO-style format or a record named after the units ECMA-402 uses. The person-name type uses CLDR's fields (`given`, `given2`, `surname`, `surnamePrefix`, `surname2`, `generation`, `credentials`, an informal given name), its lengths, its usages and its formality, including CLDR's `monogram` usage.
+Chosen option: **Mirror ECMA-402 and CLDR**, because developers can reuse the vocabulary they already know from the standards wherever it applies. The locale argument is `Intl.LocalesArgument` everywhere, and an invalid tag throws `RangeError` exactly as `Intl` does. Number and instant formatting expose `Intl.NumberFormatOptions` and `Intl.DateTimeFormatOptions`. Cached formatters forward the option keys the package recognizes. Money, percents and units use the `currency`, `percent` and `unit` styles, and finite percent values are fractions in formatting and parsing. Where the package defines a type of its own — a calendar date, a local time, a duration record, a parse result — it is a plain value in an ISO-style format or a record named after the units ECMA-402 uses. The person-name type uses CLDR's fields (`given`, `given2`, `surname`, `surnamePrefix`, `surname2`, `generation`, `credentials`, an informal given name), its lengths, its usages and its formality, including CLDR's `monogram` usage.
 
 ### Consequences
 
 * Good, because a developer reads the package's signatures in terms of a standard they can look up, and the package's documentation can point to ECMA-402 and CLDR instead of restating them.
-* Good, because an option the runtime adds to `Intl` reaches the caller through the same option bag with no package release.
+* Bad, because a new `Intl` option key can require a package update to the recognized keys for that formatter.
 * Good, because the person-name model covers name orders and scripts the package's first consumers never needed.
 * Bad, because the package inherits `Intl`'s conventions where an application might prefer another — a percent is a fraction, not a number of percent.
 * Bad, because a public signature that names an `Intl` type ties the package's types to the ECMA-402 edition consumers' tooling knows.
@@ -64,7 +64,7 @@ The exported option types reuse `Intl` types or fields and CLDR person-name sett
 ### Mirror ECMA-402 and CLDR
 
 * Good, because standard options retain their established names and meanings.
-* Good, because it follows the runtime as `Intl` evolves.
+* Good, because the runtime supplies the behavior of recognized `Intl` options.
 * Bad, because the package cannot smooth over an `Intl` convention it would have chosen differently.
 
 ### A vocabulary of the package's own
