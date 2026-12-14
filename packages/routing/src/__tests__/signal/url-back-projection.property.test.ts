@@ -288,9 +288,9 @@ describe('url back-projection frame property', () => {
 });
 
 // ---------------------------------------------------------------------------
-// D5 — a delta naming one token under two operations. The FEATURE is silent;
-// these pin what the implementation currently does so a change is deliberate
-// (see the BackProjectionDelta doc comment in types/index.ts).
+// A delta naming one token under two operations: the FEATURE does not specify
+// which operation takes precedence, and has no tracking issue. These pin what
+// the implementation currently does so a change is deliberate (see the BackProjectionDelta doc comment in types/index.ts).
 // ---------------------------------------------------------------------------
 
 describe('url back-projection — one token under two operations (spec gap, current behaviour)', () => {
