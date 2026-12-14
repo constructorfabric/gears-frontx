@@ -596,6 +596,7 @@ const OTHER_INTRA_ECOSYSTEM_FORBIDDEN_PACKAGES = [
   'cyber-pilot-kit-frontx',
   'ui-kit',
   'telemetry',
+  'locale',
 ];
 
 function verifyRoutingCoreProviderIsolation(): TestResult[] {
@@ -676,6 +677,7 @@ const SOLE_ENGINE_BOUND_PACKAGES = [
   'cyber-pilot-kit-frontx',
   'ui-kit',
   'telemetry',
+  'locale',
   'routing',
 ];
 

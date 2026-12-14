@@ -252,7 +252,7 @@ module.exports = {
       name: 'frontx-single-intra-ecosystem-edge-api-standalone',
       severity: 'error',
       from: { path: '^packages/api/src/' },
-      to: { path: pkgTargets('mfes', 'gts-plugin', 'cli', 'cyber-pilot-kit-frontx', 'telemetry', 'routing', 'routing-tanstack') },
+      to: { path: pkgTargets('mfes', 'gts-plugin', 'cli', 'cyber-pilot-kit-frontx', 'telemetry', 'routing', 'routing-tanstack', 'locale') },
       comment:
         'cpt-frontx-adr-ai-driven-upgrade-orchestration: @gears-frontx/api holds no intra-ecosystem package dependency.',
     },
@@ -260,7 +260,7 @@ module.exports = {
       name: 'frontx-single-intra-ecosystem-edge-cli-standalone',
       severity: 'error',
       from: { path: '^packages/cli/src/' },
-      to: { path: pkgTargets('mfes', 'gts-plugin', 'api', 'cyber-pilot-kit-frontx', 'telemetry', 'routing', 'routing-tanstack') },
+      to: { path: pkgTargets('mfes', 'gts-plugin', 'api', 'cyber-pilot-kit-frontx', 'telemetry', 'routing', 'routing-tanstack', 'locale') },
       comment:
         'cpt-frontx-adr-ai-driven-upgrade-orchestration: @gears-frontx/cli holds no intra-ecosystem package dependency.',
     },
@@ -268,7 +268,7 @@ module.exports = {
       name: 'frontx-single-intra-ecosystem-edge-kit-standalone',
       severity: 'error',
       from: { path: '^packages/cyber-pilot-kit-frontx/src/' },
-      to: { path: pkgTargets('mfes', 'gts-plugin', 'api', 'cli', 'telemetry', 'routing', 'routing-tanstack') },
+      to: { path: pkgTargets('mfes', 'gts-plugin', 'api', 'cli', 'telemetry', 'routing', 'routing-tanstack', 'locale') },
       comment:
         'cpt-frontx-adr-ai-driven-upgrade-orchestration: @gears-frontx/cyber-pilot-kit-frontx holds no intra-ecosystem package dependency — in particular no @gears-frontx/cli edge; it coordinates with the CLI only over its command/invocation surface.',
     },
@@ -276,7 +276,7 @@ module.exports = {
       name: 'frontx-single-intra-ecosystem-edge-mfes-gts-plugin-only',
       severity: 'error',
       from: { path: '^packages/mfes/src/' },
-      to: { path: pkgTargets('api', 'cli', 'cyber-pilot-kit-frontx', 'telemetry', 'routing', 'routing-tanstack') },
+      to: { path: pkgTargets('api', 'cli', 'cyber-pilot-kit-frontx', 'telemetry', 'routing', 'routing-tanstack', 'locale') },
       comment:
         'cpt-frontx-adr-ai-driven-upgrade-orchestration: the only intra-ecosystem package edge is @gears-frontx/mfes -> @gears-frontx/gts-plugin (via the type-substrate port); @gears-frontx/mfes must not depend on @gears-frontx/api, @gears-frontx/cli, or @gears-frontx/cyber-pilot-kit-frontx.',
     },
@@ -295,7 +295,7 @@ module.exports = {
       name: 'frontx-ui-kit-interim-not-imported-by-ecosystem',
       severity: 'error',
       from: { path: '^packages/(mfes|gts-plugin|api|cli|cyber-pilot-kit-frontx|telemetry)/src/' },
-      to: { path: pkgTargets('ui-kit', 'routing', 'routing-tanstack') },
+      to: { path: pkgTargets('ui-kit', 'routing', 'routing-tanstack', 'locale') },
       comment:
         'INTERIM (#495): existing ecosystem packages must not acquire an unapproved dependency on @gears-frontx/ui-kit.',
     },
@@ -303,7 +303,7 @@ module.exports = {
       name: 'frontx-ui-kit-interim-no-intra-ecosystem-imports',
       severity: 'error',
       from: { path: '^packages/ui-kit/src/' },
-      to: { path: pkgTargets('mfes', 'gts-plugin', 'api', 'cli', 'cyber-pilot-kit-frontx', 'telemetry', 'routing', 'routing-tanstack') },
+      to: { path: pkgTargets('mfes', 'gts-plugin', 'api', 'cli', 'cyber-pilot-kit-frontx', 'telemetry', 'routing', 'routing-tanstack', 'locale') },
       comment:
         'INTERIM (#495): @gears-frontx/ui-kit remains isolated until its dependency policy is approved.',
     },
@@ -311,9 +311,24 @@ module.exports = {
       name: 'frontx-single-intra-ecosystem-edge-telemetry-standalone',
       severity: 'error',
       from: { path: '^packages/telemetry/src/' },
-      to: { path: pkgTargets('mfes', 'gts-plugin', 'api', 'cli', 'cyber-pilot-kit-frontx', 'ui-kit', 'routing', 'routing-tanstack') },
+      to: { path: pkgTargets('mfes', 'gts-plugin', 'api', 'cli', 'cyber-pilot-kit-frontx', 'ui-kit', 'routing', 'routing-tanstack', 'locale') },
       comment:
         'ecosystem-boundaries: @gears-frontx/telemetry holds no intra-ecosystem package dependency.',
+    },
+
+    {
+      name: 'frontx-locale-1-no-template-content',
+      severity: 'error',
+      from: { path: '^packages/locale/src/', pathNot: '__tests__' },
+      to: { path: '^(?!packages/|node_modules/|internal/|scripts/).+', couldNotResolve: false },
+      comment: 'ecosystem-boundaries: @gears-frontx/locale must not import template territory.',
+    },
+    {
+      name: 'frontx-locale-2-no-intra-ecosystem-dependency',
+      severity: 'error',
+      from: { path: '^packages/locale/src/' },
+      to: { path: pkgTargets('mfes', 'gts-plugin', 'api', 'cli', 'cyber-pilot-kit-frontx', 'ui-kit', 'telemetry', 'routing', 'routing-tanstack') },
+      comment: 'ecosystem-boundaries: @gears-frontx/locale holds no intra-ecosystem package dependency.',
     },
 
     // ============ ROUTING BOUNDARY ENFORCEMENT ============
@@ -341,7 +356,7 @@ module.exports = {
         // ecosystem packages: it depends on `routing` (the navigation
         // substrate), never the reverse — @gears-frontx/routing is the core
         // and must not import its own provider back.
-        path: pkgTargets('mfes', 'gts-plugin', 'api', 'cli', 'cyber-pilot-kit-frontx', 'ui-kit', 'telemetry', 'routing-tanstack'),
+        path: pkgTargets('mfes', 'gts-plugin', 'api', 'cli', 'cyber-pilot-kit-frontx', 'ui-kit', 'telemetry', 'routing-tanstack', 'locale'),
       },
       comment:
         'cpt-frontx-constraint-routing-no-intra-ecosystem-dependency: @gears-frontx/routing imports no other package in this ecosystem — in particular, not its own provider, @gears-frontx/routing-tanstack.',
@@ -399,7 +414,7 @@ module.exports = {
       severity: 'error',
       from: { path: '^packages/routing-tanstack/src/' },
       to: {
-        path: pkgTargets('mfes', 'gts-plugin', 'api', 'cli', 'cyber-pilot-kit-frontx', 'ui-kit', 'telemetry'),
+        path: pkgTargets('mfes', 'gts-plugin', 'api', 'cli', 'cyber-pilot-kit-frontx', 'ui-kit', 'telemetry', 'locale'),
       },
       comment:
         'cpt-frontx-routing-tanstack-nfr-single-ecosystem-edge: @gears-frontx/routing-tanstack imports exactly one ecosystem package, the navigation substrate (@gears-frontx/routing), and no other.',
@@ -411,7 +426,7 @@ module.exports = {
       // image of `frontx-routing-3-no-engine-leak` above, but ecosystem-wide
       // rather than scoped to one package's src/.
       from: {
-        path: '^packages/(mfes|gts-plugin|api|cli|cyber-pilot-kit-frontx|ui-kit|telemetry|routing)/src/',
+        path: '^packages/(mfes|gts-plugin|api|cli|cyber-pilot-kit-frontx|ui-kit|telemetry|routing|locale)/src/',
       },
       to: {
         // Same two resolution shapes as frontx-routing-3-no-engine-leak's

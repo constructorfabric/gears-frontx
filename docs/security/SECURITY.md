@@ -55,11 +55,11 @@ TypeScript's strict mode eliminates entire categories of runtime errors at compi
 | Incorrect `call`/`bind`/`apply` | `strictBindCallApply` enforces argument type checking |
 | Dead code via switch fallthrough | `noFallthroughCasesInSwitch` requires explicit `break`/`return` |
 | Missing return paths | `noImplicitReturns` (root `tsconfig.json`) requires every code path to return |
-| Unused variables/imports | `noUnusedLocals` + `noUnusedParameters` flag dead code (all 9 member packages) |
+| Unused variables/imports | `noUnusedLocals` + `noUnusedParameters` flag dead code (all 10 member packages) |
 
 Additional TypeScript-specific project practices:
 
-- **`"strict": true`** in every package `tsconfig.json` — all 9 member packages (`api`, `cli`, `cyber-pilot-kit-frontx`, `gts-plugin`, `mfes`, `routing`, `routing-tanstack`, `telemetry`, `ui-kit` via `tsconfig.src.json`) and the `internal/` build packages enforce the strict suite; the root `tsconfig.json` also sets each strict flag explicitly over `packages/*/src`
+- **`"strict": true`** in every package `tsconfig.json` — all 10 member packages (`api`, `cli`, `cyber-pilot-kit-frontx`, `gts-plugin`, `locale`, `mfes`, `routing`, `routing-tanstack`, `telemetry`, `ui-kit` via `tsconfig.src.json`) and the `internal/` build packages enforce the strict suite; the root `tsconfig.json` also sets each strict flag explicitly over `packages/*/src`
 - **Full type-check in CI** — `npm run type-check:all` checks package sources (root config), each package's own config, the per-package test configs, and `scripts/` (`tsconfig.scripts.json`)
 - **`noImplicitAny`** — loose `any` types are banned at the ESLint level (`@typescript-eslint/no-explicit-any: error`), not just the compiler level
 - **`@typescript-eslint/ban-ts-comment`** — `@ts-ignore`, `@ts-nocheck`, and `@ts-expect-error` directives are forbidden, preventing developers from silencing the type checker. Production package sources currently contain no such directive and no `eslint-disable` comment
@@ -79,7 +79,7 @@ Projects orchestration   @gears-frontx/cli, @gears-frontx/cyber-pilot-kit-frontx
 Templates                externally hosted (constructorfabric/gears-frontx-templates),
  │                       resolved by versioned source-spec; no template payload in this repo
  │
-Published libraries      core + standalone: @gears-frontx/api, gts-plugin, mfes, routing, telemetry
+Published libraries      core + standalone: @gears-frontx/api, gts-plugin, locale, mfes, routing, telemetry
                          standalone, not core: @gears-frontx/ui-kit
                          neither: @gears-frontx/routing-tanstack (one edge to routing)
     ↓ single permitted core edge: gts-plugin → mfes (type-substrate port)
@@ -318,8 +318,8 @@ FrontX uses [dependency-cruiser](https://github.com/sverweij/dependency-cruiser)
 | Config | Scope | Key Rules |
 |---|---|---|
 | `internal/depcruise-config/base.cjs` | All ecosystem code | No circular dependencies |
-| `internal/depcruise-config/core.cjs` | Core libraries (`api`, `gts-plugin`, `mfes`, `routing`, `telemetry`) | Zero `@gears-frontx/*` imports except the type-substrate port; no React |
-| `.dependency-cruiser.cjs` | Every `packages/*` source tree | MFES-4, GTS-PLUGIN-1/2, API-1, CLI-1, ROUTING-1..3, ROUTING-TANSTACK-1..3, telemetry/ui-kit isolation, single-intra-ecosystem-edge rules |
+| `internal/depcruise-config/core.cjs` | Core libraries (`api`, `gts-plugin`, `locale`, `mfes`, `routing`, `telemetry`) | Zero `@gears-frontx/*` imports except the type-substrate port; no React |
+| `.dependency-cruiser.cjs` | Every `packages/*` source tree | MFES-4, GTS-PLUGIN-1/2, API-1, CLI-1, ROUTING-1..3, ROUTING-TANSTACK-1..3, locale/telemetry/ui-kit isolation, single-intra-ecosystem-edge rules |
 
 **Example enforcement (core isolation):**
 

@@ -225,6 +225,7 @@ FrontX/                              # Ecosystem repository root
 │   ├── mfes/                       # Published library (core, standalone): MFE runtime — registration, loading, mounting, isolation
 │   ├── gts-plugin/                 # Published library (core, standalone): GTS default type-system provider plugin
 │   ├── api/                        # Published library (core, standalone): API communication protocols + service registry
+│   ├── locale/                     # Published library (core, standalone) for locale formatting and parsing
 │   ├── telemetry/                  # Published library (core, standalone): browser telemetry SDK
 │   ├── ui-kit/                     # Published library (standalone): UI components (artifact chain is recorded debt)
 │   ├── cli/                        # Projects orchestration: template-resolution CLI (`frontx`)

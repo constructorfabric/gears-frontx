@@ -57,6 +57,7 @@
   "include": ["packages/*/src"],
   "exclude": [
     "packages/*/dist",
+    "packages/locale/src",
     "packages/*/__tests__",
     "packages/*/src/__tests__",
     "**/__tests__"

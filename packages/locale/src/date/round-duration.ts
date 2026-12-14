@@ -1,0 +1,109 @@
+import type { DurationLike, DurationValues } from './duration-values.js';
+import { durationNanoseconds, nanosecondsPerUnit } from './duration-values.js';
+
+const roundingUnits = ['day', 'hour', 'minute', 'second', 'millisecond'] as const;
+type RoundingUnit = (typeof roundingUnits)[number];
+const balanceUnits = [...roundingUnits, 'microsecond', 'nanosecond'] as const;
+
+export type DurationRoundingOptions = {
+  /** Precision for rounding. When omitted, retains precision through nanoseconds. */
+  smallestUnit?: RoundingUnit | `${RoundingUnit}s`;
+  /** Largest unit to use when balancing. Defaults to auto, which uses the largest nonzero input unit or the requested precision if coarser. */
+  largestUnit?: RoundingUnit | `${RoundingUnit}s` | 'auto';
+  /** How to round at the chosen precision. Defaults to halfExpand. */
+  roundingMode?: Intl.NumberFormatOptions['roundingMode'];
+};
+
+function roundingIndex(unit: NonNullable<DurationRoundingOptions['smallestUnit']>): number {
+  const index = roundingUnits.indexOf(unit.replace(/s$/u, '') as RoundingUnit);
+  if (index < 0) {
+    throw new RangeError(`Invalid duration rounding unit: ${unit}`);
+  }
+  return index;
+}
+
+function roundToMultiple(
+  value: bigint,
+  increment: bigint,
+  mode: NonNullable<DurationRoundingOptions['roundingMode']>,
+): bigint {
+  const negative = value < 0n;
+  const magnitude = negative ? -value : value;
+  const quotient = magnitude / increment;
+  const remainder = magnitude % increment;
+  let increase = false;
+
+  switch (mode) {
+    case 'ceil':
+      increase = !negative && remainder > 0n;
+      break;
+    case 'floor':
+      increase = negative && remainder > 0n;
+      break;
+    case 'expand':
+      increase = remainder > 0n;
+      break;
+    case 'trunc':
+      break;
+    case 'halfCeil':
+      increase = !negative;
+      break;
+    case 'halfFloor':
+      increase = negative;
+      break;
+    case 'halfExpand':
+      increase = true;
+      break;
+    case 'halfTrunc':
+      break;
+    case 'halfEven':
+      increase = quotient % 2n === 1n;
+      break;
+    default:
+      throw new RangeError(`Invalid duration rounding mode: ${mode}`);
+  }
+
+  if (mode.startsWith('half')) {
+    const twiceRemainder = remainder * 2n;
+    increase = twiceRemainder > increment || (twiceRemainder === increment && increase);
+  }
+
+  return (quotient + BigInt(increase)) * increment * (negative ? -1n : 1n);
+}
+
+export function roundDuration(
+  duration: DurationValues,
+  { smallestUnit, largestUnit, roundingMode = 'halfExpand' }: DurationRoundingOptions,
+): DurationLike {
+  if (duration.years || duration.months || duration.weeks) {
+    throw new RangeError('Rounding years, months, or weeks requires a reference date');
+  }
+  if (smallestUnit === undefined && largestUnit === undefined) {
+    throw new RangeError('Duration rounding requires a smallest or largest unit');
+  }
+
+  const smallest =
+    smallestUnit === undefined ? balanceUnits.length - 1 : roundingIndex(smallestUnit);
+  const existingLargest = balanceUnits.findIndex((unit) => duration[`${unit}s`] !== 0);
+  const largest =
+    largestUnit === undefined || largestUnit === 'auto'
+      ? Math.min(existingLargest === -1 ? smallest : existingLargest, smallest)
+      : roundingIndex(largestUnit);
+
+  if (largest > smallest) {
+    throw new RangeError('The largest duration unit must be at least as large as the smallest');
+  }
+
+  const increment = nanosecondsPerUnit[`${balanceUnits[smallest]}s`];
+  let remaining = roundToMultiple(durationNanoseconds(duration), increment, roundingMode);
+  const rounded: DurationLike = {};
+
+  for (const unit of balanceUnits.slice(largest, smallest + 1)) {
+    const field = `${unit}s` as const;
+    const scale = nanosecondsPerUnit[field];
+    rounded[field] = Number(remaining / scale);
+    remaining %= scale;
+  }
+
+  return rounded;
+}
