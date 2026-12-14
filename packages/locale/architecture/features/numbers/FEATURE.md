@@ -128,7 +128,7 @@ Realizes the number requirements and the parsing policy for numbers. Money, perc
 1. [ ] - `p1` - **IF** the base is neither 1000 nor 1024 - `inst-if-invalid-base`
    1. [ ] - `p1` - Throw `RangeError` - `inst-throw-invalid-base`
 2. [ ] - `p1` - Divide the amount by the base while its magnitude is at least the base and a larger unit remains, from bytes up to petabytes - `inst-scale-amount`
-3. [ ] - `p1` - **IF** a larger unit remains and the amount rounded to the unit formatter's resolved maximum fraction digits reaches the base - `inst-if-rounds-to-base`
+3. [ ] - `p1` - **IF** a larger unit remains and the magnitude after `toFixed` rounding at the unit formatter's resolved maximum fraction digits reaches the base - `inst-if-rounds-to-base`
    1. [ ] - `p1` - Divide once more and move to the next unit, so 999,999 bytes at one fraction digit reads as 1 MB rather than 1,000 kB - `inst-promote-unit`
 4. [ ] - `p1` - **RETURN** the amount formatted with the unit style for that byte unit and the caller's unit display and fraction-digit bounds; base 1024 uses the same unit labels - `inst-return-file-size`
 
@@ -193,8 +193,8 @@ Realizes the number requirements and the parsing policy for numbers. Money, perc
 **Output**: Valid with a decimal string, or invalid
 
 **Steps**:
-1. [ ] - `p1` - Read the text only with the formatter's own digits (native or ASCII), signs, literals, marker form, placement and spacing; input locales are ignored - `inst-strict-grammar`
-2. [ ] - `p1` - **IF** the currency or percent marker is omitted - `inst-if-strict-unmarked`
+1. [ ] - `p1` - Collect styled readings using the formatter's digits (native or ASCII), signs, literals, marker form, placement and spacing. Ignore input locales - `inst-strict-grammar`
+2. [ ] - `p1` - **IF** there is no styled reading and the style is currency or percent - `inst-if-strict-unmarked`
    1. [ ] - `p1` - Require the locale's plain decimal format, bidi marks included, and reject a currency amount the currency pattern reads differently - `inst-strict-unmarked`
 3. [ ] - `p1` - **IF** exactly one value is read - `inst-if-strict-one`
    1. [ ] - `p1` - **RETURN** valid with the decimal string, as a fraction for the percent style - `inst-return-strict-number`
@@ -236,7 +236,7 @@ The system **MUST** format numbers, bigints and decimal strings with any `Intl` 
 
 - [ ] `p2` - **ID**: `cpt-frontx-locale-dod-numbers-file-size`
 
-The system **MUST** scale byte counts by 1000 by default or 1024 on request through bytes to petabytes, **MUST** throw `RangeError` for any other base, and **MUST** move a value that rounds up to the base at the resolved maximum fraction digits to the next unit.
+The system **MUST** scale byte counts by 1000 by default or 1024 on request through bytes to petabytes, **MUST** throw `RangeError` for any other base, and **MUST** promote to the next unit when one exists and `toFixed` at the resolved maximum fraction digits rounds the magnitude to the base. The display formatter can round to the base even when this check leaves the unit unchanged.
 
 **Implements**:
 - `cpt-frontx-locale-algo-numbers-file-size`
@@ -248,7 +248,7 @@ The system **MUST** scale byte counts by 1000 by default or 1024 on request thro
 
 - [ ] `p1` - **ID**: `cpt-frontx-locale-dod-numbers-parse`
 
-The system **MUST** return empty for blank text, valid with an ASCII decimal string for text with exactly one reading across the input locales, and invalid otherwise; **MUST** preserve the typed digits without rounding; **MUST** return percents as fractions; **MUST** refuse a marker naming another currency; **MUST** read strictly only the first resolved formatter's own form when strict mode is requested; and **MUST** throw `RangeError` for nonstandard notation or a sign display of `never`.
+The system **MUST** return empty for blank text, valid with an ASCII decimal string for text with exactly one reading across the input locales, and invalid otherwise; **MUST** preserve the typed digits without rounding; **MUST** return percents as fractions; **MUST** refuse a marker naming another currency; **MUST** use the first resolved formatter's grammar in strict mode, with an unmarked localized decimal fallback for currency and percent when there is no styled reading; and **MUST** throw `RangeError` for nonstandard notation or a sign display of `never`.
 
 **Implements**:
 - `cpt-frontx-locale-flow-numbers-parse`
@@ -264,7 +264,7 @@ The system **MUST** return empty for blank text, valid with an ASCII decimal str
 
 - [ ] `p1` - **ID**: `cpt-frontx-locale-dod-numbers-round-trip`
 
-The system **MUST** parse the number formatter's output for a locale and options back to the formatted value whenever that output has exactly one reading.
+The system **MUST** parse the number formatter's output back to the displayed value when the parser supports the options and the output has exactly one reading. The parser requires standard notation and a sign display other than `never`.
 
 **Implements**:
 - `cpt-frontx-locale-algo-numbers-lenient-reading`
@@ -276,10 +276,10 @@ The system **MUST** parse the number formatter's output for a locale and options
 ## 6. Acceptance Criteria
 
 - [ ] Formatting the decimal string `"12345678901234567890.12"` with the currency style keeps every digit.
-- [ ] With `style: 'percent'` in `en-US`, `0.12` formats as `12%`, and both `12%` and `12` parse to `"0.12"`.
-- [ ] `999999` bytes with the default base and one maximum fraction digit formats as 1 MB; with the default fraction digits it formats as 999.999 kB.
+- [ ] With `style: 'percent'` in `en-US`, `0.12` formats as `12%`, and both `12%` and unmarked `12` parse in strict mode to `"0.12"`.
+- [ ] `999999` bytes with the default base and one maximum fraction digit formats as 1 MB; with the default fraction digits it formats as 999.999 kB. In `en`, `999.9999995` bytes at six maximum fraction digits formats as `1,000 byte`.
 - [ ] `1.234` with input locales German and US English together is invalid.
 - [ ] A USD field reads `$12` in `en-US` and an AUD field reads it in `en-AU`; in `es-MX`, where `$` is the peso's standard symbol, a USD field refuses `$12`.
 - [ ] In `en-DE`, `€1,234` reads as 1234 and `1,234 €` is invalid.
-- [ ] Strict parsing refuses a form the first resolved formatter does not write; with the default input locales, lenient parsing of text that strict parsing reads returns that same value or invalid, never another value.
-- [ ] A sweep over every supported locale's currency output parses each output with one reading back to its value.
+- [ ] In strict mode, an `en-US` USD field reads unmarked `1,234.50` as `1234.5` and refuses a conflicting currency interpretation. With the default input locales, lenient parsing of text that strict parsing reads returns that same value or invalid.
+- [ ] A locale sweep checks that currency output with one reading and parser-supported options parses back to its displayed value.

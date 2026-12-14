@@ -110,9 +110,9 @@ Published libraries:
 * Domain Occupancy Addressing Granularity (`packages/routing/architecture/ADR/0003-domain-occupancy-addressing-granularity.md`) — Addresses every domain through one uniform query-string entry grammar, with the pathname as the shell's subroute.
 * Occupant Identity Stability (`packages/routing/architecture/ADR/0004-occupant-identity-stability.md`) — Takes an entry's extension token from the extension's route, so a redeploy keeps bookmarked links.
 * Declared Capture Delivered Through Application-Supplied Connectors (`packages/telemetry/architecture/ADR/0001-declared-capture-connector-delivery.md`) — Moves telemetry to declared capture delivered through connectors the application supplies, with no analytics backend known to the package, and retires each shipped behaviour this reverses in the same change that delivers its replacement.
-* Public API Vocabulary (`packages/locale/architecture/ADR/0001-public-api-vocabulary.md`) — Mirrors ECMA-402 `Intl` and CLDR person-name formatting in the locale package's names, option shapes and types.
+* Public API Vocabulary (`packages/locale/architecture/ADR/0001-public-api-vocabulary.md`) — Uses ECMA-402 `Intl` and CLDR person-name vocabulary where applicable and defines options for package-specific behavior.
 * Shape of the Public Entry Points (`packages/locale/architecture/ADR/0002-entry-point-shape.md`) — Exposes the locale package as standalone locale-first functions grouped by domain behind four entry points.
-* What Parsing Accepts (`packages/locale/architecture/ADR/0003-parse-acceptance.md`) — Accepts typed numbers, dates and times only when every input locale reads them as the same single value, with a strict mode for the formatter's own output.
+* What Parsing Accepts (`packages/locale/architecture/ADR/0003-parse-acceptance.md`) — Lenient parsing requires exactly one distinct reading. A locale with no reading does not prevent acceptance. Strict parsing uses the selected formatter grammar, supported ISO date and time forms, and an unmarked decimal fallback for currency and percent.
 * Source of Locale Data the Runtime Lacks (`packages/locale/architecture/ADR/0004-missing-locale-data-source.md`) — Generates the locale data `Intl` lacks from a pinned CLDR release with checked-in scripts and commits it whole.
 
 CLI (projects orchestration):

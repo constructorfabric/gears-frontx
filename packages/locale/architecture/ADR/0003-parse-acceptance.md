@@ -1,7 +1,7 @@
 ---
 status: proposed
 date: 2026-12-14
-description: Architecture decision on what the locale package's parsers accept — by default any text every input locale reads as the same single value without loss, with a strict mode that reads only the formatter's own output.
+description: Architecture decision on what the locale package's parsers accept — lenient parsing requires exactly one distinct reading, and strict parsing uses the selected formatter grammar with documented exceptions.
 ---
 
 # What Parsing Accepts
@@ -33,25 +33,25 @@ The package parses numbers, calendar dates and local times that users type. User
 
 * A value read differently from what the user meant is worse than a value refused (`cpt-frontx-locale-fr-one-reading`).
 * Applications must be able to accept input in languages other than the display locale — a user who reads one language and types dates in another.
-* Everything the package itself displays in an editable field must read back unchanged (`cpt-frontx-locale-fr-round-trip`).
+* Output with one reading must read back to the displayed value for parser-supported number formats, and editable Gregorian dates must preserve the day (`cpt-frontx-locale-fr-round-trip`).
 * The result must not depend on when the parser runs, so a parser never reads the clock (`cpt-frontx-locale-fr-calendar-date-parsing`).
 
 ## Considered Options
 
-* **One reading or invalid, lenient by default** — each input locale reads the whole text; the text is valid only if every reading, including any ISO reading, is the same value and nothing typed is lost; a strict mode reads only the first resolved locale's formatter output and the stated ISO forms.
-* **Strict only** — accept only what the locale's formatter writes, plus ISO.
+* **One reading or invalid, lenient by default** — Each input locale attempts to read the whole text. Acceptance requires one distinct value across the readings, including any supported ISO reading. A locale with no reading does not prevent acceptance. Strict mode is also available.
+* **Strict only** — require the selected formatter grammar and its strict-mode exceptions for every input.
 * **Best guess** — accept anything any input locale can read, and pick one value when readings disagree, by locale preference order.
 
 ## Decision Outcome
 
 Chosen option: **One reading or invalid, lenient by default**, because it is the only option that accepts the forms users type while never returning a value the user may not have meant. Strict-only parsing refuses ordinary input, such as an unpadded date or a date the package itself would display with a different field width. Best-guess parsing returns a value for `03/04/2026` under German and US English together, and that value is wrong for half of those users without anyone noticing. Under the chosen rule that text is invalid, and the application asks the user to correct it.
 
-The rule has four parts that hold for numbers, dates and times alike: each input locale reads the whole text on its own, and all that read it must agree; ISO forms are accepted unless an input locale reads them differently; with the default input locales, a lenient result is never a different value than strict parsing of the same text returns; and missing date fields are completed only from a reference date the caller passes. Strict mode remains for fields that must accept exactly what the formatter writes. Every parser returns one of three outcomes — a valid value in its plain format, empty for blank input, or invalid.
+Lenient parsing collects readings across all input locales. All readings must agree, and an input locale that contributes no reading does not prevent acceptance. Date and time parsing include their supported ISO forms, and missing date fields require a caller-supplied reference date. Strict mode uses the first resolved locale's formatter grammar and the supported ISO forms for dates and times. If the styled grammar has no reading, strict currency and percent parsing try an unmarked decimal in the same locale. The fallback rejects a conflicting currency reading and returns an unmarked percent as a fraction. Every parser returns a valid value in its plain format, empty for blank input, or invalid.
 
 ### Consequences
 
-* Good, because a parsed value is always one the text unambiguously means in every language the caller declared.
-* Good, because the package's own output with exactly one reading parses back, which its tests hold for formatter output across locales.
+* Good, because a parsed value is always one the text can mean, with no competing value among the readings.
+* Good, because parser-supported number and local-time output with one reading parse back to the displayed number or minute, and editable Gregorian date output preserves the day.
 * Good, because an application serves users who type in a second language by passing input locales, with no parser of its own.
 * Bad, because more input locales mean more text refused as ambiguous; the caller chooses the trade-off.
 * Bad, because the lenient grammars are larger than a strict reader and cost more to run per call.
@@ -59,7 +59,7 @@ The rule has four parts that hold for numbers, dates and times alike: each input
 
 ### Confirmation
 
-The package's tests assert that conflicting readings across input locales are invalid, that a lenient result is never a different value than a strict reading of the same text, that partial dates need a reference date, and that formatter output across a sweep of locales parses back to its value. Code review confirms that no parser reads the clock.
+The package's tests assert that conflicting readings across input locales are invalid, that a lenient result is never a different value than a strict reading of the same text, that partial dates need a reference date, and that locale sweeps cover round trips for currency output with parser-supported options and explicitly Gregorian editable date output. Code review confirms that no parser reads the clock.
 
 ## Pros and Cons of the Options
 
@@ -102,7 +102,7 @@ The package's tests assert that conflicting readings across input locales are in
 This decision directly addresses the following requirements or design elements:
 
 * `cpt-frontx-locale-fr-one-reading` — the acceptance rule itself.
-* `cpt-frontx-locale-fr-round-trip` — the package's own output with one reading parses back.
+* `cpt-frontx-locale-fr-round-trip` — round trips for parser-supported output and the ISO fallback for eligible Gregorian dates.
 * `cpt-frontx-locale-fr-number-parsing`, `cpt-frontx-locale-fr-calendar-date-parsing`, `cpt-frontx-locale-fr-local-time` — the parsers the rule governs.
 * `cpt-frontx-locale-usecase-read-typed-value` — the use case whose alternative flows the rule decides.
 * `cpt-frontx-locale-principle-read-what-is-written` — the design principle that derives each grammar from the runtime's formatter.
