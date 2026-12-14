@@ -1,6 +1,7 @@
 import { monitorForElements } from '@atlaskit/pragmatic-drag-and-drop/element/adapter';
 import { act, createEvent, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import type { ReactNode } from 'react';
+import type { Mock } from 'vitest';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { render } from '../../../../__test-utils__/render-with-user';
@@ -453,6 +454,27 @@ describe('createDataGridDragDropPlugin', () => {
   });
 
   describe('the drag preview', () => {
+    // jsdom has no Popover API. The preview's top-layer branch is the one every browser with the
+    // API takes, so these tests stub the one method of it that branch uses; the tests of the path
+    // a browser without the API takes delete it again.
+    let showPopover: Mock<() => void>;
+    // Whether the node was in the document when it was opened: read at the call, since the
+    // container is removed again before the assertions run.
+    let openedConnected: boolean[];
+    beforeEach(() => {
+      openedConnected = [];
+      showPopover = vi.fn<() => void>();
+      // The real method receives the node through `this`, and so does the wrapper that
+      // records the connectedness the spy cannot read afterwards.
+      HTMLElement.prototype.showPopover = function (this: HTMLElement) {
+        openedConnected.push(this.isConnected);
+        showPopover();
+      };
+    });
+    afterEach(() => {
+      Reflect.deleteProperty(HTMLElement.prototype, 'showPopover');
+    });
+
     it('is a copy of the row in a table of its own when no renderer is given', async () => {
       const DragDrop = createDataGridDragDropPlugin<Item>({ onDrop: vi.fn() });
       renderGrid('drag_drop_default_preview', <DragDrop />);
@@ -523,6 +545,7 @@ describe('createDataGridDragDropPlugin', () => {
     it('is built inside the grid\'s portalContainer, where the grid\'s popups go', async () => {
       const host = document.createElement('div');
       document.body.appendChild(host);
+      onTestFinished(() => host.remove());
       const DragDrop = createDataGridDragDropPlugin<Item>({ onDrop: vi.fn() });
       render(
         <DataGrid name="drag_drop_preview_container" persistent="memory" load={load} columns={columns} portalContainer={host}>
@@ -536,7 +559,6 @@ describe('createDataGridDragDropPlugin', () => {
       expect(session.dataTransfer.setDragImage).toHaveBeenCalledOnce();
       const [parent] = session.previewParents;
       expect(host.contains(parent ?? null), 'the preview sits inside portalContainer').toBe(true);
-      host.remove();
     });
 
     describe('under a theme scoped to a container', () => {
@@ -615,6 +637,41 @@ describe('createDataGridDragDropPlugin', () => {
 
       const [parent] = session.previewParents;
       expect(parent).toBe(document.body);
+    });
+
+    it('carries popover="manual" and keeps the offset helper\'s 8 px top border over the reset', async () => {
+      const DragDrop = createDataGridDragDropPlugin<Item>({ onDrop: vi.fn() });
+      renderGrid('drag_drop_preview_toplayer', <DragDrop />);
+      const rows = await bodyRows();
+
+      await session.start(rows[0]);
+
+      expect(session.dataTransfer.setDragImage).toHaveBeenCalledOnce();
+      const [preview] = session.previewElements;
+      expect(preview).toHaveAttribute('popover', 'manual');
+      // The reset's own declarations are pinned by drag-preview.test.ts. What this end-to-end run
+      // adds is the order against the drag library's offset helper: the helper's transparent 8 px
+      // top border is written after the reset, so it survives it and the other sides stay at 0.
+      const style = preview instanceof HTMLElement ? preview.style : null;
+      expect(style?.borderTopWidth).toBe('8px');
+    });
+
+    it('is never opened, and never captured, when the portal container is out of the document', async () => {
+      const detached = document.createElement('div');
+      const DragDrop = createDataGridDragDropPlugin<Item>({ onDrop: vi.fn() });
+      render(
+        <DataGrid name="drag_drop_preview_detached" persistent="memory" load={load} columns={columns} portalContainer={detached}>
+          <DragDrop />
+        </DataGrid>,
+      );
+      const rows = await bodyRows();
+
+      await session.start(rows[0]);
+
+      // showPopover throws on a node out of the document, and the preview inside a detached
+      // parent is disconnected when the microtask runs, so the browser keeps its own image.
+      expect(showPopover).not.toHaveBeenCalled();
+      expect(session.dataTransfer.setDragImage).not.toHaveBeenCalled();
     });
 
     it('is removed when the drag starts', async () => {
@@ -794,6 +851,74 @@ describe('createDataGridDragDropPlugin', () => {
 
     it('stays at the left edge under NODE_ENV test, even with a Safari user agent', async () => {
       expect(await previewLeft('drag_drop_preview_test_env', SAFARI, 'test')).toBe('0px');
+    });
+
+    // The path a browser without the Popover API takes, and jsdom's own once the stubs above are
+    // deleted: the preview cannot be lifted into the top layer, so it is built in <body>, where
+    // the fixed position resolves against the viewport, whatever the portal container is.
+    describe('without the Popover API', () => {
+      beforeEach(() => {
+        Reflect.deleteProperty(HTMLElement.prototype, 'showPopover');
+      });
+
+      it('is built in the body even when a portalContainer element is given', async () => {
+        const host = document.createElement('div');
+        document.body.appendChild(host);
+        onTestFinished(() => host.remove());
+        const DragDrop = createDataGridDragDropPlugin<Item>({ onDrop: vi.fn() });
+        render(
+          <DataGrid name="drag_drop_preview_noapi_element" persistent="memory" load={load} columns={columns} portalContainer={host}>
+            <DragDrop />
+          </DataGrid>,
+        );
+        const rows = await bodyRows();
+
+        await session.start(rows[0]);
+
+        const [parent] = session.previewParents;
+        expect(parent).toBe(document.body);
+      });
+
+      it('is built in the body even when a provider scope covers the grid', async () => {
+        const scope = document.createElement('div');
+        scope.setAttribute('data-theme', 'dark');
+        document.body.appendChild(scope);
+        onTestFinished(() => scope.remove());
+        const DragDrop = createDataGridDragDropPlugin<Item>({ onDrop: vi.fn() });
+        render(
+          <PortalContainerProvider value={scope}>
+            <DataGrid name="drag_drop_preview_noapi_provider" persistent="memory" load={load} columns={columns}>
+              <DragDrop />
+            </DataGrid>
+          </PortalContainerProvider>,
+          { container: scope },
+        );
+        const rows = await bodyRows();
+
+        await session.start(rows[0]);
+
+        const [parent] = session.previewParents;
+        expect(parent).toBe(document.body);
+      });
+
+      // A ShadowRoot portal container cannot be observed here: no row drag starts inside a
+      // shadow root (the drag library never finds the row), so the resolver's own unit tests
+      // cover that input.
+      it('leaves the browser its own image for an explicit null portalContainer', async () => {
+        const DragDrop = createDataGridDragDropPlugin<Item>({ onDrop: vi.fn() });
+        render(
+          <DataGrid name="drag_drop_preview_noapi_null" persistent="memory" load={load} columns={columns} portalContainer={null}>
+            <DragDrop />
+          </DataGrid>,
+        );
+
+        const rows = await bodyRows();
+
+        await session.start(rows[0]);
+
+        expect(session.dataTransfer.setDragImage).not.toHaveBeenCalled();
+        expect(session.previewElements).toHaveLength(0);
+      });
     });
   });
 

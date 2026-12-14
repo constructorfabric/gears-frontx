@@ -327,8 +327,11 @@ identity merges again and re-renders every string.
 The popups the grid and its plugins open render in a portal: the filter
 popovers and their narrow-screen panel, the All filters panel, the sort and
 table configuration popovers, and the actions menu. The drag and drop plugin
-builds its drag preview in the same place. `portalContainer` moves them all to
-another node, the way `container` does on a kit popup.
+builds its drag preview in the same place, unless the browser has no Popover
+API or the grid sits inside a kit popup whose portal node the preview cannot
+reach; both send the preview to `<body>` (see the drag preview entry below).
+`portalContainer` moves them all to another node, the way `container` does on
+a kit popup.
 
 Pass it when `<body>` is not where the kit's styles or theme reach: a grid in a
 shadow root whose CSS is injected into that root, or a grid under a
@@ -1163,11 +1166,18 @@ whole grid. A drop outside the grid does nothing.
 The preview that follows the pointer, the copy of the row or what `renderDragPreview` returns, is
 built where the grid's popups go: in `portalContainer`, else by the kit overlay order (see
 `portalContainer` above), so it gets the kit's styles and a scoped theme's tokens. With neither
-set it goes to `<body>`. One step of that order differs: inside a kit popup (a Dialog, a Sheet) a
-`PortalContainerProvider` placed outside the popup does not reach the grid, so the popups go into
-that popup's portal node, which the preview cannot reach, and the preview goes to `<body>`. Put
-the provider between the popup and the grid, or pass `portalContainer` to the grid. An explicit
-`null` (a target that is not there yet) leaves the browser's own drag image.
+set it goes to `<body>`. With the Popover API the preview node carries `popover="manual"` and is
+lifted into the top layer from that container, so an ancestor of it with a transform, a filter or
+paint containment (the popup of a kit Dialog among them) neither moves the preview nor cuts it
+with its clip; when the preview cannot be opened in the top layer, the browser keeps its own drag
+image. The preview's backdrop is not rendered, so an application's own `::backdrop` rule does
+not darken the page while a row is picked up, with the exceptions Known limitations lists.
+Without the Popover API the preview is built in `<body>` whatever the portal container is, and
+takes the document's theme. One step of that order differs: inside a kit popup (a Dialog, a
+Sheet) a `PortalContainerProvider` placed outside the popup does not reach the grid, so the
+popups go into that popup's portal node, which the preview cannot reach, and the preview goes
+to `<body>`. Put the provider between the popup and the grid, or pass `portalContainer` to the
+grid. An explicit `null` (a target that is not there yet) leaves the browser's own drag image.
 
 Inside a shadow root dragging a row does not start (see Known limitations).
 
@@ -1498,6 +1508,16 @@ columns' minimum content widths.
   library listens on the document, and there a drag from inside a shadow root appears to come from
   the shadow host, so the library cannot find the row. Rows can still be reordered wherever the
   grid is not inside a shadow root.
+- With the drag and drop plugin, the preview node's backdrop is hidden by a rule of the kit's
+  stylesheet, so an application's unscoped `::backdrop` rule does not darken the page while a row
+  is dragged. The hiding travels with the kit's CSS: a portal container that is a shadow root
+  which does not carry the kit's CSS reaches no such rule, and a `::backdrop` rule of the document
+  does not reach into a shadow root, so no document-level rule darkens the page there. An
+  application rule that sets `display` on the backdrop overrides the kit's rule when it carries
+  `!important`, or when it is not inside a cascade layer and its selector is more specific than
+  one class, or exactly as specific (a `[popover]::backdrop` rule, for one) and placed after the
+  kit's CSS, and brings the backdrop back for as long as the preview is open; a bare
+  `::backdrop { display: ... }` rule without `!important` does not.
 - In lazy mode, the load of a row's children replaces the `total` that the pagination plugin
   shows and that row select mirrors with the children's own: after a row is opened the pager
   counts its children until the next load of the rows. The export of a lazy tree does the same,

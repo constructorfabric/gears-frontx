@@ -87,6 +87,16 @@
 }
 
 /*
+ * The preview node is a popover only to reach the top layer. While it is open, an application's
+ * own unscoped `::backdrop` rule reaches it the way it reaches any popover's backdrop and paints
+ * over the page, so the node's backdrop is taken out of the picture. No inline style reaches a
+ * pseudo-element, which is why the class on the node is what carries this rule to it.
+ */
+.dragPreviewTopLayer::backdrop {
+  display: none;
+}
+
+/*
  * The root drop zone's wrapper. It sits between the grid's main area (a flex column) and the table
  * wrapper, so it has to hand the height bound down: a plain block here would grow to the table's
  * height, the main area would scroll instead of the table wrapper, and a sticky header (bound to
