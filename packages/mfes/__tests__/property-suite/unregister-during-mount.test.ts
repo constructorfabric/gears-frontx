@@ -4,7 +4,7 @@
  * covers MOUNTED -> UNREGISTERED, `inst-state-el-12` covers ADMITTED ->
  * UNREGISTERED; neither covers a mount that has not finished).
  *
- * Gap 2 of the pilot: `DefaultExtensionManager.unregisterExtension` unmounts
+ * `DefaultExtensionManager.unregisterExtension` unmounts
  * only when `mountState === 'mounted'`, so a 'mounting' extension is removed
  * at once. The mount then completes in the MFE (`lifecycle.mount` resolves),
  * the mount manager's `activated` trigger throws because the extension is no
@@ -37,7 +37,9 @@ describe('unregisterExtension while the extension is mounting', () => {
     expect(f.handler.events).not.toContain('unmount-entered:A');
   });
 
-  // Known failure (Gap 2, a real leak and a spec gap: no instruction covers MOUNTING -> UNREGISTERED).
+  // Known failure, tracked in #722 item 3 (a real leak and a spec gap: no instruction of
+  // `cpt-frontx-state-mfe-registry-entry-lifecycle` covers MOUNTING -> UNREGISTERED;
+  // the nearest are `inst-state-el-09` and `inst-state-el-12`).
   // Counterexample: mount(A) held open in lifecycle.mount, unregisterExtension(A) awaited, then the
   // mount released. lifecycle.mount completed but lifecycle.unmount was never entered.
   it.fails('an MFE whose lifecycle mount completed is unmounted before its extension is gone', async () => {
