@@ -436,3 +436,40 @@ required = false
 [[systems.children.codebase]]
 path = "packages/ui-kit/scripts"
 extensions = [".ts"]
+
+# Locale owns the PRD, DESIGN and FEATUREs that describe it, in the autodetect form with PRD,
+# DESIGN and FEATURE required, same shape and rationale as the members above. DECOMPOSITION is
+# omitted: a member never owns one. ADR is declared `required = false`, numbered from 0001 in the
+# member's own ADR/ as Routing's are: the decisions recorded there - the public vocabulary, the
+# entry-point shape, what parsing accepts, and where locale data the runtime lacks comes from -
+# are the package's own, not the ecosystem's.
+[[systems.children]]
+name = "Locale"
+slug = "locale"
+kit = "sdlc"
+artifacts_dir = "packages/locale/architecture"
+
+[[systems.children.autodetect]]
+kit = "sdlc"
+system_root = "{project_root}"
+artifacts_root = "packages/locale/architecture"
+
+[systems.children.autodetect.artifacts.PRD]
+pattern = "PRD.md"
+traceability = "FULL"
+required = true
+
+[systems.children.autodetect.artifacts.DESIGN]
+pattern = "DESIGN.md"
+traceability = "FULL"
+required = true
+
+[systems.children.autodetect.artifacts.FEATURE]
+pattern = "features/*/FEATURE.md"
+traceability = "FULL"
+required = true
+
+[systems.children.autodetect.artifacts.ADR]
+pattern = "ADR/**/*.md"
+traceability = "FULL"
+required = false

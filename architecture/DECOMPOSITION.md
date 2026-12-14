@@ -34,6 +34,7 @@ description: "Decomposes the root-owned FrontX ecosystem work into prioritized e
   - [2.24 Routing Navigation Substrate - MEDIUM](#224-routing-navigation-substrate---medium)
   - [2.25 Routing Route Ownership Signal And FrontX Router - MEDIUM](#225-routing-route-ownership-signal-and-frontx-router---medium)
   - [2.26 Routing Engine Provider - MEDIUM](#226-routing-engine-provider---medium)
+  - [2.27 Locale Compatibility Anchor - MEDIUM](#227-locale-compatibility-anchor---medium)
 - [3. Feature Dependencies](#3-feature-dependencies)
 - [4. Known Validator Debt](#4-known-validator-debt)
 
@@ -378,6 +379,26 @@ The installed SDLC kit currently defines feature-entry identifiers only in DECOM
 - `cpt-frontx-component-routing-tanstack-navigation`
 - `cpt-frontx-routing-tanstack-principle-engine-confined`
 - `cpt-frontx-constraint-routing-tanstack-sole-engine-import`
+
+### 2.27 [Locale Compatibility Anchor](../packages/locale/architecture/) - MEDIUM
+
+**Owner**: Member-owned compatibility anchor only; behavior is defined in [DESIGN.md](../packages/locale/architecture/DESIGN.md) and member FEATURE files.
+
+**Installed-kit coverage references**:
+- `cpt-frontx-locale-component-locale-facts`
+- `cpt-frontx-locale-component-numbers`
+- `cpt-frontx-locale-component-dates-times`
+- `cpt-frontx-locale-component-person-names`
+- `cpt-frontx-locale-component-shared-internals`
+- `cpt-frontx-locale-component-cldr-data`
+- `cpt-frontx-locale-constraint-standalone-boundary`
+- `cpt-frontx-locale-constraint-esm-only`
+- `cpt-frontx-locale-constraint-generated-data`
+- `cpt-frontx-locale-constraint-gregorian-input`
+- `cpt-frontx-locale-principle-runtime-first`
+- `cpt-frontx-locale-principle-read-what-is-written`
+- `cpt-frontx-locale-principle-caller-owns-locale`
+- `cpt-frontx-locale-principle-standard-vocabulary`
 
 ## 3. Feature Dependencies
 
