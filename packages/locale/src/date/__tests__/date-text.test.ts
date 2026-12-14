@@ -417,6 +417,63 @@ it('checks agreement across whole input grammars', () => {
   });
   expect(parseCalendarDate('fr', 'Thursday, 5. März 2026', options)).toEqual({ state: 'invalid' });
 });
+// @cpt-dod:cpt-frontx-locale-dod-dates-times-calendar-dates:p1
+it.each(['en-US', 'en-GB'])('reads English paste abbreviations in %s', (locale) => {
+  expect(parseCalendarDate(locale, 'Sept 1st, 2027')).toEqual({
+    state: 'valid',
+    value: '2027-09-01',
+  });
+  for (const [text, value] of [
+    ['Tues Mar 3', '2026-03-03'],
+    ['Thurs Mar 5', '2026-03-05'],
+    ['THUR. Mar 5', '2026-03-05'],
+    ['wEdS. SEPT. 1st, 2027', '2027-09-01'],
+  ]) {
+    expect(parseCalendarDate(locale, text, { reference }), text).toEqual({ state: 'valid', value });
+  }
+  expect(parseCalendarDate(locale, 'Tues Mar 5', { reference })).toEqual({ state: 'invalid' });
+});
+
+it('allows an English reading when another input locale has no reading', () => {
+  const text = 'Tues Mar 3';
+  expect(parseCalendarDate('de', text, { reference })).toEqual({ state: 'invalid' });
+  expect(parseCalendarDate('en', text, { reference, inputLocales: ['de'] })).toEqual({
+    state: 'invalid',
+  });
+  expect(parseCalendarDate('de', text, { reference, inputLocales: ['de', 'en'] })).toEqual({
+    state: 'valid',
+    value: '2026-03-03',
+  });
+});
+
+it('keeps English aliases out of strict parsing', () => {
+  const options = { mode: 'strict', dateStyle: 'medium' } as const;
+  expect(parseCalendarDate('en-US', 'Sep 1, 2027', options)).toEqual({
+    state: 'valid',
+    value: '2027-09-01',
+  });
+  expect(parseCalendarDate('en-US', 'Sept 1, 2027', options)).toEqual({ state: 'invalid' });
+});
+
+it.each([
+  ['1st', '01'],
+  ['22nd', '22'],
+  ['3rd', '03'],
+  ['11th', '11'],
+])('reads %s as an English ordinal day', (ordinal, day) => {
+  expect(parseCalendarDate('en-US', `March ${ordinal}, 2026`)).toEqual({
+    state: 'valid',
+    value: `2026-03-${day}`,
+  });
+});
+
+it.each(['March 1th, 2026', 'March 11st, 2026', '3rd/5/2026', 'March 5, 2026th'])(
+  'rejects misplaced or incorrect English ordinal suffixes in %s',
+  (text) => {
+    expect(parseCalendarDate('en-US', text)).toEqual({ state: 'invalid' });
+  },
+);
+
 it('uses the year window only for two written digits', () => {
   for (const [text, value] of [
     ['3/5/0050', '0050-03-05'],

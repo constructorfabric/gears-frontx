@@ -1,6 +1,6 @@
 ---
 description: Feature specification of the locale package's root entry point — string comparison, plural categories, list joining, display names, text direction and measurement system — and of the shared internals every entry point uses to resolve locales and cache Intl formatters.
-version: 1
+version: 2
 ---
 
 # Feature: Locale Facts And Shared Locale Resolution
@@ -140,7 +140,7 @@ Realizes the locale-handling and locale-fact requirements. The shared internals 
 
 **Output**: An `Intl` formatter of that kind
 
-When the runtime exposes Node’s main-thread check and the initial native `Intl.DateTimeFormat` is still active on that thread, an inherited time zone keys on `process.env.TZ`. The default locale is fixed at startup. Otherwise, check locale support with lookup matching. If no requested locale is supported, probe a default formatter's resolved locale and include its resolved time zone when inherited. If a requested locale is supported and the time zone is inherited, use `Temporal.Now.timeZoneId()` when available or probe a default formatter's resolved time zone.
+When the runtime exposes Node’s main-thread check and the initial native `Intl.DateTimeFormat` is still active on that thread, an inherited time zone keys on `process.env.TZ`. The default locale is fixed at startup. Otherwise, check locale support with lookup matching. If no requested locale is supported, probe a default formatter's resolved locale and include its resolved time zone when inherited. If a requested locale is supported and the time zone is inherited, use `Temporal.Now.timeZoneId()` when available.
 
 **Steps**:
 1. [x] - `p1` - Canonicalize the locale argument (`cpt-frontx-locale-algo-locale-facts-canonicalize`) - `inst-cache-canonicalize`
@@ -149,10 +149,12 @@ When the runtime exposes Node’s main-thread check and the initial native `Intl
 4. [x] - `p1` - **IF** any retained value is outside the keyable types (string, boolean or finite number), or the options argument is null or a primitive other than undefined - `inst-if-uncacheable`
    1. [x] - `p1` - **RETURN** a new formatter built from the snapshot or the non-object argument, unshared and uncached, so `Intl` alone coerces the value - `inst-return-uncached`
 5. [x] - `p1` - Resolve inherited date-time defaults for the cache key using the runtime checks above - `inst-runtime-default-key`
+   1. [x] - `p1` - For a supported locale with an inherited time zone outside the Node fast path and without Temporal, fingerprint the UTC offsets at 1800-01-01, 1970-01-01, 2000-01-01, 2000-07-01, 2030-01-01 and 2030-07-01. Read the zone ID from a default formatter on the first request, when the constructor or fingerprint changes, or once at least one second has elapsed since the last check. Use the detected zone ID in the key and supply it as a time-zone override - `inst-refresh-default-zone`
 6. [x] - `p1` - Form the key from the canonical locales, the snapshot's entries, and, only for date-time formatters, the inherited-default key described above - `inst-form-key`
 7. [x] - `p1` - **IF** the kind's cache holds the key - `inst-if-cached`
    1. [x] - `p1` - **RETURN** the shared formatter - `inst-return-cached`
 8. [x] - `p1` - Read the formatter constructor from `Intl` at this moment, so a polyfill installed after the package loaded is used, and build the formatter - `inst-build-formatter`
+   1. [x] - `p1` - When inherited-default overrides are present on a cache miss, merge them into the options snapshot used for construction - `inst-apply-default-overrides`
 9. [x] - `p1` - Freeze the formatter - `inst-freeze-formatter`
 10. [x] - `p1` - **IF** the kind's cache already holds 128 formatters - `inst-if-cache-full`
    1. [x] - `p1` - Evict the oldest entry - `inst-evict-oldest`
@@ -299,7 +301,9 @@ The system **MUST** convert digits of every Unicode decimal digit set to ASCII a
 - [x] `en_US` passed as a locale throws `RangeError`; `undefined` and `[]` give the runtime default's result.
 - [x] Two calls with equal locales and equal primitive options receive the same frozen formatter; a call whose options hold an object value receives a new one.
 - [x] After 128 distinct keys of one formatter kind, storing another key evicts the oldest one.
-- [x] A change of the runtime's default time zone is reflected by the next date-time formatter request that does not name a time zone.
+- [x] An inherited time zone change appears on the next native Node main-thread request.
+- [x] With a supported locale and a cached default time zone, a changed offset at any probe triggers detection on the next request. Equal offsets defer detection until at least one second has elapsed since the last zone check. During that interval, cache hits and misses both use the same detected zone.
+- [x] With a supported locale, an explicit time zone bypasses default time-zone detection.
 - [x] `ar` and `he` report `rtl` and `en` reports `ltr`, with and without the runtime's text info.
 - [x] `en-US` reports `ussystem`, `en-GB` `uksystem`, `de-DE` `metric`; an `ms` extension overrides an `rg` extension, which overrides the region.
 - [x] An entire known subdivision such as `gbeng` overrides the measurement region. An extended value such as `gbeng-extra` leaves the locale’s region in effect.

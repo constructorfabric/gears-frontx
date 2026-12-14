@@ -121,8 +121,11 @@ Import date and time functions from `@gears-frontx/locale/date`.
 `formatCalendarDate` anchors the value in UTC and formats it with the requested calendar,
 or the locale's calendar by default. `formatDate`, `formatDateToParts`, and `formatDateRange`
 take `Date` objects or epoch milliseconds and use `Intl.DateTimeFormat` options. Use
-`getDateTimeFormat` to obtain the formatter. Cached formatters are frozen. Requests that inherit the runtime's default locale or
-time zone use cache entries scoped to those defaults, so changes apply to the next call.
+`getDateTimeFormat` to obtain a frozen, cached formatter. Requests that inherit the runtime's
+default locale or time zone use cache entries scoped to those defaults. In browsers without
+Temporal, requests with a supported locale detect a default time zone change on the next call
+when a sampled offset changes. When the sampled offsets match, the package rechecks the zone ID
+at most once per second. Between checks, newly created formatters use the last detected time zone.
 
 Lenient `parseCalendarDate` accepts unpadded ISO dates such as `2026-3-5`, locale numeric
 orders, and case-insensitive month names and abbreviations. The abbreviation dot is optional.
@@ -136,7 +139,9 @@ The lenient parser can read unambiguous Gregorian displays with field widths or 
 different from the selected formatter. Dates may include an ordinal day, extra whitespace,
 and trailing punctuation. Periods, slashes, and hyphens are interchangeable between numeric
 date fields.
-English suffixes must agree with the day, as in `March 21st`. Native and ASCII digits,
+English input locales also accept `Sept`, `Tues`, `Weds`, `Thur`, and `Thurs`
+case-insensitively with an optional dot. English ordinal suffixes apply to day numbers
+and must agree with the day, as in `March 21st`. Native and ASCII digits,
 including mixtures of the two, read the same way within each input locale.
 The parser checks weekdays even when the locale writes them next to the date without
 a space. A narrow weekday label can denote more than one day. Gregorian date styles

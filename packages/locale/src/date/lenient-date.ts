@@ -86,6 +86,17 @@ const namedMonthField = '(?<namedMonth>.+?)';
 const dayOnlyOptions = widths.map((day) => ({ day }));
 const displayOptions = [...fieldOptions, ...styleOptions, ...dayOnlyOptions];
 
+// Fill gaps in CLDR for common English abbreviations.
+const englishDateLabels = {
+  months: [['sept', 9]],
+  weekdays: [
+    ['tues', 2],
+    ['weds', 3],
+    ['thur', 4],
+    ['thurs', 4],
+  ],
+} as const;
+
 function formatShapes(
   locale: string,
   base: Intl.DateTimeFormatOptions,
@@ -237,6 +248,16 @@ function formatShapes(
     }
   }
   // @cpt-end:cpt-frontx-locale-algo-dates-times-lenient-date:p1:inst-collect-date-labels
+  // @cpt-begin:cpt-frontx-locale-algo-dates-times-lenient-date:p1:inst-add-english-aliases
+  if (new Intl.Locale(locale).language === 'en') {
+    for (const [label, month] of englishDateLabels.months) {
+      if (!names.has(label) && !weekdays.has(label)) addMonthLabel(names, label, month);
+    }
+    for (const [label, weekday] of englishDateLabels.weekdays) {
+      if (!names.has(label) && !weekdays.has(label)) weekdays.set(label, new Set([weekday]));
+    }
+  }
+  // @cpt-end:cpt-frontx-locale-algo-dates-times-lenient-date:p1:inst-add-english-aliases
   return { shapes, names, weekdays };
 }
 
