@@ -53,13 +53,13 @@ description: Product requirements for the locale package, a framework-agnostic l
 
 An application that formats values on its own tends to fix one locale's separators, field order and symbols in code, so the same value renders differently from screen to screen and wrongly for most locales. The runtime's `Intl` API removes most of that work for display, but it stops short in places an application meets every day: it formats numbers and dates but parses neither, so text a user types in their own conventions has no standard way back to a value; it has no type for a day without a time zone or a wall-clock time without a date; it does not format person names; and some of what it offers — duration formatting, week conventions, text direction — is missing in runtimes that applications still support.
 
-The package closes those gaps behind one small surface that keeps `Intl`'s own names and option shapes, so a developer who knows `Intl` already knows how to call it, and it stays free of every other package in this ecosystem and of any UI framework, so any application can depend on it.
+The package closes those gaps behind one small surface that uses `Intl`'s names and option shapes where they apply and adds options for package-specific behavior. Its published entry points need no other package or UI framework, so any application can depend on it.
 
 ### 1.3 Goals (Business Outcomes)
 
 - An Application Developer gets a value in a locale's conventions by passing the value, the locale and, where the value needs one, its type — never by choosing separators, field order or symbols.
 - An End User sees numbers, money, percents, dates, times, durations and names in the conventions of their own locale, region included.
-- Text an End User types in their own conventions reads back to exactly one value, or is reported as not readable; every formatter output that has exactly one reading parses back to the value it displays.
+- Text an End User types in their own conventions reads back to exactly one value or is reported as unreadable. Editable Gregorian date formats preserve the day, and number output with one reading reads back to its displayed value with parser-supported options. Local-time output with one reading also preserves the displayed minute.
 - Any application can depend on the package, whatever its UI framework and whichever other ecosystem packages it uses.
 - The package evolves on its own version line as a published-libraries member.
 
@@ -74,8 +74,8 @@ The package closes those gaps behind one small surface that keeps `Intl`'s own n
 | Local time | A wall-clock time of day with minute precision and no date or time zone, written `HH:mm`. |
 | Numeric value | A number, a bigint, or a decimal string; a decimal string keeps money exact. |
 | Reading | One value that a piece of text can mean under one locale's conventions. |
-| Lenient parsing | The default parsing mode: each input locale reads the whole text on its own, and the text is valid only when every reading agrees. |
-| Strict parsing | The parsing mode that reads only what the first resolved locale's formatter writes, plus the ISO forms the parser names. |
+| Lenient parsing | The default parsing mode: input locales try the whole text independently. At least one reading is required and all readings must agree. |
+| Strict parsing | The parsing mode that uses the first resolved locale's formatter grammar. Date and time parsing also accept supported ISO forms, and currency and percent parsing can fall back to unmarked localized decimal input. |
 | Input locales | The locales lenient parsing reads text in; by default, the locales of the locale argument. |
 | Person name | A name given as structured fields — title, given, secondary given, surname with an optional prefix, secondary surname, generation, credentials, an informal given name — plus optionally the locale of the name and the person's preferred order. |
 | Monogram | The compact initials form of a person name that CLDR's person-name patterns define. |
@@ -121,7 +121,7 @@ An application chooses a locale — from its user's settings, its host, or anywh
 ### 3.1 Module-Specific Environment Constraints
 
 - **ESM-only**: the package is published as ECMAScript modules only and offers no CommonJS entry, under the opt-out the root decision on package module formats grants a member whose own PRD declares it ESM-only ([architecture/ADR/0037-package-module-formats.md](../../../architecture/ADR/0037-package-module-formats.md)).
-- **Standalone and core**: the package declares no dependency on any other package in this ecosystem and no runtime dependency at all, and it depends on no UI framework, no DOM and no browser-only global, so it holds both published-libraries properties the root DESIGN defines.
+- **Standalone and core**: the package declares no runtime, peer or optional dependency and uses no UI framework, DOM or browser-only global. Its development dependency on `@gears-frontx/build-tools` is used by the build configuration.
 - **Runtime `Intl` required**: the runtime must provide ECMA-402 `Intl` with `Locale`, `NumberFormat`, `DateTimeFormat` with range formatting, `RelativeTimeFormat`, `ListFormat`, `PluralRules`, `Collator`, `DisplayNames` and `Segmenter`. `Intl.DurationFormat`, a locale's week info and a locale's text info are used when present and replaced by the package's own fallback when absent.
 - **Output follows the runtime's locale data**: two runtimes carrying different ICU or CLDR versions can format the same value differently; the package does not normalize that difference.
 
@@ -232,7 +232,7 @@ The system **MUST** format a number, a bigint or a decimal string with any `Intl
 
 - [ ] `p2` - **ID**: `cpt-frontx-locale-fr-file-size`
 
-The system **MUST** scale a byte count from bytes to petabytes with a divisor of 1000 by default or 1024 on request, label it with the locale's unit, and move a value that rounds up to the divisor to the next unit.
+The system **MUST** scale a byte count from bytes to petabytes with a divisor of 1000 by default or 1024 on request, label it with the locale's unit, and promote to the next unit when one exists and fixed-decimal rounding at the formatter's resolved maximum fraction digits brings the magnitude to the divisor. At rounding boundaries the displayed amount can reach the divisor without promotion.
 
 **Rationale**: File sizes are the one scaled unit applications show everywhere, and a hand-rolled scaler is where "1,000 kB" comes from.
 
@@ -338,7 +338,7 @@ The system **MUST** format a person name given as structured fields with CLDR's 
 
 - [ ] `p1` - **ID**: `cpt-frontx-locale-fr-one-reading`
 
-The system **MUST**, by default, accept text that every input locale able to read it reads as the same single value, and return invalid for text no input locale reads or that two readings disagree on; it **MUST** offer a strict mode that reads only the first resolved locale's formatter output and the stated ISO forms, and, with the default input locales, a lenient result **MUST NEVER** be a different value than strict parsing returns for the same text.
+For nonblank text, the system **MUST** require exactly one distinct reading in lenient mode, counting supported ISO readings where applicable. An input locale that contributes no reading does not prevent acceptance. Strict mode **MUST** use the first resolved locale's formatter grammar and support the stated ISO date and time forms. For currency and percent input, strict mode **MUST** fall back to the locale's unmarked decimal form when the styled grammar has no reading. A conflicting currency interpretation makes that fallback invalid, and an unmarked percent still returns a fraction. With the default input locales, a lenient result **MUST NEVER** be a different value than strict parsing returns for the same text.
 
 **Rationale**: Users type values in more forms than any one formatter writes, but a value read differently from what the user meant is worse than a value refused.
 
@@ -348,7 +348,7 @@ The system **MUST**, by default, accept text that every input locale able to rea
 
 - [ ] `p1` - **ID**: `cpt-frontx-locale-fr-round-trip`
 
-The system **MUST** parse every formatter output that has exactly one reading back to the value it displays, and its localized calendar-date formatting **MUST** fall back to an ISO form when the localized text would not read back to the same day.
+With parser-supported options, number and local-time output with exactly one reading **MUST** parse back to the displayed number or minute. Editable calendar-date formatting requires explicit `calendar: 'gregory'` and either `dateStyle: 'short'` or year, month and day fields each set to `numeric` or `2-digit`, with neither era nor weekday specified. For these options the system **MUST** fall back to an ISO form if either strict or lenient parsing fails to recover the original day. Other date display formats return localized text without this check.
 
 **Rationale**: A value the package displays in an editable field must survive being read back unchanged.
 
@@ -374,9 +374,9 @@ The system **MUST** be published as an independent package on its own version li
 
 - [ ] `p1` - **ID**: `cpt-frontx-locale-nfr-standalone`
 
-The system **MUST** import no other package in this ecosystem and declare no runtime, peer or optional dependency.
+The published entry points **MUST** work without any other package in this ecosystem. The package **MUST** declare no runtime, peer or optional dependency. The build configuration uses `@gears-frontx/build-tools` as a development dependency.
 
-**Threshold**: Zero intra-ecosystem edges and zero runtime dependencies in the package manifest and the import graph.
+**Threshold**: Zero runtime, peer or optional dependencies in the manifest and zero intra-ecosystem imports from published modules.
 
 **Rationale**: Locale formatting is needed by applications that use none of the rest of the ecosystem.
 
@@ -535,11 +535,11 @@ The package is distributed under the root PRD's package-registry distribution co
 **Main Flow**:
 1. The End User types a number, date or time in their own conventions.
 2. The application passes the text, the locale, and the field's options to the matching parser.
-3. Each input locale reads the text; all readings agree.
+3. Each input locale attempts to read the whole text. At least one reading exists, including supported ISO readings where applicable, and all readings agree.
 4. The package returns the value in its plain format, and the application stores it.
 
 **Postconditions**:
-- The stored value is the one the End User meant, and formatting it again shows text that parses back to it.
+- The application stores the single value the parser returns.
 
 **Alternative Flows**:
 - **The text is blank**: the parser reports it as empty.
@@ -551,11 +551,11 @@ The package is distributed under the root PRD's package-registry distribution co
 - [ ] Every locale-aware function takes the locale first, accepts a tag, an `Intl.Locale` or a list, and throws `RangeError` for a malformed tag — verifiable via `cpt-frontx-locale-fr-locale-argument`.
 - [ ] Money formatted from a decimal string keeps every digit, and a percent of `0.12` formats as twelve percent and parses back to `"0.12"` — verifiable via `cpt-frontx-locale-fr-number-formatting` and `cpt-frontx-locale-fr-number-parsing`.
 - [ ] Text read differently by two input locales, such as `03/04/2026` under German and US English together, is invalid — verifiable via `cpt-frontx-locale-fr-one-reading`.
-- [ ] Every formatter output with exactly one reading parses back to the value it displays — verifiable via `cpt-frontx-locale-fr-round-trip`.
+- [ ] With parser-supported options, number and local-time output with one reading parse back to the displayed number or minute. Editable Gregorian date output parses back to the original day — verifiable via `cpt-frontx-locale-fr-round-trip`.
 - [ ] A calendar date formats as the same day in every time zone — verifiable via `cpt-frontx-locale-fr-calendar-date`.
 - [ ] Durations, week info and text direction are returned on runtimes without the corresponding `Intl` capability — verifiable via `cpt-frontx-locale-fr-duration`, `cpt-frontx-locale-fr-week-info` and `cpt-frontx-locale-fr-text-direction`.
 - [ ] A person name in a script other than the display locale's is formatted with the name script's own patterns — verifiable via `cpt-frontx-locale-fr-person-name`.
-- [ ] The package declares no intra-ecosystem dependency and no runtime dependency, and imports no UI framework — verifiable via `cpt-frontx-locale-nfr-standalone` and `cpt-frontx-locale-nfr-agnostic-core`.
+- [ ] The package declares no runtime, peer or optional dependency. Published modules import no ecosystem package or UI framework — verifiable via `cpt-frontx-locale-nfr-standalone` and `cpt-frontx-locale-nfr-agnostic-core`.
 - [ ] Regenerating the locale data from the pinned CLDR release changes no generated file — verifiable via `cpt-frontx-locale-nfr-reproducible-data`.
 
 ## 10. Dependencies

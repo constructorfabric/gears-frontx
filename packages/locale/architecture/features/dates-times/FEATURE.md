@@ -154,7 +154,7 @@ Realizes the date and time requirements and the parsing policy for dates and tim
 **Steps**:
 1. [ ] - `p1` - Validate the date and anchor its year, month and day in UTC - `inst-anchor-utc`
 2. [ ] - `p1` - Format the anchor with the cached date-time formatter for the options and the UTC time zone, in the requested calendar or the locale's - `inst-format-anchor`
-3. [ ] - `p1` - **IF** the calendar is Gregorian, the format is the short date style or numeric year, month and day, and neither era nor weekday is requested - `inst-if-editable-format`
+3. [ ] - `p1` - **IF** the options explicitly set `calendar: 'gregory'` and select either the short date style or year, month and day fields each set to `numeric` or `2-digit`, with neither era nor weekday specified - `inst-if-editable-format`
    1. [ ] - `p1` - **IF** strict or lenient parsing of the text, without a reference date, does not return the same date - `inst-if-not-round-trip`
       1. [ ] - `p1` - **RETURN** `YYYY-MM-DD` when both modes read it back as the same date, otherwise `+00YYYY-MM-DD` - `inst-return-iso-fallback`
 4. [ ] - `p1` - **RETURN** the localized text - `inst-return-formatted-date`
@@ -359,7 +359,7 @@ The system **MUST** format instants, their typed parts and ranges through the sh
 
 - [ ] `p1` - **ID**: `cpt-frontx-locale-dod-dates-times-calendar-dates`
 
-The system **MUST** validate calendar dates, format them in UTC so no time zone moves the day, fall back to ISO forms for an editable Gregorian format whose output does not read back, and parse localized and ISO text under the one-reading rule without reading the clock.
+The system **MUST** validate calendar dates, format them in UTC so no time zone moves the day, fall back to ISO forms for an explicitly Gregorian editable format eligible under `cpt-frontx-locale-algo-dates-times-format-calendar-date` whose output either parse mode fails to read as the original day, and parse localized and ISO text under the one-reading rule without reading the clock.
 
 **Implements**:
 - `cpt-frontx-locale-flow-dates-times-edit-date`
@@ -421,11 +421,11 @@ The system **MUST** report the first day of the week and the weekend days from t
 
 - [ ] `calendarDate('2026-02-29')` throws `RangeError`; `calendarDateFromParts(2026, 3, 15)` returns `2026-03-15`.
 - [ ] A calendar date formats as the same day under every runtime time zone.
-- [ ] In `en-GB` with Gregorian two-digit day and month and numeric year, `2026-03-15` formats as localized text that parses back to `2026-03-15` in both modes; a short format with a two-digit year that cannot read `2085-03-15` back yields an ISO form instead.
+- [ ] In `en-GB` with explicit `calendar: 'gregory'`, two-digit day and month, and numeric year, `2026-03-15` formats as localized text that both modes parse back to the same day. In `en-US`, formatting `2050-03-05` with short style alone returns `3/5/50`. Adding explicit `calendar: 'gregory'` returns `2050-03-05`.
 - [ ] `03/04/2026` with input locales German and US English is invalid.
 - [ ] With an August 2026 reference date, `5` reads as 2026-08-05 and US `3/5` as 2026-03-05; without a reference, both are invalid.
 - [ ] `12:00 noon` is valid in English and `12:30 noon` is invalid; `9 p.m.` reads as 21:00; `13:05:30` is invalid.
 - [ ] `formatRelative` with no unit reports 36 hours ago in days, truncated toward zero.
 - [ ] `{ minutes: 90 }` with largest unit hour formats as one hour and thirty minutes; rounding with nonzero months throws `RangeError`.
 - [ ] Duration formatting, week info and the `fw` override give the same kind of result on a runtime without `Intl.DurationFormat` or native week info.
-- [ ] A sweep over every supported locale's date output parses each output with one reading back to its date.
+- [ ] A locale sweep checks that both modes recover the original day from the tested short-style and numeric editable formats with explicit `calendar: 'gregory'`.

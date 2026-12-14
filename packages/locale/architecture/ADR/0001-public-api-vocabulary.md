@@ -1,7 +1,7 @@
 ---
 status: proposed
 date: 2026-12-14
-description: Architecture decision on the vocabulary of the locale package's public API — the names, option shapes and types it exposes — settled by mirroring ECMA-402 Intl and CLDR person-name formatting.
+description: Architecture decision on the vocabulary of the locale package's public API — the names, option shapes and types it exposes — grounded in ECMA-402 Intl and CLDR person-name formatting, with options for package-specific behavior.
 ---
 
 # Public API Vocabulary
@@ -38,13 +38,13 @@ The locale package exposes functions that format, parse and report facts about l
 
 ## Considered Options
 
-* **Mirror ECMA-402 and CLDR** — function and option names follow `Intl`; the locale is `Intl.LocalesArgument`; formatting options are `Intl`'s own option types, passed through; person names use CLDR's person-name fields and usages.
+* **Mirror ECMA-402 and CLDR** — function and option names follow `Intl`; the locale is `Intl.LocalesArgument`; use `Intl` option names and types where applicable, with package-defined options for additional behavior; person names use CLDR's person-name fields and usages.
 * **A vocabulary of the package's own** — names and option shapes designed for the package, such as a dedicated money option set or an `initials` helper for names.
 * **Adopt a third-party internationalization library's vocabulary** — expose the shapes of an established message-formatting or locale library.
 
 ## Decision Outcome
 
-Chosen option: **Mirror ECMA-402 and CLDR**, because it is the only option that adds no vocabulary a developer must learn and that no single organization's use cases shaped. The locale argument is `Intl.LocalesArgument` everywhere, and an invalid tag throws `RangeError` exactly as `Intl` does. Number and date formatting take `Intl.NumberFormatOptions` and `Intl.DateTimeFormatOptions` unchanged, so money, percents and units are `Intl`'s `currency`, `percent` and `unit` styles rather than functions of their own; a percent value is therefore a fraction, as `Intl` formats it, and parsing a percent returns a fraction too. Where the package defines a type of its own — a calendar date, a local time, a duration record, a parse result — it is a plain value in an ISO-style format or a record named after the units ECMA-402 uses. The person-name type uses CLDR's fields (`given`, `given2`, `surname`, `surnamePrefix`, `surname2`, `generation`, `credentials`, an informal given name), its lengths, its usages and its formality, with CLDR's `monogram` usage standing in for a home-grown initials helper.
+Chosen option: **Mirror ECMA-402 and CLDR**, because developers can reuse the vocabulary they already know from the standards wherever it applies. The locale argument is `Intl.LocalesArgument` everywhere, and an invalid tag throws `RangeError` exactly as `Intl` does. Number and instant formatting take `Intl.NumberFormatOptions` and `Intl.DateTimeFormatOptions` unchanged, so money, percents and units are `Intl`'s `currency`, `percent` and `unit` styles rather than functions of their own; a percent value is therefore a fraction, as `Intl` formats it, and parsing a percent returns a fraction too. Where the package defines a type of its own — a calendar date, a local time, a duration record, a parse result — it is a plain value in an ISO-style format or a record named after the units ECMA-402 uses. The person-name type uses CLDR's fields (`given`, `given2`, `surname`, `surnamePrefix`, `surname2`, `generation`, `credentials`, an informal given name), its lengths, its usages and its formality, including CLDR's `monogram` usage.
 
 ### Consequences
 
@@ -57,13 +57,13 @@ Chosen option: **Mirror ECMA-402 and CLDR**, because it is the only option that 
 
 ### Confirmation
 
-Design and code review confirm that every public option type is an `Intl` option type, a subset of one, or a CLDR person-name field or setting, and that no public name is a synonym of an `Intl` or CLDR name. The package's type-level tests assert the exported option and result types of the public signatures.
+The exported option types reuse `Intl` types or fields and CLDR person-name settings where those standards define the behavior. Package-defined additions include `FileSizeFormatOptions.base`, parser `mode` and `inputLocales`, calendar-date parsing's `reference` and `twoDigitYearStart`, and duration formatting's `smallestUnit` and `largestUnit`. The package's type-level tests assert the exported option and result types of the public signatures.
 
 ## Pros and Cons of the Options
 
 ### Mirror ECMA-402 and CLDR
 
-* Good, because it adds no vocabulary of its own.
+* Good, because standard options retain their established names and meanings.
 * Good, because it follows the runtime as `Intl` evolves.
 * Bad, because the package cannot smooth over an `Intl` convention it would have chosen differently.
 

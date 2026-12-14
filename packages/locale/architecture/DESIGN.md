@@ -37,9 +37,9 @@ description: Technical design of the locale package — stateless locale-first f
 
 The package is a set of stateless functions over the runtime's ECMA-402 `Intl`. Every locale-aware function takes the locale first, resolves it through `Intl`, and either delegates to an `Intl` formatter or computes from `Intl`'s own output; nothing is stored between calls except `Intl` formatters, which are cached, frozen and shared. The functions are grouped by domain behind four entry points — locale facts at the package root, and numbers, dates and times, and person names on their own subpaths — so an application loads only the domains it imports (`cpt-frontx-locale-adr-entry-point-shape`). The four entry points share one internal module graph that resolves locales, keys and bounds the formatter caches, normalizes digits and reads Unicode locale extensions.
 
-The central decision for parsing is that **a parser reads what the runtime's formatter writes**. A number, date or time grammar is derived from the formatted parts the runtime produces for the same locale and options, so the package never carries its own description of a locale's separators, field order, month names or day periods, and a runtime reads back what it writes even when its locale data differs from another runtime's. Lenient parsing runs that derivation once per input locale and accepts the text only when every reading agrees (`cpt-frontx-locale-adr-parse-acceptance`).
+The central decision for parsing is that **a parser reads what the runtime's formatter writes**. A number, date or time grammar is derived from the formatted parts the runtime produces for the same locale and options, so the package never carries its own description of a locale's separators, field order, month names or day periods. The grammar follows the runtime's locale data. Lenient parsing runs that derivation once per input locale and requires exactly one distinct reading, with no contribution from locales that cannot read the text (`cpt-frontx-locale-adr-parse-acceptance`).
 
-Where `Intl` is missing a capability — duration formatting, a locale's week info or text info on some runtimes, measurement systems and person-name formatting everywhere — the package fills it from tables generated from a pinned CLDR release and committed whole (`cpt-frontx-locale-adr-missing-locale-data-source`). A native capability is always used first; a generated table answers only where the runtime cannot. The public vocabulary throughout is ECMA-402's and CLDR's own (`cpt-frontx-locale-adr-public-vocabulary`).
+Where `Intl` is missing a capability — duration formatting, a locale's week info or text info on some runtimes, measurement systems and person-name formatting everywhere — the package fills it from tables generated from a pinned CLDR release and committed whole (`cpt-frontx-locale-adr-missing-locale-data-source`). A native capability is always used first; a generated table answers only where the runtime cannot. The public API uses ECMA-402 and CLDR vocabulary where the standards supply it and adds options for behavior the package provides (`cpt-frontx-locale-adr-public-vocabulary`).
 
 ### 1.2 Architecture Drivers
 
@@ -56,7 +56,7 @@ Where `Intl` is missing a capability — duration formatting, a locale's week in
 | `cpt-frontx-locale-fr-measurement-system` | Generated regional measurement and temperature tables, with the `ms` extension taking precedence over `rg`, and `rg` over the locale's own or likely region. |
 | `cpt-frontx-locale-fr-week-info` | `cpt-frontx-locale-component-dates-times` reads the locale's native week info when present, otherwise the generated week tables, applying `rg` and `fw` overrides. |
 | `cpt-frontx-locale-fr-number-formatting` | `cpt-frontx-locale-component-numbers` passes the value and options straight to a cached `Intl.NumberFormat`; decimal strings reach `Intl` unchanged. |
-| `cpt-frontx-locale-fr-file-size` | Scales by 1000 or 1024 through the byte units `Intl` labels, and promotes a value whose rounded amount reaches the divisor. |
+| `cpt-frontx-locale-fr-file-size` | Scales by 1000 or 1024 through the byte units `Intl` labels, and promotes when the fixed-decimal check at the resolved maximum fraction digits reaches the divisor, subject to the unit limit. |
 | `cpt-frontx-locale-fr-number-parsing` | Grammars built from each input locale's formatted parts, read without converting the typed digits to a floating-point number, returning a decimal string. |
 | `cpt-frontx-locale-fr-ascii-digits` | `cpt-frontx-locale-component-shared-internals` maps every Unicode decimal digit to its ASCII value. |
 | `cpt-frontx-locale-fr-instant-formatting` | Cached `Intl.DateTimeFormat` for text, parts and ranges. |
@@ -66,15 +66,15 @@ Where `Intl` is missing a capability — duration formatting, a locale's week in
 | `cpt-frontx-locale-fr-relative-time` | Cached `Intl.RelativeTimeFormat`, with automatic unit selection over fixed-length units. |
 | `cpt-frontx-locale-fr-duration` | `Intl.DurationFormat` when present; otherwise a fallback assembling unit labels from `Intl.NumberFormat` and list patterns from `Intl.ListFormat`, with generated separators for the digital style. Rounding and balancing run on an exact integer representation before either path. |
 | `cpt-frontx-locale-fr-person-name` | `cpt-frontx-locale-component-person-names` selects generated CLDR person-name patterns for the display locale and the name's script and fills them from the structured fields. |
-| `cpt-frontx-locale-fr-one-reading` | Every parser collects the set of distinct readings across its grammars and returns valid only for a set of exactly one; strict mode reads only the first resolved locale's grammar and the ISO forms. |
-| `cpt-frontx-locale-fr-round-trip` | Parsers read what the formatter writes; calendar-date formatting checks its own output against both parse modes and falls back to ISO forms when either fails. |
+| `cpt-frontx-locale-fr-one-reading` | Every parser collects the set of distinct readings across its grammars and returns valid only for a set of exactly one; strict mode uses the first resolved locale's grammar, supported ISO forms for dates and times, and an unmarked decimal fallback for currency and percent. |
+| `cpt-frontx-locale-fr-round-trip` | Number and local-time output round-trip with parser-supported options when they have one reading. Calendar-date formatting checks both parse modes and falls back to ISO forms for eligible explicit Gregorian formats defined in `cpt-frontx-locale-fr-round-trip`. |
 | `cpt-frontx-locale-fr-independent-publication` | Four entry points in one ESM package with its own version, shipping the Unicode licence beside the generated data. |
 
 #### NFR Allocation
 
 | NFR ID | NFR Summary | Allocated To | Design Response | Verification Approach |
 |--------|-------------|--------------|-----------------|----------------------|
-| `cpt-frontx-locale-nfr-standalone` | No intra-ecosystem or runtime dependency | The whole package | Every capability is built on `Intl` and on generated tables committed in the package; the CLDR data packages are build-time inputs of the generators only. | Boundary guards in root configuration report no intra-ecosystem edge; manifest inspection shows no runtime, peer or optional dependency. |
+| `cpt-frontx-locale-nfr-standalone` | No runtime, peer or optional dependency | The whole package | Every capability is built on `Intl` and on generated tables committed in the package; CLDR data packages supply the generators, and `@gears-frontx/build-tools` supplies the build configuration. | Inspect the published module imports and verify that the manifest has no runtime, peer or optional dependency. |
 | `cpt-frontx-locale-nfr-agnostic-core` | No UI framework, DOM or browser-only global | The whole package | The package touches only `Intl`, `Date` and standard built-ins; the runtime's default time zone is read through `Intl`. | Lint boundary on the package source; the test suite runs in a Node environment. |
 | `cpt-frontx-locale-nfr-bounded-cache` | Bounded formatter retention | `cpt-frontx-locale-component-shared-internals` | Each formatter kind keeps at most 128 entries and evicts the oldest; a request whose options cannot be keyed safely builds an uncached formatter. | Unit tests of the cache bound and of uncacheable options. |
 | `cpt-frontx-locale-nfr-tree-shaking` | Only imported domains are loaded | Package entry points; `cpt-frontx-locale-component-cldr-data` | The package declares no side effects, and the person-name patterns are imported only by the person-name domain. | Inspection of the export map, the side-effects declaration and the imports of the generated person-name data. |
@@ -147,17 +147,17 @@ The locale is an argument, never an ambient value: no function reads a setting, 
 
 - [ ] `p2` - **ID**: `cpt-frontx-locale-principle-standard-vocabulary`
 
-Names, option shapes and types mirror ECMA-402 and CLDR. Options pass through as `Intl` option types; the package's own types are plain values in ISO-style formats or records named after ECMA-402's units and CLDR's fields.
+Names, option shapes and types use ECMA-402 and CLDR vocabulary where applicable. The package defines additional options for file-size scaling, parsing and duration rounding and balancing.
 
 **ADRs**: `cpt-frontx-locale-adr-public-vocabulary`
 
 ### 2.2 Constraints
 
-#### LOCALE-1 - No intra-ecosystem or runtime dependency
+#### LOCALE-1 - Standalone package boundary
 
 - [ ] `p2` - **ID**: `cpt-frontx-locale-constraint-standalone-boundary`
 
-The package **MUST NOT** import another ecosystem package or template territory, and **MUST NOT** declare a runtime, peer or optional dependency. It is a standalone, core member of the published-libraries layer as the root DESIGN defines those properties, and the boundary is enforced in root configuration rather than by convention.
+Package source **MUST NOT** import another ecosystem package or template territory. The package **MUST NOT** declare a runtime, peer or optional dependency. Its build configuration uses the development dependency `@gears-frontx/build-tools`.
 
 **ADRs**: `cpt-frontx-adr-core-package-boundaries` — cited for the published-libraries partition this member sits in; that record does not own this constraint, which this DESIGN defines.
 
@@ -266,7 +266,7 @@ Owns everything between a numeric value and its localized text, in both directio
 
 ##### Responsibility boundaries — Numbers
 
-- Does NOT choose a currency, scale or unit for a value; the caller passes them as `Intl` options.
+- Does NOT choose a currency, scale or unit for a value; the caller supplies them through the formatting options.
 - Does NOT parse compact notation or text whose sign the formatter would drop.
 
 ##### Related components (by ID) — Numbers
@@ -418,7 +418,7 @@ Each entry point also exports the option and result types of its own functions. 
 
 ### 3.4 Internal Dependencies
 
-None. The package imports no other package in this ecosystem, which is the property recorded in `cpt-frontx-locale-constraint-standalone-boundary` and enforced in root configuration.
+The build configuration imports the ESM build plugin from the development dependency `@gears-frontx/build-tools`. Package source has no intra-ecosystem imports (`cpt-frontx-locale-constraint-standalone-boundary`).
 
 **Dependency Rules** (per project conventions):
 - No circular dependencies between the package's own modules
@@ -508,14 +508,16 @@ sequenceDiagram
     end
     P->>P: add ISO reading, if any
     alt exactly one distinct reading
-        P->>P: check against a strict reading of the same text
-        P-->>App: valid, plain value
+        opt calendar date
+            P->>P: refuse a conflicting strict reading
+        end
+        P-->>App: valid, plain value if accepted
     else none, or more than one
         P-->>App: invalid
     end
 ```
 
-**Description**: The lenient path every parser follows. Each grammar is derived from the runtime's own formatted output, readings are collected as a set so agreeing locales count once, and a lenient value that a strict reading of the same text would contradict is refused.
+**Description**: The lenient path every parser follows. Each grammar is derived from the runtime's own formatted output, agreeing readings count once, and locales with no reading contribute nothing. A calendar date is refused if strict parsing of the same text yields a different day.
 
 ### 3.7 Database schemas & tables
 
