@@ -189,12 +189,17 @@ export function loadKitConfig(from: string = process.cwd()): KitConfig {
   const kitRoot = findKitRoot(from);
   if (kitRoot === undefined) return defaultKitConfig();
   const path = join(kitRoot, KIT_CONFIG_FILE);
+  // The refusal is raised after the catch, not in it: this file is also read
+  // by the root type-check, whose ES2020 library has no `cause` option on
+  // Error, and the message already carries the parser's own text.
   let raw: unknown;
+  let unreadable: string | undefined;
   try {
     raw = JSON.parse(readFileSync(path, 'utf8'));
   } catch (error) {
-    throw new Error(`${path}: not readable as JSON - ${error instanceof Error ? error.message : String(error)}`, { cause: error });
+    unreadable = error instanceof Error ? error.message : String(error);
   }
+  if (unreadable !== undefined) throw new Error(`${path}: not readable as JSON - ${unreadable}`);
   return parseKitConfig(kitRoot, raw, path);
 }
 // @cpt-end:cpt-frontx-ui-kit-algo-component-contracts-kit-configuration:p2:inst-kc-locate
