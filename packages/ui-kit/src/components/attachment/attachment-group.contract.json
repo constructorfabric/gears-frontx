@@ -45,7 +45,7 @@
     },
     {
       "id": "focus-stop-while-overflowing",
-      "text": "While its content overflows it horizontally, the group is a tab stop (tabIndex 0), so a keyboard user can scroll the row with the arrow keys. The overflow is re-measured when the group or one of its children resizes and when children are added or removed. A focused group keeps its tab stop until it loses focus, so focus never drops to the page body. A tabIndex the caller passes always wins. Keyboard focus draws the kit's focus ring, in the system Highlight color under forced colors, and drops the edge fade while the ring shows."
+      "text": "While its content overflows it horizontally, the group is a tab stop (tabIndex 0), so a keyboard user can scroll the row with the arrow keys. The overflow is re-measured when the group or one of its children resizes and when children are added or removed. A focused group keeps its tab stop until it loses focus, so focus never drops to the page body. A tabIndex the caller passes always wins. Keyboard focus draws the kit's focus ring, in the system Highlight color under forced colors; the row drops its edge fade while the group itself or any card or action inside it has keyboard focus, so a focused edge card's inset ring is not faded."
     }
   ],
   "anti_patterns": [],
