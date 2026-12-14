@@ -503,7 +503,7 @@ describe('SidebarProvider open state', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
-  it('toggles one of two providers on one Ctrl+B', () => {
+  it('collapses the app provider and leaves an isolated one expanded on one Ctrl+B', () => {
     render(
       <>
         <SidebarProvider>
@@ -515,8 +515,8 @@ describe('SidebarProvider open state', () => {
       </>,
     );
     fireEvent.keyDown(window, { key: 'b', ctrlKey: true });
-    const states = [screen.getByTestId('shell').textContent, screen.getByTestId('example').textContent];
-    expect(states.filter((state) => state === 'collapsed')).toHaveLength(1);
+    expect(screen.getByTestId('shell').textContent).toBe('collapsed');
+    expect(screen.getByTestId('example').textContent).toBe('expanded');
   });
 
   it('keeps a provider that opted out of the cookie from writing it', () => {
