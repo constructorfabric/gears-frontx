@@ -560,3 +560,33 @@ it('preserves long strict fractions and still checks grouping and affixes', () =
     expect(parseNumber('en', mutated, percent)).toEqual({ state: 'invalid' });
   }
 });
+
+it.each([2, 101])('preserves %i fraction digits beyond the Intl decimal magnitude range', (width) => {
+  const whole = '9'.repeat(312);
+  const fraction = '1'.repeat(width);
+  const value = `${whole}.${fraction}`;
+  const options = { mode: 'strict', useGrouping: false } as const;
+
+  expect(parseNumber('en', value, options)).toEqual({ state: 'valid', value });
+  expect(parseNumber('en', `-${value}%`, { ...options, style: 'percent' })).toEqual({
+    state: 'valid',
+    value: `-${whole.slice(2)}.99${fraction}`,
+  });
+});
+
+it('checks the fractional currency name for a huge strict amount', () => {
+  const whole = '9'.repeat(310);
+  const options = {
+    mode: 'strict',
+    style: 'currency',
+    currency: 'USD',
+    currencyDisplay: 'name',
+    useGrouping: false,
+  } as const;
+
+  expect(parseNumber('lt', `${whole},11 JAV dolerio`, options)).toEqual({
+    state: 'valid',
+    value: `${whole}.11`,
+  });
+  expect(parseNumber('lt', `${whole},11 JAV dolerių`, options)).toEqual({ state: 'invalid' });
+});

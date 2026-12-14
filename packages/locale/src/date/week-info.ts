@@ -20,11 +20,13 @@ export function getWeekInfo(locale: Intl.LocalesArgument): WeekInfo {
     resolveLocale(canonicalLocales(locale)),
   );
   // @cpt-end:cpt-frontx-locale-algo-dates-times-week-info:p1:inst-week-resolve
-  const { firstDay, weekend } =
-    // @cpt-begin:cpt-frontx-locale-algo-dates-times-week-info:p1:inst-if-native-week
-    resolved.getWeekInfo?.() ?? weekInfoFromRegion(resolved, resolved.weekInfo);
-    // @cpt-end:cpt-frontx-locale-algo-dates-times-week-info:p1:inst-if-native-week
-  // @cpt-begin:cpt-frontx-locale-algo-dates-times-week-info:p1:inst-return-native-week
-  return { firstDay, weekend: [...weekend] };
-  // @cpt-end:cpt-frontx-locale-algo-dates-times-week-info:p1:inst-return-native-week
+  // @cpt-begin:cpt-frontx-locale-algo-dates-times-week-info:p1:inst-if-native-week
+  const native = resolved.getWeekInfo?.();
+  if (native) {
+  // @cpt-end:cpt-frontx-locale-algo-dates-times-week-info:p1:inst-if-native-week
+    // @cpt-begin:cpt-frontx-locale-algo-dates-times-week-info:p1:inst-return-native-week
+    return { firstDay: native.firstDay, weekend: [...native.weekend] };
+    // @cpt-end:cpt-frontx-locale-algo-dates-times-week-info:p1:inst-return-native-week
+  }
+  return weekInfoFromRegion(resolved, resolved.weekInfo);
 }

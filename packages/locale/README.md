@@ -103,9 +103,12 @@ Percent values are fractions. With `style: 'percent'` and locale `en-US`, format
 `toAsciiDigits` converts Unicode decimal digits to ASCII and preserves other characters.
 
 `formatFileSize` scales bytes with a divisor of 1000 by default. Set `base: 1024` to use
-a divisor of 1024 with the same Intl byte unit labels. Units range from bytes to petabytes. A value that rounds up to the base
-at the formatter's maximum fraction digits moves to the next unit, so `999999` bytes with the default base and
-`maximumFractionDigits: 1` reads as 1 MB, not 1,000 kB. With the default of three fraction digits, it reads as 999.999 kB.
+a divisor of 1024 with the same Intl byte unit labels. Units range from bytes to petabytes.
+When another unit is available, the size advances if `toFixed` at the resolved maximum
+fraction digits rounds the scaled magnitude to the base. For example, `999999` bytes
+with `maximumFractionDigits: 1` displays as `1 MB`. Intl can also display the base
+while retaining the current unit. For example, `formatFileSize('en', 999999.99995, { maximumFractionDigits: 7 })`
+returns `1,000 kB`.
 Use `unitDisplay`, `minimumFractionDigits`, and `maximumFractionDigits` to control the output.
 
 ## Calendar dates

@@ -27,7 +27,7 @@ export function weekInfoFromRegion(locale: Intl.Locale, legacy?: WeekInfo): Week
   if (legacy && regionOverride === undefined) {
   // @cpt-end:cpt-frontx-locale-algo-dates-times-week-info:p1:inst-if-legacy-week
     // @cpt-begin:cpt-frontx-locale-algo-dates-times-week-info:p1:inst-return-legacy-week
-    return { firstDay: firstDayOverride || legacy.firstDay, weekend: legacy.weekend };
+    return { firstDay: firstDayOverride || legacy.firstDay, weekend: [...legacy.weekend] };
     // @cpt-end:cpt-frontx-locale-algo-dates-times-week-info:p1:inst-return-legacy-week
   }
 

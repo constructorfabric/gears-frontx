@@ -105,8 +105,8 @@ function acceptsConfiguredYear(
 ): boolean {
   if (year === undefined) return true;
   if (!digits.test(year)) return false;
-  // @cpt-begin:cpt-frontx-locale-algo-dates-times-two-digit-year:p1:inst-return-odd-digits
   if (year.length !== 1 && year.length !== 3) return true;
+  // @cpt-begin:cpt-frontx-locale-algo-dates-times-two-digit-year:p1:inst-return-odd-digits
   if (twoDigit) return false;
   const literalMonth = month !== undefined && pattern.monthNames.size !== 0 && !digits.test(month);
   return era !== undefined || (literalMonth && (day === undefined || digits.test(day)));
@@ -252,7 +252,9 @@ function localeReadings(readings: Set<CalendarDate>, literalReadings: Set<Calend
       if (!matchesDateWeekday(date, weekdays)) mismatches = true;
       else if (literalWitness) literalReadings.add(date);
       else {
+        // @cpt-begin:cpt-frontx-locale-algo-dates-times-lenient-date:p1:inst-return-lenient-dates
         readings.add(date);
+        // @cpt-end:cpt-frontx-locale-algo-dates-times-lenient-date:p1:inst-return-lenient-dates
         matches = true;
       }
       // @cpt-end:cpt-frontx-locale-algo-dates-times-lenient-date:p1:inst-drop-unreal
@@ -324,7 +326,9 @@ function readLenientDates(
   const tags = resolveInputLocales(locale, inputLocales);
   if (!tags.length) {
     const value = machineReading({ body: normalizeYearPadding(normalized) });
+    // @cpt-begin:cpt-frontx-locale-algo-dates-times-lenient-date:p1:inst-return-lenient-dates
     if (value) readings.add(value);
+    // @cpt-end:cpt-frontx-locale-algo-dates-times-lenient-date:p1:inst-return-lenient-dates
   }
   const literalReadings = new Set<CalendarDate>();
   // @cpt-begin:cpt-frontx-locale-algo-dates-times-lenient-date:p1:inst-foreach-date-locale
@@ -370,10 +374,10 @@ function readLenientDates(
     // @cpt-end:cpt-frontx-locale-algo-dates-times-lenient-date:p1:inst-fail-weekday
     // @cpt-end:cpt-frontx-locale-algo-dates-times-lenient-date:p1:inst-if-weekday-rules-out
   }
+  // @cpt-begin:cpt-frontx-locale-algo-dates-times-lenient-date:p1:inst-return-lenient-dates
   // @cpt-begin:cpt-frontx-locale-algo-dates-times-lenient-date:p1:inst-include-literal-witnesses
   if (readings.size) for (const value of literalReadings) readings.add(value);
   // @cpt-end:cpt-frontx-locale-algo-dates-times-lenient-date:p1:inst-include-literal-witnesses
-  // @cpt-begin:cpt-frontx-locale-algo-dates-times-lenient-date:p1:inst-return-lenient-dates
   return true;
   // @cpt-end:cpt-frontx-locale-algo-dates-times-lenient-date:p1:inst-return-lenient-dates
 }
@@ -425,17 +429,19 @@ export function parseCalendarDate(
   // @cpt-begin:cpt-frontx-locale-algo-dates-times-parse-calendar-date:p1:inst-if-expanded-iso
   if (iso && input.startsWith('+')) {
   // @cpt-end:cpt-frontx-locale-algo-dates-times-parse-calendar-date:p1:inst-if-expanded-iso
-    // @cpt-begin:cpt-frontx-locale-flow-dates-times-edit-date:p1:inst-return-date-valid
-    // @cpt-begin:cpt-frontx-locale-flow-dates-times-edit-date:p1:inst-return-date-not-valid
     // @cpt-begin:cpt-frontx-locale-algo-dates-times-parse-calendar-date:p1:inst-return-expanded-iso
-    // @cpt-begin:cpt-frontx-locale-state-dates-times-date-parse-attempt:p1:inst-st-date-received-expanded
-    // @cpt-begin:cpt-frontx-locale-state-dates-times-date-parse-attempt:p1:inst-st-date-received-invalid
-    return isoValue ? { state: DATE_INPUT.valid, value: isoValue } : { state: DATE_INPUT.invalid };
-    // @cpt-end:cpt-frontx-locale-state-dates-times-date-parse-attempt:p1:inst-st-date-received-invalid
-    // @cpt-end:cpt-frontx-locale-state-dates-times-date-parse-attempt:p1:inst-st-date-received-expanded
+    return isoValue
+      // @cpt-begin:cpt-frontx-locale-flow-dates-times-edit-date:p1:inst-return-date-valid
+      // @cpt-begin:cpt-frontx-locale-state-dates-times-date-parse-attempt:p1:inst-st-date-received-expanded
+      ? { state: DATE_INPUT.valid, value: isoValue }
+      // @cpt-end:cpt-frontx-locale-state-dates-times-date-parse-attempt:p1:inst-st-date-received-expanded
+      // @cpt-end:cpt-frontx-locale-flow-dates-times-edit-date:p1:inst-return-date-valid
+      // @cpt-begin:cpt-frontx-locale-flow-dates-times-edit-date:p1:inst-return-date-not-valid
+      // @cpt-begin:cpt-frontx-locale-state-dates-times-date-parse-attempt:p1:inst-st-date-received-invalid
+      : { state: DATE_INPUT.invalid };
+      // @cpt-end:cpt-frontx-locale-state-dates-times-date-parse-attempt:p1:inst-st-date-received-invalid
+      // @cpt-end:cpt-frontx-locale-flow-dates-times-edit-date:p1:inst-return-date-not-valid
     // @cpt-end:cpt-frontx-locale-algo-dates-times-parse-calendar-date:p1:inst-return-expanded-iso
-    // @cpt-end:cpt-frontx-locale-flow-dates-times-edit-date:p1:inst-return-date-not-valid
-    // @cpt-end:cpt-frontx-locale-flow-dates-times-edit-date:p1:inst-return-date-valid
   }
 
   // @cpt-begin:cpt-frontx-locale-algo-dates-times-lenient-date:p1:inst-normalize-date
