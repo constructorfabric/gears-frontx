@@ -13,7 +13,7 @@ const dist = new URL('../dist/', import.meta.url);
 for (const [subpath, entry] of Object.entries(exports)) {
   const domain = subpath === '.' ? 'root' : subpath.slice(2);
   writeFileSync(
-    new URL(entry.import.types, new URL('../', import.meta.url)),
+    new URL(entry.types, new URL('../', import.meta.url)),
     `export * from './${domain}/index.js';\n`,
   );
 }
@@ -28,11 +28,16 @@ try {
     join(installedPackage, 'package.json'),
     JSON.stringify({ name: manifest.name, type: manifest.type, exports }),
   );
+  const specifiers = Object.keys(exports).map((subpath) => manifest.name + subpath.slice(1));
   writeFileSync(
     join(consumerDir, 'consumer.mts'),
-    ['', '/date', '/number', '/name']
-      .map((subpath) => `import '${manifest.name}${subpath}';\n`)
-      .join(''),
+    specifiers.map((specifier) => `import '${specifier}';\n`).join(''),
+  );
+  writeFileSync(
+    join(consumerDir, 'consumer.cts'),
+    `export type LocaleModules = [\n${specifiers
+      .map((specifier) => `  typeof import('${specifier}'),\n`)
+      .join('')}];\n`,
   );
 
   for (const [module, moduleResolution] of [
@@ -52,7 +57,7 @@ try {
           skipLibCheck: false,
           types: [],
         },
-        files: ['consumer.mts'],
+        files: module === 'NodeNext' ? ['consumer.mts', 'consumer.cts'] : ['consumer.mts'],
       }),
     );
     execFileSync(process.execPath, [tsc, '--project', consumerDir], { stdio: 'inherit' });

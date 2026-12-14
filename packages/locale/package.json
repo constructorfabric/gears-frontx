@@ -9,28 +9,20 @@
   "types": "./dist/index.d.ts",
   "exports": {
     ".": {
-      "import": {
-        "types": "./dist/index.d.ts",
-        "default": "./dist/index.js"
-      }
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
     },
     "./date": {
-      "import": {
-        "types": "./dist/date.d.ts",
-        "default": "./dist/date.js"
-      }
+      "types": "./dist/date.d.ts",
+      "import": "./dist/date.js"
     },
     "./number": {
-      "import": {
-        "types": "./dist/number.d.ts",
-        "default": "./dist/number.js"
-      }
+      "types": "./dist/number.d.ts",
+      "import": "./dist/number.js"
     },
     "./name": {
-      "import": {
-        "types": "./dist/name.d.ts",
-        "default": "./dist/name.js"
-      }
+      "types": "./dist/name.d.ts",
+      "import": "./dist/name.js"
     }
   },
   "files": [
