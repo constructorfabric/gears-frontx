@@ -121,3 +121,12 @@ describe('duration rounding', () => {
     ).toThrow(RangeError);
   });
 });
+
+it('rejects balanced fields outside the safe integer range', () => {
+  expect(() =>
+    formatDuration('en', { hours: 3_000_000_000, milliseconds: 1 }, {
+      style: 'digital',
+      largestUnit: 'millisecond',
+    }),
+  ).toThrow(RangeError);
+});

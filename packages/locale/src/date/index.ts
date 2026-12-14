@@ -4,6 +4,7 @@ export { parseCalendarDate } from './date-text.js';
 export { getDateTimeFormat } from './date-time-format.js';
 export type { DurationLike } from './duration-values.js';
 export type { DurationFormatOptions } from './duration.js';
+export type { DurationRoundingMode } from './round-duration.js';
 export { formatDuration } from './duration.js';
 export type { Instant } from './format-date.js';
 export {

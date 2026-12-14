@@ -19,7 +19,7 @@ type DurationUnit = (typeof durationUnits)[number];
 export type DurationLike = Partial<Record<DurationUnit, number>>;
 export type DurationValues = Record<DurationUnit, number>;
 
-export const nanosecondsPerSecond = 1_000_000_000n;
+export const nanosecondsPerSecond: bigint = 1_000_000_000n;
 export const nanosecondsPerUnit = {
   days: 86_400n * nanosecondsPerSecond,
   hours: 3_600n * nanosecondsPerSecond,

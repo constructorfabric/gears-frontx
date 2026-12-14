@@ -5,13 +5,25 @@ const roundingUnits = ['day', 'hour', 'minute', 'second', 'millisecond'] as cons
 type RoundingUnit = (typeof roundingUnits)[number];
 const balanceUnits = [...roundingUnits, 'microsecond', 'nanosecond'] as const;
 
+/** Rounding direction and tie-breaking policy for durations. */
+export type DurationRoundingMode =
+  | 'ceil'
+  | 'floor'
+  | 'expand'
+  | 'trunc'
+  | 'halfCeil'
+  | 'halfFloor'
+  | 'halfExpand'
+  | 'halfTrunc'
+  | 'halfEven';
+
 export type DurationRoundingOptions = {
   /** Precision for rounding. When omitted, retains precision through nanoseconds. */
   smallestUnit?: RoundingUnit | `${RoundingUnit}s`;
   /** Largest unit to use when balancing. Defaults to auto, which uses the largest nonzero input unit or the requested precision if coarser. */
   largestUnit?: RoundingUnit | `${RoundingUnit}s` | 'auto';
   /** How to round at the chosen precision. Defaults to halfExpand. */
-  roundingMode?: Intl.NumberFormatOptions['roundingMode'];
+  roundingMode?: DurationRoundingMode;
 };
 
 function roundingIndex(unit: NonNullable<DurationRoundingOptions['smallestUnit']>): number {
@@ -25,7 +37,7 @@ function roundingIndex(unit: NonNullable<DurationRoundingOptions['smallestUnit']
 function roundToMultiple(
   value: bigint,
   increment: bigint,
-  mode: NonNullable<DurationRoundingOptions['roundingMode']>,
+  mode: DurationRoundingMode,
 ): bigint {
   const negative = value < 0n;
   const magnitude = negative ? -value : value;
@@ -101,7 +113,11 @@ export function roundDuration(
   for (const unit of balanceUnits.slice(largest, smallest + 1)) {
     const field = `${unit}s` as const;
     const scale = nanosecondsPerUnit[field];
-    rounded[field] = Number(remaining / scale);
+    const value = Number(remaining / scale);
+    if (!Number.isSafeInteger(value)) {
+      throw new RangeError(`Balanced duration field exceeds the safe integer range: ${field}`);
+    }
+    rounded[field] = value;
     remaining %= scale;
   }
 

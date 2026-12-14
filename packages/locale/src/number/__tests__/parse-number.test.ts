@@ -1,4 +1,5 @@
 import { expect, it } from 'vitest';
+import { stubCurrencyNames } from './currency-name-fixture.js';
 import { formatNumber, parseNumber, toAsciiDigits } from '../index.js';
 
 it.each([
@@ -443,9 +444,28 @@ it.each(['$12.00', '12 $', '$-12'])(
 it.each(['VES', 'VEF'])(
   'should reject a currency name that input locales assign differently for %s',
   (currency) => {
-    const options = { style: 'currency', currency, inputLocales: ['en-US', 'en-IN'] } as const;
+    const options = {
+      style: 'currency',
+      currency,
+      numberingSystem: 'fullwide',
+      inputLocales: ['en-US', 'en-IN'],
+    } as const;
 
-    expect(parseNumber('en-US', '12.00 Venezuelan bolívars', options)).toEqual({
+    using _names = stubCurrencyNames((locale, code) =>
+      (locale === 'en-US' && code === 'VES') || (locale === 'en-IN' && code === 'VEF')
+        ? 'shared bolívars'
+        : undefined,
+    );
+    const nameLocale = currency === 'VES' ? 'en-US' : 'en-IN';
+    const text = new Intl.NumberFormat(nameLocale, { ...options, currencyDisplay: 'name' })
+      .formatToParts(12)
+      .map(({ value }) => value)
+      .join('');
+    expect(parseNumber(nameLocale, text, { ...options, inputLocales: [nameLocale] })).toEqual({
+      state: 'valid',
+      value: '12',
+    });
+    expect(parseNumber('en-US', text, options)).toEqual({
       state: 'invalid',
     });
   },
@@ -454,9 +474,20 @@ it.each(['VES', 'VEF'])(
 it.each(['NIO', 'NIC'])(
   'should reject a shared currency name in one input locale for %s',
   (currency) => {
-    const options = { style: 'currency', currency, currencyDisplay: 'name' } as const;
+    const options = { style: 'currency', currency, currencyDisplay: 'name', numberingSystem: 'fullwide' } as const;
 
-    expect(parseNumber('zh-Hant', '12.00 尼加拉瓜科多巴', options)).toEqual({ state: 'invalid' });
+    using _names = stubCurrencyNames((locale, code) =>
+      locale.startsWith('zh-Hant') && ['NIO', 'NIC'].includes(code) ? '共用貨幣名稱' : undefined,
+    );
+    const text = new Intl.NumberFormat('zh-Hant', options)
+      .formatToParts(12)
+      .map(({ value }) => value)
+      .join('');
+    expect(parseNumber('zh-Hant', text, { ...options, mode: 'strict' })).toEqual({
+      state: 'valid',
+      value: '12',
+    });
+    expect(parseNumber('zh-Hant', text, options)).toEqual({ state: 'invalid' });
   },
 );
 
@@ -510,3 +541,22 @@ it.each(['lenient', 'strict'] as const)(
     expect(parseNumber('en-US', '25', options)).toEqual({ state: 'valid', value: '0.25' });
   },
 );
+
+it('preserves long strict fractions and still checks grouping and affixes', () => {
+  const fraction = `${'0'.repeat(100)}1`;
+  const options = { mode: 'strict' } as const;
+  expect(parseNumber('en', `0.${fraction}`, options)).toEqual({
+    state: 'valid',
+    value: `0.${fraction}`,
+  });
+  const percent = { ...options, style: 'percent' } as const;
+  const text = `1,234.${fraction}%`;
+  expect(parseNumber('en', text, percent)).toEqual({
+    state: 'valid',
+    value: `12.34${fraction}`,
+  });
+  for (const mutated of [text.replace('1,234', '12,34'), text.replace('%', '‰')]) {
+    expect(mutated).not.toBe(text);
+    expect(parseNumber('en', mutated, percent)).toEqual({ state: 'invalid' });
+  }
+});

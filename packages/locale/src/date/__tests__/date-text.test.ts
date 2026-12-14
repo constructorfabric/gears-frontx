@@ -1,4 +1,4 @@
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { dateInputPattern } from '../date-input-pattern.js';
 import { calendarDate, formatCalendarDate, parseCalendarDate } from '../index.js';
 
@@ -121,7 +121,7 @@ it.each([
 });
 
 it('reads native and ASCII digits in a date pattern with a GMT offset', () => {
-  const formatter = new Intl.DateTimeFormat('bgc', {
+  const formatter = new Intl.DateTimeFormat('en-US-u-nu-deva', {
     calendar: 'gregory',
     day: 'numeric',
     month: 'numeric',
@@ -130,8 +130,18 @@ it('reads native and ASCII digits in a date pattern with a GMT offset', () => {
     timeZoneName: 'longOffset',
   });
   const date = new Date(Date.UTC(2026, 2, 5));
+  const parts: Intl.DateTimeFormatPart[] = [
+    { type: 'month', value: '०३' },
+    { type: 'literal', value: '/' },
+    { type: 'day', value: '०५' },
+    { type: 'literal', value: '/' },
+    { type: 'year', value: '२०२६' },
+    { type: 'literal', value: ' ' },
+    { type: 'timeZoneName', value: 'GMT+००:००' },
+  ];
+  using _fixture = vi.spyOn(formatter, 'formatToParts').mockReturnValue(parts);
   const pattern = dateInputPattern(formatter, [date]);
-  const native = formatter.format(date);
+  const native = parts.map(({ value }) => value).join('');
   const ascii = pattern.decode(native);
   expect(native).not.toBe(ascii);
   for (const input of [native, ascii]) {
@@ -144,7 +154,9 @@ it('reads native and ASCII digits in a date pattern with a GMT offset', () => {
     ]);
     expect(pattern.writes(input, date)).toBe(true);
   }
-  expect(pattern.writes(ascii.replace('+00:00', '+01:00'), date)).toBe(false);
+  const mutated = ascii.replace('+00:00', '+01:00');
+  expect(mutated).not.toBe(ascii);
+  expect(pattern.writes(mutated, date)).toBe(false);
 });
 
 it('requires the written weekday and complete name in full date output', () => {
@@ -171,7 +183,9 @@ it('accepts native or ASCII digits with the same Arabic literals', () => {
     state: 'valid',
     value,
   });
-  expect(parseCalendarDate('ar-EG', native.replaceAll('\u200f', ''), { mode: 'strict' })).toEqual({
+  const withoutBidi = native.replaceAll('\u200f', '');
+  expect(withoutBidi).not.toBe(native);
+  expect(parseCalendarDate('ar-EG', withoutBidi, { mode: 'strict' })).toEqual({
     state: 'invalid',
   });
 });
@@ -535,7 +549,6 @@ it.each([
   ['es', 'mar, 3 feb 2026', '2026-02-03'],
   ['es', 'mar, 3 mar 2026', '2026-03-03'],
   ['ja', '1月3日(土)', '2026-01-03'],
-  ['zh-TW', '2026年1月3日週六', '2026-01-03'],
   ['ar', 'السبت، 3 يناير', '2026-01-03'],
   ['cs', 'čt 3. 12.', '2026-12-03'],
   ['th', '3 มกราคม ค.ศ. 2026', '2026-01-03'],
@@ -597,14 +610,58 @@ it.each(['Kan, 2/4/2026', 'Kan, 2-4-2026'])(
   },
 );
 
-it('should count the literal year when the same fields can spell a short year in another order', () => {
+it('reads the Gregorian date with the runtime’s Traditional Chinese weekday layout', () => {
+  const options = { calendar: 'gregory', reference: calendarDate('2026-03-01') } as const;
+  const fields = { ...options, weekday: 'short', year: 'numeric', month: 'long', day: 'numeric' } as const;
+  const formatter = new Intl.DateTimeFormat('zh-TW', { ...fields, timeZone: 'UTC' });
+  const parts = formatter.formatToParts(new Date('2026-01-03'));
+  const otherWeekday = formatter.formatToParts(new Date('2026-01-04'))
+    .find(({ type }) => type === 'weekday')?.value;
+  expect(otherWeekday).toBeDefined();
+  const text = parts.map(({ value }) => value).join('');
+  const mutated = parts.map(({ type, value }) => type === 'weekday' ? otherWeekday : value).join('');
+  expect(parseCalendarDate('zh-TW', text, options)).toEqual({ state: 'valid', value: '2026-01-03' });
+  expect(mutated).not.toBe(text);
+  expect(parseCalendarDate('zh-TW', mutated, options)).toEqual({ state: 'invalid' });
+});
+
+it('reads the runtime’s Chuvash date with a narrow month', () => {
+  const options = { calendar: 'gregory', numberingSystem: 'fullwide', year: 'numeric', month: 'narrow', day: '2-digit' } as const;
+  const formatter = new Intl.DateTimeFormat('cv', { ...options, timeZone: 'UTC' });
+  const value = '2026-01-03';
+  const text = formatter.formatToParts(new Date(value)).map(({ value }) => value).join('');
+  expect(parseCalendarDate('cv', text, options)).toEqual({ state: 'valid', value });
+});
+
+it('counts the literal year when the same fields can spell a short year in another order', () => {
   const options = { calendar: 'gregory', reference: calendarDate('2026-03-01') } as const;
   const fields = { ...options, year: 'numeric', month: 'narrow', day: '2-digit' } as const;
   const value = calendarDate('0001-01-03');
-  const text = formatCalendarDate('cv', value, fields);
-
-  expect(text).toBe('1, К, 03');
-  // The competing day-first layout reads January 1, 2003.
+  const native = Intl.DateTimeFormat.prototype.formatToParts;
+  using _layouts = vi.spyOn(Intl.DateTimeFormat.prototype, 'formatToParts').mockImplementation(
+    function (this: Intl.DateTimeFormat, date) {
+      const parts = native.call(this, date);
+      const { locale, calendar, month, day, year, weekday, era } = this.resolvedOptions();
+      if (locale !== 'cv' || calendar !== 'gregory' || month !== 'narrow' || !day || !year || weekday || era) {
+        return parts;
+      }
+      const order = year === '2-digit' ? ['day', 'month', 'year'] : ['year', 'month', 'day'];
+      return order.flatMap((type, index): Intl.DateTimeFormatPart[] => {
+        const part = parts.find((candidate) => candidate.type === type)!;
+        return index === 0 ? [part] : [{ type: 'literal', value: ', ' }, part];
+      });
+    },
+  );
+  const formatter = new Intl.DateTimeFormat('cv', { ...fields, timeZone: 'UTC' });
+  const text = formatter.formatToParts(new Date(value)).map(({ value }) => value).join('');
+  const competing = new Intl.DateTimeFormat('cv', {
+    ...fields,
+    day: 'numeric',
+    year: '2-digit',
+    timeZone: 'UTC',
+  });
+  const competingText = competing.formatToParts(new Date('2003-01-01')).map(({ value }) => value).join('');
+  expect(text).toBe(competingText);
   expect(parseCalendarDate('cv', text, options)).toEqual({ state: 'invalid' });
 });
 

@@ -1,6 +1,7 @@
 import { pasteSpaces } from '../internal/format-pattern.js';
 import { getNumberFormat } from '../internal/formatters.js';
 import { createBoundedCache } from '../internal/intl-cache.js';
+import { cldrCurrencies } from './currency-data.js';
 
 function currencyParts(formatter: Intl.NumberFormat, value: number): string[] {
   return formatter
@@ -13,26 +14,14 @@ const symbolOwners = createBoundedCache<{
   all: Map<string, string>;
   standard: Map<string, Set<string>>;
 }>();
-// CLDR 48 includes historic and special-purpose currencies omitted by Intl.supportedValuesOf.
-const cldrCurrencies = [
-  'ADP AED AFA AFN ALK ALL AMD ANG AOA AOK AON AOR ARA ARL ARM ARP ARS ATS AUD AWG AZM AZN',
-  'BAD BAM BAN BBD BDT BEC BEF BEL BGL BGM BGN BGO BHD BIF BMD BND BOB BOL BOP BOV BRB BRC',
-  'BRE BRL BRN BRR BRZ BSD BTN BUK BWP BYB BYN BYR BZD CAD CDF CHE CHF CHW CLE CLF CLP CNH',
-  'CNX CNY COP COU CRC CSD CSK CUC CUP CVE CYP CZK DDM DEM DJF DKK DOP DZD ECS ECV EEK EGP',
-  'ERN ESA ESB ESP ETB EUR FIM FJD FKP FRF GBP GEK GEL GHC GHS GIP GMD GNF GNS GQE GRD GTQ',
-  'GWE GWP GYD HKD HNL HRD HRK HTG HUF IDR IEP ILP ILR ILS INR IQD IRR ISJ ISK ITL JMD JOD',
-  'JPY KES KGS KHR KMF KPW KRH KRO KRW KWD KYD KZT LAK LBP LKR LRD LSL LTL LTT LUC LUF LUL',
-  'LVL LVR LYD MAD MAF MCF MDC MDL MGA MGF MKD MKN MLF MMK MNT MOP MRO MRU MTL MTP MUR MVP',
-  'MVR MWK MXN MXP MXV MYR MZE MZM MZN NAD NGN NIC NIO NLG NOK NPR NZD OMR PAB PEI PEN PES',
-  'PGK PHP PKR PLN PLZ PTE PYG QAR RHD ROL RON RSD RUB RUR RWF SAR SBD SCR SDD SDG SDP SEK',
-  'SGD SHP SIT SKK SLE SLL SOS SRD SRG SSP STD STN SUR SVC SYP SZL THB TJR TJS TMM TMT TND',
-  'TOP TPE TRL TRY TTD TWD TZS UAH UAK UGS UGX USD USN USS UYI UYP UYU UYW UZS VEB VED VEF',
-  'VES VND VNN VUV WST XAF XAG XAU XBA XBB XBC XBD XCD XCG XDR XEU XFO XFU XOF XPD XPF XPT',
-  'XRE XSU XTS XUA XXX YDD YER YUD YUM YUN YUR ZAL ZAR ZMK ZMW ZRN ZRZ ZWD ZWG ZWL ZWR',
-]
-  .join(' ')
-  .split(' ');
-const currencyCodes = new Set([...Intl.supportedValuesOf('currency'), ...cldrCurrencies]);
+let currencyCodes: ReadonlySet<string> | undefined;
+
+function getCurrencyCodes(): ReadonlySet<string> {
+  return (currencyCodes ??= new Set([
+    ...(Intl.supportedValuesOf?.('currency') ?? []),
+    ...cldrCurrencies,
+  ]));
+}
 
 const nameProbes = createBoundedCache<readonly { value: number; fractionDigits: number }[]>();
 const nameOwners = createBoundedCache<Map<string, Set<string>>>();
@@ -95,7 +84,7 @@ function currencyNames(locale: string, currency: string, numberingSystem: string
 function currencyNameOwners(locale: string, numberingSystem: string) {
   return nameOwners(JSON.stringify([locale, numberingSystem]), () => {
     const owners = new Map<string, Set<string>>();
-    for (const currency of currencyCodes) {
+    for (const currency of getCurrencyCodes()) {
       for (const name of currencyNames(locale, currency, numberingSystem)) {
         const codes = owners.get(name) ?? new Set<string>();
         codes.add(currency);
@@ -110,7 +99,7 @@ function currencySymbolOwners(locale: string, numberingSystem: string) {
   return symbolOwners(JSON.stringify([locale, numberingSystem]), () => {
     const all = new Map<string, string>();
     const standard = new Map<string, Set<string>>();
-    for (const code of currencyCodes) {
+    for (const code of getCurrencyCodes()) {
       for (const currencyDisplay of ['symbol', 'narrowSymbol'] as const) {
         const formatter = new Intl.NumberFormat(locale, {
           style: 'currency',
@@ -208,7 +197,7 @@ export function readAffixes(
   readBody(signedBody, negative);
   for (const marker of markers.keys()) {
     const matches = (part: string) =>
-      marker === currency || currencyCodes.has(marker)
+      marker === currency || getCurrencyCodes().has(marker)
         ? /^[A-Za-z]{3}$/u.test(part) && part.toUpperCase() === marker
         : part === marker;
     if (matches(signedBody.slice(-marker.length))) {
@@ -232,7 +221,7 @@ export function hasForeignCurrencyMarker(formatter: Intl.NumberFormat, marker: s
   const nativeOwners = standard.get(marker);
   const uniqueOwner = all.get(marker);
   if (
-    currencyCodes.has(marker) ||
+    getCurrencyCodes().has(marker) ||
     (nativeOwners && [...nativeOwners].some((owner) => owner !== currency)) ||
     (uniqueOwner && uniqueOwner !== currency)
   ) {

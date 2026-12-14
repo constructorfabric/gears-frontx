@@ -34,6 +34,10 @@ describe(getMeasurementSystem, () => {
     ['en-GB-u-ms-uksystem-extra-rg-uszzzz', 'ussystem'],
     ['en-GB-u-rg-uszzzz', 'ussystem'],
     ['en-GB-u-rg-usca', 'ussystem'],
+    ['en-US-u-rg-gbfoo', 'ussystem'],
+    ['en-US-u-rg-gbeng', 'uksystem'],
+    ['en-US-u-rg-gbeng-extra', 'ussystem'],
+
     ['en-GB-u-rg-xxzzzz', 'uksystem'],
     ['en-GB-u-rg-ustuvxy', 'uksystem'],
     ['en-GB-u-rg-uszzzz-extra', 'uksystem'],
