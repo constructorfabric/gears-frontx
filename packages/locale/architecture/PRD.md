@@ -1,5 +1,5 @@
 ---
-version: 1
+version: 2
 description: Product requirements for the locale package, a framework-agnostic library for localized formatting, number and date/time parsing, and locale facts over the runtime's ECMA-402 Intl plus pinned CLDR data.
 ---
 
@@ -170,7 +170,7 @@ The system **MUST** take the locale as the first argument of every locale-aware 
 
 - [ ] `p2` - **ID**: `cpt-frontx-locale-fr-formatter-reuse`
 
-The system **MUST** reuse formatters across equivalent requests, **MUST** expose the number and date-time formatters for direct use, and **MUST** reflect changes to an inherited runtime default locale or time zone on the next date-time formatter request.
+The system **MUST** reuse formatters across equivalent requests, **MUST** expose the number and date-time formatters for direct use, and **MUST** reflect changes to inherited runtime defaults on the next date-time formatter request. When the detected default time zone is reused between checks, the system **MAY** take up to one second to reflect a time zone change.
 
 **Rationale**: Reusing formatters reduces the cost of repeated formatting.
 

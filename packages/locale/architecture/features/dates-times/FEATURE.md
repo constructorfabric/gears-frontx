@@ -1,5 +1,5 @@
 ---
-version: 1
+version: 2
 description: Feature specification of the locale package's dates-and-times entry point — instants, calendar dates and local times with their parsing, relative time, durations and week conventions.
 ---
 
@@ -200,6 +200,7 @@ Realizes the date and time requirements and the parsing policy for dates and tim
       1. [x] - `p1` - Sample locale formatting across date styles, field widths and combinations with weekdays and eras. Keep the date layouts whose requested fields are available - `inst-sample-date-layouts`
       2. [x] - `p1` - Collect localized month and weekday spellings across sample dates, preserving all the months or weekdays each spelling represents - `inst-collect-date-labels`
       3. [x] - `p1` - Derive whole-text patterns for the observed field order, literals and year width, with era markers distinguishing common-era dates from year zero - `inst-derive-date-patterns`
+      4. [x] - `p1` - Collect extra spellings for English input locales. Add `Sept` for September, `Tues` for Tuesday, `Weds` for Wednesday, and `Thur` and `Thurs` for Thursday only when the spelling has no existing month or weekday reading - `inst-add-english-aliases`
    3. [x] - `p1` - Read the whole text: month names and abbreviations case-insensitively with an optional abbreviation dot, ordinal days whose English suffix agrees with the day, native and ASCII digits in any mixture, and a weekday written with or without a space, letting a weekday-bearing layout supply its own field order - `inst-read-local-date`
       1. [x] - `p1` - Retain the configured layout across the widths the locale supports, preserving its field set and rejecting candidates missing a requested field - `inst-retain-configured-layout`
       2. [x] - `p1` - Bound configured layout matching by the sampled layout and localized label lengths - `inst-bound-date-layout-matching`
@@ -431,6 +432,7 @@ The system **MUST** report the first day of the week and the weekend days from t
 - [x] A calendar date formats as the same day under every runtime time zone.
 - [x] In `en-GB` with explicit `calendar: 'gregory'`, two-digit day and month, and numeric year, `2026-03-15` formats as localized text that both modes parse back to the same day. In `en-US`, formatting `2050-03-05` with short style alone returns `3/5/50`. Adding explicit `calendar: 'gregory'` returns `2050-03-05`.
 - [x] `03/04/2026` with input locales German and US English is invalid.
+- [x] Lenient English input reads `wEdS. SEPT. 1st, 2027` as `2027-09-01` and rejects a conflicting weekday. The extra spellings apply only to lenient English grammars.
 - [x] With an August 2026 reference date, `5` reads as 2026-08-05 and US `3/5` as 2026-03-05; without a reference, both are invalid.
 - [x] `12:00 noon` is valid in English and `12:30 noon` is invalid; `9 p.m.` reads as 21:00; `13:05:30` is invalid.
 - [x] `formatRelative` with no unit reports 36 hours ago in days, truncated toward zero.

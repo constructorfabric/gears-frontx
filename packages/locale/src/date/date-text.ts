@@ -384,6 +384,8 @@ function readLenientDates(
 
 /**
  * Parses localized Gregorian dates and ISO date input without consulting the clock.
+ * Lenient English input accepts Sept, Tues, Weds, Thur, and Thurs, as well as
+ * ordinal suffixes that agree with the day number.
  *
  * @param locale - Locale tag, Intl.Locale, or preference list. Pass undefined for the runtime default.
  * @param text - Date text, optionally with surrounding whitespace.

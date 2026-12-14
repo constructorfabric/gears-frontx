@@ -183,7 +183,10 @@ function snapshotOptions(
 export function cachedFormatter<Options extends [options?: object], Formatter extends object>(
   kind: FormatterKind,
   getConstructor: () => new (locale: Intl.LocalesArgument, ...options: Options) => Formatter,
-  runtimeKey?: (locales: readonly string[], ...options: Options) => unknown,
+  runtimeDefaults?: (
+    locales: readonly string[],
+    ...options: Options
+  ) => { key: unknown; overrides?: object } | undefined,
 ): (locale: Intl.LocalesArgument, ...options: Options) => Formatter {
   const getCached = createBoundedCache<Formatter>();
 
@@ -205,17 +208,26 @@ export function cachedFormatter<Options extends [options?: object], Formatter ex
     };
 
     // @cpt-begin:cpt-frontx-locale-algo-locale-facts-cached-formatter:p1:inst-if-uncacheable
-    return key === undefined
-    // @cpt-end:cpt-frontx-locale-algo-locale-facts-cached-formatter:p1:inst-if-uncacheable
+    if (key === undefined) {
+      // @cpt-end:cpt-frontx-locale-algo-locale-facts-cached-formatter:p1:inst-if-uncacheable
       // @cpt-begin:cpt-frontx-locale-algo-locale-facts-cached-formatter:p1:inst-return-uncached
-      ? create()
+      return create();
       // @cpt-end:cpt-frontx-locale-algo-locale-facts-cached-formatter:p1:inst-return-uncached
-      // @cpt-begin:cpt-frontx-locale-algo-locale-facts-cached-formatter:p1:inst-form-key
-      : getCached(JSON.stringify([locales, key, runtimeKey?.(locales, ...options)]), () =>
-      // @cpt-end:cpt-frontx-locale-algo-locale-facts-cached-formatter:p1:inst-form-key
-          // @cpt-begin:cpt-frontx-locale-algo-locale-facts-cached-formatter:p1:inst-freeze-formatter
-          Object.freeze(create()),
-          // @cpt-end:cpt-frontx-locale-algo-locale-facts-cached-formatter:p1:inst-freeze-formatter
-        );
+    }
+
+    const defaults = runtimeDefaults?.(locales, ...options);
+    // @cpt-begin:cpt-frontx-locale-algo-locale-facts-cached-formatter:p1:inst-form-key
+    const cacheKey = JSON.stringify([locales, key, defaults?.key]);
+    // @cpt-end:cpt-frontx-locale-algo-locale-facts-cached-formatter:p1:inst-form-key
+    return getCached(cacheKey, () => {
+      // @cpt-begin:cpt-frontx-locale-algo-locale-facts-cached-formatter:p1:inst-apply-default-overrides
+      if (defaults?.overrides) {
+        options[0] = { __proto__: null, ...snapshot, ...defaults.overrides };
+      }
+      // @cpt-end:cpt-frontx-locale-algo-locale-facts-cached-formatter:p1:inst-apply-default-overrides
+      // @cpt-begin:cpt-frontx-locale-algo-locale-facts-cached-formatter:p1:inst-freeze-formatter
+      return Object.freeze(create());
+      // @cpt-end:cpt-frontx-locale-algo-locale-facts-cached-formatter:p1:inst-freeze-formatter
+    });
   };
 }

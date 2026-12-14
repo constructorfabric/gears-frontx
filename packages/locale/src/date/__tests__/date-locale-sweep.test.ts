@@ -1,8 +1,10 @@
 import process from 'node:process';
+import cldrLocales from 'cldr-core/availableLocales.json' with { type: 'json' };
 import { afterEach, expect, it, vi } from 'vitest';
-import { localeIndices } from '../../name/person-name-data.js';
 import { selectSweepLocales } from '../../__tests__/sweep-locales.js';
+import { localeIndices } from '../../name/person-name-data.js';
 import { gregorianDisplayAmbiguities } from '../date-display-ambiguities.js';
+import { dateInputPattern } from '../date-input-pattern.js';
 import { getDateTimeFormat } from '../date-time-format.js';
 import type { CalendarDateFormatOptions } from '../index.js';
 import {
@@ -12,6 +14,7 @@ import {
   parseCalendarDate,
   parseLocalTime,
 } from '../index.js';
+import { dateGrammar } from '../lenient-date.js';
 
 const locales = selectSweepLocales(
   Intl.DateTimeFormat.supportedLocalesOf(Object.keys(localeIndices)),
@@ -26,6 +29,30 @@ const numeric = {
 const reference = calendarDate('2026-01-01');
 
 const dates = ['2026-03-05', '2026-03-25', '2026-10-11', '2026-11-10'];
+
+const englishLocales = Intl.DateTimeFormat.supportedLocalesOf(
+  cldrLocales.availableLocales.full.filter((locale) => /^en(?:-|$)/u.test(locale)),
+);
+
+// @cpt-dod:cpt-frontx-locale-dod-dates-times-calendar-dates:p1
+it.each(englishLocales)('gives each English date abbreviation one reading in %s', (locale) => {
+  const formatter = new Intl.DateTimeFormat(locale, { ...numeric, timeZone: 'UTC' });
+  const samples = Array.from({ length: 12 }, (_, month) => new Date(Date.UTC(2026, month, 5)));
+  const pattern = dateInputPattern(formatter, samples);
+  const { labels } = dateGrammar(formatter, '').prepare('', pattern);
+
+  expect(labels.months.get('sept')).toEqual(new Set([9]));
+  expect(labels.weekdays.has('sept')).toBe(false);
+  for (const [label, weekday] of [
+    ['tues', 2],
+    ['weds', 3],
+    ['thur', 4],
+    ['thurs', 4],
+  ] as const) {
+    expect(labels.weekdays.get(label), label).toEqual(new Set([weekday]));
+    expect(labels.months.has(label), label).toBe(false);
+  }
+});
 
 it.each(locales)('uses native Gregorian and locale display in %s', (locale) => {
   const gregorian = new Intl.Locale(locale, { calendar: 'gregory' }).toString();
