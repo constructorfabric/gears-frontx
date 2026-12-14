@@ -153,8 +153,8 @@ When the runtime exposes Node’s main-thread check and the initial native `Intl
 
 **Steps**:
 1. [ ] - `p1` - Canonicalize the locale argument (`cpt-frontx-locale-algo-locale-facts-canonicalize`) - `inst-cache-canonicalize`
-2. [ ] - `p1` - Read each option key the package recognizes for the formatter kind exactly once from the options, inherited properties and accessors included, into a snapshot that is used both to build the formatter and to key it - `inst-snapshot-options`
-3. [ ] - `p1` - **IF** any read value is not a string, a boolean or a finite number - `inst-if-uncacheable`
+2. [ ] - `p1` - Read each option key the package recognizes for the formatter kind exactly once from the options, inherited properties and accessors included, into a snapshot used to build the formatter and form its key. Omit `undefined` values from both the snapshot and the key - `inst-snapshot-options`
+3. [ ] - `p1` - **IF** any retained value is not a string, a boolean or a finite number - `inst-if-uncacheable`
    1. [ ] - `p1` - **RETURN** a new formatter built from the snapshot, unshared and uncached, so `Intl` alone coerces the value - `inst-return-uncached`
 4. [ ] - `p1` - Form the key from the canonical locales, the snapshot's entries, and, only for date-time formatters, the inherited-default key described below - `inst-form-key`
 5. [ ] - `p1` - **IF** the kind's cache holds the key - `inst-if-cached`
@@ -223,7 +223,7 @@ When the runtime exposes Node’s main-thread check and the initial native `Intl
 **Initial State**: ABSENT
 
 **Transitions**:
-1. [ ] - `p1` - **FROM** ABSENT **TO** CACHED **WHEN** a request whose option values are all strings, booleans or finite numbers finds no formatter under its key, and the frozen formatter built for it is stored - `inst-st-absent-cached`
+1. [ ] - `p1` - **FROM** ABSENT **TO** CACHED **WHEN** a request whose retained option values are all strings, booleans or finite numbers finds no formatter under its key, and the frozen formatter built for it is stored - `inst-st-absent-cached`
 2. [ ] - `p1` - **FROM** CACHED **TO** CACHED **WHEN** a request with an equal key receives the stored formatter, which keeps its insertion position - `inst-st-cached-hit`
 3. [ ] - `p1` - **FROM** CACHED **TO** EVICTED **WHEN** it is the oldest entry of a kind holding 128 formatters and a new key of that kind is stored - `inst-st-cached-evicted`
 4. [ ] - `p1` - **FROM** EVICTED **TO** CACHED **WHEN** a later request with the same key builds and stores a new formatter - `inst-st-evicted-cached`
@@ -250,7 +250,7 @@ The system **MUST** accept a tag, an `Intl.Locale` or a list of either as the fi
 
 - [ ] `p1` - **ID**: `cpt-frontx-locale-dod-locale-facts-formatter-cache`
 
-The system **MUST** share one frozen formatter per formatter kind among equivalent requests, **MUST** keep at most 128 per kind, **MUST** build an uncached formatter when an option value is not a string, boolean or finite number, and **MUST** account for inherited runtime defaults in date-time cache keys.
+The system **MUST** share one frozen formatter per formatter kind among equivalent requests, **MUST** keep at most 128 per kind, **MUST** omit `undefined` values from the option snapshot and cache key so equivalent requests can share a formatter, **MUST** build an uncached formatter when a retained option value is outside the supported cache key types (string, boolean or finite number), and **MUST** account for inherited runtime defaults in date-time cache keys.
 
 **Implements**:
 - `cpt-frontx-locale-algo-locale-facts-cached-formatter`
