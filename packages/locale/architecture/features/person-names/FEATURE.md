@@ -122,7 +122,7 @@ Realizes the person-name requirement. `Intl` formats no names, and name order, s
 4. [ ] - `p1` - **IF** the name has a given name but no surname, and the pattern needs a surname and has no full given-name field - `inst-if-mononym`
    1. [ ] - `p1` - Read the given name in the surname's place, as CLDR specifies for a single-name person - `inst-mononym`
 5. [ ] - `p1` - Fill the pattern, dropping empty fields together with the punctuation attached to them while keeping the whitespace at the join - `inst-populate-pattern`
-6. [ ] - `p1` - Replace spaces with the formatting locale's native space replacement when the display language and the name's language are the same, or are both unspaced East Asian languages, and with its foreign space replacement otherwise - `inst-replace-spaces`
+6. [ ] - `p1` - Replace spaces with the formatting locale's native space replacement when the selected formatting locale's language and the name's language are the same, or are both unspaced East Asian languages, and with its foreign space replacement otherwise - `inst-replace-spaces`
 7. [ ] - `p1` - **RETURN** the filled pattern - `inst-return-filled`
 
 ## 4. States (CDSL)

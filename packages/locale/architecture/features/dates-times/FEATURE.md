@@ -199,7 +199,7 @@ Realizes the date and time requirements and the parsing policy for dates and tim
 3. [ ] - `p1` - **FOR EACH** input locale - `inst-foreach-date-locale`
    1. [ ] - `p1` - **IF** the locale's matching date grammar uses a calendar other than Gregorian or ISO - `inst-if-non-gregorian`
       1. [ ] - `p1` - Fail, so the text is invalid even when it also has an ISO reading - `inst-fail-non-gregorian`
-   2. [ ] - `p1` - Derive the locale's numeric field orders, month names and abbreviations, weekday names and era markers from its formatter's own parts across field widths and styles - `inst-derive-date-grammar`
+   2. [ ] - `p1` - Obtain the locale's cached grammar when available. Derive numeric field orders, month names and abbreviations, weekday names and era markers from formatted parts across field widths and styles as needed - `inst-derive-date-grammar`
    3. [ ] - `p1` - Read the whole text: month names and abbreviations case-insensitively with an optional abbreviation dot, ordinal days whose English suffix agrees with the day, native and ASCII digits in any mixture, and a weekday written with or without a space, letting a weekday-bearing layout supply its own field order - `inst-read-local-date`
    4. [ ] - `p1` - Consider every role an ambiguous label allows in a complete reading — a label naming several months, or both a month and a weekday — and the date body with the weekday removed, ISO reading included - `inst-consider-roles`
    5. [ ] - `p1` - **IF** the locale reads the date body but its weekday rules out every reading in that locale - `inst-if-weekday-rules-out`

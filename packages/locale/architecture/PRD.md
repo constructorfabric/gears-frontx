@@ -1,5 +1,5 @@
 ---
-description: Product requirements for the locale package, a framework-agnostic library that formats, parses and reports locale facts for numbers, money, percents, file sizes, dates, times, durations, relative time and person names over the runtime's ECMA-402 Intl plus pinned CLDR data.
+description: Product requirements for the locale package, a framework-agnostic library for localized formatting, number and date/time parsing, and locale facts over the runtime's ECMA-402 Intl plus pinned CLDR data.
 ---
 
 # PRD — Locale (`@gears-frontx/locale`)
@@ -47,13 +47,13 @@ description: Product requirements for the locale package, a framework-agnostic l
 
 ### 1.1 Purpose
 
-`@gears-frontx/locale` is a published library that turns values into text in a locale's conventions and reads such text back into values. It formats and parses numbers, money, percents, units and file sizes; formats and parses calendar dates and wall-clock times, and formats instants, date ranges, relative time and durations; formats person names from structured fields; and reports locale facts — string ordering, plural categories, list joining, display names of codes, text direction, measurement system and week conventions. It is built on the ECMA-402 `Intl` API of the JavaScript runtime it runs in, and fills the gaps `Intl` leaves with data generated from a pinned release of the Unicode Common Locale Data Repository (CLDR). The caller always supplies the locale; the package never chooses one. This PRD owns the library's requirements; ecosystem-level requirements are owned by the [root PRD](../../../architecture/PRD.md).
+`@gears-frontx/locale` is a published library that turns values into text in a locale's conventions and reads such text back into values. It formats and parses numbers, money, percents and units, and formats file sizes; formats and parses calendar dates and wall-clock times, and formats instants, date ranges, relative time and durations; formats person names from structured fields; and reports locale facts — string ordering, plural categories, list joining, display names of codes, text direction, measurement system and week conventions. It is built on the ECMA-402 `Intl` API of the JavaScript runtime it runs in, and fills the gaps `Intl` leaves with data generated from a pinned release of the Unicode Common Locale Data Repository (CLDR). The caller always supplies the locale; the package never chooses one. This PRD owns the library's requirements; ecosystem-level requirements are owned by the [root PRD](../../../architecture/PRD.md).
 
 ### 1.2 Background / Problem Statement
 
 An application that formats values on its own tends to fix one locale's separators, field order and symbols in code, so the same value renders differently from screen to screen and wrongly for most locales. The runtime's `Intl` API removes most of that work for display, but it stops short in places an application meets every day: it formats numbers and dates but parses neither, so text a user types in their own conventions has no standard way back to a value; it has no type for a day without a time zone or a wall-clock time without a date; it does not format person names; and some of what it offers — duration formatting, week conventions, text direction — is missing in runtimes that applications still support.
 
-The package closes those gaps behind one small surface that uses `Intl`'s names and option shapes where they apply and adds options for package-specific behavior. Its published entry points need no other package or UI framework, so any application can depend on it.
+The package closes those gaps behind one small surface that uses `Intl`'s names and option shapes where they apply and adds options for package-specific behavior. Cached formatters forward recognized `Intl` option keys. New keys can require a package update. Its published entry points need no other package or UI framework, so any application can depend on it.
 
 ### 1.3 Goals (Business Outcomes)
 
@@ -75,7 +75,7 @@ The package closes those gaps behind one small surface that uses `Intl`'s names 
 | Numeric value | A number, a bigint, or a decimal string; a decimal string keeps money exact. |
 | Reading | One value that a piece of text can mean under one locale's conventions. |
 | Lenient parsing | The default parsing mode: input locales try the whole text independently. At least one reading is required and all readings must agree. |
-| Strict parsing | The parsing mode that uses the first resolved locale's formatter grammar. Date and time parsing also accept supported ISO forms, and currency and percent parsing can fall back to unmarked localized decimal input. |
+| Strict parsing | The parsing mode that uses the first resolved locale's formatter grammar. Date and time parsing also accept supported ISO forms, and currency and percent parsing can fall back to unmarked localized number input. |
 | Input locales | The locales lenient parsing reads text in; by default, the locales of the locale argument. |
 | Person name | A name given as structured fields — title, given, secondary given, surname with an optional prefix, secondary surname, generation, credentials, an informal given name — plus optionally the locale of the name and the person's preferred order. |
 | Monogram | The compact initials form of a person name that CLDR's person-name patterns define. |
@@ -116,7 +116,7 @@ The package closes those gaps behind one small surface that uses `Intl`'s names 
 
 ## 3. Operational Concept & Environment
 
-An application chooses a locale — from its user's settings, its host, or anywhere else — and passes it to the package with each call. The package resolves the locale through the runtime's `Intl`, formats or parses, and returns plain strings, typed parts or plain values. It keeps no state beyond caches of `Intl` formatters, reads no environment for a locale, and runs the same way in a browser or on a server.
+An application chooses a locale — from its user's settings, its host, or anywhere else — and passes it to the package with each call. The package resolves the locale through the runtime's `Intl`, formats or parses, and returns plain strings, typed parts or plain values. Calls retain no application state. The package reuses cached `Intl` formatters and derived locale data across calls and reads no environment for a locale.
 
 ### 3.1 Module-Specific Environment Constraints
 
@@ -132,7 +132,7 @@ An application chooses a locale — from its user's settings, its host, or anywh
 - Resolving the locale argument and reusing `Intl` formatters across equivalent requests.
 - Locale facts: string comparison, plural category, list joining, display names, text direction, measurement system, week info.
 - Formatting numbers, money, percents and units through `Intl` number options, as text or typed parts; formatting file sizes.
-- Parsing localized decimal, currency, percent and unit text into exact decimal strings; converting any Unicode decimal digits to ASCII.
+- Parsing localized decimal, currency, percent and unit text into exact decimal strings or infinity strings. Converting any Unicode decimal digits to ASCII.
 - Formatting instants, their typed parts and ranges; formatting relative time and durations.
 - Calendar dates and local times as validated values, with localized formatting and parsing.
 - Formatting person names from structured fields with CLDR's person-name patterns.
@@ -168,7 +168,7 @@ The system **MUST** take the locale as the first argument of every locale-aware 
 
 - [ ] `p2` - **ID**: `cpt-frontx-locale-fr-formatter-reuse`
 
-The system **MUST** reuse one frozen `Intl` formatter across equivalent requests, **MUST** expose the shared number and date-time formatters for direct use, and **MUST** apply a change of the runtime's default locale or time zone to the next call that inherits it.
+The system **MUST** reuse one frozen `Intl` formatter across equivalent requests, **MUST** expose the shared number and date-time formatters for direct use, and **MUST** reflect changes to an inherited runtime default locale or time zone on the next date-time formatter request. Other formatter caches may reuse an entry created under an earlier default locale.
 
 **Rationale**: Constructing `Intl` formatters is the costly part of formatting, and a shared formatter must not be mutable by one caller on behalf of another.
 
@@ -222,7 +222,7 @@ The system **MUST** report a locale's first day of the week and its weekend days
 
 - [ ] `p1` - **ID**: `cpt-frontx-locale-fr-number-formatting`
 
-The system **MUST** format a number, a bigint or a decimal string with any `Intl` number options — decimal, currency, percent and unit styles included — as text or as typed parts, passing a decimal string to `Intl` unchanged so money keeps every digit.
+The system **MUST** format a number, a bigint or a decimal string with the package’s recognized `Intl` number option keys — decimal, currency, percent and unit styles included — as text or as typed parts, passing a decimal string to `Intl` unchanged so money keeps every digit.
 
 **Rationale**: Money, percents and units are number formatting with different options; one function with `Intl`'s options covers all of them without a vocabulary of its own.
 
@@ -242,7 +242,7 @@ The system **MUST** scale a byte count from bytes to petabytes with a divisor of
 
 - [ ] `p1` - **ID**: `cpt-frontx-locale-fr-number-parsing`
 
-The system **MUST** read localized decimal, currency, percent and unit text into a decimal string with ASCII digits that preserves the typed digits without rounding, return a percent as a fraction, report blank input as empty and unreadable or ambiguous input as invalid, and **MUST** reject a currency marker that names a different currency than the field's.
+The system **MUST** read localized decimal, currency, percent and unit text in strict and lenient modes. It **MUST** return finite values as decimal strings with ASCII digits, preserve typed digits without rounding, return finite percents as fractions, return `"Infinity"` or `"-Infinity"` for matching localized infinity text, report blank input as empty and unreadable or ambiguous input as invalid, and **MUST** reject a currency marker that names a different currency than the field's.
 
 **Rationale**: A value typed in the user's conventions must reach the application as the exact amount the user meant, in a form the formatter takes back.
 
@@ -264,7 +264,7 @@ The system **MUST** convert decimal digits of any Unicode numbering system to AS
 
 - [ ] `p1` - **ID**: `cpt-frontx-locale-fr-instant-formatting`
 
-The system **MUST** format an instant, its typed parts, and a range between two instants with any `Intl` date-time options, in the requested time zone or the runtime's.
+The system **MUST** format an instant, its typed parts, and a range between two instants with the package’s recognized `Intl` date-time option keys, in the requested time zone or the runtime's.
 
 **Rationale**: Timestamps are the most common dates an application shows, and `Intl`'s options already describe every display a screen needs.
 
@@ -338,7 +338,7 @@ The system **MUST** format a person name given as structured fields with CLDR's 
 
 - [ ] `p1` - **ID**: `cpt-frontx-locale-fr-one-reading`
 
-For nonblank text, the system **MUST** require exactly one distinct reading in lenient mode, counting supported ISO readings where applicable. An input locale that contributes no reading does not prevent acceptance. Strict mode **MUST** use the first resolved locale's formatter grammar and support the stated ISO date and time forms. For currency and percent input, strict mode **MUST** fall back to the locale's unmarked decimal form when the styled grammar has no reading. A conflicting currency interpretation makes that fallback invalid, and an unmarked percent still returns a fraction. With the default input locales, a lenient result **MUST NEVER** be a different value than strict parsing returns for the same text.
+For nonblank text, the system **MUST** require exactly one distinct reading in lenient mode, counting supported ISO readings where applicable. An input locale that contributes no reading does not prevent acceptance. Strict mode **MUST** use the first resolved locale's formatter grammar and support the stated ISO date and time forms. For currency and percent input, strict mode **MUST** fall back to the locale's unmarked number form when the styled grammar has no reading. A conflicting currency interpretation makes that fallback invalid, and a finite unmarked percent returns a fraction. With the default input locales, a lenient result **MUST NEVER** be a different value than strict parsing returns for the same text.
 
 **Rationale**: Users type values in more forms than any one formatter writes, but a value read differently from what the user meant is worse than a value refused.
 
@@ -457,7 +457,7 @@ The root PRD's §6.2 exclusions (safety, privacy, accessibility, inclusivity, re
 
 **Stability**: unstable
 
-**Description**: Number formatting and parsing, file sizes, digit normalization and the shared number formatter.
+**Description**: Number formatting and parsing, file-size formatting, digit normalization and the shared number formatter.
 
 **Breaking Change Policy**: As for the locale facts entry point.
 
@@ -493,7 +493,7 @@ The root PRD's §6.2 exclusions (safety, privacy, accessibility, inclusivity, re
 
 **Direction**: provided by library
 
-**Protocol/Format**: Plain strings — a calendar date as `YYYY-MM-DD`, a local time as `HH:mm`, a parsed number as a decimal string with ASCII digits and an optional leading minus sign, a percent as a fraction.
+**Protocol/Format**: Plain strings — a calendar date as `YYYY-MM-DD`, a local time as `HH:mm`, a finite parsed number as a decimal string with ASCII digits and an optional leading minus sign, a finite percent as a fraction, and a parsed infinity as `"Infinity"` or `"-Infinity"`.
 
 **Compatibility**: These formats are what applications store and exchange; they change only in a major release.
 
@@ -512,7 +512,7 @@ The package is distributed under the root PRD's package-registry distribution co
 - The value's owner has supplied what the locale cannot know, such as the currency of an amount.
 
 **Main Flow**:
-1. The developer calls the formatter for the value's type with the locale, the value and any `Intl` options — for money, the currency style and the currency code.
+1. The developer calls the formatter for the value's type with the locale, the value and supported `Intl` options, such as the currency style and currency code for money.
 2. The package resolves the locale through the runtime and reuses a cached formatter for the same locale and options.
 3. The package returns the text in the locale's conventions.
 
