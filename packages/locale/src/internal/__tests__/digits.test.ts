@@ -1,6 +1,7 @@
 import { describe, expect as assert, it } from 'vitest';
 import { toAsciiDigits } from '../digits.js';
 
+// cpt-frontx-locale-dod-locale-facts-ascii-digits
 describe(toAsciiDigits, () => {
   it('maps localized digits to ASCII', () => {
     assert(toAsciiDigits('٠١٢٣٤٥٦٧٨٩')).toBe('0123456789');

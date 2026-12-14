@@ -7,6 +7,7 @@ export const dateSeparatorSource = ' ?[./-] ?';
 
 export function normalizeDateInput(text: string): string {
   // A format control between digits is a boundary, even when other controls surround it.
+  // @cpt-begin:cpt-frontx-locale-algo-dates-times-lenient-date:p1:inst-normalize-date
   return trimTrailingPunctuation(
     text
       .replaceAll(/(?<=[\p{N}\p{L}])\p{Cf}+(?=[\p{N}\p{L}])/gu, '\ufffd')
@@ -15,6 +16,7 @@ export function normalizeDateInput(text: string): string {
   )
     .replaceAll(/(?<=[^\s,;])[,;](?=\s)/gu, '')
     .replaceAll(/\s+/gu, ' ');
+  // @cpt-end:cpt-frontx-locale-algo-dates-times-lenient-date:p1:inst-normalize-date
 }
 
 export function normalizeDatePart(
@@ -51,6 +53,7 @@ export function isNumericDateSeparator(
   );
 }
 
+// @cpt-begin:cpt-frontx-locale-algo-dates-times-lenient-date:p1:inst-normalize-date
 export function dateLiteralSource(
   parts: readonly Intl.DateTimeFormatPart[],
   index: number,
@@ -62,6 +65,7 @@ export function dateLiteralSource(
   if (isDateSeparator(normalized)) return ` ?${patternLiteral(normalized.trim())} ?`;
   return patternLiteral(normalized);
 }
+// @cpt-end:cpt-frontx-locale-algo-dates-times-lenient-date:p1:inst-normalize-date
 
 export function stripMonthPeriod(text: string): string {
   return text.replace(/\.$/u, '');
@@ -80,6 +84,7 @@ export function dateDayField(locale: string) {
   };
   return {
     source,
+    // @cpt-begin:cpt-frontx-locale-algo-dates-times-lenient-date:p1:inst-read-local-date
     read(field: string): number {
       const match = /^(\d{1,2})(.*)$/u.exec(field);
       if (!match) return Number.NaN;
@@ -87,6 +92,7 @@ export function dateDayField(locale: string) {
       const ending = match[2];
       if (!ending || ending === 'º' || (ending === 'er' && day === 1)) return day;
       return ordinal && ending === suffixes[ordinal.select(day)] ? day : Number.NaN;
+    // @cpt-end:cpt-frontx-locale-algo-dates-times-lenient-date:p1:inst-read-local-date
     },
   };
 }
@@ -97,6 +103,7 @@ export function weekdayNames(
   formatter: Intl.DateTimeFormat,
   partsFor = (date: Date) => formatter.formatToParts(date),
 ): DateLabelValues {
+  // @cpt-begin:cpt-frontx-locale-algo-dates-times-lenient-date:p1:inst-collect-date-labels
   const { locale, numberingSystem } = formatter.resolvedOptions();
   const decode = formatterDigits(locale, numberingSystem);
   const names = new Map<string, Set<number>>();
@@ -110,9 +117,11 @@ export function weekdayNames(
     names.set(spelling, days);
   }
   return names;
+  // @cpt-end:cpt-frontx-locale-algo-dates-times-lenient-date:p1:inst-collect-date-labels
 }
 
 export function mergeDateLabels(...lexicons: readonly DateLabelValues[]): DateLabelValues {
+  // @cpt-begin:cpt-frontx-locale-algo-dates-times-lenient-date:p1:inst-collect-date-labels
   const merged = new Map<string, Set<number>>();
   for (const lexicon of lexicons) {
     for (const [spelling, weekdays] of lexicon) {
@@ -122,6 +131,7 @@ export function mergeDateLabels(...lexicons: readonly DateLabelValues[]): DateLa
     }
   }
   return merged;
+  // @cpt-end:cpt-frontx-locale-algo-dates-times-lenient-date:p1:inst-collect-date-labels
 }
 
 export type DateLabels = {
@@ -133,8 +143,10 @@ export function readDateMonth(
   field: string,
   labels: DateLabelValues,
 ): ReadonlySet<number> | undefined {
+  // @cpt-begin:cpt-frontx-locale-algo-dates-times-lenient-date:p1:inst-read-local-date
   const spelling = stripMonthPeriod(field);
   return /^\d{1,2}$/u.test(spelling) ? new Set([Number(spelling)]) : labels.get(spelling);
+  // @cpt-end:cpt-frontx-locale-algo-dates-times-lenient-date:p1:inst-read-local-date
 }
 
 const labelSources = new WeakMap<DateLabelValues, string>();
@@ -159,19 +171,23 @@ export function dateMonthSource(labels: DateLabelValues): string {
 const labelWidths = new WeakMap<DateLabelValues, number>();
 
 export function dateLabelWidth(labels: DateLabelValues): number {
+  // @cpt-begin:cpt-frontx-locale-algo-dates-times-lenient-date:p1:inst-bound-date-layout-matching
   let width = labelWidths.get(labels);
   if (width === undefined) {
     width = Math.max(3, ...[...labels.keys()].map((name) => name.length + 1));
     labelWidths.set(labels, width);
   }
   return width;
+  // @cpt-end:cpt-frontx-locale-algo-dates-times-lenient-date:p1:inst-bound-date-layout-matching
 }
 
 export function addMonthLabel(months: Map<string, Set<number>>, label: string, month: number) {
+  // @cpt-begin:cpt-frontx-locale-algo-dates-times-lenient-date:p1:inst-collect-date-labels
   if (!/\p{L}/u.test(label)) return;
   const values = months.get(label) ?? new Set<number>();
   values.add(month);
   months.set(label, values);
+  // @cpt-end:cpt-frontx-locale-algo-dates-times-lenient-date:p1:inst-collect-date-labels
 }
 
 export type DateInputForm = {
@@ -191,6 +207,7 @@ export function dateBodyWithoutWeekday(
   [from, to]: FieldSpan,
   dateFields: readonly FieldSpan[],
 ): string | undefined {
+  // @cpt-begin:cpt-frontx-locale-algo-dates-times-lenient-date:p1:inst-isolate-weekday
   if (!dateFields.length) return undefined;
   const start = Math.min(...dateFields.map(([begin]) => begin));
   const end = Math.max(...dateFields.map(([, finish]) => finish));
@@ -198,9 +215,11 @@ export function dateBodyWithoutWeekday(
   if (to >= end) return text.slice(0, end);
   const nextField = Math.min(...dateFields.map(([begin]) => (begin >= to ? begin : Infinity)));
   return normalizeDateInput(text.slice(0, from) + text.slice(nextField));
+  // @cpt-end:cpt-frontx-locale-algo-dates-times-lenient-date:p1:inst-isolate-weekday
 }
 
 export function withoutWeekday(parts: readonly Intl.DateTimeFormatPart[]) {
+  // @cpt-begin:cpt-frontx-locale-algo-dates-times-lenient-date:p1:inst-isolate-weekday
   const weekday = parts.findIndex(({ type }) => type === 'weekday');
   if (weekday === -1) return parts;
   const before = parts.slice(0, weekday);
@@ -210,4 +229,5 @@ export function withoutWeekday(parts: readonly Intl.DateTimeFormatPart[]) {
   if (lastField === -1) return after.slice(Math.max(firstField, 0));
   if (firstField === -1) return before.slice(0, lastField + 1);
   return [...before, ...after.slice(firstField)];
+  // @cpt-end:cpt-frontx-locale-algo-dates-times-lenient-date:p1:inst-isolate-weekday
 }

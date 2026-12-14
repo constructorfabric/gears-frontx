@@ -5,6 +5,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+// @cpt-dod:cpt-frontx-locale-dod-dates-times-week-info:p1
 describe(getWeekInfo, () => {
   it.each([
     'en-US',

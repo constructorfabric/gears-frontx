@@ -16,14 +16,24 @@ const isDecimalDigit = (code: number): boolean =>
  * @param text - Text that may contain digits from any Unicode decimal digit set.
  * @returns Text with ASCII digits and all other characters preserved.
  */
+// @cpt-algo:cpt-frontx-locale-algo-locale-facts-ascii-digits:p3
+// @cpt-dod:cpt-frontx-locale-dod-locale-facts-ascii-digits:p3
 export const toAsciiDigits = (text: string): string =>
+  // @cpt-begin:cpt-frontx-locale-algo-locale-facts-ascii-digits:p3:inst-return-ascii
+  // @cpt-begin:cpt-frontx-locale-algo-locale-facts-ascii-digits:p3:inst-foreach-digit
   text.replaceAll(decimalDigitGlobalPattern, (digit) => {
+  // @cpt-end:cpt-frontx-locale-algo-locale-facts-ascii-digits:p3:inst-foreach-digit
+    // @cpt-begin:cpt-frontx-locale-algo-locale-facts-ascii-digits:p3:inst-find-run-start
     const code = digit.codePointAt(0) ?? 0;
     let runStart = code;
 
     while (isDecimalDigit(runStart - 1)) {
       runStart -= 1;
     }
+    // @cpt-end:cpt-frontx-locale-algo-locale-facts-ascii-digits:p3:inst-find-run-start
 
+    // @cpt-begin:cpt-frontx-locale-algo-locale-facts-ascii-digits:p3:inst-replace-digit
     return String((code - runStart) % 10);
+    // @cpt-end:cpt-frontx-locale-algo-locale-facts-ascii-digits:p3:inst-replace-digit
   });
+  // @cpt-end:cpt-frontx-locale-algo-locale-facts-ascii-digits:p3:inst-return-ascii

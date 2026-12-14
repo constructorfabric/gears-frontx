@@ -16,12 +16,16 @@ export type Instant = Date | number;
  * @param options - Intl date and time fields or styles. By default uses the runtime time zone and numeric date fields.
  * @returns The localized date or time text.
  */
+// @cpt-flow:cpt-frontx-locale-flow-dates-times-show:p2
+// @cpt-dod:cpt-frontx-locale-dod-dates-times-instants:p1
 export function formatDate(
   locale: Intl.LocalesArgument,
   value: Instant,
   options?: Intl.DateTimeFormatOptions,
 ): string {
+  // @cpt-begin:cpt-frontx-locale-flow-dates-times-show:p1:inst-format-instant
   return getDateTimeFormat(locale, options).format(value);
+  // @cpt-end:cpt-frontx-locale-flow-dates-times-show:p1:inst-format-instant
 }
 
 /**
@@ -37,7 +41,9 @@ export function formatDateToParts(
   value: Instant,
   options?: Intl.DateTimeFormatOptions,
 ): Intl.DateTimeFormatPart[] {
+  // @cpt-begin:cpt-frontx-locale-flow-dates-times-show:p1:inst-format-instant
   return getDateTimeFormat(locale, options).formatToParts(value);
+  // @cpt-end:cpt-frontx-locale-flow-dates-times-show:p1:inst-format-instant
 }
 
 /**
@@ -55,7 +61,9 @@ export function formatDateRange(
   end: Instant,
   options?: Intl.DateTimeFormatOptions,
 ): string {
+  // @cpt-begin:cpt-frontx-locale-flow-dates-times-show:p1:inst-format-instant
   return getDateTimeFormat(locale, options).formatRange(start, end);
+  // @cpt-end:cpt-frontx-locale-flow-dates-times-show:p1:inst-format-instant
 }
 
 /**
@@ -68,11 +76,15 @@ export function formatDateRange(
  * @example
  * formatCalendarDate("en-GB", calendarDate("2026-03-15"), { calendar: "gregory", dateStyle: "short" })
  */
+// @cpt-flow:cpt-frontx-locale-flow-dates-times-edit-date:p1
+// @cpt-algo:cpt-frontx-locale-algo-dates-times-format-calendar-date:p1
+// @cpt-dod:cpt-frontx-locale-dod-dates-times-calendar-dates:p1
 export const formatCalendarDate = (
   locale: Intl.LocalesArgument,
   date: CalendarDate,
   options: CalendarDateFormatOptions = {},
 ): string => {
+  // @cpt-begin:cpt-frontx-locale-algo-dates-times-format-calendar-date:p1:inst-anchor-utc
   const valid = calendarDate(date);
   const anchor = new Date(0);
   anchor.setUTCFullYear(
@@ -80,10 +92,16 @@ export const formatCalendarDate = (
     Number(valid.slice(5, 7)) - 1,
     Number(valid.slice(8, 10)),
   );
+  // @cpt-end:cpt-frontx-locale-algo-dates-times-format-calendar-date:p1:inst-anchor-utc
 
+  // @cpt-begin:cpt-frontx-locale-flow-dates-times-edit-date:p1:inst-show-date
+  // @cpt-begin:cpt-frontx-locale-algo-dates-times-format-calendar-date:p1:inst-format-anchor
   const formatOptions = calendarDateOptions(options);
   const formatter = getDateTimeFormat(locale, formatOptions);
   const formatted = formatter.format(anchor);
+  // @cpt-end:cpt-frontx-locale-algo-dates-times-format-calendar-date:p1:inst-format-anchor
+  // @cpt-end:cpt-frontx-locale-flow-dates-times-edit-date:p1:inst-show-date
+  // @cpt-begin:cpt-frontx-locale-algo-dates-times-format-calendar-date:p1:inst-if-editable-format
   const { calendar, dateStyle, day, era, month, weekday, year } = formatOptions;
   const numericFields = [year, month, day].every(
     (field) => field === 'numeric' || field === '2-digit',
@@ -94,16 +112,23 @@ export const formatCalendarDate = (
     era === undefined &&
     weekday === undefined
   ) {
+  // @cpt-end:cpt-frontx-locale-algo-dates-times-format-calendar-date:p1:inst-if-editable-format
     const parsesAsOriginal = (text: string): boolean =>
       (['strict', 'lenient'] as const).every((mode) => {
         const parsed = parseCalendarDate(locale, text, { ...formatOptions, mode });
         return parsed.state === 'valid' && parsed.value === valid;
       });
+    // @cpt-begin:cpt-frontx-locale-algo-dates-times-format-calendar-date:p1:inst-if-not-round-trip
     if (!parsesAsOriginal(formatted)) {
+    // @cpt-end:cpt-frontx-locale-algo-dates-times-format-calendar-date:p1:inst-if-not-round-trip
       // The expanded ISO year disambiguates dates when even YYYY-MM-DD collides.
+      // @cpt-begin:cpt-frontx-locale-algo-dates-times-format-calendar-date:p1:inst-return-iso-fallback
       return parsesAsOriginal(valid) ? valid : `+00${valid}`;
+      // @cpt-end:cpt-frontx-locale-algo-dates-times-format-calendar-date:p1:inst-return-iso-fallback
     }
   }
 
+  // @cpt-begin:cpt-frontx-locale-algo-dates-times-format-calendar-date:p1:inst-return-formatted-date
   return formatted;
+  // @cpt-end:cpt-frontx-locale-algo-dates-times-format-calendar-date:p1:inst-return-formatted-date
 };

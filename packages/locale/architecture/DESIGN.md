@@ -1,4 +1,5 @@
 ---
+version: 1
 type: DESIGN
 system: frontx-locale
 status: draft
@@ -37,9 +38,9 @@ description: Technical design of the locale package — locale-first functions o
 
 The package exposes locale-first functions over the runtime's ECMA-402 `Intl`. Between calls it retains frozen shared `Intl` formatters and derived data, including date layouts and grammars, number patterns and affix data, and person-name scripts and patterns. The functions are grouped by domain behind four entry points — locale facts at the package root, and numbers, dates and times, and person names on their own subpaths — so an application loads only the domains it imports (`cpt-frontx-locale-adr-entry-point-shape`). The four entry points share one internal module graph that resolves locales, keys and bounds the formatter caches, normalizes digits and reads Unicode locale extensions.
 
-The central decision for parsing is that **a parser reads what the runtime's formatter writes**. A number, date or time grammar is derived from the formatted parts the runtime produces for the same locale and options, so the package never carries its own description of a locale's separators, field order, month names or day periods. The grammar follows the runtime's locale data. Lenient parsing obtains each input locale's grammar, deriving it on a cache miss where applicable, and requires exactly one distinct reading (`cpt-frontx-locale-adr-parse-acceptance`). In lenient currency parsing with multiple input locales, a locale can veto the result if it recognizes a marker from a successful reading as another currency's standard or narrow symbol, even if it cannot read the amount.
+The central decision for parsing is that **a parser reads what the runtime's formatter writes**. A number, date or time grammar is derived from the formatted parts the runtime produces for the same locale and options, so the package never carries its own description of a locale's separators, field order, month names or day periods. The grammar follows the runtime's locale data. Lenient parsing obtains each input locale's grammar, deriving it on a cache miss where applicable, and requires exactly one distinct reading (`cpt-frontx-locale-adr-parse-acceptance`). Currency parsing also checks for conflicting marker interpretations.
 
-Where `Intl` is missing a capability — duration formatting, a locale's week info or text info on some runtimes, measurement systems and person-name formatting everywhere — the package fills it from tables generated from a pinned CLDR release and committed whole (`cpt-frontx-locale-adr-missing-locale-data-source`). A native capability is always used first; a generated table answers only where the runtime cannot. The public API uses ECMA-402 and CLDR vocabulary where the standards supply it and adds options for behavior the package provides (`cpt-frontx-locale-adr-public-vocabulary`).
+Generated tables from a pinned CLDR release supply measurement and person-name data and support fallbacks for duration formatting, week info and text direction (`cpt-frontx-locale-adr-missing-locale-data-source`). Currency parsing discovers codes on first use and combines runtime enumeration, when available, with generated CLDR currency codes. The runtime supplies the localized currency formatting and symbols. The public API uses ECMA-402 and CLDR vocabulary where the standards supply it and adds options for behavior the package provides (`cpt-frontx-locale-adr-public-vocabulary`).
 
 ### 1.2 Architecture Drivers
 
@@ -55,16 +56,16 @@ Where `Intl` is missing a capability — duration formatting, a locale's week in
 | `cpt-frontx-locale-fr-text-direction` | The locale's text info when the runtime has it; otherwise the generated right-to-left script table applied to the locale's likely script. |
 | `cpt-frontx-locale-fr-measurement-system` | Generated regional measurement and temperature tables, with the `ms` extension taking precedence over `rg`, and `rg` over the locale's own or likely region. |
 | `cpt-frontx-locale-fr-week-info` | `cpt-frontx-locale-component-dates-times` reads the locale's native week info when present, otherwise the generated week tables, applying `rg` and `fw` overrides. |
-| `cpt-frontx-locale-fr-number-formatting` | `cpt-frontx-locale-component-numbers` uses a cached `Intl.NumberFormat` with recognized option keys and passes the numeric value unchanged. |
+| `cpt-frontx-locale-fr-number-formatting` | `cpt-frontx-locale-component-numbers` uses a cached `Intl.NumberFormat` with recognized option keys and passes the numeric value unchanged, including decimal strings. The formatter's options control display rounding. |
 | `cpt-frontx-locale-fr-file-size` | Scales by 1000 or 1024 through the byte units `Intl` labels, and promotes when the fixed-decimal check at the resolved maximum fraction digits reaches the divisor, subject to the unit limit. |
-| `cpt-frontx-locale-fr-number-parsing` | Grammars obtained from each input locale's formatted parts. Finite readings return normalized ASCII decimal strings without floating-point conversion. Localized infinity readings return `"Infinity"` or `"-Infinity"`. |
+| `cpt-frontx-locale-fr-number-parsing` | Grammars obtained from each input locale's formatted parts. Finite readings return normalized ASCII decimal strings without floating-point conversion. Strict matching supports fractions longer than the formatter's fraction digit limit. Localized infinity readings return `"Infinity"` or `"-Infinity"`. |
 | `cpt-frontx-locale-fr-ascii-digits` | `cpt-frontx-locale-component-shared-internals` maps every Unicode decimal digit to its ASCII value. |
 | `cpt-frontx-locale-fr-instant-formatting` | Cached `Intl.DateTimeFormat` for text, parts and ranges. |
 | `cpt-frontx-locale-fr-calendar-date` | Calendar dates are validated `YYYY-MM-DD` strings, displayed by anchoring the day in UTC and formatting in UTC, so no time zone moves it. |
 | `cpt-frontx-locale-fr-calendar-date-parsing` | Gregorian grammars derived from each input locale's date formatter, plus ISO forms; missing fields come from a caller-supplied reference date only. |
 | `cpt-frontx-locale-fr-local-time` | Local times are validated `HH:mm` strings, displayed as a UTC wall-clock instant on the epoch day and read back through grammars derived from the time formatter. |
 | `cpt-frontx-locale-fr-relative-time` | Cached `Intl.RelativeTimeFormat`, with automatic unit selection over fixed-length units. |
-| `cpt-frontx-locale-fr-duration` | `Intl.DurationFormat` when present; otherwise a fallback assembling unit labels from `Intl.NumberFormat` and list patterns from `Intl.ListFormat`, with generated separators for the digital style. Rounding and balancing run on an exact integer representation before either path. |
+| `cpt-frontx-locale-fr-duration` | `Intl.DurationFormat` when present; otherwise a fallback assembling unit labels from `Intl.NumberFormat` and list patterns from `Intl.ListFormat`, with generated separators for the digital style. Rounding and balancing run on an exact integer representation before either path. A balanced count outside the safe integer range throws `RangeError`. |
 | `cpt-frontx-locale-fr-person-name` | `cpt-frontx-locale-component-person-names` selects generated CLDR person-name patterns for the display locale and the name's script and fills them from the structured fields. |
 | `cpt-frontx-locale-fr-one-reading` | Every parser collects the set of distinct readings across its grammars and requires exactly one distinct reading. Lenient currency parsing also checks observed markers across input locales. Strict mode uses the first resolved locale's grammar, supported ISO forms for dates and times, and an unmarked localized number fallback for currency and percent. |
 | `cpt-frontx-locale-fr-round-trip` | Number and local-time output round-trip with parser-supported options when they have one reading. Calendar-date formatting checks both parse modes and falls back to ISO forms for eligible explicit Gregorian formats defined in `cpt-frontx-locale-fr-round-trip`. |
@@ -108,7 +109,7 @@ graph TD
 | Public surface | Four entry points exposing locale-first functions and their option and result types | TypeScript, ECMAScript modules with declarations |
 | Domains | Locale facts, numbers, dates and times, person names | TypeScript functions over `Intl` |
 | Shared internals | Locale canonicalization and resolution, bounded formatter caches, digit normalization, Unicode locale-extension reading | TypeScript, one module graph shared by all entry points |
-| Generated data | Person-name patterns, measurement, week, right-to-left script, territory and duration-separator tables | TypeScript modules generated from CLDR, committed whole |
+| Generated data | Person-name patterns, measurement, week, right-to-left script, territory, subdivision, currency-code and duration-separator tables | TypeScript modules generated from CLDR, committed whole |
 | Generators | Producing the generated data and the Unicode licence file | Node.js scripts over exact-pinned CLDR data packages |
 
 ## 2. Principles & Constraints
@@ -119,7 +120,7 @@ graph TD
 
 - [ ] `p2` - **ID**: `cpt-frontx-locale-principle-runtime-first`
 
-Every value the runtime's `Intl` can produce is produced by `Intl`, and a native capability is used whenever the runtime has it. The package's own code computes only what `Intl` cannot — choosing a relative-time unit, scaling a file size, rounding a duration, filling a person-name pattern, reading text back — and its generated tables answer only where a runtime lacks the capability.
+Every value the runtime's `Intl` can produce is produced by `Intl`, and a native capability is used whenever the runtime has it. The package's own code computes only what `Intl` cannot — choosing a relative-time unit, scaling a file size, rounding a duration, filling a person-name pattern, reading text back — and its generated tables supply missing or supplemental locale data.
 
 This keeps the package's output identical to what an application would get from `Intl` directly, and it keeps the package small: it holds no locale data the runtime already carries.
 
@@ -187,7 +188,7 @@ Calendar-date parsing and validation **MUST** work in the proleptic Gregorian ca
 
 ### 3.1 Domain Model
 
-**Technology**: TypeScript type declarations
+**Technology**: TypeScript type declarations. Consumer checks compile all four entry points with TypeScript 5.4.2 and 5.9.3 using ES2023 and DOM libraries with NodeNext and bundler resolution. Public numeric string and duration types use declarations available to those consumers.
 
 **Location**: the package's `src` tree, one folder per domain plus the shared internals
 
@@ -200,7 +201,7 @@ Calendar-date parsing and validation **MUST** work in the proleptic Gregorian ca
 | Instant | A `Date` or epoch milliseconds | `Instant`, dates entry point |
 | Calendar date | A validated `YYYY-MM-DD` string, typed distinctly from other strings | `CalendarDate`, dates entry point |
 | Local time | A validated `HH:mm` string, typed distinctly from other strings | `LocalTime`, dates entry point |
-| Duration record | Integer counts per unit from years to nanoseconds, all of one sign | `DurationLike`, dates entry point |
+| Duration record | Integer counts per unit from years to nanoseconds, all of one sign. A balanced unit count must fit in a safe integer | `DurationLike`, dates entry point |
 | Person name | CLDR's structured name fields, an informal given name, the name's own locale and the person's preferred order | `PersonName`, person names entry point |
 | Week info | First day and weekend days, numbered 1 (Monday) to 7 (Sunday) | `WeekInfo`, dates entry point |
 | Parse result | `valid` with a plain value, `empty`, or `invalid` | One result type per parser |
@@ -336,9 +337,9 @@ Holds the one copy of what every domain needs, so locale resolution and caching 
 ##### Responsibility scope — Shared Internals
 
 - Canonicalizing a locale argument through `Intl`, resolving the first supported locale for locale-derived data, and resolving the input locales of lenient parsing.
-- One bounded, frozen cache per `Intl` formatter kind, keyed by canonical locales and a snapshot of the option keys the package recognizes for that formatter kind.
+- One cache per `Intl` formatter kind. Equivalent keys return the same frozen formatter. Keys use canonical locales and a snapshot of recognized options with `undefined` values omitted. Only string, boolean and finite numeric option values are eligible for keying. Each cache holds at most 128 entries and evicts the oldest entry on insertion at capacity.
 - Normalizing Unicode decimal digits to ASCII.
-- Reading Unicode locale extensions.
+- Reading whole Unicode locale keyword values for override validation by the consuming domain.
 
 ##### Responsibility boundaries — Shared Internals
 
@@ -359,7 +360,7 @@ Carries the locale data the runtime lacks, generated so it stays identical to it
 
 ##### Responsibility scope — CLDR Data
 
-- The generated tables: person-name patterns and per-locale name settings; regional measurement and temperature systems; first day and weekend by region; right-to-left scripts; territories; digital-duration time separators by numbering system.
+- The generated tables: person-name patterns and per-locale name settings; regional measurement and temperature systems; first day and weekend by region; right-to-left scripts; territories and subdivisions; currency codes; digital-duration time separators by numbering system.
 - The generators that write those tables and the Unicode licence file from the exact-pinned CLDR data packages.
 
 ##### Responsibility boundaries — CLDR Data
@@ -370,6 +371,7 @@ Carries the locale data the runtime lacks, generated so it stays identical to it
 ##### Related components (by ID) — CLDR Data
 
 - `cpt-frontx-locale-component-person-names` — reads the person-name tables
+- `cpt-frontx-locale-component-numbers` — uses the generated currency codes for marker recognition
 - `cpt-frontx-locale-component-dates-times` — reads the week and duration-separator tables
 - `cpt-frontx-locale-component-locale-facts` — reads the measurement and script tables
 
@@ -433,6 +435,7 @@ The build configuration imports the ESM build plugin from the development depend
 | Dependency Module | Interface Used | Purpose |
 |-------------------|---------------|---------|
 | `Intl.getCanonicalLocales`, `Intl.Locale` | Canonicalization; maximizing a locale; week and text info where present | Locale resolution, likely scripts and regions, native week info and direction |
+| `Intl.supportedValuesOf` | `'currency'`, where present | Supplements the generated currency codes on first currency discovery |
 | `Intl.NumberFormat` | `format`, `formatToParts`, `resolvedOptions` | Number formatting, number grammars, file-size labels, fallback duration labels |
 | `Intl.DateTimeFormat` | `format`, `formatToParts`, `formatRange`, `resolvedOptions`, `supportedLocalesOf` | Date and time formatting and grammars, supported-locale resolution, the runtime default time zone |
 | `Intl.RelativeTimeFormat`, `Intl.ListFormat`, `Intl.PluralRules`, `Intl.Collator`, `Intl.DisplayNames` | `format`, `select`, `compare`, `of` | Relative time, list joining, plural categories, comparison, display names |
@@ -447,7 +450,7 @@ The build configuration imports the ESM build plugin from the development depend
 
 **Dependency Rules** (per project conventions):
 - Only the generators read the CLDR data packages; no published module imports them
-- A native `Intl` capability is used before any generated fallback
+- Native formatting and locale-info capabilities take precedence over their generated fallbacks. Currency discovery combines the generated codes with runtime enumeration when available.
 
 ### 3.6 Interactions & Sequences
 

@@ -34,6 +34,7 @@ export function calendarDateOptions(options: CalendarDateFormatOptions): Intl.Da
     weekday,
     year,
   } = options;
+  // @cpt-begin:cpt-frontx-locale-algo-dates-times-format-calendar-date:p1:inst-format-anchor
   return {
     calendar,
     dateStyle,
@@ -47,11 +48,14 @@ export function calendarDateOptions(options: CalendarDateFormatOptions): Intl.Da
     year,
     timeZone: 'UTC',
   };
+  // @cpt-end:cpt-frontx-locale-algo-dates-times-format-calendar-date:p1:inst-format-anchor
 }
 
 export function calendarDateFormatter(
   locale: Intl.LocalesArgument,
   options: CalendarDateFormatOptions,
 ): Intl.DateTimeFormat {
+  // @cpt-begin:cpt-frontx-locale-algo-dates-times-parse-calendar-date:p1:inst-parse-date-formatter
   return getDateTimeFormat(locale, calendarDateOptions(options));
+  // @cpt-end:cpt-frontx-locale-algo-dates-times-parse-calendar-date:p1:inst-parse-date-formatter
 }

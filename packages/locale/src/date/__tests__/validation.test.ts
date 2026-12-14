@@ -1,6 +1,7 @@
 import { describe, expect as assert, it } from 'vitest';
 import { calendarDate, localTime } from '../index.js';
 
+// @cpt-dod:cpt-frontx-locale-dod-dates-times-calendar-dates:p1
 describe('temporal validation', () => {
   it('validates calendar dates and preserves the canonical local-time precision', () => {
     assert(calendarDate('0000-02-29')).toBe('0000-02-29');

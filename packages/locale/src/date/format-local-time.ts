@@ -33,14 +33,20 @@ export type LocalTimeFormatOptions = Pick<
  * @param options - Intl time fields or style. Defaults to numeric hour and two-digit minute.
  * @returns The localized time text.
  */
+// @cpt-algo:cpt-frontx-locale-algo-dates-times-local-time:p1
+// @cpt-dod:cpt-frontx-locale-dod-dates-times-local-times:p1
 export function formatLocalTime(
   locale: Intl.LocalesArgument,
   time: LocalTime,
   options: LocalTimeFormatOptions = {},
 ): string {
+  // @cpt-begin:cpt-frontx-locale-algo-dates-times-local-time:p1:inst-format-local-time
   const minutes = minutesFromLocalTime(time);
   const date = new Date(Date.UTC(1970, 0, 1, 0, minutes));
+  // @cpt-begin:cpt-frontx-locale-algo-dates-times-local-time:p1:inst-return-local-time
   return localTimeFormatter(locale, options).format(date);
+  // @cpt-end:cpt-frontx-locale-algo-dates-times-local-time:p1:inst-return-local-time
+  // @cpt-end:cpt-frontx-locale-algo-dates-times-local-time:p1:inst-format-local-time
 }
 
 export function localTimeFormatter(
@@ -60,6 +66,7 @@ export function localTimeFormatter(
     second,
     timeStyle,
   } = options;
+  // @cpt-begin:cpt-frontx-locale-algo-dates-times-local-time:p1:inst-format-local-time
   const hasTimeFields =
     dayPeriod || fractionalSecondDigits || hour || minute || second || timeStyle;
 
@@ -77,4 +84,5 @@ export function localTimeFormatter(
     timeStyle,
     timeZone: 'UTC',
   });
+  // @cpt-end:cpt-frontx-locale-algo-dates-times-local-time:p1:inst-format-local-time
 }

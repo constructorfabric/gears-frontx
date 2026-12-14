@@ -8,6 +8,7 @@ import {
   parseCalendarDate,
 } from '../index.js';
 
+// @cpt-dod:cpt-frontx-locale-dod-dates-times-instants:p1
 describe('instant formatting', () => {
   const options = { dateStyle: 'medium', timeZone: 'America/Los_Angeles' } as const;
   const start = Date.UTC(2026, 2, 15, 2);
@@ -39,6 +40,7 @@ describe('instant formatting', () => {
   });
 });
 
+// @cpt-dod:cpt-frontx-locale-dod-dates-times-calendar-dates:p1
 describe(formatCalendarDate, () => {
   it.each(['0000-02-29', '0001-01-01', '0050-03-01', '0099-12-31'])(
     'keeps the original UTC calendar date for %s',

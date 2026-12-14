@@ -1,3 +1,4 @@
+// @cpt-begin:cpt-frontx-locale-flow-person-names-format:p1:inst-call-format-name
 type NameOrder = 'givenFirst' | 'surnameFirst';
 type NameLength = 'long' | 'medium' | 'short';
 type NameUsage = 'referring' | 'addressing' | 'monogram';
@@ -45,6 +46,7 @@ export type PersonNameFormatOptions = {
   /** Display order. Defaults to the person’s preferred order or the name locale’s ordering rules. */
   order?: NameOrder;
 };
+// @cpt-end:cpt-frontx-locale-flow-person-names-format:p1:inst-call-format-name
 
 export type PatternKey = `${NameOrder}-${NameLength}-${NameUsage}-${NameFormality}`;
 export type PatternSlot = number | readonly number[];

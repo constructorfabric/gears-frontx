@@ -1,10 +1,11 @@
 ---
 description: Feature specification of the locale package's root entry point — string comparison, plural categories, list joining, display names, text direction and measurement system — and of the shared internals every entry point uses to resolve locales and cache Intl formatters.
+version: 1
 ---
 
 # Feature: Locale Facts And Shared Locale Resolution
 
-- [ ] `p1` - **ID**: `cpt-frontx-locale-featstatus-locale-facts`
+- [x] `p1` - **ID**: `cpt-frontx-locale-featstatus-locale-facts`
 
 <!-- toc -->
 
@@ -73,7 +74,7 @@ Realizes the locale-handling and locale-fact requirements. The shared internals 
 
 ### Read A Locale Fact
 
-- [ ] `p1` - **ID**: `cpt-frontx-locale-flow-locale-facts-read-fact`
+- [x] `p1` - **ID**: `cpt-frontx-locale-flow-locale-facts-read-fact`
 
 **Actor**: `cpt-frontx-locale-actor-application-developer`
 
@@ -87,63 +88,53 @@ Realizes the locale-handling and locale-fact requirements. The shared internals 
 - The display-name options are invalid for `Intl.DisplayNames`: `Intl`'s own error propagates.
 
 **Steps**:
-1. [ ] - `p1` - Developer asks for a locale fact, passing the locale first, then the value and any options - `inst-call-fact`
-2. [ ] - `p1` - System canonicalizes the locale argument (`cpt-frontx-locale-algo-locale-facts-canonicalize`) - `inst-canonicalize-fact-locale`
-3. [ ] - `p1` - **IF** the fact is a comparator, a plural category, a list or a display name - `inst-if-intl-fact`
-   1. [ ] - `p1` - System obtains the cached `Intl` formatter of that kind for the locale and options (`cpt-frontx-locale-algo-locale-facts-cached-formatter`) - `inst-get-intl-fact-formatter`
-   2. [ ] - `p1` - **RETURN** the formatter's comparator, the plural category, the joined list, or the display name — `undefined` when `Intl` has none for the code - `inst-return-intl-fact`
-4. [ ] - `p1` - **IF** the fact is text direction - `inst-if-direction`
-   1. [ ] - `p1` - **RETURN** the direction (`cpt-frontx-locale-algo-locale-facts-direction`) - `inst-return-direction`
-5. [ ] - `p1` - **IF** the fact is the measurement system - `inst-if-measurement`
-   1. [ ] - `p1` - **RETURN** the measurement system (`cpt-frontx-locale-algo-locale-facts-measurement-system`) - `inst-return-measurement`
+1. [x] - `p1` - Return the cached collator's bound comparator - `inst-return-comparator`
+2. [x] - `p1` - Return the cached plural rules' category for the value - `inst-return-plural`
+3. [x] - `p1` - Join the items with the cached list formatter - `inst-return-list`
+4. [x] - `p1` - Read the code through the cached display name formatter. Return `undefined` for missing data when fallback is disabled - `inst-return-display-name`
+5. [x] - `p1` - For text direction, resolve the locale and return its direction (`cpt-frontx-locale-algo-locale-facts-direction`) - `inst-return-direction`
+6. [x] - `p1` - For measurement preferences, resolve the locale and return its measurement system (`cpt-frontx-locale-algo-locale-facts-measurement-system`) - `inst-return-measurement`
 
 ## 3. Processes / Business Logic (CDSL)
 
 ### Locale Canonicalization
 
-- [ ] `p1` - **ID**: `cpt-frontx-locale-algo-locale-facts-canonicalize`
+- [x] `p1` - **ID**: `cpt-frontx-locale-algo-locale-facts-canonicalize`
 
 **Input**: A locale argument — a tag, an `Intl.Locale`, a list of either, an empty list or `undefined`
 
 **Output**: The canonical list of locale tags, in the caller's order
 
 **Steps**:
-1. [ ] - `p1` - Pass the locale argument to `Intl.getCanonicalLocales` - `inst-get-canonical`
-2. [ ] - `p1` - **IF** any tag is malformed - `inst-if-malformed`
-   1. [ ] - `p1` - Let `Intl`'s `RangeError` propagate to the caller - `inst-throw-malformed`
-3. [ ] - `p1` - **RETURN** the canonical list, which is empty for `undefined` or an empty list so that `Intl` applies the runtime default - `inst-return-canonical`
+1. [x] - `p1` - Return the canonical list from `Intl.getCanonicalLocales`. An absent or empty argument yields an empty list. A malformed tag propagates the runtime’s `RangeError` - `inst-return-canonical`
 
 ### Resolve One Locale For Locale-Derived Data
 
-- [ ] `p1` - **ID**: `cpt-frontx-locale-algo-locale-facts-resolve-locale`
+- [x] `p1` - **ID**: `cpt-frontx-locale-algo-locale-facts-resolve-locale`
 
 **Input**: A canonical locale list
 
 **Output**: One supported locale tag, Unicode extensions included
 
 **Steps**:
-1. [ ] - `p1` - Ask the runtime which of the listed locales its date-time formatter supports - `inst-supported-locales`
-2. [ ] - `p1` - **IF** at least one is supported - `inst-if-any-supported`
-   1. [ ] - `p1` - **RETURN** the first supported locale, keeping its Unicode extensions - `inst-return-first-supported`
-3. [ ] - `p1` - **RETURN** the runtime's default locale - `inst-return-runtime-default`
+1. [x] - `p1` - Ask the runtime which of the listed locales its date-time formatter supports - `inst-supported-locales`
+2. [x] - `p1` - Return the first supported locale with its Unicode extensions, or the runtime’s default locale when none is supported - `inst-return-first-supported`
 
 ### Resolve Input Locales
 
-- [ ] `p1` - **ID**: `cpt-frontx-locale-algo-locale-facts-input-locales`
+- [x] `p1` - **ID**: `cpt-frontx-locale-algo-locale-facts-input-locales`
 
 **Input**: The parser's locale argument and the optional `inputLocales` option
 
 **Output**: The supported locales lenient parsing reads text in
 
 **Steps**:
-1. [ ] - `p1` - Canonicalize `inputLocales` when given, otherwise the locale argument, and keep the locales the runtime supports - `inst-keep-supported-inputs`
-2. [ ] - `p1` - **IF** none remain and `inputLocales` was not given - `inst-if-no-inputs-implicit`
-   1. [ ] - `p1` - **RETURN** the runtime's default locale alone - `inst-return-default-input`
-3. [ ] - `p1` - **RETURN** the remaining locales, which are empty when the caller gave an explicit empty or unsupported list, so no localized grammar is read - `inst-return-inputs`
+1. [x] - `p1` - Canonicalize `inputLocales` when given, otherwise the locale argument, and keep the locales the runtime supports - `inst-keep-supported-inputs`
+2. [x] - `p1` - Return the supported locales. When none remain and `inputLocales` was omitted, return the runtime default alone. An explicit empty or unsupported list supplies no localized grammar - `inst-return-inputs`
 
 ### Cached Formatter Lookup
 
-- [ ] `p1` - **ID**: `cpt-frontx-locale-algo-locale-facts-cached-formatter`
+- [x] `p1` - **ID**: `cpt-frontx-locale-algo-locale-facts-cached-formatter`
 
 **Input**: A formatter kind, a locale argument and optional options
 
@@ -152,87 +143,90 @@ Realizes the locale-handling and locale-fact requirements. The shared internals 
 When the runtime exposes Node’s main-thread check and the initial native `Intl.DateTimeFormat` is still active on that thread, an inherited time zone keys on `process.env.TZ`. The default locale is fixed at startup. Otherwise, check locale support with lookup matching. If no requested locale is supported, probe a default formatter's resolved locale and include its resolved time zone when inherited. If a requested locale is supported and the time zone is inherited, use `Temporal.Now.timeZoneId()` when available or probe a default formatter's resolved time zone.
 
 **Steps**:
-1. [ ] - `p1` - Canonicalize the locale argument (`cpt-frontx-locale-algo-locale-facts-canonicalize`) - `inst-cache-canonicalize`
-2. [ ] - `p1` - Read each option key the package recognizes for the formatter kind exactly once from the options, inherited properties and accessors included, into a snapshot used to build the formatter and form its key. Omit `undefined` values from both the snapshot and the key - `inst-snapshot-options`
-3. [ ] - `p1` - **IF** any retained value is not a string, a boolean or a finite number - `inst-if-uncacheable`
-   1. [ ] - `p1` - **RETURN** a new formatter built from the snapshot, unshared and uncached, so `Intl` alone coerces the value - `inst-return-uncached`
-4. [ ] - `p1` - Form the key from the canonical locales, the snapshot's entries, and, only for date-time formatters, the inherited-default key described below - `inst-form-key`
-5. [ ] - `p1` - **IF** the kind's cache holds the key - `inst-if-cached`
-   1. [ ] - `p1` - **RETURN** the shared formatter - `inst-return-cached`
-6. [ ] - `p1` - Read the formatter constructor from `Intl` at this moment, so a polyfill installed after the package loaded is used, and build the formatter - `inst-build-formatter`
-7. [ ] - `p1` - Freeze the formatter - `inst-freeze-formatter`
-8. [ ] - `p1` - **IF** the kind's cache already holds 128 formatters - `inst-if-cache-full`
-   1. [ ] - `p1` - Evict the oldest entry - `inst-evict-oldest`
-9. [ ] - `p1` - Store the formatter under the key - `inst-store-formatter`
-10. [ ] - `p1` - **RETURN** the frozen formatter - `inst-return-new-formatter`
+1. [x] - `p1` - Canonicalize the locale argument (`cpt-frontx-locale-algo-locale-facts-canonicalize`) - `inst-cache-canonicalize`
+2. [x] - `p1` - Select the recognized option keys for the formatter kind, sharing the rounding keys between number and plural formatters - `inst-select-option-keys`
+3. [x] - `p1` - Read each option key the package recognizes for the formatter kind exactly once from the options, inherited properties and accessors included, into a snapshot used to build the formatter and form its key. Omit `undefined` values from both the snapshot and the key - `inst-snapshot-options`
+4. [x] - `p1` - **IF** any retained value is outside the keyable types (string, boolean or finite number), or the options argument is null or a primitive other than undefined - `inst-if-uncacheable`
+   1. [x] - `p1` - **RETURN** a new formatter built from the snapshot or the non-object argument, unshared and uncached, so `Intl` alone coerces the value - `inst-return-uncached`
+5. [x] - `p1` - Resolve inherited date-time defaults for the cache key using the runtime checks above - `inst-runtime-default-key`
+6. [x] - `p1` - Form the key from the canonical locales, the snapshot's entries, and, only for date-time formatters, the inherited-default key described above - `inst-form-key`
+7. [x] - `p1` - **IF** the kind's cache holds the key - `inst-if-cached`
+   1. [x] - `p1` - **RETURN** the shared formatter - `inst-return-cached`
+8. [x] - `p1` - Read the formatter constructor from `Intl` at this moment, so a polyfill installed after the package loaded is used, and build the formatter - `inst-build-formatter`
+9. [x] - `p1` - Freeze the formatter - `inst-freeze-formatter`
+10. [x] - `p1` - **IF** the kind's cache already holds 128 formatters - `inst-if-cache-full`
+   1. [x] - `p1` - Evict the oldest entry - `inst-evict-oldest`
+11. [x] - `p1` - Store the formatter under the key - `inst-store-formatter`
+12. [x] - `p1` - **RETURN** the frozen formatter - `inst-return-new-formatter`
 
 ### Text Direction
 
-- [ ] `p1` - **ID**: `cpt-frontx-locale-algo-locale-facts-direction`
+- [x] `p1` - **ID**: `cpt-frontx-locale-algo-locale-facts-direction`
 
 **Input**: A locale argument
 
 **Output**: `ltr` or `rtl`
 
 **Steps**:
-1. [ ] - `p1` - Resolve one locale (`cpt-frontx-locale-algo-locale-facts-resolve-locale`) and build an `Intl.Locale` from it - `inst-direction-resolve`
-2. [ ] - `p1` - **IF** the runtime exposes the locale's text info - `inst-if-text-info`
-   1. [ ] - `p1` - **RETURN** the direction the text info reports - `inst-return-text-info-direction`
-3. [ ] - `p1` - Find the locale's likely script by maximizing it - `inst-likely-script`
-4. [ ] - `p1` - **RETURN** `rtl` when the generated CLDR table lists that script as right-to-left, otherwise `ltr` - `inst-return-script-direction`
+1. [x] - `p1` - Resolve one locale (`cpt-frontx-locale-algo-locale-facts-resolve-locale`) and build an `Intl.Locale` from it - `inst-direction-resolve`
+2. [x] - `p1` - Return native text direction when available, otherwise use the script fallback - `inst-return-text-info-direction`
+3. [x] - `p1` - Find the locale's likely script by maximizing it - `inst-likely-script`
+4. [x] - `p1` - **RETURN** `rtl` when the generated CLDR table lists that script as right-to-left, otherwise `ltr` - `inst-return-script-direction`
 
 ### Measurement System
 
-- [ ] `p2` - **ID**: `cpt-frontx-locale-algo-locale-facts-measurement-system`
+- [x] `p2` - **ID**: `cpt-frontx-locale-algo-locale-facts-measurement-system`
 
 **Input**: A locale argument and an optional category, `temperature`
 
 **Output**: `metric`, `ussystem` or `uksystem`
 
 **Steps**:
-1. [ ] - `p1` - Resolve one locale (`cpt-frontx-locale-algo-locale-facts-resolve-locale`) and read its Unicode extension - `inst-measurement-resolve`
-2. [ ] - `p1` - **IF** the extension carries a valid `ms` value naming one of the three systems - `inst-if-ms-override`
-   1. [ ] - `p1` - **RETURN** that system, for either category - `inst-return-ms-override`
-3. [ ] - `p1` - Take the region from a valid `rg` value naming a known territory, otherwise the locale's own region, otherwise its likely region, otherwise the world region - `inst-measurement-region`
-4. [ ] - `p1` - **IF** the category is temperature and the generated temperature table has an entry for the region - `inst-if-temperature-entry`
-   1. [ ] - `p1` - **RETURN** the temperature system - `inst-return-temperature-system`
-5. [ ] - `p1` - **RETURN** the region's measurement system from the generated table, or the world region's when the region has none; the `mu` extension is ignored and no unit is converted - `inst-return-measurement-system`
+1. [x] - `p1` - Resolve one locale (`cpt-frontx-locale-algo-locale-facts-resolve-locale`) - `inst-measurement-resolve`
+2. [x] - `p1` - Read each Unicode keyword’s complete value from the canonical locale, ignoring private-use text - `inst-read-keywords`
+3. [x] - `p1` - **IF** the extension carries a valid `ms` value naming one of the three systems - `inst-if-ms-override`
+   1. [x] - `p1` - **RETURN** that system, for either category - `inst-return-ms-override`
+4. [x] - `p1` - Use the territory from an `rg` value that matches a known two-letter territory followed by `zzzz` or an entire known subdivision code. Otherwise use the locale’s own region, its likely region, or the world region, in that order - `inst-measurement-region`
+5. [x] - `p1` - Look up the regional temperature system for the temperature category - `inst-return-temperature-system`
+6. [x] - `p1` - **RETURN** the temperature result when available, otherwise the region’s general system or the world region’s general system. Only `ms` and `rg` affect the lookup - `inst-return-measurement-system`
 
 ### Digit Normalization
 
-- [ ] `p3` - **ID**: `cpt-frontx-locale-algo-locale-facts-ascii-digits`
+- [x] `p3` - **ID**: `cpt-frontx-locale-algo-locale-facts-ascii-digits`
 
 **Input**: Text
 
 **Output**: The same text with every Unicode decimal digit replaced by its ASCII digit
 
 **Steps**:
-1. [ ] - `p1` - **FOR EACH** character of Unicode general category decimal digit - `inst-foreach-digit`
-   1. [ ] - `p1` - Find the start of the contiguous run of decimal digits it belongs to, so back-to-back digit sets such as the mathematical digit styles resolve correctly - `inst-find-run-start`
-   2. [ ] - `p1` - Replace it with the ASCII digit of its distance from that start modulo ten - `inst-replace-digit`
-2. [ ] - `p1` - **RETURN** the text with all other characters unchanged - `inst-return-ascii`
+1. [x] - `p1` - **FOR EACH** character of Unicode general category decimal digit - `inst-foreach-digit`
+   1. [x] - `p1` - Find the start of the contiguous run of decimal digits it belongs to, so back-to-back digit sets such as the mathematical digit styles resolve correctly - `inst-find-run-start`
+   2. [x] - `p1` - Replace it with the ASCII digit of its distance from that start modulo ten - `inst-replace-digit`
+2. [x] - `p1` - **RETURN** the text with all other characters unchanged - `inst-return-ascii`
+3. [x] - `p1` - For formatter-derived grammars, read the configured digits from number parts, map them to ASCII and normalize pasted nonbreaking spaces - `inst-map-formatter-digits`
+4. [x] - `p1` - Normalize nonbreaking and narrow nonbreaking spaces to ordinary spaces. Escape regular expression syntax when including formatter literals in a grammar - `inst-escape-formatter-literals`
 
 ## 4. States (CDSL)
 
 ### Cached Formatter Entry State Machine
 
-- [ ] `p2` - **ID**: `cpt-frontx-locale-state-locale-facts-cached-formatter`
+- [x] `p2` - **ID**: `cpt-frontx-locale-state-locale-facts-cached-formatter`
 
 **States**: ABSENT, CACHED, EVICTED
 
 **Initial State**: ABSENT
 
 **Transitions**:
-1. [ ] - `p1` - **FROM** ABSENT **TO** CACHED **WHEN** a request whose retained option values are all strings, booleans or finite numbers finds no formatter under its key, and the frozen formatter built for it is stored - `inst-st-absent-cached`
-2. [ ] - `p1` - **FROM** CACHED **TO** CACHED **WHEN** a request with an equal key receives the stored formatter, which keeps its insertion position - `inst-st-cached-hit`
-3. [ ] - `p1` - **FROM** CACHED **TO** EVICTED **WHEN** it is the oldest entry of a kind holding 128 formatters and a new key of that kind is stored - `inst-st-cached-evicted`
-4. [ ] - `p1` - **FROM** EVICTED **TO** CACHED **WHEN** a later request with the same key builds and stores a new formatter - `inst-st-evicted-cached`
+1. [x] - `p1` - **FROM** ABSENT **TO** CACHED **WHEN** a request whose retained option values are all strings, booleans or finite numbers finds no formatter under its key, and the frozen formatter built for it is stored - `inst-st-absent-cached`
+2. [x] - `p1` - **FROM** CACHED **TO** CACHED **WHEN** a request with an equal key receives the stored formatter, which keeps its insertion position - `inst-st-cached-hit`
+3. [x] - `p1` - **FROM** CACHED **TO** EVICTED **WHEN** it is the oldest entry of a kind holding 128 formatters and a new key of that kind is stored - `inst-st-cached-evicted`
+4. [x] - `p1` - **FROM** EVICTED **TO** CACHED **WHEN** a later request with the same key builds and stores a new formatter - `inst-st-evicted-cached`
 
 ## 5. Definitions of Done
 
 ### Locale Argument Handling
 
-- [ ] `p1` - **ID**: `cpt-frontx-locale-dod-locale-facts-locale-argument`
+- [x] `p1` - **ID**: `cpt-frontx-locale-dod-locale-facts-locale-argument`
 
 The system **MUST** accept a tag, an `Intl.Locale` or a list of either as the first argument of every locale-aware function, **MUST** apply the runtime default for `undefined` or an empty list, **MUST** throw `RangeError` for a malformed tag, and **MUST** resolve locale-derived data from the first supported locale with its Unicode extensions preserved.
 
@@ -248,9 +242,9 @@ The system **MUST** accept a tag, an `Intl.Locale` or a list of either as the fi
 
 ### Shared Bounded Formatter Cache
 
-- [ ] `p1` - **ID**: `cpt-frontx-locale-dod-locale-facts-formatter-cache`
+- [x] `p1` - **ID**: `cpt-frontx-locale-dod-locale-facts-formatter-cache`
 
-The system **MUST** share one frozen formatter per formatter kind among equivalent requests, **MUST** keep at most 128 per kind, **MUST** omit `undefined` values from the option snapshot and cache key so equivalent requests can share a formatter, **MUST** build an uncached formatter when a retained option value is outside the supported cache key types (string, boolean or finite number), and **MUST** account for inherited runtime defaults in date-time cache keys.
+The system **MUST** share one frozen formatter per formatter kind among equivalent requests, **MUST** keep at most 128 per kind, **MUST** omit `undefined` values from the option snapshot and cache key so equivalent requests can share a formatter, **MUST** build an uncached formatter when a retained option value is outside the supported cache key types (string, boolean or finite number), and **MUST** account for inherited runtime defaults in date-time cache keys. Other formatter kinds can reuse an entry created under an earlier runtime default locale.
 
 **Implements**:
 - `cpt-frontx-locale-algo-locale-facts-cached-formatter`
@@ -263,7 +257,7 @@ The system **MUST** share one frozen formatter per formatter kind among equivale
 
 ### Intl-Backed Locale Facts
 
-- [ ] `p1` - **ID**: `cpt-frontx-locale-dod-locale-facts-intl-facts`
+- [x] `p1` - **ID**: `cpt-frontx-locale-dod-locale-facts-intl-facts`
 
 The system **MUST** return a locale-aware string comparator, the plural category of a number with cardinal or ordinal type, the locale's joining of a list of strings, and the display name of a code — or `undefined` where `Intl` has none — each built from the corresponding cached `Intl` formatter with the caller's options.
 
@@ -275,7 +269,7 @@ The system **MUST** return a locale-aware string comparator, the plural category
 
 ### Direction And Measurement System
 
-- [ ] `p1` - **ID**: `cpt-frontx-locale-dod-locale-facts-direction-measurement`
+- [x] `p1` - **ID**: `cpt-frontx-locale-dod-locale-facts-direction-measurement`
 
 The system **MUST** report text direction from the runtime's text info where present and from the generated right-to-left script table otherwise, and **MUST** report the measurement system from the generated tables with `ms` taking precedence over `rg` and `rg` over the locale's region.
 
@@ -290,9 +284,9 @@ The system **MUST** report text direction from the runtime's text info where pre
 
 ### ASCII Digits
 
-- [ ] `p3` - **ID**: `cpt-frontx-locale-dod-locale-facts-ascii-digits`
+- [x] `p3` - **ID**: `cpt-frontx-locale-dod-locale-facts-ascii-digits`
 
-The system **MUST** convert digits of every Unicode decimal digit set to ASCII and leave other characters unchanged.
+The system **MUST** convert digits of every Unicode decimal digit set to ASCII and leave other characters unchanged. Formatter-derived grammars **MUST** also recognize the digits emitted for their configured numbering system.
 
 **Implements**:
 - `cpt-frontx-locale-algo-locale-facts-ascii-digits`
@@ -302,10 +296,11 @@ The system **MUST** convert digits of every Unicode decimal digit set to ASCII a
 
 ## 6. Acceptance Criteria
 
-- [ ] `en_US` passed as a locale throws `RangeError`; `undefined` and `[]` give the runtime default's result.
-- [ ] Two calls with equal locales and equal primitive options receive the same frozen formatter; a call whose options hold an object value receives a new one.
-- [ ] After 128 distinct keys of one formatter kind, storing another key evicts the oldest one.
-- [ ] A change of the runtime's default time zone is reflected by the next date-time formatter request that does not name a time zone.
-- [ ] `ar` and `he` report `rtl` and `en` reports `ltr`, with and without the runtime's text info.
-- [ ] `en-US` reports `ussystem`, `en-GB` `uksystem`, `de-DE` `metric`; an `ms` extension overrides an `rg` extension, which overrides the region.
-- [ ] Arabic-Indic and mathematical-style digits convert to the matching ASCII digits, and other characters are unchanged.
+- [x] `en_US` passed as a locale throws `RangeError`; `undefined` and `[]` give the runtime default's result.
+- [x] Two calls with equal locales and equal primitive options receive the same frozen formatter; a call whose options hold an object value receives a new one.
+- [x] After 128 distinct keys of one formatter kind, storing another key evicts the oldest one.
+- [x] A change of the runtime's default time zone is reflected by the next date-time formatter request that does not name a time zone.
+- [x] `ar` and `he` report `rtl` and `en` reports `ltr`, with and without the runtime's text info.
+- [x] `en-US` reports `ussystem`, `en-GB` `uksystem`, `de-DE` `metric`; an `ms` extension overrides an `rg` extension, which overrides the region.
+- [x] An entire known subdivision such as `gbeng` overrides the measurement region. An extended value such as `gbeng-extra` leaves the locale’s region in effect.
+- [x] Arabic-Indic and mathematical-style digits convert to the matching ASCII digits, and other characters are unchanged.

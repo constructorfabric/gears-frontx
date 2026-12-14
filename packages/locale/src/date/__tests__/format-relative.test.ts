@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Instant } from '../index.js';
 import { formatRelative, formatRelativeTime } from '../index.js';
 
+// @cpt-dod:cpt-frontx-locale-dod-dates-times-relative-durations:p2
 describe('relative time', () => {
   it('passes the supplied unit and options to Intl', () => {
     const options = { numeric: 'auto', style: 'long' } as const;

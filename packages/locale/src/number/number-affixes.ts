@@ -4,10 +4,12 @@ import { createBoundedCache } from '../internal/intl-cache.js';
 import { cldrCurrencies } from './currency-data.js';
 
 function currencyParts(formatter: Intl.NumberFormat, value: number): string[] {
+  // @cpt-begin:cpt-frontx-locale-algo-numbers-lenient-reading:p1:inst-derive-number-grammar
   return formatter
     .formatToParts(value)
     .filter((part) => part.type === 'currency')
     .map((part) => pasteSpaces(part.value));
+  // @cpt-end:cpt-frontx-locale-algo-numbers-lenient-reading:p1:inst-derive-number-grammar
 }
 
 const symbolOwners = createBoundedCache<{
@@ -17,16 +19,19 @@ const symbolOwners = createBoundedCache<{
 let currencyCodes: ReadonlySet<string> | undefined;
 
 function getCurrencyCodes(): ReadonlySet<string> {
+  // @cpt-begin:cpt-frontx-locale-algo-numbers-lenient-reading:p1:inst-discover-currencies
   return (currencyCodes ??= new Set([
     ...(Intl.supportedValuesOf?.('currency') ?? []),
     ...cldrCurrencies,
   ]));
+  // @cpt-end:cpt-frontx-locale-algo-numbers-lenient-reading:p1:inst-discover-currencies
 }
 
 const nameProbes = createBoundedCache<readonly { value: number; fractionDigits: number }[]>();
 const nameOwners = createBoundedCache<Map<string, Set<string>>>();
 
 function currencyNameProbes(locale: string) {
+  // @cpt-begin:cpt-frontx-locale-algo-numbers-lenient-reading:p1:inst-discover-currency-names
   return nameProbes(locale, () => {
     const samples = [
       ...Array.from({ length: 25 }, (_, value) => value),
@@ -59,9 +64,11 @@ function currencyNameProbes(locale: string) {
     }
     return [...byCategory.values()];
   });
+  // @cpt-end:cpt-frontx-locale-algo-numbers-lenient-reading:p1:inst-discover-currency-names
 }
 
 function currencyNames(locale: string, currency: string, numberingSystem: string): Set<string> {
+  // @cpt-begin:cpt-frontx-locale-algo-numbers-lenient-reading:p1:inst-discover-currency-names
   const names = new Set<string>();
   const formats = new Map<number, Intl.NumberFormat>();
   for (const { value, fractionDigits } of currencyNameProbes(locale)) {
@@ -79,9 +86,11 @@ function currencyNames(locale: string, currency: string, numberingSystem: string
     for (const name of currencyParts(formatter, value)) names.add(name);
   }
   return names;
+  // @cpt-end:cpt-frontx-locale-algo-numbers-lenient-reading:p1:inst-discover-currency-names
 }
 
 function currencyNameOwners(locale: string, numberingSystem: string) {
+  // @cpt-begin:cpt-frontx-locale-algo-numbers-lenient-reading:p1:inst-discover-currency-names
   return nameOwners(JSON.stringify([locale, numberingSystem]), () => {
     const owners = new Map<string, Set<string>>();
     for (const currency of getCurrencyCodes()) {
@@ -93,9 +102,11 @@ function currencyNameOwners(locale: string, numberingSystem: string) {
     }
     return owners;
   });
+  // @cpt-end:cpt-frontx-locale-algo-numbers-lenient-reading:p1:inst-discover-currency-names
 }
 
 function currencySymbolOwners(locale: string, numberingSystem: string) {
+  // @cpt-begin:cpt-frontx-locale-algo-numbers-lenient-reading:p1:inst-accept-currency-marker
   return symbolOwners(JSON.stringify([locale, numberingSystem]), () => {
     const all = new Map<string, string>();
     const standard = new Map<string, Set<string>>();
@@ -119,6 +130,7 @@ function currencySymbolOwners(locale: string, numberingSystem: string) {
     }
     return { all, standard };
   });
+  // @cpt-end:cpt-frontx-locale-algo-numbers-lenient-reading:p1:inst-accept-currency-marker
 }
 
 function acceptsAlternateSymbol(
@@ -127,9 +139,11 @@ function acceptsAlternateSymbol(
   currency: string,
   symbol: string,
 ): boolean {
+  // @cpt-begin:cpt-frontx-locale-algo-numbers-lenient-reading:p1:inst-accept-currency-marker
   if (symbol === currency) return true;
   const owner = currencySymbolOwners(locale, numberingSystem).all.get(symbol);
   return owner === undefined || owner === currency;
+  // @cpt-end:cpt-frontx-locale-algo-numbers-lenient-reading:p1:inst-accept-currency-marker
 }
 
 const affixes = createBoundedCache<{
@@ -138,15 +152,19 @@ const affixes = createBoundedCache<{
   acceptsMarker: (token: string) => boolean;
 }>();
 
+// @cpt-algo:cpt-frontx-locale-algo-numbers-lenient-reading:p1
 export function numberAffixes(formatter: Intl.NumberFormat) {
+  // @cpt-begin:cpt-frontx-locale-algo-numbers-lenient-reading:p1:inst-derive-number-grammar
   const { locale, style, currency, currencyDisplay, numberingSystem } = formatter.resolvedOptions();
   return affixes(
     JSON.stringify([locale, numberingSystem, style, currency, currencyDisplay]),
     () => {
+  // @cpt-end:cpt-frontx-locale-algo-numbers-lenient-reading:p1:inst-derive-number-grammar
       const markers = new Set<string>();
       let acceptsMarker: (token: string) => boolean = () => true;
       let accounting = false;
       if (currency && style === 'currency') {
+        // @cpt-begin:cpt-frontx-locale-algo-numbers-lenient-reading:p1:inst-accept-currency-marker
         markers.add(currency);
         const options = { style, currency, numberingSystem } as const;
         const nativeSymbols = currencyParts(getNumberFormat(locale, options), 1);
@@ -167,6 +185,8 @@ export function numberAffixes(formatter: Intl.NumberFormat) {
             markers.add(symbol);
         }
         for (const name of names) markers.add(name);
+        // @cpt-end:cpt-frontx-locale-algo-numbers-lenient-reading:p1:inst-accept-currency-marker
+        // @cpt-begin:cpt-frontx-locale-algo-numbers-lenient-reading:p1:inst-derive-number-grammar
         const negative = getNumberFormat(locale, { ...options, currencySign: 'accounting' }).format(
           -1,
         );
@@ -177,6 +197,7 @@ export function numberAffixes(formatter: Intl.NumberFormat) {
         }
       }
       return { markers, accounting, acceptsMarker };
+        // @cpt-end:cpt-frontx-locale-algo-numbers-lenient-reading:p1:inst-derive-number-grammar
     },
   );
 }
@@ -188,6 +209,7 @@ export function readAffixes(
   accounting: boolean,
   readBody: (body: string, negative: boolean, marker?: string) => void,
 ): void {
+  // @cpt-begin:cpt-frontx-locale-algo-numbers-lenient-reading:p1:inst-accept-marker-position
   const wrapped = accounting && input.startsWith('(') && input.endsWith(')');
   const unsigned = wrapped ? input.slice(1, -1) : input;
   const sign = /^[+−-]/u.exec(unsigned)?.[0];
@@ -196,10 +218,12 @@ export function readAffixes(
   const signedBody = sign ? unsigned.slice(1) : unsigned;
   readBody(signedBody, negative);
   for (const marker of markers.keys()) {
+    // @cpt-begin:cpt-frontx-locale-algo-numbers-lenient-reading:p1:inst-accept-currency-marker
     const matches = (part: string) =>
       marker === currency || getCurrencyCodes().has(marker)
         ? /^[A-Za-z]{3}$/u.test(part) && part.toUpperCase() === marker
         : part === marker;
+    // @cpt-end:cpt-frontx-locale-algo-numbers-lenient-reading:p1:inst-accept-currency-marker
     if (matches(signedBody.slice(-marker.length))) {
       readBody(signedBody.slice(0, -marker.length).replace(/ $/u, ''), negative, marker);
     }
@@ -211,9 +235,11 @@ export function readAffixes(
       readBody(body, negative || innerSign === '-' || innerSign === '−', marker);
     }
   }
+  // @cpt-end:cpt-frontx-locale-algo-numbers-lenient-reading:p1:inst-accept-marker-position
 }
 
 export function hasForeignCurrencyMarker(formatter: Intl.NumberFormat, marker: string): boolean {
+  // @cpt-begin:cpt-frontx-locale-algo-numbers-parse:p1:inst-return-foreign-marker
   const { locale, numberingSystem, currency } = formatter.resolvedOptions();
   if (!currency || marker === currency) return false;
 
@@ -231,4 +257,5 @@ export function hasForeignCurrencyMarker(formatter: Intl.NumberFormat, marker: s
     ? currencyNameOwners(locale, numberingSystem).get(marker)
     : undefined;
   return names !== undefined && [...names].some((owner) => owner !== currency);
+  // @cpt-end:cpt-frontx-locale-algo-numbers-parse:p1:inst-return-foreign-marker
 }

@@ -10,12 +10,12 @@ import { bodyPattern, shiftDecimal } from './number-body.js';
 export type ParseNumberOptions = Omit<Intl.NumberFormatOptions, 'notation' | 'compactDisplay'> &
   InputGrammarOptions;
 
-/** Outcome of parsing text as an ASCII decimal value. */
+/** Outcome of parsing localized number text. */
 export type ParseNumberResult =
   | {
       /** A single numeric value was recognized. */
       state: 'valid';
-      /** Decimal value with ASCII digits. Percent input yields a fraction. */
+      /** ASCII decimal for a finite value, or 'Infinity' or '-Infinity'. Finite percents yield a fraction. */
       value: NumericString;
     }
   | {
@@ -47,6 +47,7 @@ function outputText(parts: readonly Part[], decode: Digits): string {
 }
 
 function numberPatterns(formatter: Intl.NumberFormat): readonly NumberPattern[] {
+  // @cpt-begin:cpt-frontx-locale-algo-numbers-lenient-reading:p1:inst-derive-number-grammar
   const existing = cachedPatterns.get(formatter);
   if (existing) {
     return existing;
@@ -82,8 +83,10 @@ function numberPatterns(formatter: Intl.NumberFormat): readonly NumberPattern[] 
     }));
     cachedPatterns.set(formatter, result);
     return result;
+  // @cpt-end:cpt-frontx-locale-algo-numbers-lenient-reading:p1:inst-derive-number-grammar
   }
 
+  // @cpt-begin:cpt-frontx-locale-algo-numbers-lenient-reading:p1:inst-derive-number-grammar
   const samples = [...probes, 0.123456789].flatMap((probe) =>
     [probe, -probe].map((number) => ({
       number,
@@ -121,12 +124,14 @@ function numberPatterns(formatter: Intl.NumberFormat): readonly NumberPattern[] 
   const result = [...patterns.values()];
   cachedPatterns.set(formatter, result);
   return result;
+  // @cpt-end:cpt-frontx-locale-algo-numbers-lenient-reading:p1:inst-derive-number-grammar
 }
 
 function* amountCandidates(
   input: string,
   expression: RegExp,
 ): Iterable<{ amount: string; split: boolean }> {
+  // @cpt-begin:cpt-frontx-locale-algo-numbers-strict-reading:p1:inst-number-candidates
   let previous: string | undefined;
   for (const match of input.matchAll(expression)) {
     const amount = match.groups?.amount;
@@ -139,21 +144,25 @@ function* amountCandidates(
       previous = amount;
     }
   }
+  // @cpt-end:cpt-frontx-locale-algo-numbers-strict-reading:p1:inst-number-candidates
 }
 
 function readValue(
   amount: string,
   { decimal, group, scale, negative }: NumberPattern,
 ): { value: Intl.StringNumericLiteral; width: number } | undefined {
+  // @cpt-begin:cpt-frontx-locale-algo-numbers-strict-reading:p1:inst-number-candidates
   const [whole, fraction = '', extra] = decimal ? amount.split(decimal) : [amount];
   const integer = group ? whole.replaceAll(group, '') : whole;
   if (extra !== undefined || !/^\d+$/u.test(integer + fraction)) {
     return undefined;
   }
   return { value: shiftDecimal(integer, fraction, scale, negative), width: fraction.length };
+  // @cpt-end:cpt-frontx-locale-algo-numbers-strict-reading:p1:inst-number-candidates
 }
 
 function groupingVariants(formatter: Intl.NumberFormat): readonly Intl.NumberFormat[] {
+  // @cpt-begin:cpt-frontx-locale-algo-numbers-strict-reading:p1:inst-grouping-variants
   const existing = cachedVariants.get(formatter);
   if (existing) {
     return existing;
@@ -169,6 +178,7 @@ function groupingVariants(formatter: Intl.NumberFormat): readonly Intl.NumberFor
 
   cachedVariants.set(formatter, variants);
   return variants;
+  // @cpt-end:cpt-frontx-locale-algo-numbers-strict-reading:p1:inst-grouping-variants
 }
 
 function numericInput(value: Intl.StringNumericLiteral): Intl.StringNumericLiteral | bigint {
@@ -183,6 +193,7 @@ function candidateParts(
   width: number,
   scale: number,
 ): Part[] {
+  // @cpt-begin:cpt-frontx-locale-algo-numbers-strict-reading:p1:inst-strict-match-fraction
   if (width <= maxFormatterFractionDigits) return formatter.formatToParts(numericInput(value));
 
   const negative = value.startsWith('-');
@@ -204,6 +215,7 @@ function candidateParts(
       ? { ...part, value: digits.replaceAll(/\d/gu, (digit) => nativeDigits[Number(digit)]) }
       : part,
   );
+  // @cpt-end:cpt-frontx-locale-algo-numbers-strict-reading:p1:inst-strict-match-fraction
 }
 
 function matchingParts(
@@ -214,14 +226,17 @@ function matchingParts(
   width = 0,
   scale = 0,
 ): Part[] | undefined {
+  // @cpt-begin:cpt-frontx-locale-algo-numbers-strict-reading:p1:inst-confirm-number-candidate
   const parts = candidateParts(formatter, value, width, scale);
   if (input === outputText(parts, (part) => part) || input === outputText(parts, decode)) {
     return parts;
   }
   return undefined;
+  // @cpt-end:cpt-frontx-locale-algo-numbers-strict-reading:p1:inst-confirm-number-candidate
 }
 
 function fractionFormatter(formatter: Intl.NumberFormat, digits: number): Intl.NumberFormat {
+  // @cpt-begin:cpt-frontx-locale-algo-numbers-strict-reading:p1:inst-strict-match-fraction
   const options = formatter.resolvedOptions();
   const width = Math.min(digits, maxFormatterFractionDigits);
   return getNumberFormat(options.locale, {
@@ -235,6 +250,7 @@ function fractionFormatter(formatter: Intl.NumberFormat, digits: number): Intl.N
     roundingPriority: undefined,
     trailingZeroDisplay: undefined,
   });
+  // @cpt-end:cpt-frontx-locale-algo-numbers-strict-reading:p1:inst-strict-match-fraction
 }
 
 function confirmCandidate(
@@ -246,13 +262,18 @@ function confirmCandidate(
   split: boolean,
   acceptsMarker?: (token: string) => boolean,
 ): { value: Intl.StringNumericLiteral; parts: Part[] } | undefined {
+  // @cpt-begin:cpt-frontx-locale-algo-numbers-strict-reading:p1:inst-strict-match-fraction
   const exact = fractionFormatter(formatter, width);
+  // @cpt-end:cpt-frontx-locale-algo-numbers-strict-reading:p1:inst-strict-match-fraction
+  // @cpt-begin:cpt-frontx-locale-algo-numbers-strict-reading:p1:inst-confirm-number-candidate
   let parts = matchingParts(exact, input, value, decode, width, scale);
+  // @cpt-begin:cpt-frontx-locale-algo-numbers-strict-reading:p1:inst-number-candidates
   if (!parts && split) {
     // ICU can place a currency name inside the amount during its first calls only.
     const options = exact.resolvedOptions();
     parts = matchingParts(new Intl.NumberFormat(options.locale, options), input, value, decode, width, scale);
   }
+  // @cpt-end:cpt-frontx-locale-algo-numbers-strict-reading:p1:inst-number-candidates
   if (
     !parts ||
     (acceptsMarker && parts.some((part) => part.type === 'currency' && !acceptsMarker(part.value)))
@@ -287,13 +308,16 @@ function confirmCandidate(
     value: confirmed === '-0' && matchingParts(exact, input, '0', decode, width, scale) ? '0' : confirmed,
     parts,
   };
+  // @cpt-end:cpt-frontx-locale-algo-numbers-strict-reading:p1:inst-confirm-number-candidate
 }
 
 function recordCurrencyMarkers(parts: readonly Part[], markers?: Set<string>): void {
+  // @cpt-begin:cpt-frontx-locale-algo-numbers-lenient-reading:p1:inst-return-lenient-readings
   if (!markers) return;
   for (const { type, value } of parts) {
     if (type === 'currency') markers.add(pasteSpaces(value));
   }
+  // @cpt-end:cpt-frontx-locale-algo-numbers-lenient-reading:p1:inst-return-lenient-readings
 }
 
 function collectReadings(
@@ -304,6 +328,7 @@ function collectReadings(
   observedMarkers?: Set<string>,
 ): Map<Intl.StringNumericLiteral, string | undefined> {
   const readings = new Map<Intl.StringNumericLiteral, string | undefined>();
+  // @cpt-begin:cpt-frontx-locale-algo-numbers-strict-reading:p1:inst-strict-grammar
   for (const infinity of ['-Infinity', 'Infinity'] as const) {
     const parts = matchingParts(formatter, input, infinity, decode);
     if (
@@ -344,6 +369,7 @@ function collectReadings(
     }
   }
   return readings;
+  // @cpt-end:cpt-frontx-locale-algo-numbers-strict-reading:p1:inst-strict-grammar
 }
 
 function* conflictingCurrencyReadings(
@@ -352,6 +378,7 @@ function* conflictingCurrencyReadings(
   decimalValue: Intl.StringNumericLiteral,
   decode: Digits,
 ): IterableIterator<Intl.StringNumericLiteral> {
+  // @cpt-begin:cpt-frontx-locale-algo-numbers-strict-reading:p1:inst-strict-unmarked
   const { locale, numberingSystem, currency, currencyDisplay } = formatter.resolvedOptions();
   const neutral = getNumberFormat(locale, {
     style: 'currency',
@@ -379,11 +406,14 @@ function* conflictingCurrencyReadings(
       }
     }
   }
+  // @cpt-end:cpt-frontx-locale-algo-numbers-strict-reading:p1:inst-strict-unmarked
 }
 
 function plainNumberReadings(formatter: Intl.NumberFormat, input: string, decode: Digits) {
+  // @cpt-begin:cpt-frontx-locale-algo-numbers-strict-reading:p1:inst-strict-unmarked
   const { locale, numberingSystem } = formatter.resolvedOptions();
   return collectReadings(getNumberFormat(locale, { numberingSystem }), input, decode);
+  // @cpt-end:cpt-frontx-locale-algo-numbers-strict-reading:p1:inst-strict-unmarked
 }
 
 function readPlainNumber(
@@ -391,41 +421,88 @@ function readPlainNumber(
   readings: ReturnType<typeof collectReadings>,
   decode: Digits,
 ): ParseNumberResult {
+  // @cpt-begin:cpt-frontx-locale-algo-numbers-strict-reading:p1:inst-strict-unmarked
   const { style } = formatter.resolvedOptions();
   const [reading] = readings;
   if (!reading || readings.size !== 1) {
+    // @cpt-begin:cpt-frontx-locale-flow-numbers-parse:p1:inst-return-number-not-valid
+    // @cpt-begin:cpt-frontx-locale-state-numbers-parse-attempt:p1:inst-st-read-invalid
     return { state: 'invalid' };
+    // @cpt-end:cpt-frontx-locale-state-numbers-parse-attempt:p1:inst-st-read-invalid
+    // @cpt-end:cpt-frontx-locale-flow-numbers-parse:p1:inst-return-number-not-valid
   }
 
   const [value, amount] = reading;
   if (amount === undefined) {
+    // @cpt-begin:cpt-frontx-locale-flow-numbers-parse:p1:inst-return-number-valid
+    // @cpt-begin:cpt-frontx-locale-state-numbers-parse-attempt:p1:inst-st-read-valid
     return { state: 'valid', value };
+    // @cpt-end:cpt-frontx-locale-state-numbers-parse-attempt:p1:inst-st-read-valid
+    // @cpt-end:cpt-frontx-locale-flow-numbers-parse:p1:inst-return-number-valid
   }
   if (
     style === 'currency' &&
     !conflictingCurrencyReadings(formatter, amount, value, decode).next().done
   ) {
+    // @cpt-begin:cpt-frontx-locale-flow-numbers-parse:p1:inst-return-number-not-valid
+    // @cpt-begin:cpt-frontx-locale-state-numbers-parse-attempt:p1:inst-st-read-invalid
     return { state: 'invalid' };
+    // @cpt-end:cpt-frontx-locale-state-numbers-parse-attempt:p1:inst-st-read-invalid
+    // @cpt-end:cpt-frontx-locale-flow-numbers-parse:p1:inst-return-number-not-valid
   }
   if (style === 'percent') {
     const [integer, fraction = ''] = value.replace(/^-/, '').split('.');
+    // @cpt-begin:cpt-frontx-locale-flow-numbers-parse:p1:inst-return-number-valid
+    // @cpt-begin:cpt-frontx-locale-state-numbers-parse-attempt:p1:inst-st-read-valid
     return { state: 'valid', value: shiftDecimal(integer, fraction, -2, value.startsWith('-')) };
+    // @cpt-end:cpt-frontx-locale-state-numbers-parse-attempt:p1:inst-st-read-valid
+    // @cpt-end:cpt-frontx-locale-flow-numbers-parse:p1:inst-return-number-valid
   }
+  // @cpt-begin:cpt-frontx-locale-flow-numbers-parse:p1:inst-return-number-valid
+  // @cpt-begin:cpt-frontx-locale-state-numbers-parse-attempt:p1:inst-st-read-valid
   return { state: 'valid', value };
+  // @cpt-end:cpt-frontx-locale-state-numbers-parse-attempt:p1:inst-st-read-valid
+  // @cpt-end:cpt-frontx-locale-flow-numbers-parse:p1:inst-return-number-valid
+  // @cpt-end:cpt-frontx-locale-algo-numbers-strict-reading:p1:inst-strict-unmarked
 }
 
+// @cpt-algo:cpt-frontx-locale-algo-numbers-strict-reading:p1
 function strictNumber(formatter: Intl.NumberFormat, input: string): ParseNumberResult {
+  // @cpt-begin:cpt-frontx-locale-algo-numbers-strict-reading:p1:inst-strict-grammar
   const resolved = formatter.resolvedOptions();
   const decode = formatterDigits(resolved.locale, resolved.numberingSystem);
+  // @cpt-begin:cpt-frontx-locale-state-numbers-parse-attempt:p1:inst-st-received-read
   const readings = collectReadings(formatter, input, decode);
+  // @cpt-end:cpt-frontx-locale-state-numbers-parse-attempt:p1:inst-st-received-read
+  // @cpt-end:cpt-frontx-locale-algo-numbers-strict-reading:p1:inst-strict-grammar
   const [value] = readings.keys();
+  // @cpt-begin:cpt-frontx-locale-algo-numbers-strict-reading:p1:inst-if-strict-one
   if (value !== undefined && readings.size === 1) {
+  // @cpt-end:cpt-frontx-locale-algo-numbers-strict-reading:p1:inst-if-strict-one
+    // @cpt-begin:cpt-frontx-locale-algo-numbers-strict-reading:p1:inst-return-strict-number
+    // @cpt-begin:cpt-frontx-locale-flow-numbers-parse:p1:inst-return-number-valid
+    // @cpt-begin:cpt-frontx-locale-state-numbers-parse-attempt:p1:inst-st-read-valid
     return { state: 'valid', value };
+    // @cpt-end:cpt-frontx-locale-state-numbers-parse-attempt:p1:inst-st-read-valid
+    // @cpt-end:cpt-frontx-locale-flow-numbers-parse:p1:inst-return-number-valid
+    // @cpt-end:cpt-frontx-locale-algo-numbers-strict-reading:p1:inst-return-strict-number
   }
+  // @cpt-begin:cpt-frontx-locale-algo-numbers-strict-reading:p1:inst-if-strict-unmarked
   if (readings.size === 0 && (resolved.style === 'currency' || resolved.style === 'percent')) {
+  // @cpt-end:cpt-frontx-locale-algo-numbers-strict-reading:p1:inst-if-strict-unmarked
+    // @cpt-begin:cpt-frontx-locale-algo-numbers-strict-reading:p1:inst-strict-unmarked
+    // @cpt-begin:cpt-frontx-locale-state-numbers-parse-attempt:p1:inst-st-received-read
     return readPlainNumber(formatter, plainNumberReadings(formatter, input, decode), decode);
+    // @cpt-end:cpt-frontx-locale-state-numbers-parse-attempt:p1:inst-st-received-read
+    // @cpt-end:cpt-frontx-locale-algo-numbers-strict-reading:p1:inst-strict-unmarked
   }
+  // @cpt-begin:cpt-frontx-locale-algo-numbers-strict-reading:p1:inst-return-strict-invalid
+  // @cpt-begin:cpt-frontx-locale-flow-numbers-parse:p1:inst-return-number-not-valid
+  // @cpt-begin:cpt-frontx-locale-state-numbers-parse-attempt:p1:inst-st-read-invalid
   return { state: 'invalid' };
+  // @cpt-end:cpt-frontx-locale-state-numbers-parse-attempt:p1:inst-st-read-invalid
+  // @cpt-end:cpt-frontx-locale-flow-numbers-parse:p1:inst-return-number-not-valid
+  // @cpt-end:cpt-frontx-locale-algo-numbers-strict-reading:p1:inst-return-strict-invalid
 }
 
 function matchesCurrencyAffixes(
@@ -434,6 +511,7 @@ function matchesCurrencyAffixes(
   body: string,
   value: Intl.StringNumericLiteral,
 ): boolean {
+  // @cpt-begin:cpt-frontx-locale-algo-numbers-lenient-reading:p1:inst-read-separators
   const parts = formatter.formatToParts(numericInput(value));
   const first = parts.findIndex((part) => amountParts.has(part.type));
   const last = parts.findLastIndex((part) => amountParts.has(part.type));
@@ -448,38 +526,55 @@ function matchesCurrencyAffixes(
     .map((part) => part.value)
     .join('');
   return pasteSpaces(prefix + body + suffix).trim() === input;
+  // @cpt-end:cpt-frontx-locale-algo-numbers-lenient-reading:p1:inst-read-separators
 }
 
+// @cpt-algo:cpt-frontx-locale-algo-numbers-lenient-reading:p1
 function readGrammar(
   formatter: Intl.NumberFormat,
   input: string,
   readings: Set<Intl.StringNumericLiteral>,
   observedMarkers?: Set<string>,
 ): void {
+  // @cpt-begin:cpt-frontx-locale-algo-numbers-lenient-reading:p1:inst-derive-number-grammar
   const { locale, numberingSystem, style, currency } = formatter.resolvedOptions();
   const decode = formatterDigits(locale, numberingSystem);
   const { markers, accounting, acceptsMarker } = numberAffixes(formatter);
+  // @cpt-end:cpt-frontx-locale-algo-numbers-lenient-reading:p1:inst-derive-number-grammar
+  // @cpt-begin:cpt-frontx-locale-algo-numbers-lenient-reading:p1:inst-prefer-native-reading
   const native = collectReadings(formatter, input, decode, acceptsMarker, observedMarkers);
   if (native.size) {
+    // @cpt-begin:cpt-frontx-locale-algo-numbers-lenient-reading:p1:inst-return-lenient-readings
     for (const value of native.keys()) readings.add(value);
+    // @cpt-end:cpt-frontx-locale-algo-numbers-lenient-reading:p1:inst-return-lenient-readings
     return;
   }
+  // @cpt-end:cpt-frontx-locale-algo-numbers-lenient-reading:p1:inst-prefer-native-reading
+  // @cpt-begin:cpt-frontx-locale-algo-numbers-lenient-reading:p1:inst-derive-number-grammar
   const plain = bodyPattern(locale, { numberingSystem });
   const styled = currency ? bodyPattern(locale, { numberingSystem, style, currency }) : plain;
+  // @cpt-end:cpt-frontx-locale-algo-numbers-lenient-reading:p1:inst-derive-number-grammar
   function readBody(text: string, negative: boolean, marker?: string) {
+    // @cpt-begin:cpt-frontx-locale-algo-numbers-lenient-reading:p1:inst-read-separators
     const marked = marker !== undefined;
+    // @cpt-end:cpt-frontx-locale-algo-numbers-lenient-reading:p1:inst-read-separators
+    // @cpt-begin:cpt-frontx-locale-algo-numbers-lenient-reading:p1:inst-read-number-body
     const body = decode(text);
+    // @cpt-end:cpt-frontx-locale-algo-numbers-lenient-reading:p1:inst-read-number-body
+    // @cpt-begin:cpt-frontx-locale-algo-numbers-lenient-reading:p1:inst-read-separators
     const plainMatch = plain.exec(body)?.groups;
     if (!marked && !plainMatch) return;
     const styledMatch = styled.source === plain.source ? undefined : styled.exec(body)?.groups;
     for (const match of [plainMatch, styledMatch]) {
       if (!match) continue;
+    // @cpt-end:cpt-frontx-locale-algo-numbers-lenient-reading:p1:inst-read-separators
       const value = shiftDecimal(
         match.integer.replace(/\D/gu, ''),
         match.fraction ?? '',
         style === 'percent' ? -2 : 0,
         negative,
       );
+      // @cpt-begin:cpt-frontx-locale-algo-numbers-lenient-reading:p1:inst-read-separators
       if (
         marked &&
         match === plainMatch &&
@@ -487,11 +582,15 @@ function readGrammar(
         matchesCurrencyAffixes(formatter, input, text, value)
       )
         continue;
+      // @cpt-end:cpt-frontx-locale-algo-numbers-lenient-reading:p1:inst-read-separators
+      // @cpt-begin:cpt-frontx-locale-algo-numbers-lenient-reading:p1:inst-return-lenient-readings
       readings.add(value);
       if (marker !== undefined) observedMarkers?.add(marker);
+      // @cpt-end:cpt-frontx-locale-algo-numbers-lenient-reading:p1:inst-return-lenient-readings
     }
   }
 
+  // @cpt-begin:cpt-frontx-locale-algo-numbers-lenient-reading:p1:inst-read-unit-sign
   if (style === 'unit') {
     const signed = getNumberFormat(locale, {
       ...formatter.resolvedOptions(),
@@ -499,32 +598,49 @@ function readGrammar(
     });
     const minus = signed.formatToParts(-1).find((part) => part.type === 'minusSign')?.value;
     const localized = minus ? input.replace(/^[−-]/u, minus) : input;
+    // @cpt-begin:cpt-frontx-locale-algo-numbers-lenient-reading:p1:inst-return-lenient-readings
     for (const value of collectReadings(signed, localized, decode).keys()) readings.add(value);
+    // @cpt-end:cpt-frontx-locale-algo-numbers-lenient-reading:p1:inst-return-lenient-readings
     return;
   }
+  // @cpt-end:cpt-frontx-locale-algo-numbers-lenient-reading:p1:inst-read-unit-sign
+  // @cpt-begin:cpt-frontx-locale-algo-numbers-lenient-reading:p1:inst-read-plain-currency
   if (currency) {
     for (const [value, amount] of plainNumberReadings(formatter, input, decode)) {
+      // @cpt-begin:cpt-frontx-locale-algo-numbers-lenient-reading:p1:inst-return-lenient-readings
       readings.add(value);
+      // @cpt-end:cpt-frontx-locale-algo-numbers-lenient-reading:p1:inst-return-lenient-readings
       if (amount === undefined) continue;
       for (const alternative of conflictingCurrencyReadings(formatter, amount, value, decode)) {
+        // @cpt-begin:cpt-frontx-locale-algo-numbers-lenient-reading:p1:inst-return-lenient-readings
         readings.add(alternative);
+        // @cpt-end:cpt-frontx-locale-algo-numbers-lenient-reading:p1:inst-return-lenient-readings
       }
       readBody(amount, value.startsWith('-'));
     }
+  // @cpt-end:cpt-frontx-locale-algo-numbers-lenient-reading:p1:inst-read-plain-currency
+  // @cpt-begin:cpt-frontx-locale-algo-numbers-lenient-reading:p1:inst-read-plain-percent
   } else if (style === 'percent') {
     const plainReadings = plainNumberReadings(formatter, input, decode);
     const unmarked = readPlainNumber(formatter, plainReadings, decode);
     if (unmarked.state === 'valid') {
+      // @cpt-begin:cpt-frontx-locale-algo-numbers-lenient-reading:p1:inst-return-lenient-readings
       readings.add(unmarked.value);
+      // @cpt-end:cpt-frontx-locale-algo-numbers-lenient-reading:p1:inst-return-lenient-readings
       return;
     }
     for (const [value, amount] of plainReadings) {
+      // @cpt-begin:cpt-frontx-locale-algo-numbers-lenient-reading:p1:inst-return-lenient-readings
       if (amount === undefined) readings.add(value);
+      // @cpt-end:cpt-frontx-locale-algo-numbers-lenient-reading:p1:inst-return-lenient-readings
       else readBody(amount, value.startsWith('-'));
     }
   }
+  // @cpt-end:cpt-frontx-locale-algo-numbers-lenient-reading:p1:inst-read-plain-percent
   readAffixes(input, currency, markers, accounting, (body, negative, marker) => {
+    // @cpt-begin:cpt-frontx-locale-algo-numbers-lenient-reading:p1:inst-reject-other-currency
     if (marker === undefined || acceptsMarker(marker)) readBody(body, negative, marker);
+    // @cpt-end:cpt-frontx-locale-algo-numbers-lenient-reading:p1:inst-reject-other-currency
   });
 }
 
@@ -534,32 +650,62 @@ function readGrammar(
  * @param locale - Locale tag, Intl.Locale, or preference list. Pass undefined for the runtime default.
  * @param text - Localized numeric text, optionally with surrounding whitespace.
  * @param options - Intl number style and affixes, parsing mode, and input locales. Defaults to lenient decimal parsing.
- * @returns Valid with an ASCII decimal string, empty for blank input, or invalid for unrecognized or conflicting readings. Percent input returns a fraction.
+ * @returns Valid with an ASCII decimal or infinity string, empty for blank input, or invalid for unrecognized or conflicting readings. Finite percents yield a fraction.
  * @throws RangeError for nonstandard notation or signDisplay set to never.
  * @example
  * parseNumber("en-US", "12.5%", { style: "percent" }) // { state: "valid", value: "0.125" }
  */
+// @cpt-flow:cpt-frontx-locale-flow-numbers-parse:p1
+// @cpt-algo:cpt-frontx-locale-algo-numbers-parse:p1
+// @cpt-state:cpt-frontx-locale-state-numbers-parse-attempt:p2
+// @cpt-dod:cpt-frontx-locale-dod-numbers-parse:p1
+// @cpt-dod:cpt-frontx-locale-dod-numbers-round-trip:p1
 export function parseNumber(
   locale: Intl.LocalesArgument,
   text: string,
   options: ParseNumberOptions = {},
 ): ParseNumberResult {
   const { mode, inputLocales } = options;
+  // @cpt-begin:cpt-frontx-locale-algo-numbers-parse:p1:inst-parse-formatter
   const formatter = getNumberFormat(locale, options);
   const resolved = formatter.resolvedOptions();
+  // @cpt-end:cpt-frontx-locale-algo-numbers-parse:p1:inst-parse-formatter
+  // @cpt-begin:cpt-frontx-locale-algo-numbers-parse:p1:inst-reject-unsupported-options
   if (resolved.notation !== 'standard')
     throw new RangeError('parseNumber supports only standard notation');
   if (resolved.signDisplay === 'never')
     throw new RangeError("parseNumber does not support signDisplay: 'never'");
+  // @cpt-end:cpt-frontx-locale-algo-numbers-parse:p1:inst-reject-unsupported-options
+  // @cpt-begin:cpt-frontx-locale-algo-numbers-parse:p1:inst-normalize-number-input
   const input = pasteSpaces(text).trim();
+  // @cpt-end:cpt-frontx-locale-algo-numbers-parse:p1:inst-normalize-number-input
+  // @cpt-begin:cpt-frontx-locale-algo-numbers-parse:p1:inst-return-number-empty
+  // @cpt-begin:cpt-frontx-locale-flow-numbers-parse:p1:inst-return-number-not-valid
+  // @cpt-begin:cpt-frontx-locale-state-numbers-parse-attempt:p1:inst-st-received-empty
   if (!input) return { state: 'empty' };
+  // @cpt-end:cpt-frontx-locale-state-numbers-parse-attempt:p1:inst-st-received-empty
+  // @cpt-end:cpt-frontx-locale-flow-numbers-parse:p1:inst-return-number-not-valid
+  // @cpt-end:cpt-frontx-locale-algo-numbers-parse:p1:inst-return-number-empty
+  // @cpt-begin:cpt-frontx-locale-algo-numbers-parse:p1:inst-return-number-strict
   if (mode === 'strict') return strictNumber(formatter, input);
+  // @cpt-end:cpt-frontx-locale-algo-numbers-parse:p1:inst-return-number-strict
+  // @cpt-begin:cpt-frontx-locale-algo-numbers-parse:p1:inst-collect-number-readings
   const readings = new Set<Intl.StringNumericLiteral>();
+  // @cpt-end:cpt-frontx-locale-algo-numbers-parse:p1:inst-collect-number-readings
+  // @cpt-begin:cpt-frontx-locale-algo-numbers-parse:p1:inst-number-grammars
   const grammars = resolveInputLocales(locale, inputLocales).map((tag) =>
     getNumberFormat(tag, options),
   );
+  // @cpt-end:cpt-frontx-locale-algo-numbers-parse:p1:inst-number-grammars
+  // @cpt-begin:cpt-frontx-locale-algo-numbers-parse:p1:inst-if-foreign-marker
   const markers = resolved.currency && grammars.length > 1 ? new Set<string>() : undefined;
+  // @cpt-end:cpt-frontx-locale-algo-numbers-parse:p1:inst-if-foreign-marker
+  // @cpt-begin:cpt-frontx-locale-algo-numbers-parse:p1:inst-collect-number-readings
+  // @cpt-begin:cpt-frontx-locale-state-numbers-parse-attempt:p1:inst-st-received-read
   for (const grammar of grammars) readGrammar(grammar, input, readings, markers);
+  // @cpt-end:cpt-frontx-locale-state-numbers-parse-attempt:p1:inst-st-received-read
+  // @cpt-end:cpt-frontx-locale-algo-numbers-parse:p1:inst-collect-number-readings
+  // @cpt-begin:cpt-frontx-locale-algo-numbers-parse:p1:inst-if-foreign-marker
   if (
     readings.size === 1 &&
     markers &&
@@ -567,9 +713,26 @@ export function parseNumber(
       grammars.some((grammar) => hasForeignCurrencyMarker(grammar, marker)),
     )
   )
+  // @cpt-end:cpt-frontx-locale-algo-numbers-parse:p1:inst-if-foreign-marker
+    // @cpt-begin:cpt-frontx-locale-flow-numbers-parse:p1:inst-return-number-not-valid
+    // @cpt-begin:cpt-frontx-locale-algo-numbers-parse:p1:inst-return-foreign-marker
+    // @cpt-begin:cpt-frontx-locale-state-numbers-parse-attempt:p1:inst-st-read-invalid
     return { state: 'invalid' };
+    // @cpt-end:cpt-frontx-locale-state-numbers-parse-attempt:p1:inst-st-read-invalid
+    // @cpt-end:cpt-frontx-locale-algo-numbers-parse:p1:inst-return-foreign-marker
+    // @cpt-end:cpt-frontx-locale-flow-numbers-parse:p1:inst-return-number-not-valid
+  // @cpt-begin:cpt-frontx-locale-algo-numbers-parse:p1:inst-return-number-reading
   const [value] = readings;
   return readings.size === 1 && value !== undefined
+    // @cpt-begin:cpt-frontx-locale-flow-numbers-parse:p1:inst-return-number-valid
+    // @cpt-begin:cpt-frontx-locale-state-numbers-parse-attempt:p1:inst-st-read-valid
     ? { state: 'valid', value }
+    // @cpt-end:cpt-frontx-locale-state-numbers-parse-attempt:p1:inst-st-read-valid
+    // @cpt-end:cpt-frontx-locale-flow-numbers-parse:p1:inst-return-number-valid
+    // @cpt-begin:cpt-frontx-locale-flow-numbers-parse:p1:inst-return-number-not-valid
+    // @cpt-begin:cpt-frontx-locale-state-numbers-parse-attempt:p1:inst-st-read-invalid
     : { state: 'invalid' };
+    // @cpt-end:cpt-frontx-locale-state-numbers-parse-attempt:p1:inst-st-read-invalid
+    // @cpt-end:cpt-frontx-locale-flow-numbers-parse:p1:inst-return-number-not-valid
+  // @cpt-end:cpt-frontx-locale-algo-numbers-parse:p1:inst-return-number-reading
 }
