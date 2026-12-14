@@ -17,7 +17,9 @@ const byteUnits = ['byte', 'kilobyte', 'megabyte', 'gigabyte', 'terabyte', 'peta
  * @param locale - Locale tag, Intl.Locale, or preference list. Pass undefined for the runtime default.
  * @param bytes - Size in bytes.
  * @param options - Scaling base, unit label width, and fraction digit bounds. Defaults to base 1000 and Intl unit formatting defaults.
- * @returns The localized file size. Values that round up to the base at the maximum fraction digits advance to the next unit when available.
+ * @returns The localized file size. The unit advances when another unit is available
+ * and `toFixed` at the resolved maximum fraction digits rounds the scaled magnitude
+ * to the base. Intl may display the base while retaining the current unit.
  * @example
  * formatFileSize("en", 1024, { base: 1024 }) // "1 kB"
  */
@@ -59,7 +61,6 @@ export const formatFileSize = (
   }
   // @cpt-end:cpt-frontx-locale-algo-numbers-file-size:p1:inst-scale-amount
 
-  // A value that rounds up to the base moves to the next unit: 999.9996 kB reads as 1 MB.
   // @cpt-begin:cpt-frontx-locale-algo-numbers-file-size:p1:inst-if-rounds-to-base
   if (exponent < byteUnits.length - 1) {
     const { maximumFractionDigits: digits } = formatterFor(exponent).resolvedOptions();

@@ -194,27 +194,59 @@ function candidateParts(
   scale: number,
 ): Part[] {
   // @cpt-begin:cpt-frontx-locale-algo-numbers-strict-reading:p1:inst-strict-match-fraction
-  if (width <= maxFormatterFractionDigits) return formatter.formatToParts(numericInput(value));
+  let parts: Part[] | undefined;
+  let probe = value;
+  if (width <= maxFormatterFractionDigits) {
+    parts = formatter.formatToParts(numericInput(value));
+    if (value.endsWith('Infinity') || !parts.some(({ type }) => type === 'infinity')) return parts;
+  }
 
   const negative = value.startsWith('-');
   const [whole, fraction = ''] = value.replace(/^-/, '').split('.');
   // Percent formatting shifts the decimal two places right before writing the body.
   const [displayWhole, displayFraction = ''] = shiftDecimal(whole, fraction, -scale, false).split('.');
   const digits = displayFraction.padEnd(width, '0');
-  const head = digits.slice(0, maxFormatterFractionDigits - 1);
-  // Keep the probe nonzero when the typed value is nonzero only beyond its precision.
-  const tail = digits.slice(head.length);
-  const last = tail.match(/[1-9](?=0*$)/u)?.[0] ?? '0';
-  const probe = shiftDecimal(displayWhole, head + last, scale, negative);
-  const { locale, numberingSystem } = formatter.resolvedOptions();
+  if (!parts) {
+    const head = digits.slice(0, maxFormatterFractionDigits - 1);
+    // Keep the probe nonzero when the typed value is nonzero only beyond its precision.
+    const tail = digits.slice(head.length);
+    const last = tail.match(/[1-9](?=0*$)/u)?.[0] ?? '0';
+    probe = shiftDecimal(displayWhole, head + last, scale, negative);
+    parts = formatter.formatToParts(numericInput(probe));
+  }
+
+  const overflow = parts.some(({ type }) => type === 'infinity');
+  if (overflow) {
+    // Intl can format a BigInt even when a finite decimal string overflows.
+    parts = formatter.formatToParts(BigInt(negative ? `-${whole}` : whole));
+  }
+  const { locale, numberingSystem, currencyDisplay } = formatter.resolvedOptions();
+  let currencyName: string | undefined;
+  if (overflow && currencyDisplay === 'name') {
+    // Preserve the fraction and trailing integer digits for plural selection,
+    // keeping the name probe inside Intl's decimal magnitude range.
+    const [, probeFraction = ''] = probe.split('.');
+    const nameProbe = shiftDecimal(`1${whole.slice(-250)}`, probeFraction, 0, negative);
+    currencyName = formatter.formatToParts(nameProbe).find(({ type }) => type === 'currency')?.value;
+  }
   const nativeDigits = Array.from(
     getNumberFormat(locale, { numberingSystem, useGrouping: false }).format(9876543210),
   ).reverse();
-  return formatter.formatToParts(numericInput(probe)).map((part) =>
-    part.type === 'fraction'
-      ? { ...part, value: digits.replaceAll(/\d/gu, (digit) => nativeDigits[Number(digit)]) }
-      : part,
-  );
+  const localize = (text: string) =>
+    text.replaceAll(/\d/gu, (digit) => nativeDigits[Number(digit)]);
+  let integerOffset = 0;
+  return parts.map((part) => {
+    if (part.type === 'fraction') return { ...part, value: localize(digits) };
+    if (part.type === 'currency' && currencyName !== undefined) return { ...part, value: currencyName };
+    // A percent probe from the truncated integer ends in two zero digits.
+    if (overflow && scale !== 0 && part.type === 'integer') {
+      const end = integerOffset + Array.from(part.value).length;
+      const value = localize(displayWhole.slice(integerOffset, end));
+      integerOffset = end;
+      return { ...part, value };
+    }
+    return part;
+  });
   // @cpt-end:cpt-frontx-locale-algo-numbers-strict-reading:p1:inst-strict-match-fraction
 }
 
