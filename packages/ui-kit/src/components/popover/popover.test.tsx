@@ -7,7 +7,7 @@ import { useState } from 'react';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { declarationMap, extractRules } from '../../__test-utils__/css-rules';
+import { declarationMap, declarations, extractRules } from '../../__test-utils__/css-rules';
 import { Popover, PopoverContent, PopoverDescription, PopoverHeader, PopoverTitle, PopoverTrigger } from './popover';
 import styles from './popover.module.css';
 
@@ -158,7 +158,28 @@ describe('Popover drawn geometry', () => {
   // and what does not fit scrolls inside it.
   it('caps the panel at the available height and scrolls what does not fit', () => {
     expect(declared('.popup', 'max-height')).toBe('var(--available-height)');
-    expect(declared('.popup', 'overflow-y') ?? declared('.popup', 'overflow')).toBe('auto');
+    // The shorthand is pinned undefined by the test below, so the axis is
+    // read from the longhand it is declared on.
+    expect(declared('.popup', 'overflow-y')).toBe('auto');
+  });
+
+  // The inline axis is left undeclared on purpose: with `overflow-y: auto`
+  // a browser computes `overflow-x` to `auto` too, so content wider than
+  // the panel scrolls sideways inside it instead of painting past it. An
+  // `overflow-x` or the `overflow` shorthand added to the stylesheet (for
+  // example `hidden`, which would cut the wide content instead of scrolling
+  // it) fails here. `declared` reads the first rule with the selector only,
+  // so a second `.popup` rule would go unseen by it; every one of them is
+  // scanned instead, conditional copies included, since the rule splitter
+  // flattens at-rules into the same list.
+  it('declares the scroll on the block axis only and leaves the inline axis to compute', () => {
+    const popupRules = rules.filter((candidate) => candidate.selector === '.popup');
+    expect(popupRules.length).toBeGreaterThan(0);
+    for (const rule of popupRules) {
+      const props = declarations(rule.body).map(({ prop }) => prop);
+      expect(props, rule.body).not.toContain('overflow');
+      expect(props, rule.body).not.toContain('overflow-x');
+    }
   });
 
   // The popup is a flex column, and flex items shrink before the container
