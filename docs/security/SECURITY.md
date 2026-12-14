@@ -59,8 +59,8 @@ TypeScript's strict mode eliminates entire categories of runtime errors at compi
 
 Additional TypeScript-specific project practices:
 
-- **`"strict": true`** in every package `tsconfig.json` — all 10 member packages (`api`, `cli`, `cyber-pilot-kit-frontx`, `gts-plugin`, `locale`, `mfes`, `routing`, `routing-tanstack`, `telemetry`, `ui-kit` via `tsconfig.src.json`) and the `internal/` build packages enforce the strict suite; the root `tsconfig.json` also sets each strict flag explicitly over `packages/*/src`
-- **Full type-check in CI** — `npm run type-check:all` checks package sources (root config), each package's own config, the per-package test configs, and `scripts/` (`tsconfig.scripts.json`)
+- **`"strict": true`** in every package `tsconfig.json` — all 10 member packages (`api`, `cli`, `cyber-pilot-kit-frontx`, `gts-plugin`, `locale`, `mfes`, `routing`, `routing-tanstack`, `telemetry`, `ui-kit` via `tsconfig.src.json`) and the `internal/` build packages enforce the strict suite; the root `tsconfig.json` also sets each strict flag explicitly for the sources in the root TypeScript program, which excludes `packages/locale/src`
+- **Full type-check in CI** — `npm run type-check:all` checks sources included in the root TypeScript program, runs package-specific checks including `type-check:packages:locale` with the locale package's own TypeScript configuration, and checks the per-package test configs and `scripts/` (`tsconfig.scripts.json`)
 - **`noImplicitAny`** — loose `any` types are banned at the ESLint level (`@typescript-eslint/no-explicit-any: error`), not just the compiler level
 - **`@typescript-eslint/ban-ts-comment`** — `@ts-ignore`, `@ts-nocheck`, and `@ts-expect-error` directives are forbidden, preventing developers from silencing the type checker. Production package sources currently contain no such directive and no `eslint-disable` comment
 - **`no-unsafe-function-type`** / **`no-wrapper-object-types`** — the loose `Function`, `Object`, `String`, `Number` types are banned; concrete types required

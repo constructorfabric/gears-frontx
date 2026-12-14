@@ -37,7 +37,7 @@ description: Technical design of the locale package — locale-first functions o
 
 The package exposes locale-first functions over the runtime's ECMA-402 `Intl`. Between calls it retains frozen shared `Intl` formatters and derived data, including date layouts and grammars, number patterns and affix data, and person-name scripts and patterns. The functions are grouped by domain behind four entry points — locale facts at the package root, and numbers, dates and times, and person names on their own subpaths — so an application loads only the domains it imports (`cpt-frontx-locale-adr-entry-point-shape`). The four entry points share one internal module graph that resolves locales, keys and bounds the formatter caches, normalizes digits and reads Unicode locale extensions.
 
-The central decision for parsing is that **a parser reads what the runtime's formatter writes**. A number, date or time grammar is derived from the formatted parts the runtime produces for the same locale and options, so the package never carries its own description of a locale's separators, field order, month names or day periods. The grammar follows the runtime's locale data. Lenient parsing obtains each input locale's grammar, deriving it on a cache miss where applicable, and requires exactly one distinct reading, with no contribution from locales that cannot read the text (`cpt-frontx-locale-adr-parse-acceptance`).
+The central decision for parsing is that **a parser reads what the runtime's formatter writes**. A number, date or time grammar is derived from the formatted parts the runtime produces for the same locale and options, so the package never carries its own description of a locale's separators, field order, month names or day periods. The grammar follows the runtime's locale data. Lenient parsing obtains each input locale's grammar, deriving it on a cache miss where applicable, and requires exactly one distinct reading (`cpt-frontx-locale-adr-parse-acceptance`). In lenient currency parsing with multiple input locales, a locale can veto the result if it recognizes a marker from a successful reading as another currency's standard or narrow symbol, even if it cannot read the amount.
 
 Where `Intl` is missing a capability — duration formatting, a locale's week info or text info on some runtimes, measurement systems and person-name formatting everywhere — the package fills it from tables generated from a pinned CLDR release and committed whole (`cpt-frontx-locale-adr-missing-locale-data-source`). A native capability is always used first; a generated table answers only where the runtime cannot. The public API uses ECMA-402 and CLDR vocabulary where the standards supply it and adds options for behavior the package provides (`cpt-frontx-locale-adr-public-vocabulary`).
 
@@ -57,7 +57,7 @@ Where `Intl` is missing a capability — duration formatting, a locale's week in
 | `cpt-frontx-locale-fr-week-info` | `cpt-frontx-locale-component-dates-times` reads the locale's native week info when present, otherwise the generated week tables, applying `rg` and `fw` overrides. |
 | `cpt-frontx-locale-fr-number-formatting` | `cpt-frontx-locale-component-numbers` uses a cached `Intl.NumberFormat` with recognized option keys and passes the numeric value unchanged. |
 | `cpt-frontx-locale-fr-file-size` | Scales by 1000 or 1024 through the byte units `Intl` labels, and promotes when the fixed-decimal check at the resolved maximum fraction digits reaches the divisor, subject to the unit limit. |
-| `cpt-frontx-locale-fr-number-parsing` | Grammars obtained from each input locale's formatted parts. Finite readings return ASCII decimal strings without floating-point conversion. Localized infinity readings return `"Infinity"` or `"-Infinity"`. |
+| `cpt-frontx-locale-fr-number-parsing` | Grammars obtained from each input locale's formatted parts. Finite readings return normalized ASCII decimal strings without floating-point conversion. Localized infinity readings return `"Infinity"` or `"-Infinity"`. |
 | `cpt-frontx-locale-fr-ascii-digits` | `cpt-frontx-locale-component-shared-internals` maps every Unicode decimal digit to its ASCII value. |
 | `cpt-frontx-locale-fr-instant-formatting` | Cached `Intl.DateTimeFormat` for text, parts and ranges. |
 | `cpt-frontx-locale-fr-calendar-date` | Calendar dates are validated `YYYY-MM-DD` strings, displayed by anchoring the day in UTC and formatting in UTC, so no time zone moves it. |
@@ -66,7 +66,7 @@ Where `Intl` is missing a capability — duration formatting, a locale's week in
 | `cpt-frontx-locale-fr-relative-time` | Cached `Intl.RelativeTimeFormat`, with automatic unit selection over fixed-length units. |
 | `cpt-frontx-locale-fr-duration` | `Intl.DurationFormat` when present; otherwise a fallback assembling unit labels from `Intl.NumberFormat` and list patterns from `Intl.ListFormat`, with generated separators for the digital style. Rounding and balancing run on an exact integer representation before either path. |
 | `cpt-frontx-locale-fr-person-name` | `cpt-frontx-locale-component-person-names` selects generated CLDR person-name patterns for the display locale and the name's script and fills them from the structured fields. |
-| `cpt-frontx-locale-fr-one-reading` | Every parser collects the set of distinct readings across its grammars and returns valid only for a set of exactly one; strict mode uses the first resolved locale's grammar, supported ISO forms for dates and times, and an unmarked localized number fallback for currency and percent. |
+| `cpt-frontx-locale-fr-one-reading` | Every parser collects the set of distinct readings across its grammars and requires exactly one distinct reading. Lenient currency parsing also checks observed markers across input locales. Strict mode uses the first resolved locale's grammar, supported ISO forms for dates and times, and an unmarked localized number fallback for currency and percent. |
 | `cpt-frontx-locale-fr-round-trip` | Number and local-time output round-trip with parser-supported options when they have one reading. Calendar-date formatting checks both parse modes and falls back to ISO forms for eligible explicit Gregorian formats defined in `cpt-frontx-locale-fr-round-trip`. |
 | `cpt-frontx-locale-fr-independent-publication` | Four entry points in one ESM package with its own version, shipping the Unicode licence beside the generated data. |
 
@@ -261,7 +261,7 @@ Formats and parses numbers, currencies, percents and units. Formats byte counts 
 
 - Formatting numeric values as text or typed parts through the shared number formatter, which it also exposes.
 - Scaling and labelling file sizes.
-- Parsing decimal, currency, percent and unit text in lenient and strict modes into ASCII decimal strings for finite values or signed or unsigned infinity strings.
+- Parsing decimal, currency, percent and unit text in lenient and strict modes into normalized ASCII decimal strings for finite values or signed or unsigned infinity strings.
 - Exposing digit normalization to ASCII.
 
 ##### Responsibility boundaries — Numbers
@@ -508,6 +508,9 @@ sequenceDiagram
     end
     P->>P: add ISO reading, if any
     alt exactly one distinct reading
+        opt currency with multiple input locales
+            P->>P: refuse a marker identified as another currency
+        end
         opt calendar date
             P->>P: refuse a conflicting strict reading
         end
@@ -517,7 +520,7 @@ sequenceDiagram
     end
 ```
 
-**Description**: The lenient path every parser follows. Each grammar is derived from the runtime's own formatted output, agreeing readings count once, and locales with no reading contribute nothing. A calendar date is refused if strict parsing of the same text yields a different day.
+**Description**: The lenient path every parser follows. Each grammar is derived from the runtime's own formatted output, and agreeing readings count once. The currency marker check includes locales that could not read the amount. A calendar date is refused if strict parsing of the same text yields a different day.
 
 ### 3.7 Database schemas & tables
 

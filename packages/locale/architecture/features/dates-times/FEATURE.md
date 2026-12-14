@@ -175,7 +175,7 @@ Realizes the date and time requirements and the parsing policy for dates and tim
    1. [ ] - `p1` - **RETURN** valid with the date it names, or invalid when it names no real date - `inst-return-expanded-iso`
 4. [ ] - `p1` - **IF** the mode is strict - `inst-if-date-strict`
    1. [ ] - `p1` - Collect the `YYYY-MM-DD` reading, if any, and the readings of the first resolved locale's calendar-date formatter output, with optional zero padding of numeric months and days - `inst-strict-date-readings`
-   2. [ ] - `p1` - Complete fields the format omits from the reference date, and resolve the written fields, weekday included, to the real date nearest the reference that reproduces them, preferring the later date on a tie - `inst-strict-date-nearest`
+   2. [ ] - `p1` - Complete fields the format omits from the reference date. Resolve short years using the configured window when supplied. Otherwise choose the real date nearest the reference that reproduces the written fields, weekday included, preferring the later date on a tie - `inst-strict-date-nearest`
 5. [ ] - `p1` - **ELSE** read leniently (`cpt-frontx-locale-algo-dates-times-lenient-date`) - `inst-else-lenient-date`
    1. [ ] - `p1` - **IF** the lenient reading fails outright - `inst-if-lenient-date-fails`
       1. [ ] - `p1` - **RETURN** invalid - `inst-return-lenient-date-fails`
@@ -215,18 +215,18 @@ Realizes the date and time requirements and the parsing policy for dates and tim
 
 - [ ] `p1` - **ID**: `cpt-frontx-locale-algo-dates-times-two-digit-year`
 
-**Input**: A written year, its digit count, the mode, and optionally a reference date and a window start
+**Input**: A written year, its digit count, the mode, the date fields and selected formatter grammar, and optionally a reference date and a window start
 
 **Output**: A full year, or no reading
 
 **Steps**:
-1. [ ] - `p1` - **IF** a window start is given - `inst-if-window`
-   1. [ ] - `p1` - **RETURN** the year in the inclusive range from the window start to the window start plus 99, in either mode - `inst-return-window-year`
+1. [ ] - `p1` - **IF** a window start is given and the parser reads the year as a two-digit year. Lenient mode considers two written digits even in a numeric year field. Strict mode requires two written digits in a formatter grammar with a two-digit year - `inst-if-window`
+   1. [ ] - `p1` - **RETURN** the year with the written suffix in the inclusive range from the window start to the window start plus 99 if it makes a real date. In strict mode, require the date to reproduce the input through the selected formatter grammar - `inst-return-window-year`
 2. [ ] - `p1` - **IF** the mode is lenient and exactly two digits are written, including two digits typed into a four-digit-year format - `inst-if-two-digits`
    1. [ ] - `p1` - **RETURN** the century that places the written month and day nearest the reference date, or 2000-01-01 without one, preferring the later century on a tie - `inst-return-nearest-century`
 3. [ ] - `p1` - **IF** the mode is lenient and a numeric date carries a one- or three-digit year - `inst-if-odd-digits`
    1. [ ] - `p1` - **RETURN** no reading - `inst-return-odd-digits`
-4. [ ] - `p1` - **RETURN** four or more written digits literally, and a year written beside a month name or an era literally - `inst-return-literal-year`
+4. [ ] - `p1` - **RETURN** an accepted literal year as written, including a full year in a numeric year field even when a window start is supplied. Apply the written era where present - `inst-return-literal-year`
 
 ### Local Time Values And Formatting
 

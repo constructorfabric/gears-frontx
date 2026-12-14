@@ -132,7 +132,7 @@ An application chooses a locale — from its user's settings, its host, or anywh
 - Resolving the locale argument and reusing `Intl` formatters across equivalent requests.
 - Locale facts: string comparison, plural category, list joining, display names, text direction, measurement system, week info.
 - Formatting numbers, money, percents and units through `Intl` number options, as text or typed parts; formatting file sizes.
-- Parsing localized decimal, currency, percent and unit text into exact decimal strings or infinity strings. Converting any Unicode decimal digits to ASCII.
+- Parsing localized decimal, currency, percent and unit text into normalized exact decimal strings or infinity strings. Converting any Unicode decimal digits to ASCII.
 - Formatting instants, their typed parts and ranges; formatting relative time and durations.
 - Calendar dates and local times as validated values, with localized formatting and parsing.
 - Formatting person names from structured fields with CLDR's person-name patterns.
@@ -242,7 +242,7 @@ The system **MUST** scale a byte count from bytes to petabytes with a divisor of
 
 - [ ] `p1` - **ID**: `cpt-frontx-locale-fr-number-parsing`
 
-The system **MUST** read localized decimal, currency, percent and unit text in strict and lenient modes. It **MUST** return finite values as decimal strings with ASCII digits, preserve typed digits without rounding, return finite percents as fractions, return `"Infinity"` or `"-Infinity"` for matching localized infinity text, report blank input as empty and unreadable or ambiguous input as invalid, and **MUST** reject a currency marker that names a different currency than the field's.
+The system **MUST** read localized decimal, currency, percent and unit text in strict and lenient modes. It **MUST** return finite values as normalized decimal strings with ASCII digits and preserve the exact numeric value without rounding, return finite percents as fractions, return `"Infinity"` or `"-Infinity"` for matching localized infinity text, report blank input as empty and unreadable or ambiguous input as invalid, and **MUST** reject a currency marker that names a different currency than the field's.
 
 **Rationale**: A value typed in the user's conventions must reach the application as the exact amount the user meant, in a form the formatter takes back.
 
@@ -338,7 +338,7 @@ The system **MUST** format a person name given as structured fields with CLDR's 
 
 - [ ] `p1` - **ID**: `cpt-frontx-locale-fr-one-reading`
 
-For nonblank text, the system **MUST** require exactly one distinct reading in lenient mode, counting supported ISO readings where applicable. An input locale that contributes no reading does not prevent acceptance. Strict mode **MUST** use the first resolved locale's formatter grammar and support the stated ISO date and time forms. For currency and percent input, strict mode **MUST** fall back to the locale's unmarked number form when the styled grammar has no reading. A conflicting currency interpretation makes that fallback invalid, and a finite unmarked percent returns a fraction. With the default input locales, a lenient result **MUST NEVER** be a different value than strict parsing returns for the same text.
+For nonblank text, the system **MUST** require exactly one distinct reading in lenient mode, counting supported ISO readings where applicable. In lenient currency parsing with multiple input locales, a locale can veto the result if it recognizes a marker from a successful reading as another currency's standard or narrow symbol, even if it cannot read the amount. Strict mode **MUST** use the first resolved locale's formatter grammar and support the stated ISO date and time forms. For currency and percent input, strict mode **MUST** fall back to the locale's unmarked number form when the styled grammar has no reading. A conflicting currency interpretation makes that fallback invalid, and a finite unmarked percent returns a fraction. With the default input locales, a lenient result **MUST NEVER** be a different value than strict parsing returns for the same text.
 
 **Rationale**: Users type values in more forms than any one formatter writes, but a value read differently from what the user meant is worse than a value refused.
 
@@ -493,7 +493,7 @@ The root PRD's §6.2 exclusions (safety, privacy, accessibility, inclusivity, re
 
 **Direction**: provided by library
 
-**Protocol/Format**: Plain strings — a calendar date as `YYYY-MM-DD`, a local time as `HH:mm`, a finite parsed number as a decimal string with ASCII digits and an optional leading minus sign, a finite percent as a fraction, and a parsed infinity as `"Infinity"` or `"-Infinity"`.
+**Protocol/Format**: Plain strings — a calendar date as `YYYY-MM-DD`, a local time as `HH:mm`, a finite parsed number as a normalized decimal string with ASCII digits and an optional leading minus sign, a finite percent as a fraction, and a parsed infinity as `"Infinity"` or `"-Infinity"`.
 
 **Compatibility**: These formats are what applications store and exchange; they change only in a major release.
 
