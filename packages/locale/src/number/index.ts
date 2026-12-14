@@ -1,4 +1,5 @@
 export { toAsciiDigits } from '../internal/digits.js';
+// @cpt-dod:cpt-frontx-locale-dod-numbers-format:p1
 export { getNumberFormat } from '../internal/formatters.js';
 export type { FileSizeFormatOptions } from './format-file-size.js';
 export { formatFileSize } from './format-file-size.js';

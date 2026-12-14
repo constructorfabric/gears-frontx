@@ -48,13 +48,20 @@ export type RelativeFormatOptions = Intl.RelativeTimeFormatOptions & {
  * @example
  * formatRelativeTime("en", -1, "day", { numeric: "auto" }) // "yesterday"
  */
+// @cpt-flow:cpt-frontx-locale-flow-dates-times-show:p2
+// @cpt-algo:cpt-frontx-locale-algo-dates-times-relative:p2
+// @cpt-dod:cpt-frontx-locale-dod-dates-times-relative-durations:p2
 export function formatRelativeTime(
   locale: Intl.LocalesArgument,
   value: number,
   unit: Intl.RelativeTimeFormatUnit,
   options?: Intl.RelativeTimeFormatOptions,
 ): string {
+  // @cpt-begin:cpt-frontx-locale-flow-dates-times-show:p1:inst-format-relative
+  // @cpt-begin:cpt-frontx-locale-algo-dates-times-relative:p1:inst-return-quantity
   return getRelativeTimeFormat(locale, options).format(value, unit);
+  // @cpt-end:cpt-frontx-locale-algo-dates-times-relative:p1:inst-return-quantity
+  // @cpt-end:cpt-frontx-locale-flow-dates-times-show:p1:inst-format-relative
 }
 
 /**
@@ -72,16 +79,26 @@ export const formatRelative = (
   value: Instant,
   { now = Date.now(), unit, numeric, style, localeMatcher }: RelativeFormatOptions = {},
 ): string => {
+  // @cpt-begin:cpt-frontx-locale-algo-dates-times-relative:p1:inst-elapsed
   const elapsed = Number(value) - Number(now);
+  // @cpt-end:cpt-frontx-locale-algo-dates-times-relative:p1:inst-elapsed
+  // @cpt-begin:cpt-frontx-locale-algo-dates-times-relative:p1:inst-select-unit
   const automatic = automaticUnits.find(
     (candidate) => Math.abs(elapsed) >= unitMilliseconds[candidate],
   );
   const normalized = unit?.replace(/s$/u, '') ?? automatic ?? 'second';
+  // @cpt-end:cpt-frontx-locale-algo-dates-times-relative:p1:inst-select-unit
 
+  // @cpt-begin:cpt-frontx-locale-algo-dates-times-relative:p1:inst-if-invalid-unit
   if (!Object.hasOwn(unitMilliseconds, normalized)) {
+  // @cpt-end:cpt-frontx-locale-algo-dates-times-relative:p1:inst-if-invalid-unit
+    // @cpt-begin:cpt-frontx-locale-algo-dates-times-relative:p1:inst-throw-invalid-unit
     throw new RangeError(`Invalid relative time unit: ${unit}`);
+    // @cpt-end:cpt-frontx-locale-algo-dates-times-relative:p1:inst-throw-invalid-unit
   }
 
+  // @cpt-begin:cpt-frontx-locale-flow-dates-times-show:p1:inst-format-relative
+  // @cpt-begin:cpt-frontx-locale-algo-dates-times-relative:p1:inst-return-relative
   const size = unitMilliseconds[normalized as keyof typeof unitMilliseconds];
   return formatRelativeTime(
     locale,
@@ -89,4 +106,6 @@ export const formatRelative = (
     normalized as Intl.RelativeTimeFormatUnitSingular,
     { numeric, style, localeMatcher },
   );
+  // @cpt-end:cpt-frontx-locale-algo-dates-times-relative:p1:inst-return-relative
+  // @cpt-end:cpt-frontx-locale-flow-dates-times-show:p1:inst-format-relative
 };

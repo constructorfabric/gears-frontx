@@ -28,19 +28,32 @@ export type DurationFormatOptions = DurationRoundingOptions & {
  * @example
  * formatDuration("en", { minutes: 90 }, { largestUnit: "hour" })
  */
+// @cpt-flow:cpt-frontx-locale-flow-dates-times-show:p2
+// @cpt-algo:cpt-frontx-locale-algo-dates-times-duration:p2
+// @cpt-dod:cpt-frontx-locale-dod-dates-times-relative-durations:p2
 export const formatDuration = (
   locale: Intl.LocalesArgument,
   duration: DurationLike,
   { style = 'short', smallestUnit, largestUnit, roundingMode }: DurationFormatOptions = {},
 ): string => {
   const locales = canonicalLocales(locale);
+  // @cpt-begin:cpt-frontx-locale-algo-dates-times-duration:p1:inst-if-rounding
   const rounding =
     smallestUnit !== undefined || largestUnit !== undefined || roundingMode !== undefined;
   const value = rounding
+  // @cpt-end:cpt-frontx-locale-algo-dates-times-duration:p1:inst-if-rounding
+    // @cpt-begin:cpt-frontx-locale-algo-dates-times-duration:p1:inst-round-balance
     ? roundDuration(readDuration(duration), { smallestUnit, largestUnit, roundingMode })
+    // @cpt-end:cpt-frontx-locale-algo-dates-times-duration:p1:inst-round-balance
     : duration;
 
+  // @cpt-begin:cpt-frontx-locale-flow-dates-times-show:p1:inst-format-duration
+  // @cpt-begin:cpt-frontx-locale-algo-dates-times-duration:p1:inst-if-native-duration
   return typeof Intl.DurationFormat === 'function'
+  // @cpt-end:cpt-frontx-locale-algo-dates-times-duration:p1:inst-if-native-duration
+    // @cpt-begin:cpt-frontx-locale-algo-dates-times-duration:p1:inst-return-native-duration
     ? getDurationFormat(locales, { style }).format(value)
+    // @cpt-end:cpt-frontx-locale-algo-dates-times-duration:p1:inst-return-native-duration
     : formatDurationFallback(resolveLocale(locales), readDuration(value), style);
+  // @cpt-end:cpt-frontx-locale-flow-dates-times-show:p1:inst-format-duration
 };

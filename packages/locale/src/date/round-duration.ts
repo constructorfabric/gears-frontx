@@ -27,10 +27,12 @@ export type DurationRoundingOptions = {
 };
 
 function roundingIndex(unit: NonNullable<DurationRoundingOptions['smallestUnit']>): number {
+  // @cpt-begin:cpt-frontx-locale-algo-dates-times-duration:p1:inst-validate-rounding
   const index = roundingUnits.indexOf(unit.replace(/s$/u, '') as RoundingUnit);
   if (index < 0) {
     throw new RangeError(`Invalid duration rounding unit: ${unit}`);
   }
+  // @cpt-end:cpt-frontx-locale-algo-dates-times-duration:p1:inst-validate-rounding
   return index;
 }
 
@@ -39,10 +41,13 @@ function roundToMultiple(
   increment: bigint,
   mode: DurationRoundingMode,
 ): bigint {
+  // @cpt-begin:cpt-frontx-locale-algo-dates-times-duration:p1:inst-round-integer-total
   const negative = value < 0n;
   const magnitude = negative ? -value : value;
   const quotient = magnitude / increment;
   const remainder = magnitude % increment;
+  // @cpt-end:cpt-frontx-locale-algo-dates-times-duration:p1:inst-round-integer-total
+  // @cpt-begin:cpt-frontx-locale-algo-dates-times-duration:p1:inst-round-integer-total
   let increase = false;
 
   switch (mode) {
@@ -75,18 +80,22 @@ function roundToMultiple(
       throw new RangeError(`Invalid duration rounding mode: ${mode}`);
   }
 
+  // @cpt-end:cpt-frontx-locale-algo-dates-times-duration:p1:inst-round-integer-total
+  // @cpt-begin:cpt-frontx-locale-algo-dates-times-duration:p1:inst-round-integer-total
   if (mode.startsWith('half')) {
     const twiceRemainder = remainder * 2n;
     increase = twiceRemainder > increment || (twiceRemainder === increment && increase);
   }
 
   return (quotient + BigInt(increase)) * increment * (negative ? -1n : 1n);
+  // @cpt-end:cpt-frontx-locale-algo-dates-times-duration:p1:inst-round-integer-total
 }
 
 export function roundDuration(
   duration: DurationValues,
   { smallestUnit, largestUnit, roundingMode = 'halfExpand' }: DurationRoundingOptions,
 ): DurationLike {
+  // @cpt-begin:cpt-frontx-locale-algo-dates-times-duration:p1:inst-validate-rounding
   if (duration.years || duration.months || duration.weeks) {
     throw new RangeError('Rounding years, months, or weeks requires a reference date');
   }
@@ -105,7 +114,9 @@ export function roundDuration(
   if (largest > smallest) {
     throw new RangeError('The largest duration unit must be at least as large as the smallest');
   }
+  // @cpt-end:cpt-frontx-locale-algo-dates-times-duration:p1:inst-validate-rounding
 
+  // @cpt-begin:cpt-frontx-locale-algo-dates-times-duration:p1:inst-round-balance
   const increment = nanosecondsPerUnit[`${balanceUnits[smallest]}s`];
   let remaining = roundToMultiple(durationNanoseconds(duration), increment, roundingMode);
   const rounded: DurationLike = {};
@@ -114,12 +125,15 @@ export function roundDuration(
     const field = `${unit}s` as const;
     const scale = nanosecondsPerUnit[field];
     const value = Number(remaining / scale);
+    // @cpt-begin:cpt-frontx-locale-algo-dates-times-duration:p1:inst-throw-unrepresentable-balance
     if (!Number.isSafeInteger(value)) {
       throw new RangeError(`Balanced duration field exceeds the safe integer range: ${field}`);
     }
+    // @cpt-end:cpt-frontx-locale-algo-dates-times-duration:p1:inst-throw-unrepresentable-balance
     rounded[field] = value;
     remaining %= scale;
   }
+  // @cpt-end:cpt-frontx-locale-algo-dates-times-duration:p1:inst-round-balance
 
   return rounded;
 }

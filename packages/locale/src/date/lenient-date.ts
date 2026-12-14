@@ -41,6 +41,7 @@ const cached = createBoundedCache<DateGrammar>();
 const yearField = '(?<year>\\d{2}|\\d{4,})';
 const monthFieldPlaceholder = '(?<month>.+?)';
 
+// @cpt-begin:cpt-frontx-locale-algo-dates-times-lenient-date:p1:inst-sample-date-layouts
 const widths = ['numeric', '2-digit'] as const;
 const weekdayWidths = ['narrow', 'short', 'long'] as const;
 const monthWidths = [...widths, 'narrow', 'short', 'long'] as const;
@@ -76,6 +77,7 @@ const eraOptions = eraWidths.flatMap((era) =>
     ),
   ),
 );
+// @cpt-end:cpt-frontx-locale-algo-dates-times-lenient-date:p1:inst-sample-date-layouts
 const weekdayField = '(?<weekday>.+?)';
 const numericMonth = '(?<month>\\d{1,2}\\.?)';
 const yearWithLiteral = '(?<year>\\d+)';
@@ -98,9 +100,11 @@ function formatShapes(
   const beforeCommonEra = new Date('0000-01-05');
   const displayLayouts = new Set<string>();
 
+  // @cpt-begin:cpt-frontx-locale-algo-dates-times-lenient-date:p1:inst-collect-date-labels
   function addName(name: string, monthNumber: number) {
     addMonthLabel(names, normalizeDateInput(decode(name)).toLocaleLowerCase(locale), monthNumber);
   }
+  // @cpt-end:cpt-frontx-locale-algo-dates-times-lenient-date:p1:inst-collect-date-labels
 
   function addShape(
     parts: readonly Intl.DateTimeFormatPart[],
@@ -108,6 +112,7 @@ function formatShapes(
     twoDigitEraYear: boolean,
     bce = false,
   ) {
+    // @cpt-begin:cpt-frontx-locale-algo-dates-times-lenient-date:p1:inst-derive-date-patterns
     const hasEra = parts.some(({ type }) => type === 'era');
     const hasWeekday = parts.some(({ type }) => type === 'weekday');
     const monthPart = parts.find(({ type }) => type === 'month');
@@ -123,6 +128,8 @@ function formatShapes(
         }
         if (part.type === 'weekday') return weekday;
         if (part.type === 'day') return day;
+    // @cpt-end:cpt-frontx-locale-algo-dates-times-lenient-date:p1:inst-derive-date-patterns
+        // @cpt-begin:cpt-frontx-locale-algo-dates-times-lenient-date:p1:inst-derive-date-patterns
         if (part.type === 'year' || (part.type as string) === 'relatedYear') {
           if (hasEra) {
             if (bce && Number(decode(part.value)) === 0) return '(?<bceYearZero>0{1,2})';
@@ -137,13 +144,17 @@ function formatShapes(
           const label = normalizeDatePart(decode(part.value), index, parts.length, locale);
           return `(?<${bce ? 'beforeCommonEra' : 'commonEra'}>${patternLiteral(label)})`;
         }
+        // @cpt-end:cpt-frontx-locale-algo-dates-times-lenient-date:p1:inst-derive-date-patterns
+        // @cpt-begin:cpt-frontx-locale-algo-dates-times-lenient-date:p1:inst-derive-date-patterns
         if (part.type !== 'literal') return '(?!)';
         return dateLiteralSource(parts, index, locale, decode);
       })
       .join('');
     shapes.add(source);
+        // @cpt-end:cpt-frontx-locale-algo-dates-times-lenient-date:p1:inst-derive-date-patterns
   }
 
+  // @cpt-begin:cpt-frontx-locale-algo-dates-times-lenient-date:p1:inst-collect-date-labels
   function addWeekdays(labels: DateLabels['weekdays']) {
     for (const [label, values] of labels) {
       const days = weekdays.get(label) ?? new Set<number>();
@@ -155,7 +166,9 @@ function formatShapes(
   for (const weekday of weekdayWidths) {
     addWeekdays(weekdayNames(new Intl.DateTimeFormat(locale, { ...base, weekday })));
   }
+  // @cpt-end:cpt-frontx-locale-algo-dates-times-lenient-date:p1:inst-collect-date-labels
 
+  // @cpt-begin:cpt-frontx-locale-algo-dates-times-lenient-date:p1:inst-sample-date-layouts
   function addDisplayLayout(fields: Intl.DateTimeFormatOptions) {
     const formatter = new Intl.DateTimeFormat(locale, { ...base, ...fields });
     const partsFor = fields.era
@@ -177,14 +190,18 @@ function formatShapes(
     ]);
     if (displayLayouts.has(signature)) return;
     displayLayouts.add(signature);
+  // @cpt-end:cpt-frontx-locale-algo-dates-times-lenient-date:p1:inst-sample-date-layouts
 
+    // @cpt-begin:cpt-frontx-locale-algo-dates-times-lenient-date:p1:inst-collect-date-labels
     let weekday = weekdayField;
     if (weekdayPart) {
       const labels = weekdayNames(formatter, partsFor);
       addWeekdays(labels);
       weekday = `(?<weekday>(?:${dateLabelSource(labels)})\\.?)`;
     }
+    // @cpt-end:cpt-frontx-locale-algo-dates-times-lenient-date:p1:inst-collect-date-labels
     addShape(first, weekday, twoDigitEraYear);
+    // @cpt-begin:cpt-frontx-locale-algo-dates-times-lenient-date:p1:inst-collect-date-labels
     if (monthPart && !/^\d+$/u.test(decode(monthPart.value))) {
       addName(monthPart.value, 1);
       for (const [index, sample] of samples.entries()) {
@@ -193,16 +210,22 @@ function formatShapes(
         const name = parts.find(({ type }) => type === 'month')?.value;
         if (name) addName(name, index + 1);
         addShape(parts, weekday, twoDigitEraYear);
+    // @cpt-end:cpt-frontx-locale-algo-dates-times-lenient-date:p1:inst-collect-date-labels
       }
     }
+    // @cpt-begin:cpt-frontx-locale-algo-dates-times-lenient-date:p1:inst-derive-date-patterns
     if (hasEra) {
       addShape(partsFor(beforeCommonEra), weekday, twoDigitEraYear, true);
     }
+    // @cpt-end:cpt-frontx-locale-algo-dates-times-lenient-date:p1:inst-derive-date-patterns
   }
 
+  // @cpt-begin:cpt-frontx-locale-algo-dates-times-lenient-date:p1:inst-sample-date-layouts
   for (const fields of displayOptions) addDisplayLayout(fields);
   if (withEra) for (const fields of eraOptions) addDisplayLayout(fields);
+  // @cpt-end:cpt-frontx-locale-algo-dates-times-lenient-date:p1:inst-sample-date-layouts
 
+  // @cpt-begin:cpt-frontx-locale-algo-dates-times-lenient-date:p1:inst-collect-date-labels
   for (const month of monthWidths) {
     for (const year of [undefined, 'numeric'] as const) {
       const formatter = new Intl.DateTimeFormat(locale, { ...base, month, year });
@@ -213,10 +236,12 @@ function formatShapes(
       }
     }
   }
+  // @cpt-end:cpt-frontx-locale-algo-dates-times-lenient-date:p1:inst-collect-date-labels
   return { shapes, names, weekdays };
 }
 
 function dateForms(input: string, labels: DateLabels) {
+  // @cpt-begin:cpt-frontx-locale-algo-dates-times-lenient-date:p1:inst-isolate-weekday
   const forms: DateInputForm[] = [{ body: input }];
   for (const [name, weekdays] of labels.weekdays) {
     if (input.startsWith(name)) {
@@ -229,6 +254,7 @@ function dateForms(input: string, labels: DateLabels) {
     }
   }
   return forms;
+  // @cpt-end:cpt-frontx-locale-algo-dates-times-lenient-date:p1:inst-isolate-weekday
 }
 
 function literalDateYear(
@@ -263,6 +289,7 @@ function dateYearReading(
 function* datesForYear(
   reading: NonNullable<ReturnType<typeof dateYearReading>>,
   month: number,
+  // @cpt-begin:cpt-frontx-locale-algo-dates-times-lenient-date:p1:inst-drop-unreal
   day: number,
 ) {
   const { literalYear, shortField, acceptsEra, acceptsLiteral, reference, start } = reading;
@@ -271,9 +298,12 @@ function* datesForYear(
     if (short && acceptsEra(Number(short.slice(0, 4)))) yield short;
     if (!acceptsLiteral || (start !== undefined && !short)) return;
   }
+  // @cpt-begin:cpt-frontx-locale-algo-dates-times-two-digit-year:p1:inst-return-literal-year
   if (!acceptsEra(literalYear)) return;
   const value = validDate(() => calendarDateFromParts(literalYear, month, day));
   if (value) yield value;
+  // @cpt-end:cpt-frontx-locale-algo-dates-times-two-digit-year:p1:inst-return-literal-year
+  // @cpt-end:cpt-frontx-locale-algo-dates-times-lenient-date:p1:inst-drop-unreal
 }
 
 function* completeDate(
@@ -283,24 +313,30 @@ function* completeDate(
   reference: CalendarDate | undefined,
   start: number | undefined,
 ) {
+  // @cpt-begin:cpt-frontx-locale-algo-dates-times-lenient-date:p1:inst-complete-from-reference
   const day = writtenDay ?? Number(reference?.slice(8));
   const monthNumbers = months ?? [Number(reference?.slice(5, 7))];
   if (fields.commonEra === undefined && fields.beforeCommonEra === undefined) {
     const field = fields.year;
     const year = literalDateYear(field, reference, false);
+  // @cpt-end:cpt-frontx-locale-algo-dates-times-lenient-date:p1:inst-complete-from-reference
     for (const month of monthNumbers) {
+      // @cpt-begin:cpt-frontx-locale-algo-dates-times-lenient-date:p1:inst-resolve-years
       const value =
         field?.length === 2
           ? readLenientShortYear(field, month, day, reference, start)
           : validDate(() => calendarDateFromParts(year, month, day));
+      // @cpt-end:cpt-frontx-locale-algo-dates-times-lenient-date:p1:inst-resolve-years
       if (value) yield value;
     }
     return;
   }
+  // @cpt-begin:cpt-frontx-locale-algo-dates-times-lenient-date:p1:inst-resolve-years
   const reading = dateYearReading(fields, reference, start);
   if (!reading) return;
   for (const month of monthNumbers) {
     yield* datesForYear(reading, month, day);
+  // @cpt-end:cpt-frontx-locale-algo-dates-times-lenient-date:p1:inst-resolve-years
   }
 }
 
@@ -315,21 +351,29 @@ function* readNamedOrNumericFields(
   const writtenMonth = fields.month;
   const months = writtenMonth ? readDateMonth(writtenMonth, labels.months) : undefined;
   if (writtenMonth && !months) return;
+  // @cpt-begin:cpt-frontx-locale-algo-dates-times-lenient-date:p1:inst-if-non-gregorian
   if (!gregorian) {
+  // @cpt-end:cpt-frontx-locale-algo-dates-times-lenient-date:p1:inst-if-non-gregorian
     // A recognized but unresolved reading vetoes competing dates.
+    // @cpt-begin:cpt-frontx-locale-algo-dates-times-lenient-date:p1:inst-fail-non-gregorian
     yield undefined;
+    // @cpt-end:cpt-frontx-locale-algo-dates-times-lenient-date:p1:inst-fail-non-gregorian
     return;
   }
+  // @cpt-begin:cpt-frontx-locale-algo-dates-times-lenient-date:p1:inst-if-partial-no-reference
   if (
     !reference &&
     (dayNumber === undefined ||
       !months ||
       (fields.year ?? fields.shortEraYear ?? fields.bceYearZero) === undefined)
   ) {
+  // @cpt-end:cpt-frontx-locale-algo-dates-times-lenient-date:p1:inst-if-partial-no-reference
+    // @cpt-begin:cpt-frontx-locale-algo-dates-times-lenient-date:p1:inst-fail-partial
     if (dayNumber !== undefined && (dayNumber < 1 || dayNumber > 31)) return;
     if (months && ![...months].some((month) => month >= 1 && month <= 12)) return;
     yield undefined;
     return;
+    // @cpt-end:cpt-frontx-locale-algo-dates-times-lenient-date:p1:inst-fail-partial
   }
   yield* completeDate(fields, dayNumber, months, reference, start);
 }
@@ -386,12 +430,14 @@ function trackWeekdaySpans(body: string) {
   const matchingWeekdays = new Set<string>();
 
   return {
+    // @cpt-begin:cpt-frontx-locale-algo-dates-times-lenient-date:p1:inst-resolve-weekday-role
     accepts(date: CalendarDate, reading: NonNullable<ReturnType<typeof matchDateFields>>) {
       const { fields, spans, weekdaySpan, allowedWeekdays } = reading;
       if (weekdaySpan && !matchesDateWeekday(date, allowedWeekdays)) {
         mismatches.add(weekdaySpan);
         return false;
       }
+      // @cpt-begin:cpt-frontx-locale-algo-dates-times-lenient-date:p1:inst-consider-roles
       if (weekdaySpan) matchingWeekdays.add(weekdaySpan);
       const roleFields =
         fields.commonEra !== undefined || fields.beforeCommonEra !== undefined
@@ -401,11 +447,13 @@ function trackWeekdaySpans(body: string) {
         const span = tokenSpan(body, spans?.[role]);
         if (span) dateSpans.add(span);
       }
+      // @cpt-end:cpt-frontx-locale-algo-dates-times-lenient-date:p1:inst-consider-roles
       return true;
     },
     hasUnresolvedMismatch() {
       return [...mismatches].some((span) => !matchingWeekdays.has(span) && !dateSpans.has(span));
     },
+    // @cpt-end:cpt-frontx-locale-algo-dates-times-lenient-date:p1:inst-resolve-weekday-role
   };
 }
 
@@ -421,7 +469,10 @@ function compile(
   const dayField = dateDayField(locale);
   const day = `(?<day>${dayField.source})`;
   const labelsByPattern = new WeakMap<DateInputPattern, DateLabels>();
+  // @cpt-begin:cpt-frontx-locale-algo-dates-times-lenient-date:p1:inst-derive-date-grammar
   const { shapes, names, weekdays } = formatShapes(locale, base, day, decode, withEra);
+  // @cpt-end:cpt-frontx-locale-algo-dates-times-lenient-date:p1:inst-derive-date-grammar
+  // @cpt-begin:cpt-frontx-locale-algo-dates-times-lenient-date:p1:inst-derive-date-patterns
   const monthField = `(?<month>${dateMonthSource(names)})`;
   const weekday = `(?<weekday>(?:${dateLabelSource(weekdays)})\\.?)`;
   const monthName = `(?<month>(?:${dateLabelSource(names)})\\.?)`;
@@ -445,6 +496,7 @@ function compile(
   const nativeWeekdays = patterns
     .filter(({ hasWeekday }) => hasWeekday)
     .map(({ source }) => new RegExp(source, 'diu'));
+  // @cpt-end:cpt-frontx-locale-algo-dates-times-lenient-date:p1:inst-derive-date-patterns
 
   function* layoutMatches(form: DateInputForm) {
     if (form.nativeWeekdayMatches) yield* form.nativeWeekdayMatches;
@@ -458,6 +510,7 @@ function compile(
   return {
     prepare(input, configured) {
       const text = normalizeYearPadding(decode(input)).toLocaleLowerCase(locale);
+      // @cpt-begin:cpt-frontx-locale-algo-dates-times-lenient-date:p1:inst-collect-date-labels
       let labels = labelsByPattern.get(configured);
       if (!labels) {
         const { monthNames, weekdayNames: configuredWeekdays } = configured;
@@ -469,6 +522,8 @@ function compile(
         };
         labelsByPattern.set(configured, labels);
       }
+      // @cpt-end:cpt-frontx-locale-algo-dates-times-lenient-date:p1:inst-collect-date-labels
+      // @cpt-begin:cpt-frontx-locale-algo-dates-times-lenient-date:p1:inst-consider-roles
       const forms = dateForms(text, labels);
       const weekdayLabels = labels.weekdays;
       function addWeekdayForm(body: string, written: string) {
@@ -500,13 +555,16 @@ function compile(
           addWeekdayForm(body, written);
         }
       }
+      // @cpt-end:cpt-frontx-locale-algo-dates-times-lenient-date:p1:inst-consider-roles
       return { forms, labels };
     },
     *read(form, labels, reference, start, literalReadings) {
+      // @cpt-begin:cpt-frontx-locale-algo-dates-times-lenient-date:p1:inst-resolve-weekday-role
       const weekdaySpans = form.nativeWeekdayMatches ? trackWeekdaySpans(form.body) : undefined;
       for (const match of layoutMatches(form)) {
         const reading = matchDateFields(match, form.body, labels, dayField);
         if (!reading) continue;
+      // @cpt-end:cpt-frontx-locale-algo-dates-times-lenient-date:p1:inst-resolve-weekday-role
         const { fields, literalNumericYear, dayNumber } = reading;
         for (const date of readNamedOrNumericFields(
           fields,
@@ -521,11 +579,15 @@ function compile(
             if (matchesDateWeekday(date, form.weekdays)) literalReadings?.add(date);
             continue;
           }
+          // @cpt-begin:cpt-frontx-locale-algo-dates-times-lenient-date:p1:inst-resolve-weekday-role
+          // @cpt-begin:cpt-frontx-locale-algo-dates-times-lenient-date:p1:inst-drop-unreal
           if (date && weekdaySpans && !weekdaySpans.accepts(date, reading)) continue;
+          // @cpt-end:cpt-frontx-locale-algo-dates-times-lenient-date:p1:inst-drop-unreal
           yield date;
         }
       }
       if (weekdaySpans?.hasUnresolvedMismatch()) yield undefined;
+          // @cpt-end:cpt-frontx-locale-algo-dates-times-lenient-date:p1:inst-resolve-weekday-role
     },
   };
 }
@@ -560,6 +622,7 @@ function eraMarker(locale: string, calendar: string, numberingSystem: string) {
 }
 
 function grammarForFormatter(formatter: Intl.DateTimeFormat) {
+  // @cpt-begin:cpt-frontx-locale-algo-dates-times-lenient-date:p1:inst-derive-date-grammar
   const { locale, calendar, numberingSystem, era } = formatter.resolvedOptions();
   const key = JSON.stringify([locale, calendar, numberingSystem]);
   const marker = eraMarkers(key, () => eraMarker(locale, calendar, numberingSystem));
@@ -570,6 +633,7 @@ function grammarForFormatter(formatter: Intl.DateTimeFormat) {
       return eraGrammars(key, () => compile(locale, calendar, numberingSystem, true));
     }
     return (plain ??= cached(key, () => compile(locale, calendar, numberingSystem, false)));
+  // @cpt-end:cpt-frontx-locale-algo-dates-times-lenient-date:p1:inst-derive-date-grammar
   };
 }
 

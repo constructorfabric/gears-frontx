@@ -11,6 +11,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+// cpt-frontx-locale-dod-locale-facts-intl-facts
 describe('root Intl formatters', () => {
   it('uses the requested collation and options for a bound comparator', () => {
     const compare = getStringComparator([new Intl.Locale('de-DE'), 'en'], {
@@ -44,6 +45,7 @@ describe('root Intl formatters', () => {
   });
 });
 
+// cpt-frontx-locale-dod-locale-facts-direction-measurement
 describe(getDirection, () => {
   it.each(['en', 'ar', 'he', 'fa', 'az-Arab', 'ar-Latn', 'ff-Adlm'])(
     'matches native direction for %s when getTextInfo is absent',
@@ -63,6 +65,7 @@ describe(getDirection, () => {
   });
 });
 
+// cpt-frontx-locale-dod-locale-facts-locale-argument
 it('rejects underscore tags in the root Intl formatters', () => {
   expect(() => formatList('es_ES', ['a', 'b'])).toThrow(RangeError);
 });

@@ -42,6 +42,7 @@ it.each(locales)('uses native Gregorian and locale display in %s', (locale) => {
   }
 });
 
+// @cpt-dod:cpt-frontx-locale-dod-dates-times-calendar-dates:p1
 it.each(locales)('round-trips explicit Gregorian editable dates in %s', (locale) => {
   for (const options of [short, numeric]) {
     for (const date of dates) {

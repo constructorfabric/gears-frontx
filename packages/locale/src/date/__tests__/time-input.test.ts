@@ -9,6 +9,7 @@ import {
   parseLocalTime,
 } from '../index.js';
 
+// @cpt-dod:cpt-frontx-locale-dod-dates-times-local-times:p1
 describe('local time input', () => {
   it('converts local-time values to minutes and formats both clock conventions', () => {
     assert(minutesFromLocalTime(localTime('23:45'))).toBe(1425);

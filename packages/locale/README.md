@@ -8,6 +8,7 @@ of either in preference order. `formatPersonName`, `getDirection`, `getMeasureme
 `undefined` uses the runtime's default locale. Malformed tags, including tags with underscores
 such as `en_US`, throw `RangeError`. Option and result types, such as `ParseNumberResult` and
 `CalendarDateFormatOptions`, are exported from the same entry point as the function that uses them.
+The declarations support TypeScript 5.4.2 with the ES2023 and DOM libraries.
 
 Cached `Intl` formatters are shared across equivalent requests and frozen.
 
@@ -40,12 +41,14 @@ Import these functions from `@gears-frontx/locale`.
 - `getMeasurementSystem` returns `'metric'`, `'ussystem'`, or `'uksystem'` for the locale's
   region. Pass `{ category: 'temperature' }` to use the CLDR temperature entry where one exists.
   A valid Unicode `ms` override takes precedence over `rg` and applies to both categories.
-  The function ignores `mu`, which specifies a unit. Callers handle unit selection and conversion.
+  A valid `rg` value is a known territory followed by `zzzz` or a known subdivision code.
+  Invalid whole values are ignored. The function ignores `mu`, which specifies a unit. Callers handle unit selection and conversion.
 
 ## Numbers
 
 Import number utilities from `@gears-frontx/locale/number`. `formatNumber` and
-`formatNumberToParts` accept numbers, bigints, and numeric strings. Use
+`formatNumberToParts` accept numbers, bigints, and numeric strings. Decimal strings reach `Intl` without conversion to `Number`.
+Formatter options control display rounding. Use
 `getNumberFormat` to reuse an `Intl.NumberFormat` instance.
 
 `parseNumber` takes `Intl.NumberFormatOptions` with `notation` and `compactDisplay`
@@ -55,7 +58,7 @@ The number formatters support both options.
 `parseNumber` accepts grouped and ungrouped output for any `useGrouping` setting. Grouping
 separators and their positions must match the locale. The parser accepts more or fewer
 fraction digits than the format options specify and preserves the typed value without
-rounding it. Use the locale's decimal separator.
+rounding it, including in strict mode with more than 100 fraction digits. Use the locale's decimal separator.
 
 Lenient mode reads each locale in `inputLocales` independently and requires all readings
 to agree. For example, `1.234` is invalid under German and US English together.
@@ -71,7 +74,8 @@ in the locale uses that text as its standard or narrow symbol. For example, `$12
 en-AU. In es-MX, `$` is the standard symbol for MXN, so a USD field rejects `$12`.
 With multiple input locales, a marker that identifies another currency in any of those locales makes
 the amount invalid even if that locale uses different numeric separators. Use an ISO code when two
-currencies share a name in a locale.
+currencies share a name in a locale. Currency codes are discovered on first use from
+CLDR data and the runtime when `Intl.supportedValuesOf('currency')` is available.
 
 Within each input locale, a marker with the formatter's native affixes uses currency separators. For
 example, en-DE reads `€1,234` as 1234. A relocated marker allows both currency and
@@ -89,8 +93,8 @@ format, including its bidi marks. An unmarked currency amount is invalid if the
 currency pattern reads it differently. In both modes, percent input returns a fraction
 with or without the sign, so US English `12.5%` and `12.5` both yield `"0.125"`.
 
-The parsed value is a plain decimal string with ASCII digits. Pass it directly to
-`formatNumber`. A distinct negative zero display parses as `"-0"`. When the formatter
+A finite parsed value is a plain decimal string with ASCII digits. Localized infinity
+parses as `"Infinity"` or `"-Infinity"`. Pass these strings directly to `formatNumber`. A distinct negative zero display parses as `"-0"`. When the formatter
 prints positive and negative zero identically, the parsed value is `"0"`.
 
 Percent values are fractions. With `style: 'percent'` and locale `en-US`, formatting
@@ -191,7 +195,10 @@ makes the unprefixed form invalid. The expanded form selects the ISO reading dir
 
 `getWeekInfo` returns the first day of the week and the weekend days as integers from
 1 (Monday) to 7 (Sunday). The `rg` Unicode extension can select another region's week
-conventions. The `fw` extension can set the first day independently.
+conventions. The `fw` extension can set the first day independently. When the package
+uses its week-info fallback, `rg` must be a known two-letter territory followed by
+`zzzz`, and `fw` must be one weekday code from `mon` through `sun`. Invalid whole
+values are ignored.
 
 ## Local times
 
@@ -229,6 +236,7 @@ and 7-day weeks.
 from `day` through `millisecond`. Balancing with no smallest unit preserves precision through
 nanoseconds. Rounding uses a fixed 24-hour day and defaults to `halfExpand`. Rounding and
 balancing require at least one unit bound and throw `RangeError` for nonzero years, months, or weeks.
+Balancing also throws `RangeError` if a resulting unit count falls outside the safe integer range.
 
 ## Person names
 

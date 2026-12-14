@@ -12,11 +12,19 @@ type LocaleWithLegacyWeekInfo = Intl.Locale & { readonly weekInfo?: WeekInfo };
  * @example
  * getWeekInfo("en-US-u-fw-mon").firstDay // 1
  */
+// @cpt-algo:cpt-frontx-locale-algo-dates-times-week-info:p1
+// @cpt-dod:cpt-frontx-locale-dod-dates-times-week-info:p1
 export function getWeekInfo(locale: Intl.LocalesArgument): WeekInfo {
+  // @cpt-begin:cpt-frontx-locale-algo-dates-times-week-info:p1:inst-week-resolve
   const resolved: LocaleWithLegacyWeekInfo = new Intl.Locale(
     resolveLocale(canonicalLocales(locale)),
   );
+  // @cpt-end:cpt-frontx-locale-algo-dates-times-week-info:p1:inst-week-resolve
   const { firstDay, weekend } =
+    // @cpt-begin:cpt-frontx-locale-algo-dates-times-week-info:p1:inst-if-native-week
     resolved.getWeekInfo?.() ?? weekInfoFromRegion(resolved, resolved.weekInfo);
+    // @cpt-end:cpt-frontx-locale-algo-dates-times-week-info:p1:inst-if-native-week
+  // @cpt-begin:cpt-frontx-locale-algo-dates-times-week-info:p1:inst-return-native-week
   return { firstDay, weekend: [...weekend] };
+  // @cpt-end:cpt-frontx-locale-algo-dates-times-week-info:p1:inst-return-native-week
 }

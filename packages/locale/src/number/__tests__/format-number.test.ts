@@ -31,6 +31,9 @@ describe('number formatting', () => {
   it('preserves exact decimal and bigint inputs beyond safe integer precision', () => {
     expect(formatNumber('en-US', '9007199254740993.125')).toBe('9,007,199,254,740,993.125');
     expect(formatNumber('en-US', 9007199254740993n)).toBe('9,007,199,254,740,993');
+    expect(
+      formatNumber('en-US', '9007199254740993.129', { style: 'currency', currency: 'USD' }),
+    ).toBe('$9,007,199,254,740,993.13');
   });
 });
 

@@ -28,7 +28,7 @@ description: Architecture decision on where the locale data the runtime's Intl l
 
 ## Context and Problem Statement
 
-Some of what the package offers needs locale data the runtime's `Intl` does not provide everywhere or at all: person-name patterns, a region's measurement system, and — on runtimes without the native capability — week conventions, right-to-left scripts and the separators of a digital duration. That data has to come from somewhere, be updated when locales change, and be trusted to match what `Intl` itself uses. Where does it come from, and how does it reach the package?
+Some of what the package offers needs locale data the runtime's `Intl` does not provide everywhere or at all: person-name patterns, a region's measurement system, and — on runtimes without the native capability — week conventions, right-to-left scripts and the separators of a digital duration. Currency parsing also needs codes on runtimes that lack currency enumeration, and CLDR provides codes beyond the runtime's list. That data has to come from somewhere, be updated when locales change, and be trusted to match what `Intl` itself uses. Where does it come from, and how does it reach the package?
 
 ## Decision Drivers
 
@@ -48,7 +48,7 @@ Some of what the package offers needs locale data the runtime's `Intl` does not 
 
 Chosen option: **Generate from a pinned CLDR release, commit the output whole**, because it is the only option that keeps the data identical to its source, reproducible, and free of a runtime dependency. Hand-written tables drift from CLDR silently and cannot be checked. A runtime data dependency contradicts the standalone boundary and ships far more data than the package reads. A trimmed subset was measured to save little: a name's script needs its own patterns whatever the user's locale, so a faithful trim keeps most of the data, while an unfaithful one formats names wrongly.
 
-Regenerating is how a CLDR update lands: the pin changes, the scripts run, and the diff of the generated files is the update. The generated files ship with the Unicode licence the data requires. The person-name tests run a small sample of CLDR's own test cases rather than fixtures copied from the data.
+Regenerating is how a CLDR update lands: the pin changes, the scripts run, and the diff of the generated files is the update. The generated files ship with the Unicode licence the data requires. Currency parsing combines the generated currency codes with any codes the runtime enumerates on first use. Localized currency markers come from the runtime's formatters. The person-name tests run a small sample of CLDR's own test cases rather than fixtures copied from the data.
 
 ### Consequences
 
@@ -87,7 +87,7 @@ Running the generators from the pinned release changes no generated file; each g
 
 ## More Information
 
-**Scope of impact.** Governs the person-name patterns, the measurement-system tables, and the week, right-to-left script, territory and duration-separator tables. It does not govern data the runtime's `Intl` provides, which the package always reads from the runtime first (`cpt-frontx-locale-principle-runtime-first`).
+**Scope of impact.** Governs the person-name patterns, the measurement-system tables, and the week, right-to-left script, territory, subdivision, currency-code and duration-separator tables. It does not govern data the runtime's `Intl` provides, which the package always reads from the runtime first (`cpt-frontx-locale-principle-runtime-first`).
 
 **Review trigger.** Revisit when ECMA-402 provides person-name formatting or the remaining fallbacks become universally available, which would let the corresponding generated data be removed.
 
@@ -111,5 +111,5 @@ This decision directly addresses the following requirements or design elements:
 
 * `cpt-frontx-locale-nfr-reproducible-data` — the generated data is reproducible from the pinned release.
 * `cpt-frontx-locale-nfr-standalone` — the data reaches the package without a runtime dependency.
-* `cpt-frontx-locale-fr-person-name`, `cpt-frontx-locale-fr-measurement-system`, `cpt-frontx-locale-fr-week-info`, `cpt-frontx-locale-fr-text-direction`, `cpt-frontx-locale-fr-duration` — the capabilities the generated data serves.
+* `cpt-frontx-locale-fr-person-name`, `cpt-frontx-locale-fr-measurement-system`, `cpt-frontx-locale-fr-week-info`, `cpt-frontx-locale-fr-text-direction`, `cpt-frontx-locale-fr-duration`, `cpt-frontx-locale-fr-number-parsing` — the capabilities the generated data serves.
 * `cpt-frontx-locale-constraint-generated-data` — the design constraint that keeps the generated files untouched by hand.

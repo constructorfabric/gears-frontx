@@ -73,6 +73,7 @@ function fixture<Options extends object, Formatter extends object>(
   };
 }
 
+// cpt-frontx-locale-dod-locale-facts-formatter-cache
 it.each(cases)('keeps cached $name frozen and usable', ({ check }) => check());
 
 it('reads recognised inherited options once and ignores unrelated properties', () => {
@@ -92,4 +93,17 @@ it('reads recognised inherited options once and ignores unrelated properties', (
   expect(reads).toBe(1);
   expect(formatter).toBe(get('en-US', { maximumFractionDigits: 2 }));
   expect(formatter.format(1.234)).toBe('1.23');
+});
+
+it('lets Intl coerce object-valued options without sharing the formatter', () => {
+  const get = cachedFormatter('NumberFormat', () => Intl.NumberFormat);
+  const options = {
+    maximumFractionDigits: { valueOf: () => 2 },
+  } as unknown as Intl.NumberFormatOptions;
+
+  const first = get('en-US', options);
+  const second = get('en-US', options);
+
+  expect(second).not.toBe(first);
+  expect(first.format(1.234)).toBe('1.23');
 });

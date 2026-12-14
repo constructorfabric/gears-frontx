@@ -4,6 +4,7 @@ import { getNumberFormat } from '../internal/formatters.js';
 const bodyPatterns = new WeakMap<Intl.NumberFormat, RegExp>();
 
 export function bodyPattern(locale: string, options: Intl.NumberFormatOptions): RegExp {
+  // @cpt-begin:cpt-frontx-locale-algo-numbers-lenient-reading:p1:inst-derive-number-grammar
   const formatter = getNumberFormat(locale, {
     ...options,
     useGrouping: 'always',
@@ -13,6 +14,8 @@ export function bodyPattern(locale: string, options: Intl.NumberFormatOptions): 
   const cached = bodyPatterns.get(formatter);
   if (cached) return cached;
   const parts = formatter.formatToParts(1234567890123.5);
+  // @cpt-end:cpt-frontx-locale-algo-numbers-lenient-reading:p1:inst-derive-number-grammar
+  // @cpt-begin:cpt-frontx-locale-algo-numbers-lenient-reading:p1:inst-read-number-body
   const decimal = parts.find((part) => part.type === 'decimal')?.value;
   const group = parts.find((part) => part.type === 'group')?.value;
   const decode = formatterDigits(locale, formatter.resolvedOptions().numberingSystem);
@@ -29,6 +32,7 @@ export function bodyPattern(locale: string, options: Intl.NumberFormatOptions): 
   const fraction = decimal ? `(?:${patternLiteral(decimal)}(?<fraction>\\d+))?` : '';
   const pattern = new RegExp(`^(?<integer>${integer})${fraction}$`, 'u');
   bodyPatterns.set(formatter, pattern);
+  // @cpt-end:cpt-frontx-locale-algo-numbers-lenient-reading:p1:inst-read-number-body
   return pattern;
 }
 
@@ -37,6 +41,7 @@ export function shiftDecimal(
   fraction: string,
   scale: number,
   negative: boolean,
+// @cpt-begin:cpt-frontx-locale-algo-numbers-lenient-reading:p1:inst-to-decimal-string
 ): Intl.StringNumericLiteral {
   const digits = integer + fraction;
   const offset = integer.length + scale;
@@ -46,4 +51,5 @@ export function shiftDecimal(
   while (end > 0 && writtenFraction[end - 1] === '0') end--;
   const fractional = writtenFraction.slice(0, end);
   return `${negative ? '-' : ''}${wholeValue}${fractional ? `.${fractional}` : ''}` as Intl.StringNumericLiteral;
+// @cpt-end:cpt-frontx-locale-algo-numbers-lenient-reading:p1:inst-to-decimal-string
 }

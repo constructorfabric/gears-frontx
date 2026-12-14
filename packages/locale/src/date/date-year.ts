@@ -18,6 +18,7 @@ function windowYear(year: number, start: number): number {
   return start + ((((year - start) % 100) + 100) % 100);
 }
 
+// @cpt-algo:cpt-frontx-locale-algo-dates-times-two-digit-year:p1
 export function readLenientShortYear(
   field: string,
   month: number,
@@ -25,12 +26,19 @@ export function readLenientShortYear(
   reference: CalendarDate = defaultYearReference,
   start?: number,
 ): CalendarDate | undefined {
+  // @cpt-begin:cpt-frontx-locale-algo-dates-times-two-digit-year:p1:inst-if-two-digits
   if (field.length !== 2) return undefined;
+  // @cpt-end:cpt-frontx-locale-algo-dates-times-two-digit-year:p1:inst-if-two-digits
   const suffix = Number(field);
+  // @cpt-begin:cpt-frontx-locale-algo-dates-times-two-digit-year:p1:inst-if-window
   if (start !== undefined) {
+  // @cpt-end:cpt-frontx-locale-algo-dates-times-two-digit-year:p1:inst-if-window
+    // @cpt-begin:cpt-frontx-locale-algo-dates-times-two-digit-year:p1:inst-return-window-year
     return validDate(() => calendarDateFromParts(windowYear(suffix, start), month, day));
+    // @cpt-end:cpt-frontx-locale-algo-dates-times-two-digit-year:p1:inst-return-window-year
   }
 
+  // @cpt-begin:cpt-frontx-locale-algo-dates-times-two-digit-year:p1:inst-return-nearest-century
   const referenceYear = Number(reference.slice(0, 4));
   const baseYear = referenceYear - (referenceYear % 100) + suffix;
   const referenceTime = Date.parse(`${reference}T00:00:00Z`);
@@ -47,6 +55,7 @@ export function readLenientShortYear(
     }
   }
   return validDate(() => calendarDateFromParts(closestYear, month, day));
+  // @cpt-end:cpt-frontx-locale-algo-dates-times-two-digit-year:p1:inst-return-nearest-century
 }
 
 function nearestWrittenDate(
@@ -99,11 +108,17 @@ export function readShortYear(
   start: number | undefined,
   writes: (date: Date) => boolean,
 ) {
+  // @cpt-begin:cpt-frontx-locale-algo-dates-times-two-digit-year:p1:inst-if-window
   if (start === undefined)
+  // @cpt-end:cpt-frontx-locale-algo-dates-times-two-digit-year:p1:inst-if-window
     return nearestWrittenDate(Number(field), month, day, reference ?? defaultYearReference, writes);
+  // @cpt-begin:cpt-frontx-locale-algo-dates-times-two-digit-year:p1:inst-if-window
   if (field.length !== 2) return undefined;
+  // @cpt-end:cpt-frontx-locale-algo-dates-times-two-digit-year:p1:inst-if-window
+  // @cpt-begin:cpt-frontx-locale-algo-dates-times-two-digit-year:p1:inst-return-window-year
   const value = validDate(() =>
     calendarDateFromParts(windowYear(Number(field), start), month, day),
   );
   return value && writes(new Date(value)) ? value : undefined;
+  // @cpt-end:cpt-frontx-locale-algo-dates-times-two-digit-year:p1:inst-return-window-year
 }

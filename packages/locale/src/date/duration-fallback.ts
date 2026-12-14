@@ -54,6 +54,7 @@ function lookupTimeSeparator(
   return fallback;
 }
 
+// @cpt-begin:cpt-frontx-locale-algo-dates-times-duration:p1:inst-append-digital-fallback
 function timeSeparator(locale: string): string {
   const { locale: resolved, numberingSystem } = getNumberFormat(locale).resolvedOptions();
   const regionLocale = new Intl.Locale(resolved);
@@ -65,9 +66,11 @@ function timeSeparator(locale: string): string {
   const defaultNumberingSystem = getNumberFormat(regionLocale.baseName).resolvedOptions()
     .numberingSystem;
   return lookupTimeSeparator(regionLocale, defaultNumberingSystem) ?? ':';
+// @cpt-end:cpt-frontx-locale-algo-dates-times-duration:p1:inst-append-digital-fallback
 }
 
 function formatDigitalTime(locale: string, duration: DurationValues, negative: boolean): string {
+  // @cpt-begin:cpt-frontx-locale-algo-dates-times-duration:p1:inst-append-digital-fallback
   const hours = getNumberFormat(locale, { useGrouping: false }).format(
     (negative ? -1 : 1) * Math.abs(duration.hours),
   );
@@ -90,6 +93,7 @@ function formatDigitalTime(locale: string, duration: DurationValues, negative: b
   }).format(`${whole}.${fraction}` as Intl.StringNumericLiteral);
 
   return [hours, minutes, seconds].join(timeSeparator(locale));
+  // @cpt-end:cpt-frontx-locale-algo-dates-times-duration:p1:inst-append-digital-fallback
 }
 
 export function formatDurationFallback(
@@ -97,10 +101,13 @@ export function formatDurationFallback(
   duration: DurationValues,
   style: Intl.DurationFormatStyle,
 ): string {
+  // @cpt-begin:cpt-frontx-locale-algo-dates-times-duration:p1:inst-validate-fallback-style
   if (style !== 'long' && style !== 'short' && style !== 'narrow' && style !== 'digital') {
     throw new RangeError(`Invalid duration style: ${style}`);
   }
+  // @cpt-end:cpt-frontx-locale-algo-dates-times-duration:p1:inst-validate-fallback-style
 
+  // @cpt-begin:cpt-frontx-locale-algo-dates-times-duration:p1:inst-label-fallback-units
   const unitStyle = style === 'digital' ? 'short' : style;
   const units = style === 'digital' ? durationUnits.slice(0, 4) : durationUnits;
   const parts: string[] = [];
@@ -110,14 +117,21 @@ export function formatDurationFallback(
       parts.push(formatUnit(locale, parts.length === 0 ? value : Math.abs(value), unit, unitStyle));
     }
   }
+  // @cpt-end:cpt-frontx-locale-algo-dates-times-duration:p1:inst-label-fallback-units
 
+  // @cpt-begin:cpt-frontx-locale-algo-dates-times-duration:p1:inst-if-digital
   if (style === 'digital') {
+  // @cpt-end:cpt-frontx-locale-algo-dates-times-duration:p1:inst-if-digital
+    // @cpt-begin:cpt-frontx-locale-algo-dates-times-duration:p1:inst-append-digital-fallback
     const negative = parts.length === 0 && durationUnits.some((unit) => duration[unit] < 0);
     parts.push(formatDigitalTime(locale, duration, negative));
+    // @cpt-end:cpt-frontx-locale-algo-dates-times-duration:p1:inst-append-digital-fallback
   }
 
   // A number locale can have unit labels but no list patterns. Use the CLDR root unit separator.
+  // @cpt-begin:cpt-frontx-locale-algo-dates-times-duration:p1:inst-return-unit-fallback
   return Intl.ListFormat.supportedLocalesOf(locale).length > 0
     ? getListFormat(locale, { type: 'unit', style: unitStyle }).format(parts)
     : parts.join(', ');
+  // @cpt-end:cpt-frontx-locale-algo-dates-times-duration:p1:inst-return-unit-fallback
 }

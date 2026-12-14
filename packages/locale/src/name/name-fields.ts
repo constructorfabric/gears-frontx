@@ -26,6 +26,7 @@ type Surname = {
 };
 
 function readSurname(name: PersonName): Surname {
+  // @cpt-begin:cpt-frontx-locale-algo-person-names-fill-pattern:p1:inst-read-fields
   const plain = name.surname?.trim() ?? '';
   const prefix = name.surnamePrefix?.trim() ?? '';
   const core = name.surnameCore?.trim() ?? '';
@@ -34,13 +35,16 @@ function readSurname(name: PersonName): Surname {
   }
 
   return { plain: plain || [prefix, core].filter(Boolean).join(' '), prefix, core };
+  // @cpt-end:cpt-frontx-locale-algo-person-names-fill-pattern:p1:inst-read-fields
 }
 
 function firstGrapheme(value: string, locale: string): string {
+  // @cpt-begin:cpt-frontx-locale-algo-person-names-fill-pattern:p1:inst-apply-modifiers
   const { segment } = getSegmenter(locale, { granularity: 'grapheme' })
     .segment(value)
     .containing(0) ?? { segment: '' };
   return segment;
+  // @cpt-end:cpt-frontx-locale-algo-person-names-fill-pattern:p1:inst-apply-modifiers
 }
 
 function readInitials(
@@ -49,6 +53,7 @@ function readInitials(
   data: NameLocaleData,
   retain: boolean,
 ): string {
+  // @cpt-begin:cpt-frontx-locale-algo-person-names-fill-pattern:p1:inst-apply-modifiers
   let output = '';
   let previousWordEnd = 0;
   for (const { index, segment, isWordLike } of getSegmenter(locale, {
@@ -73,6 +78,7 @@ function readInitials(
   }
 
   return output;
+  // @cpt-end:cpt-frontx-locale-algo-person-names-fill-pattern:p1:inst-apply-modifiers
 }
 
 export function makeFieldReader(
@@ -81,14 +87,19 @@ export function makeFieldReader(
   data: NameLocaleData,
   moveGivenToSurname = false,
 ): FieldReader {
+  // @cpt-begin:cpt-frontx-locale-algo-person-names-fill-pattern:p1:inst-read-fields
   const surname = readSurname(name);
+  // @cpt-end:cpt-frontx-locale-algo-person-names-fill-pattern:p1:inst-read-fields
 
   return ({ field, modifiers }) => {
+    // @cpt-begin:cpt-frontx-locale-algo-person-names-fill-pattern:p1:inst-mononym
     const sourceField = moveGivenToSurname && field === 'surname' ? 'given' : field;
     if (moveGivenToSurname && field === 'given') {
       return '';
     }
+    // @cpt-end:cpt-frontx-locale-algo-person-names-fill-pattern:p1:inst-mononym
 
+    // @cpt-begin:cpt-frontx-locale-algo-person-names-fill-pattern:p1:inst-read-fields
     let value = name[sourceField]?.trim() ?? '';
     if (sourceField === 'given' && modifiers.includes('informal')) {
       value = name.informal?.given?.trim() || value;
@@ -100,7 +111,9 @@ export function makeFieldReader(
           ? surname.core
           : surname.plain;
     }
+    // @cpt-end:cpt-frontx-locale-algo-person-names-fill-pattern:p1:inst-read-fields
 
+    // @cpt-begin:cpt-frontx-locale-algo-person-names-fill-pattern:p1:inst-apply-modifiers
     if (modifiers.includes('monogram')) {
       value = firstGrapheme(value, locale);
     } else if (modifiers.includes('initial')) {
@@ -113,6 +126,7 @@ export function makeFieldReader(
       const first = firstGrapheme(value, locale);
       return first.toLocaleUpperCase(locale) + value.slice(first.length);
     }
+    // @cpt-end:cpt-frontx-locale-algo-person-names-fill-pattern:p1:inst-apply-modifiers
 
     return value;
   };

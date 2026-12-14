@@ -1,4 +1,5 @@
 ---
+version: 1
 description: Product requirements for the locale package, a framework-agnostic library for localized formatting, number and date/time parsing, and locale facts over the runtime's ECMA-402 Intl plus pinned CLDR data.
 ---
 
@@ -122,7 +123,8 @@ An application chooses a locale — from its user's settings, its host, or anywh
 
 - **ESM-only**: the package is published as ECMAScript modules only and offers no CommonJS entry, under the opt-out the root decision on package module formats grants a member whose own PRD declares it ESM-only ([architecture/ADR/0037-package-module-formats.md](../../../architecture/ADR/0037-package-module-formats.md)).
 - **Standalone and core**: the package declares no runtime, peer or optional dependency and uses no UI framework, DOM or browser-only global. Its development dependency on `@gears-frontx/build-tools` is used by the build configuration.
-- **Runtime `Intl` required**: the runtime must provide ECMA-402 `Intl` with `Locale`, `NumberFormat`, `DateTimeFormat` with range formatting, `RelativeTimeFormat`, `ListFormat`, `PluralRules`, `Collator`, `DisplayNames` and `Segmenter`. `Intl.DurationFormat`, a locale's week info and a locale's text info are used when present and replaced by the package's own fallback when absent.
+- **Runtime `Intl` required**: the runtime must provide ECMA-402 `Intl` with `Locale`, `NumberFormat`, `DateTimeFormat` with range formatting, `RelativeTimeFormat`, `ListFormat`, `PluralRules`, `Collator`, `DisplayNames` and `Segmenter`. `Intl.DurationFormat`, a locale's week info, a locale's text info and `Intl.supportedValuesOf('currency')` are optional. The package supplies fallbacks for these capabilities.
+- **TypeScript declarations**: consumers can use TypeScript 5.4.2 with the ES2023 and DOM libraries.
 - **Output follows the runtime's locale data**: two runtimes carrying different ICU or CLDR versions can format the same value differently; the package does not normalize that difference.
 
 ## 4. Scope
@@ -168,9 +170,9 @@ The system **MUST** take the locale as the first argument of every locale-aware 
 
 - [ ] `p2` - **ID**: `cpt-frontx-locale-fr-formatter-reuse`
 
-The system **MUST** reuse one frozen `Intl` formatter across equivalent requests, **MUST** expose the shared number and date-time formatters for direct use, and **MUST** reflect changes to an inherited runtime default locale or time zone on the next date-time formatter request. Other formatter caches may reuse an entry created under an earlier default locale.
+The system **MUST** reuse formatters across equivalent requests, **MUST** expose the number and date-time formatters for direct use, and **MUST** reflect changes to an inherited runtime default locale or time zone on the next date-time formatter request.
 
-**Rationale**: Constructing `Intl` formatters is the costly part of formatting, and a shared formatter must not be mutable by one caller on behalf of another.
+**Rationale**: Reusing formatters reduces the cost of repeated formatting.
 
 **Actors**: `cpt-frontx-locale-actor-application-developer`
 
@@ -200,7 +202,7 @@ The system **MUST** report whether a locale's script is written left to right or
 
 - [ ] `p2` - **ID**: `cpt-frontx-locale-fr-measurement-system`
 
-The system **MUST** report a locale's measurement system as metric, US or UK from CLDR's regional data, optionally for temperature, honouring the Unicode `ms` and `rg` locale extensions, and **MUST NOT** convert units.
+The system **MUST** report a locale's measurement system as metric, US or UK from CLDR's regional data, optionally for temperature, honouring valid Unicode `ms` and `rg` locale extensions, and **MUST NOT** convert units.
 
 **Rationale**: Whether a user expects metric or imperial units is a locale fact `Intl` does not expose; converting the values stays with whoever owns the measurement.
 
@@ -210,7 +212,7 @@ The system **MUST** report a locale's measurement system as metric, US or UK fro
 
 - [ ] `p1` - **ID**: `cpt-frontx-locale-fr-week-info`
 
-The system **MUST** report a locale's first day of the week and its weekend days, honouring the Unicode `rg` and `fw` locale extensions, on runtimes that expose week info and on runtimes that do not.
+The system **MUST** report a locale's first day of the week and its weekend days, honouring valid Unicode `rg` and `fw` locale extensions, on runtimes that expose week info and on runtimes that do not.
 
 **Rationale**: Calendars and date pickers start their week where the user's region does.
 
@@ -222,7 +224,7 @@ The system **MUST** report a locale's first day of the week and its weekend days
 
 - [ ] `p1` - **ID**: `cpt-frontx-locale-fr-number-formatting`
 
-The system **MUST** format a number, a bigint or a decimal string with the package’s recognized `Intl` number option keys — decimal, currency, percent and unit styles included — as text or as typed parts, passing a decimal string to `Intl` unchanged so money keeps every digit.
+The system **MUST** format a number, a bigint or a decimal string as text or typed parts in decimal, currency, percent and unit styles. Decimal strings **MUST** reach `Intl` without conversion to `Number`. Formatter options control display rounding.
 
 **Rationale**: Money, percents and units are number formatting with different options; one function with `Intl`'s options covers all of them without a vocabulary of its own.
 
@@ -242,7 +244,7 @@ The system **MUST** scale a byte count from bytes to petabytes with a divisor of
 
 - [ ] `p1` - **ID**: `cpt-frontx-locale-fr-number-parsing`
 
-The system **MUST** read localized decimal, currency, percent and unit text in strict and lenient modes. It **MUST** return finite values as normalized decimal strings with ASCII digits and preserve the exact numeric value without rounding, return finite percents as fractions, return `"Infinity"` or `"-Infinity"` for matching localized infinity text, report blank input as empty and unreadable or ambiguous input as invalid, and **MUST** reject a currency marker that names a different currency than the field's.
+The system **MUST** read localized decimal, currency, percent and unit text in strict and lenient modes. It **MUST** return finite values as normalized decimal strings with ASCII digits and preserve the exact numeric value without rounding, including fractions longer than 100 digits, return finite percents as fractions, return `"Infinity"` or `"-Infinity"` for matching localized infinity text, report blank input as empty and unreadable or ambiguous input as invalid, and **MUST** reject a currency marker that names a different currency than the field's.
 
 **Rationale**: A value typed in the user's conventions must reach the application as the exact amount the user meant, in a form the formatter takes back.
 
@@ -314,7 +316,7 @@ The system **MUST** format a quantity in a chosen time unit relative to now, and
 
 - [ ] `p2` - **ID**: `cpt-frontx-locale-fr-duration`
 
-The system **MUST** format a duration given as unit counts in long, short, narrow or digital style, round or balance it between a smallest and a largest unit on request, and produce the same kind of output on runtimes without `Intl.DurationFormat`.
+The system **MUST** format a duration given as unit counts in long, short, narrow or digital style, round or balance it between a smallest and a largest unit on request, and produce the same kind of output on runtimes without `Intl.DurationFormat`. It **MUST** throw `RangeError` when balancing would produce a unit count that cannot be represented as a safe integer.
 
 **Rationale**: "1 hr, 30 min" and "1:30:00" are both durations users read daily, and the standard formatter is not yet available in every runtime applications support.
 
@@ -394,9 +396,9 @@ The system **MUST** depend on no UI framework, DOM API or browser-only global, a
 
 - [ ] `p2` - **ID**: `cpt-frontx-locale-nfr-bounded-cache`
 
-The system **MUST** keep the memory its formatter caches retain bounded however many distinct locales and option combinations callers supply.
+The system **MUST** bound the resources retained for formatter reuse.
 
-**Threshold**: At most 128 cached formatters per formatter kind; options that cannot be keyed safely are not cached at all.
+**Threshold**: Retained formatter resources stay within a fixed bound as the number of distinct locale and option combinations grows.
 
 **Rationale**: A long-running application that formats in many locales must not grow without limit.
 
@@ -549,7 +551,7 @@ The package is distributed under the root PRD's package-registry distribution co
 ## 9. Acceptance Criteria
 
 - [ ] Every locale-aware function takes the locale first, accepts a tag, an `Intl.Locale` or a list, and throws `RangeError` for a malformed tag — verifiable via `cpt-frontx-locale-fr-locale-argument`.
-- [ ] Money formatted from a decimal string keeps every digit, and a percent of `0.12` formats as twelve percent and parses back to `"0.12"` — verifiable via `cpt-frontx-locale-fr-number-formatting` and `cpt-frontx-locale-fr-number-parsing`.
+- [ ] Currency formatting accepts a decimal string without conversion to `Number` and applies the configured display rounding. A percent of `0.12` formats as twelve percent and parses back to `"0.12"` — verifiable via `cpt-frontx-locale-fr-number-formatting` and `cpt-frontx-locale-fr-number-parsing`.
 - [ ] Text read differently by two input locales, such as `03/04/2026` under German and US English together, is invalid — verifiable via `cpt-frontx-locale-fr-one-reading`.
 - [ ] With parser-supported options, number and local-time output with one reading parse back to the displayed number or minute. Editable Gregorian date output parses back to the original day — verifiable via `cpt-frontx-locale-fr-round-trip`.
 - [ ] A calendar date formats as the same day in every time zone — verifiable via `cpt-frontx-locale-fr-calendar-date`.
@@ -577,6 +579,6 @@ The package is distributed under the root PRD's package-registry distribution co
 | Risk | Impact | Mitigation |
 |------|--------|------------|
 | Runtimes carry different ICU and CLDR versions. | The same value formats differently on different runtimes, and text formatted on one runtime may read differently on another. | Formatting is delegated to the runtime by design; parsers build their grammars from the same runtime's formatter, so a runtime reads back what it writes. |
-| The generated fallback data and the runtime's own locale data drift apart. | On a runtime without a native capability, week info, direction or duration separators can differ from a runtime that has it. | The native capability is used whenever present; the fallback applies only where it is missing, and updating CLDR means regenerating the data. |
+| The generated fallback data and the runtime's own locale data drift apart. | On a runtime without a native capability, week info, direction, duration separators or recognized currency codes can differ from a runtime that has it. | Use runtime formatting and regenerate the fallback tables when updating CLDR. |
 | Lenient parsing across several input locales refuses text one of them would accept. | A user's entry is reported invalid. | Refusal is the intended outcome for text with two readings; the caller narrows the input locales or uses strict mode when it knows the user's conventions. |
 | A caller treats formatted output as a stable machine format. | Output changes when the runtime's locale data changes, breaking stored or compared strings. | Parsed values come in the plain formats of `cpt-frontx-locale-contract-value-formats`; formatted text is for display only. |

@@ -10,6 +10,7 @@ function disableDurationFormat() {
   vi.stubGlobal('Intl', Object.create(Intl, { DurationFormat: { value: undefined } }));
 }
 
+// @cpt-dod:cpt-frontx-locale-dod-dates-times-relative-durations:p2
 describe('duration fallback', () => {
   it.each([
     { locale: 'de-DE', style: 'long', duration: { days: 2, hours: 3, minutes: 1 } },

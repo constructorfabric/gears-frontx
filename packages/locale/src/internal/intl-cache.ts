@@ -3,30 +3,52 @@ import { canonicalLocales } from './locales.js';
 // Bound retention when callers supply many distinct locales or option combinations.
 const cacheCapacity = 128;
 
+// @cpt-state:cpt-frontx-locale-state-locale-facts-cached-formatter:p2
 export function createBoundedCache<Value>(
   capacity = cacheCapacity,
 ): (key: string, create: () => Value) => Value {
   const cache = new Map<string, Value>();
 
   return (key, create) => {
+    // @cpt-begin:cpt-frontx-locale-algo-locale-facts-cached-formatter:p1:inst-if-cached
     const cached = cache.get(key);
     if (cached !== undefined) {
+    // @cpt-end:cpt-frontx-locale-algo-locale-facts-cached-formatter:p1:inst-if-cached
+      // @cpt-begin:cpt-frontx-locale-algo-locale-facts-cached-formatter:p1:inst-return-cached
+      // @cpt-begin:cpt-frontx-locale-state-locale-facts-cached-formatter:p2:inst-st-cached-hit
       return cached;
+      // @cpt-end:cpt-frontx-locale-state-locale-facts-cached-formatter:p2:inst-st-cached-hit
+      // @cpt-end:cpt-frontx-locale-algo-locale-facts-cached-formatter:p1:inst-return-cached
     }
 
     const value = create();
+    // @cpt-begin:cpt-frontx-locale-algo-locale-facts-cached-formatter:p1:inst-if-cache-full
     if (cache.size === capacity) {
+    // @cpt-end:cpt-frontx-locale-algo-locale-facts-cached-formatter:p1:inst-if-cache-full
+      // @cpt-begin:cpt-frontx-locale-algo-locale-facts-cached-formatter:p1:inst-evict-oldest
+      // @cpt-begin:cpt-frontx-locale-state-locale-facts-cached-formatter:p2:inst-st-cached-evicted
       const oldest = cache.keys().next();
       if (!oldest.done) {
         cache.delete(oldest.value);
       }
+      // @cpt-end:cpt-frontx-locale-state-locale-facts-cached-formatter:p2:inst-st-cached-evicted
+      // @cpt-end:cpt-frontx-locale-algo-locale-facts-cached-formatter:p1:inst-evict-oldest
     }
 
+    // @cpt-begin:cpt-frontx-locale-algo-locale-facts-cached-formatter:p1:inst-store-formatter
+    // @cpt-begin:cpt-frontx-locale-state-locale-facts-cached-formatter:p2:inst-st-absent-cached
+    // @cpt-begin:cpt-frontx-locale-state-locale-facts-cached-formatter:p2:inst-st-evicted-cached
     cache.set(key, value);
+    // @cpt-end:cpt-frontx-locale-state-locale-facts-cached-formatter:p2:inst-st-evicted-cached
+    // @cpt-end:cpt-frontx-locale-state-locale-facts-cached-formatter:p2:inst-st-absent-cached
+    // @cpt-end:cpt-frontx-locale-algo-locale-facts-cached-formatter:p1:inst-store-formatter
+    // @cpt-begin:cpt-frontx-locale-algo-locale-facts-cached-formatter:p1:inst-return-new-formatter
     return value;
+    // @cpt-end:cpt-frontx-locale-algo-locale-facts-cached-formatter:p1:inst-return-new-formatter
   };
 }
 
+// @cpt-begin:cpt-frontx-locale-algo-locale-facts-cached-formatter:p1:inst-select-option-keys
 const digitOptions = [
   'minimumIntegerDigits',
   'minimumFractionDigits',
@@ -110,6 +132,7 @@ const formatterOptions = {
   ],
   Segmenter: ['localeMatcher', 'granularity'],
 } as const;
+// @cpt-end:cpt-frontx-locale-algo-locale-facts-cached-formatter:p1:inst-select-option-keys
 
 export type FormatterKind = keyof typeof formatterOptions;
 
@@ -125,6 +148,7 @@ function snapshotOptions(
     return { snapshot: options, key: undefined };
   }
 
+  // @cpt-begin:cpt-frontx-locale-algo-locale-facts-cached-formatter:p1:inst-snapshot-options
   const source = options as Record<string, unknown>;
   const snapshot = Object.create(null) as Record<string, unknown>;
   const entries = [];
@@ -149,10 +173,13 @@ function snapshotOptions(
       cacheable = false;
     }
   }
+  // @cpt-end:cpt-frontx-locale-algo-locale-facts-cached-formatter:p1:inst-snapshot-options
 
   return { snapshot, key: cacheable ? JSON.stringify(entries) : undefined };
 }
 
+// @cpt-algo:cpt-frontx-locale-algo-locale-facts-cached-formatter:p1
+// @cpt-dod:cpt-frontx-locale-dod-locale-facts-formatter-cache:p1
 export function cachedFormatter<Options extends [options?: object], Formatter extends object>(
   kind: FormatterKind,
   getConstructor: () => new (locale: Intl.LocalesArgument, ...options: Options) => Formatter,
@@ -161,7 +188,9 @@ export function cachedFormatter<Options extends [options?: object], Formatter ex
   const getCached = createBoundedCache<Formatter>();
 
   return (locale, ...options) => {
+    // @cpt-begin:cpt-frontx-locale-algo-locale-facts-cached-formatter:p1:inst-cache-canonicalize
     const locales = canonicalLocales(locale);
+    // @cpt-end:cpt-frontx-locale-algo-locale-facts-cached-formatter:p1:inst-cache-canonicalize
     const { snapshot, key } = snapshotOptions(options[0], formatterOptions[kind]);
     if (options.length > 0) {
       options[0] = snapshot;
@@ -169,14 +198,24 @@ export function cachedFormatter<Options extends [options?: object], Formatter ex
 
     // Read the constructor on a miss so a polyfill installed later can handle it.
     const create = () => {
+      // @cpt-begin:cpt-frontx-locale-algo-locale-facts-cached-formatter:p1:inst-build-formatter
       const Constructor = getConstructor();
       return new Constructor(locales, ...options);
+      // @cpt-end:cpt-frontx-locale-algo-locale-facts-cached-formatter:p1:inst-build-formatter
     };
 
+    // @cpt-begin:cpt-frontx-locale-algo-locale-facts-cached-formatter:p1:inst-if-uncacheable
     return key === undefined
+    // @cpt-end:cpt-frontx-locale-algo-locale-facts-cached-formatter:p1:inst-if-uncacheable
+      // @cpt-begin:cpt-frontx-locale-algo-locale-facts-cached-formatter:p1:inst-return-uncached
       ? create()
+      // @cpt-end:cpt-frontx-locale-algo-locale-facts-cached-formatter:p1:inst-return-uncached
+      // @cpt-begin:cpt-frontx-locale-algo-locale-facts-cached-formatter:p1:inst-form-key
       : getCached(JSON.stringify([locales, key, runtimeKey?.(locales, ...options)]), () =>
+      // @cpt-end:cpt-frontx-locale-algo-locale-facts-cached-formatter:p1:inst-form-key
+          // @cpt-begin:cpt-frontx-locale-algo-locale-facts-cached-formatter:p1:inst-freeze-formatter
           Object.freeze(create()),
+          // @cpt-end:cpt-frontx-locale-algo-locale-facts-cached-formatter:p1:inst-freeze-formatter
         );
   };
 }

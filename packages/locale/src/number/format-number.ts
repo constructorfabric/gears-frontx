@@ -14,12 +14,16 @@ export type NumericValue = number | bigint | NumericString;
  * @param options - Intl number style, digits, rounding, and affixes. Defaults to decimal formatting.
  * @returns Localized number text.
  */
+// @cpt-flow:cpt-frontx-locale-flow-numbers-format:p1
+// @cpt-dod:cpt-frontx-locale-dod-numbers-format:p1
 export function formatNumber(
   locale: Intl.LocalesArgument,
   value: NumericValue,
   options?: Intl.NumberFormatOptions,
 ): string {
+  // @cpt-begin:cpt-frontx-locale-flow-numbers-format:p1:inst-format-number-value
   return getNumberFormat(locale, options).format(value);
+  // @cpt-end:cpt-frontx-locale-flow-numbers-format:p1:inst-format-number-value
 }
 
 /**
@@ -35,5 +39,7 @@ export function formatNumberToParts(
   value: NumericValue,
   options?: Intl.NumberFormatOptions,
 ): Intl.NumberFormatPart[] {
+  // @cpt-begin:cpt-frontx-locale-flow-numbers-format:p1:inst-format-number-value
   return getNumberFormat(locale, options).formatToParts(value);
+  // @cpt-end:cpt-frontx-locale-flow-numbers-format:p1:inst-format-number-value
 }

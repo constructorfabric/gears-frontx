@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { formatPersonName } from '../index.js';
+import { formatPersonName, type PersonNameFormatOptions } from '../index.js';
 
+// cpt-frontx-locale-dod-person-names-format
 describe(formatPersonName, () => {
   it('uses the given, middle and surname graphemes for a long formal Latin monogram', () => {
     expect(
@@ -95,5 +96,11 @@ describe(formatPersonName, () => {
       RangeError,
     );
     expect(() => formatPersonName('en', { given: 'John', nameLocale: 'bad!' })).toThrow(RangeError);
+  });
+
+  it('rejects options with no CLDR pattern', () => {
+    const options = { length: 'extra-long' } as unknown as PersonNameFormatOptions;
+
+    expect(() => formatPersonName('en', { given: 'John' }, options)).toThrow(RangeError);
   });
 });

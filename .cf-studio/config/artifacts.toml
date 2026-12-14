@@ -37,8 +37,16 @@ reason = "The component sources under packages/ui-kit/src carry no @cpt- marker 
 patterns = ["packages/ui-kit/src/**"]
 
 [[ignore]]
-reason = "The locale source has no @cpt- markers yet. The locale FEATUREs carry unchecked instructions. Remove this ignore once markers are added against those instructions and these paths are registered as the locale member's own codebase."
-patterns = ["packages/locale/src/**", "packages/locale/scripts/**"]
+reason = "Generated CLDR tables are input data. The code that reads them carries the FEATURE markers."
+patterns = ["packages/locale/src/date/digital-duration-data.ts", "packages/locale/src/date/week-data.ts", "packages/locale/src/internal/territories.ts", "packages/locale/src/name/person-name-data.ts", "packages/locale/src/number/currency-data.ts", "packages/locale/src/root/measurement-data.ts", "packages/locale/src/root/rtl-scripts.ts", "packages/locale/src/root/subdivision-data.ts"]
+
+[[ignore]]
+reason = "Locale data generators and their serialization helper produce build inputs. The consumer-type check verifies published declarations. These tools implement no runtime FEATURE instructions."
+patterns = ["packages/locale/scripts/check-consumer-types.ts", "packages/locale/scripts/data-literals.ts", "packages/locale/scripts/generate-cldr.ts", "packages/locale/scripts/generate-person-names.ts"]
+
+[[ignore]]
+reason = "The date display ambiguity table is fixture data used only by the date locale sweep. It implements no runtime FEATURE instructions."
+patterns = ["packages/locale/src/date/date-display-ambiguities.ts"]
 
 [[systems]]
 name = "FrontX Dev Kit"
@@ -477,3 +485,11 @@ required = true
 pattern = "ADR/**/*.md"
 traceability = "FULL"
 required = false
+
+[[systems.children.codebase]]
+path = "packages/locale/src"
+extensions = [".ts"]
+
+[[systems.children.codebase]]
+path = "packages/locale/scripts"
+extensions = [".ts"]

@@ -16,6 +16,7 @@ const usesNativeNodeIntl =
   Function.prototype.toString.call(initialDateTimeFormat).endsWith('{ [native code] }');
 
 function dateTimeDefaults(locales: readonly string[], options?: Intl.DateTimeFormatOptions) {
+  // @cpt-begin:cpt-frontx-locale-algo-locale-facts-cached-formatter:p1:inst-runtime-default-key
   const inheritsTimeZone = options?.timeZone === undefined;
   const { DateTimeFormat } = Intl;
 
@@ -34,6 +35,7 @@ function dateTimeDefaults(locales: readonly string[], options?: Intl.DateTimeFor
   if (inheritsTimeZone) {
     return [runtime.Temporal?.Now.timeZoneId() ?? new DateTimeFormat().resolvedOptions().timeZone];
   }
+  // @cpt-end:cpt-frontx-locale-algo-locale-facts-cached-formatter:p1:inst-runtime-default-key
 }
 
 /**
@@ -43,6 +45,7 @@ function dateTimeDefaults(locales: readonly string[], options?: Intl.DateTimeFor
  * @param options - Intl date and time options. Defaults to numeric date fields and the runtime time zone.
  * @returns A shared, frozen Intl.DateTimeFormat.
  */
+// @cpt-dod:cpt-frontx-locale-dod-dates-times-instants:p1
 export const getDateTimeFormat = cachedFormatter(
   'DateTimeFormat',
   () => Intl.DateTimeFormat,

@@ -44,9 +44,13 @@ function timeInputPattern(formatter: Intl.DateTimeFormat): DateInputPattern {
   if (cached) {
     return cached;
   }
+  // @cpt-begin:cpt-frontx-locale-algo-dates-times-parse-local-time:p1:inst-if-format-lacks-fields
   const fields = new Set(formatter.formatToParts(samples[0]).map(({ type }) => type));
   if (!fields.has('hour') || !fields.has('minute')) {
+  // @cpt-end:cpt-frontx-locale-algo-dates-times-parse-local-time:p1:inst-if-format-lacks-fields
+    // @cpt-begin:cpt-frontx-locale-algo-dates-times-parse-local-time:p1:inst-throw-format-fields
     throw new RangeError('parseLocalTime requires hour and minute fields');
+    // @cpt-end:cpt-frontx-locale-algo-dates-times-parse-local-time:p1:inst-throw-format-fields
   }
   const pattern = dateInputPattern(formatter, samples);
   patterns.set(formatter, pattern);
@@ -100,6 +104,7 @@ function readFormattedTime(
 const clock = /^(?<hour>\d{1,2}):(?<minute>[0-5]\d)(?::00(?:\.0+)?)?$/u;
 
 function readClock(formatter: Intl.DateTimeFormat, input: string, readings: Set<number>): void {
+  // @cpt-begin:cpt-frontx-locale-algo-dates-times-parse-local-time:p1:inst-lenient-locale-time
   const { locale, numberingSystem, hourCycle } = formatter.resolvedOptions();
   const normalized = formatterDigits(locale, numberingSystem)(input).toLocaleLowerCase(locale);
   const fields = clock.exec(normalized)?.groups;
@@ -107,6 +112,7 @@ function readClock(formatter: Intl.DateTimeFormat, input: string, readings: Set<
     readings.add((Number(fields.hour) % 24) * 60 + Number(fields.minute));
   }
   readPeriodTime(locale, numberingSystem, hourCycle, normalized, readings);
+  // @cpt-end:cpt-frontx-locale-algo-dates-times-parse-local-time:p1:inst-lenient-locale-time
 }
 
 function readPeriodTime(
@@ -116,6 +122,7 @@ function readPeriodTime(
   normalized: string,
   readings: Set<number>,
 ): void {
+  // @cpt-begin:cpt-frontx-locale-algo-dates-times-parse-local-time:p1:inst-lenient-locale-time
   const clockWithPeriod =
     /^(?<before>[^\d]*?)(?<hour>\d{1,2})(?::(?<minute>\d{1,2})(?::00(?:\.0+)?)?)?(?<after>[^\d]*)$/u.exec(
       normalized,
@@ -126,6 +133,7 @@ function readPeriodTime(
   const period = normalizePeriod(clockWithPeriod.before + clockWithPeriod.after);
   const minute = Number(clockWithPeriod.minute ?? 0);
   if (!period || minute > 59) return;
+  // @cpt-end:cpt-frontx-locale-algo-dates-times-parse-local-time:p1:inst-lenient-locale-time
   for (const style of [undefined, 'long', 'short', 'narrow'] as const) {
     const clockFormatter = localTimeFormatter(locale, {
       hour: 'numeric',
@@ -134,6 +142,7 @@ function readPeriodTime(
       hourCycle: hourCycle === 'h11' ? 'h11' : 'h12',
       dayPeriod: style,
     });
+    // @cpt-begin:cpt-frontx-locale-algo-dates-times-parse-local-time:p1:inst-lenient-locale-time
     const hour = Number(clockWithPeriod.hour);
     if (hour > 12 || (hourCycle === 'h11' ? hour === 12 : hour === 0)) continue;
     for (const candidate of [hour % 12, (hour % 12) + 12]) {
@@ -141,6 +150,7 @@ function readPeriodTime(
       const word = parts.find((part) => part.type === 'dayPeriod')?.value;
       if (word && normalizePeriod(word) === period) readings.add(candidate * 60 + minute);
     }
+    // @cpt-end:cpt-frontx-locale-algo-dates-times-parse-local-time:p1:inst-lenient-locale-time
   }
 }
 
@@ -155,6 +165,8 @@ function readPeriodTime(
  * @example
  * parseLocalTime("en-US", "9 p.m.") // { state: "valid", value: "21:00" }
  */
+// @cpt-algo:cpt-frontx-locale-algo-dates-times-parse-local-time:p1
+// @cpt-dod:cpt-frontx-locale-dod-dates-times-local-times:p1
 export function parseLocalTime(
   locale: Intl.LocalesArgument,
   text: string,
@@ -163,27 +175,51 @@ export function parseLocalTime(
   const { mode, inputLocales } = options;
   const formatter = localTimeFormatter(locale, options);
   timeInputPattern(formatter);
+  // @cpt-begin:cpt-frontx-locale-algo-dates-times-parse-local-time:p1:inst-trim-time
   const input = text.trim();
+  // @cpt-end:cpt-frontx-locale-algo-dates-times-parse-local-time:p1:inst-trim-time
+  // @cpt-begin:cpt-frontx-locale-algo-dates-times-parse-local-time:p1:inst-if-time-blank
+  // @cpt-begin:cpt-frontx-locale-algo-dates-times-parse-local-time:p1:inst-return-time-empty
   if (!input) return { state: TIME_INPUT.empty };
+  // @cpt-end:cpt-frontx-locale-algo-dates-times-parse-local-time:p1:inst-return-time-empty
+  // @cpt-end:cpt-frontx-locale-algo-dates-times-parse-local-time:p1:inst-if-time-blank
   const readings = new Set<number>();
+  // @cpt-begin:cpt-frontx-locale-algo-dates-times-parse-local-time:p1:inst-read-iso-time
   const iso = isoTime.exec(input);
   if (iso) readings.add(Number(iso[1]) * 60 + Number(iso[2]));
+  // @cpt-end:cpt-frontx-locale-algo-dates-times-parse-local-time:p1:inst-read-iso-time
+  // @cpt-begin:cpt-frontx-locale-algo-dates-times-parse-local-time:p1:inst-if-time-strict
+  // @cpt-begin:cpt-frontx-locale-algo-dates-times-parse-local-time:p1:inst-strict-time-readings
   if (mode === 'strict') readFormattedTime(formatter, input, readings);
+  // @cpt-end:cpt-frontx-locale-algo-dates-times-parse-local-time:p1:inst-strict-time-readings
+  // @cpt-end:cpt-frontx-locale-algo-dates-times-parse-local-time:p1:inst-if-time-strict
+  // @cpt-begin:cpt-frontx-locale-algo-dates-times-parse-local-time:p1:inst-else-lenient-time
   else {
+  // @cpt-end:cpt-frontx-locale-algo-dates-times-parse-local-time:p1:inst-else-lenient-time
+    // @cpt-begin:cpt-frontx-locale-algo-dates-times-parse-local-time:p1:inst-lenient-clock
     const normalized = trimTrailingPunctuation(input)
       .replaceAll(/\s+/gu, ' ')
       .replaceAll(/ ?: ?/gu, ':');
     const machine = clock.exec(normalized)?.groups;
     if (machine && Number(machine.hour) < 24)
       readings.add(Number(machine.hour) * 60 + Number(machine.minute));
+    // @cpt-end:cpt-frontx-locale-algo-dates-times-parse-local-time:p1:inst-lenient-clock
+    // @cpt-begin:cpt-frontx-locale-algo-dates-times-parse-local-time:p1:inst-lenient-locale-time
     for (const tag of resolveInputLocales(locale, inputLocales)) {
       const grammar = localTimeFormatter(tag, options);
       readFormattedTime(grammar, input, readings);
       readClock(grammar, normalized, readings);
     }
+    // @cpt-end:cpt-frontx-locale-algo-dates-times-parse-local-time:p1:inst-lenient-locale-time
   }
   const [minutes] = readings;
+  // @cpt-begin:cpt-frontx-locale-algo-dates-times-parse-local-time:p1:inst-if-one-time
   return minutes !== undefined && readings.size === 1
+  // @cpt-end:cpt-frontx-locale-algo-dates-times-parse-local-time:p1:inst-if-one-time
+    // @cpt-begin:cpt-frontx-locale-algo-dates-times-parse-local-time:p1:inst-return-time
     ? { state: TIME_INPUT.valid, value: localTimeFromMinutes(minutes) }
+    // @cpt-end:cpt-frontx-locale-algo-dates-times-parse-local-time:p1:inst-return-time
+    // @cpt-begin:cpt-frontx-locale-algo-dates-times-parse-local-time:p1:inst-return-time-invalid
     : { state: TIME_INPUT.invalid };
+    // @cpt-end:cpt-frontx-locale-algo-dates-times-parse-local-time:p1:inst-return-time-invalid
 }

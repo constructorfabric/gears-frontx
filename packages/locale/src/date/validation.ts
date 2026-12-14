@@ -46,11 +46,19 @@ const isCalendarDateValue = (value: string): value is CalendarDate => {
  * @example
  * calendarDate("2024-02-29")
  */
+// @cpt-algo:cpt-frontx-locale-algo-dates-times-calendar-date:p1
+// @cpt-dod:cpt-frontx-locale-dod-dates-times-calendar-dates:p1
 export const calendarDate = (value: string): CalendarDate => {
+  // @cpt-begin:cpt-frontx-locale-algo-dates-times-calendar-date:p1:inst-if-invalid-date
   if (!isCalendarDateValue(value)) {
+  // @cpt-end:cpt-frontx-locale-algo-dates-times-calendar-date:p1:inst-if-invalid-date
+    // @cpt-begin:cpt-frontx-locale-algo-dates-times-calendar-date:p1:inst-throw-invalid-date
     throw new RangeError(`Invalid calendar date: ${value}`);
+    // @cpt-end:cpt-frontx-locale-algo-dates-times-calendar-date:p1:inst-throw-invalid-date
   }
+  // @cpt-begin:cpt-frontx-locale-algo-dates-times-calendar-date:p1:inst-return-calendar-date
   return value;
+  // @cpt-end:cpt-frontx-locale-algo-dates-times-calendar-date:p1:inst-return-calendar-date
 };
 
 const padTwo = (value: number): string => String(value).padStart(2, '0');
@@ -65,7 +73,9 @@ const padTwo = (value: number): string => String(value).padStart(2, '0');
  * @throws RangeError if the fields do not form a date.
  */
 export const calendarDateFromParts = (year: number, month: number, day: number): CalendarDate =>
+  // @cpt-begin:cpt-frontx-locale-algo-dates-times-calendar-date:p1:inst-return-calendar-date
   calendarDate(`${String(year).padStart(4, '0')}-${padTwo(month)}-${padTwo(day)}`);
+  // @cpt-end:cpt-frontx-locale-algo-dates-times-calendar-date:p1:inst-return-calendar-date
 
 /**
  * Validates a 24-hour time and truncates it to minute precision.
@@ -76,14 +86,24 @@ export const calendarDateFromParts = (year: number, month: number, day: number):
  * @example
  * localTime("09:30:45") // "09:30"
  */
+// @cpt-algo:cpt-frontx-locale-algo-dates-times-local-time:p1
+// @cpt-dod:cpt-frontx-locale-dod-dates-times-local-times:p1
 export const localTime = (value: string): LocalTime => {
   const match = localTimePattern.exec(value);
 
+  // @cpt-begin:cpt-frontx-locale-algo-dates-times-local-time:p1:inst-if-invalid-time
   if (!match || Number(match[1]) > 23 || Number(match[2]) > 59 || Number(match[3] ?? '0') > 59) {
+  // @cpt-end:cpt-frontx-locale-algo-dates-times-local-time:p1:inst-if-invalid-time
+    // @cpt-begin:cpt-frontx-locale-algo-dates-times-local-time:p1:inst-throw-invalid-time
     throw new RangeError(`Invalid local time: ${value}`);
+    // @cpt-end:cpt-frontx-locale-algo-dates-times-local-time:p1:inst-throw-invalid-time
   }
 
+  // @cpt-begin:cpt-frontx-locale-algo-dates-times-local-time:p1:inst-discard-seconds
+  // @cpt-begin:cpt-frontx-locale-algo-dates-times-local-time:p1:inst-return-local-time
   return value.slice(0, 5) as LocalTime;
+  // @cpt-end:cpt-frontx-locale-algo-dates-times-local-time:p1:inst-return-local-time
+  // @cpt-end:cpt-frontx-locale-algo-dates-times-local-time:p1:inst-discard-seconds
 };
 
 /**
@@ -97,7 +117,9 @@ export const minutesFromLocalTime = (time: LocalTime): number => {
   const hour = Number(validTime.slice(0, 2));
   const minute = Number(validTime.slice(3, 5));
 
+  // @cpt-begin:cpt-frontx-locale-algo-dates-times-local-time:p1:inst-return-local-time
   return hour * MINUTES_PER_HOUR + minute;
+  // @cpt-end:cpt-frontx-locale-algo-dates-times-local-time:p1:inst-return-local-time
 };
 
 /**
@@ -108,12 +130,18 @@ export const minutesFromLocalTime = (time: LocalTime): number => {
  * @throws RangeError if minutes is outside the range or is fractional.
  */
 export const localTimeFromMinutes = (minutes: number): LocalTime => {
+  // @cpt-begin:cpt-frontx-locale-algo-dates-times-local-time:p1:inst-if-invalid-time
   if (!Number.isInteger(minutes) || minutes < 0 || minutes >= MINUTES_PER_DAY) {
+  // @cpt-end:cpt-frontx-locale-algo-dates-times-local-time:p1:inst-if-invalid-time
+    // @cpt-begin:cpt-frontx-locale-algo-dates-times-local-time:p1:inst-throw-invalid-time
     throw new RangeError(`Invalid minute of day: ${minutes}`);
+    // @cpt-end:cpt-frontx-locale-algo-dates-times-local-time:p1:inst-throw-invalid-time
   }
 
   const hour = Math.floor(minutes / MINUTES_PER_HOUR);
   const minute = minutes % MINUTES_PER_HOUR;
 
+  // @cpt-begin:cpt-frontx-locale-algo-dates-times-local-time:p1:inst-return-local-time
   return localTime(`${padTwo(hour)}:${padTwo(minute)}`);
+  // @cpt-end:cpt-frontx-locale-algo-dates-times-local-time:p1:inst-return-local-time
 };
