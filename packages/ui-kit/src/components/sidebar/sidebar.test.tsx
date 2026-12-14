@@ -181,9 +181,9 @@ describe('Sidebar', () => {
   });
 
   it('keeps reporting the parent\'s value on every toggle the parent ignores', () => {
-    // A controlled provider whose parent never writes `open` back is the
-    // case the internal ref must re-sync for: after the first toggle the
-    // rendered value is still the parent's, and a later functional update
+    // A controlled provider whose parent never writes `open` back must keep
+    // reporting the parent's value: after a toggle the parent ignores, the
+    // rendered value remains the parent's, and a later functional update
     // that read the ref without a re-sync in between would report the
     // ref's own (rejected) value instead of the parent's. Four clicks and
     // two shortcut presses: the third and sixth toggles are the ones that
