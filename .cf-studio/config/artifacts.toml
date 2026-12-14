@@ -36,6 +36,10 @@ patterns = ["scripts/fs-types.mjs"]
 reason = "The component sources under packages/ui-kit/src carry no @cpt- marker because no FEATURE yet gives the component surface numbered instructions to point a marker at, so no artifact backs one there. The package's own artifact chain exists (PRD, DESIGN, FEATURE component-contracts) and the member is registered above with PRD/DESIGN/FEATURE required, so this is narrower than the former package-wide packages/ui-kit/** ignore it replaces - only src is recorded as debt, scripts stays scanned. Removal criterion: a ui-kit FEATURE lands with numbered instructions for the component surface and packages/ui-kit/src is registered as the child's own [[systems.children.codebase]] entry. NOT satisfied by marking a handful of components - the FEATURE must give instructions for the surface as a whole before the path is registered."
 patterns = ["packages/ui-kit/src/**"]
 
+[[ignore]]
+reason = "The locale source has no @cpt- markers yet. The locale FEATUREs carry unchecked instructions. Remove this ignore once markers are added against those instructions and these paths are registered as the locale member's own codebase."
+patterns = ["packages/locale/src/**", "packages/locale/scripts/**"]
+
 [[systems]]
 name = "FrontX Dev Kit"
 slug = "frontx"

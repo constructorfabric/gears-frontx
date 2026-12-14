@@ -326,6 +326,35 @@ export default [
     },
   },
 
+  {
+    files: ['packages/locale/src/**/*.ts'],
+    rules: {
+      '@typescript-eslint/no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              group: ['@gears-frontx/*', '@gears-frontx/*/*'],
+              message: '@gears-frontx/locale holds no intra-ecosystem package dependency.',
+            },
+            {
+              group: ['@tanstack/*', '!@tanstack/react-table', 'react-router', 'react-router-dom', 'vue-router', '@remix-run/router'],
+              message: 'Only @gears-frontx/routing-tanstack may import a concrete router engine.',
+            },
+            {
+              group: ['react', 'react/*', 'react-dom', 'react-dom/*'],
+              message: '@gears-frontx/locale is framework-agnostic.',
+            },
+            {
+              group: ['@/*'],
+              message: 'Use relative imports within packages.',
+            },
+          ],
+        },
+      ],
+    },
+  },
+
   // @gears-frontx/routing: framework-agnostic navigation substrate — no
   // intra-ecosystem edge, no React (cpt-frontx-constraint-routing-no-engine-leak
   // forbids importing a concrete router engine at all). Modelled on the

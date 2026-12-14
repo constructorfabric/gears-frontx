@@ -1,0 +1,71 @@
+{
+  "name": "@gears-frontx/locale",
+  "version": "0.1.0",
+  "description": "Framework-agnostic locale formatting and parsing with Intl and Unicode CLDR",
+  "type": "module",
+  "sideEffects": false,
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "import": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      }
+    },
+    "./date": {
+      "import": {
+        "types": "./dist/date.d.ts",
+        "default": "./dist/date.js"
+      }
+    },
+    "./number": {
+      "import": {
+        "types": "./dist/number.d.ts",
+        "default": "./dist/number.js"
+      }
+    },
+    "./name": {
+      "import": {
+        "types": "./dist/name.d.ts",
+        "default": "./dist/name.js"
+      }
+    }
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE",
+    "NOTICE",
+    "UNICODE-LICENSE.txt"
+  ],
+  "scripts": {
+    "build": "tsup && tsc --emitDeclarationOnly && node scripts/check-consumer-types.ts",
+    "type-check": "tsc --noEmit",
+    "type-check:test": "tsc -p tsconfig.test.json",
+    "test": "npm run test:unit",
+    "test:unit": "vitest --run --passWithNoTests=false",
+    "test:unit:watch": "vitest --watch",
+    "test:sweep": "LOCALE_FULL_SWEEP=1 vitest run src/date/__tests__/date-locale-sweep.test.ts src/number/__tests__/currency-locale-sweep.test.ts",
+    "generate:cldr": "node scripts/generate-cldr.ts",
+    "generate:person-names": "node scripts/generate-person-names.ts"
+  },
+  "dependencies": {},
+  "devDependencies": {
+    "@gears-frontx/build-tools": "0.1.0-alpha.0",
+    "@types/node": "25.5.0",
+    "@vitest/coverage-v8": "4.1.4",
+    "cldr-core": "48.0.0",
+    "cldr-numbers-full": "48.0.0",
+    "cldr-person-names-full": "48.0.0",
+    "tsup": "8.5.1",
+    "typescript": "5.9.3",
+    "vitest": "4.1.4"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "author": "Cyber Fabric",
+  "license": "Apache-2.0"
+}

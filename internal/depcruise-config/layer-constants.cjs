@@ -45,6 +45,7 @@
 const PUBLISHED_LIBRARY_PROPERTIES = Object.freeze({
   api: Object.freeze({ core: true, standalone: true }),
   'gts-plugin': Object.freeze({ core: true, standalone: true }),
+  locale: Object.freeze({ core: true, standalone: true }),
   mfes: Object.freeze({ core: true, standalone: true }),
   routing: Object.freeze({ core: true, standalone: true }),
   // The engine-provider package (routing DESIGN §3.2 split,
@@ -163,6 +164,7 @@ const ALLOWED_ECOSYSTEM_EDGES = Object.freeze({
   // Standalone navigation library: no `@gears-frontx` edge in either group
   // (`cpt-frontx-constraint-routing-no-intra-ecosystem-dependency`) — an empty
   // entry here is what makes adding one fail.
+  locale: Object.freeze({ runtime: Object.freeze([]), dev: Object.freeze([BUILD_TOOLS]) }),
   routing: Object.freeze({ runtime: Object.freeze([]), dev: Object.freeze([BUILD_TOOLS]) }),
   // The engine-provider package's one deliberate intra-ecosystem edge: the
   // navigation substrate whose `NavigationHistory` contract it adapts and

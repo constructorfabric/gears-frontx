@@ -141,6 +141,7 @@ npm run build:packages
 npm run build:packages:mfes
 npm run build:packages:gts-plugin
 npm run build:packages:sdk         # @gears-frontx/api
+npm run build:packages:locale
 npm run build:packages:telemetry
 npm run build:packages:ui-kit
 npm run build:packages:cli
