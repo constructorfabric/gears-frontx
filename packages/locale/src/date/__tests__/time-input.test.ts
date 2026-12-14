@@ -1,4 +1,5 @@
 import { describe, expect as assert, it } from 'vitest';
+import { formatterDigits } from '../../internal/format-pattern.js';
 import { TIME_INPUT } from '../time-input.js';
 import {
   formatLocalTime,
@@ -133,17 +134,22 @@ describe('local time input', () => {
     }
   });
 
-  it.each(['१:४२:०० PM GMT+००:००', '1:42:00 PM GMT+00:00'])(
-    'reads the digits in the full clock and GMT offset: %s',
-    (text) => {
-      const options = { timeStyle: 'full' } as const;
-      assert(formatLocalTime('bgc', localTime('13:42'), options)).toBe('१:४२:०० PM GMT+००:००');
+  it('reads native and ASCII digits in a full clock with a zone name', () => {
+    const options = { timeStyle: 'full', numberingSystem: 'deva' } as const;
+    const formatter = new Intl.DateTimeFormat('bgc', { ...options, timeZone: 'UTC' });
+    const parts = formatter.formatToParts(new Date(Date.UTC(1970, 0, 1, 13, 42)));
+    assert(parts.some(({ type }) => type === 'timeZoneName')).toBe(true);
+    const native = parts.map(({ value }) => value).join('');
+    const ascii = formatterDigits('bgc', 'deva')(native);
+    assert(native).not.toBe(ascii);
+    assert(formatLocalTime('bgc', localTime('13:42'), options)).toBe(native);
+    for (const text of [native, ascii]) {
       assert(parseLocalTime('bgc', text, options)).toStrictEqual({
         state: TIME_INPUT.valid,
         value: '13:42',
       });
-    },
-  );
+    }
+  });
 
   it('accepts a timeStyle that writes a minute field', () => {
     const options = { timeStyle: 'short' } as const;

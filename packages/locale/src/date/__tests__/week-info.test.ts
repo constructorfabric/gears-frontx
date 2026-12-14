@@ -19,6 +19,9 @@ describe(getWeekInfo, () => {
     'en-US-u-rg-aqzzzz',
     'en-US-u-rg-afzzzz',
     'en-US-u-fw-wed',
+    'en-US-u-fw-mon-xxx',
+    'en-US-u-rg-irzzzz-extra',
+
     'en-US-u-fw-thu-rg-irzzzz',
     'en-US-x-u-fw-thu',
   ])('matches native week data for %s without either native API', (locale) => {

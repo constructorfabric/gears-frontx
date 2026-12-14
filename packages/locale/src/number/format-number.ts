@@ -1,7 +1,10 @@
 import { getNumberFormat } from '../internal/formatters.js';
 
+/** Numeric string accepted by Intl.NumberFormat. */
+export type NumericString = `${number}` | 'Infinity' | '-Infinity' | '+Infinity';
+
 /** A number, bigint, or numeric string accepted by Intl.NumberFormat. */
-export type NumericValue = number | bigint | Intl.StringNumericLiteral;
+export type NumericValue = number | bigint | NumericString;
 
 /**
  * Formats a numeric value for display.

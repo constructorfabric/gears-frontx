@@ -1,4 +1,5 @@
 import { expect, it } from 'vitest';
+import { stubCurrencyNames } from './currency-name-fixture.js';
 import { localeIndices } from '../../name/person-name-data.js';
 import { selectSweepLocales } from '../../__tests__/sweep-locales.js';
 import { parseNumber } from '../index.js';
@@ -163,6 +164,15 @@ it.each([
 ])(
   'rejects shared currency names for $currencies in $inputLocales',
   ({ inputLocales, currencies }) => {
+    const numberingSystem = 'fullwide';
+    const resolvedLocales = inputLocales.map(
+      (locale) => new Intl.NumberFormat(locale).resolvedOptions().locale,
+    );
+    using _fixture = stubCurrencyNames((locale, currency) =>
+      resolvedLocales.includes(locale) && currencies.includes(currency)
+        ? 'shared currency name'
+        : undefined,
+    );
     const names = new Map<string, Map<string, string>>();
     for (const locale of inputLocales) {
       for (const currency of currencies) {
@@ -170,6 +180,7 @@ it.each([
           style: 'currency',
           currency,
           currencyDisplay: 'name',
+          numberingSystem,
         });
         for (const amount of [1, 2, 12]) {
           const parts = formatter.formatToParts(amount);
@@ -189,6 +200,7 @@ it.each([
           style: 'currency',
           currency,
           currencyDisplay: 'name',
+          numberingSystem,
           inputLocales,
         } as const;
         expect(parseNumber(inputLocales[0], text, options), text).toEqual({ state: 'invalid' });

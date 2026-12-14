@@ -3,6 +3,7 @@ import { getNumberFormat } from '../internal/formatters.js';
 import type { InputGrammarOptions } from '../internal/locales.js';
 import { resolveInputLocales } from '../internal/locales.js';
 import { hasForeignCurrencyMarker, numberAffixes, readAffixes } from './number-affixes.js';
+import type { NumericString } from './format-number.js';
 import { bodyPattern, shiftDecimal } from './number-body.js';
 
 /** Intl number options for standard notation, plus input locales and parsing mode. Supports every sign display setting except never. */
@@ -15,7 +16,7 @@ export type ParseNumberResult =
       /** A single numeric value was recognized. */
       state: 'valid';
       /** Decimal value with ASCII digits. Percent input yields a fraction. */
-      value: Intl.StringNumericLiteral;
+      value: NumericString;
     }
   | {
       /** Blank input is empty. Unrecognized or ambiguous input is invalid. */
@@ -146,7 +147,7 @@ function readValue(
 ): { value: Intl.StringNumericLiteral; width: number } | undefined {
   const [whole, fraction = '', extra] = decimal ? amount.split(decimal) : [amount];
   const integer = group ? whole.replaceAll(group, '') : whole;
-  if (extra !== undefined || fraction.length > 100 || !/^\d+$/u.test(integer + fraction)) {
+  if (extra !== undefined || !/^\d+$/u.test(integer + fraction)) {
     return undefined;
   }
   return { value: shiftDecimal(integer, fraction, scale, negative), width: fraction.length };
@@ -174,13 +175,46 @@ function numericInput(value: Intl.StringNumericLiteral): Intl.StringNumericLiter
   return /^-?\d+$/u.test(value) && value !== '-0' ? BigInt(value) : value;
 }
 
+const maxFormatterFractionDigits = 100;
+
+function candidateParts(
+  formatter: Intl.NumberFormat,
+  value: Intl.StringNumericLiteral,
+  width: number,
+  scale: number,
+): Part[] {
+  if (width <= maxFormatterFractionDigits) return formatter.formatToParts(numericInput(value));
+
+  const negative = value.startsWith('-');
+  const [whole, fraction = ''] = value.replace(/^-/, '').split('.');
+  // Percent formatting shifts the decimal two places right before writing the body.
+  const [displayWhole, displayFraction = ''] = shiftDecimal(whole, fraction, -scale, false).split('.');
+  const digits = displayFraction.padEnd(width, '0');
+  const head = digits.slice(0, maxFormatterFractionDigits - 1);
+  // Keep the probe nonzero when the typed value is nonzero only beyond its precision.
+  const tail = digits.slice(head.length);
+  const last = tail.match(/[1-9](?=0*$)/u)?.[0] ?? '0';
+  const probe = shiftDecimal(displayWhole, head + last, scale, negative);
+  const { locale, numberingSystem } = formatter.resolvedOptions();
+  const nativeDigits = Array.from(
+    getNumberFormat(locale, { numberingSystem, useGrouping: false }).format(9876543210),
+  ).reverse();
+  return formatter.formatToParts(numericInput(probe)).map((part) =>
+    part.type === 'fraction'
+      ? { ...part, value: digits.replaceAll(/\d/gu, (digit) => nativeDigits[Number(digit)]) }
+      : part,
+  );
+}
+
 function matchingParts(
   formatter: Intl.NumberFormat,
   input: string,
   value: Intl.StringNumericLiteral,
   decode: Digits,
+  width = 0,
+  scale = 0,
 ): Part[] | undefined {
-  const parts = formatter.formatToParts(numericInput(value));
+  const parts = candidateParts(formatter, value, width, scale);
   if (input === outputText(parts, (part) => part) || input === outputText(parts, decode)) {
     return parts;
   }
@@ -189,10 +223,11 @@ function matchingParts(
 
 function fractionFormatter(formatter: Intl.NumberFormat, digits: number): Intl.NumberFormat {
   const options = formatter.resolvedOptions();
+  const width = Math.min(digits, maxFormatterFractionDigits);
   return getNumberFormat(options.locale, {
     ...options,
-    minimumFractionDigits: digits,
-    maximumFractionDigits: digits,
+    minimumFractionDigits: width,
+    maximumFractionDigits: width,
     minimumSignificantDigits: undefined,
     maximumSignificantDigits: undefined,
     roundingIncrement: undefined,
@@ -212,11 +247,11 @@ function confirmCandidate(
   acceptsMarker?: (token: string) => boolean,
 ): { value: Intl.StringNumericLiteral; parts: Part[] } | undefined {
   const exact = fractionFormatter(formatter, width);
-  let parts = matchingParts(exact, input, value, decode);
+  let parts = matchingParts(exact, input, value, decode, width, scale);
   if (!parts && split) {
     // ICU can place a currency name inside the amount during its first calls only.
     const options = exact.resolvedOptions();
-    parts = matchingParts(new Intl.NumberFormat(options.locale, options), input, value, decode);
+    parts = matchingParts(new Intl.NumberFormat(options.locale, options), input, value, decode, width, scale);
   }
   if (
     !parts ||
@@ -249,7 +284,7 @@ function confirmCandidate(
     return undefined;
   }
   return {
-    value: confirmed === '-0' && matchingParts(exact, input, '0', decode) ? '0' : confirmed,
+    value: confirmed === '-0' && matchingParts(exact, input, '0', decode, width, scale) ? '0' : confirmed,
     parts,
   };
 }
@@ -335,7 +370,7 @@ function* conflictingCurrencyReadings(
       const reading = readValue(amount, pattern);
       if (reading && reading.value !== decimalValue) {
         const { value, width } = reading;
-        const parts = fractionFormatter(variant, width).formatToParts(numericInput(value));
+        const parts = candidateParts(fractionFormatter(variant, width), value, width, pattern.scale);
         const body = outputText(
           parts.filter(({ type }) => amountParts.has(type)),
           decode,

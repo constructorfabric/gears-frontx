@@ -1,5 +1,5 @@
 import { territories } from '../internal/territories.js';
-import { getUnicodeExtension } from '../internal/unicode-extension.js';
+import { getUnicodeKeywords } from '../internal/unicode-extension.js';
 import { firstDay, weekendEnd, weekendStart } from './week-data.js';
 
 /** Locale week conventions. Day numbers run from 1 (Monday) to 7 (Sunday). */
@@ -13,13 +13,12 @@ export type WeekInfo = {
 const weekdays = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
 
 export function weekInfoFromRegion(locale: Intl.Locale, legacy?: WeekInfo): WeekInfo {
-  const extension = getUnicodeExtension(locale);
-  const requestedRegion = /(?:^|-)rg-([a-z]{2})zzzz(?=-|$)/u.exec(extension)?.[1]?.toUpperCase();
+  const keywords = getUnicodeKeywords(locale);
+  const requestedRegion = /^([a-z]{2})zzzz$/u.exec(keywords.get('rg') ?? '')?.[1].toUpperCase();
   // Native week info uses only recognized alphabetic territories for rg overrides.
   const regionOverride =
     requestedRegion && territories.has(requestedRegion) ? requestedRegion : undefined;
-  const dayOverride = /(?:^|-)fw-([a-z]{3})(?=-|$)/u.exec(extension)?.[1];
-  const firstDayOverride = dayOverride ? weekdays.indexOf(dayOverride) + 1 : 0;
+  const firstDayOverride = weekdays.indexOf(keywords.get('fw') ?? '') + 1;
 
   // Older runtimes can expose weekInfo without applying Unicode week preferences.
   if (legacy && regionOverride === undefined) {
