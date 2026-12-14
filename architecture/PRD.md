@@ -162,7 +162,7 @@ The units that act on a project's lifecycle across the other two layers — crea
 - Member-specific behavior in any layer — owned by member PRDs.
 - The runtime substrate and the lifecycle tooling do not dictate a UI component library (buttons, modals, forms, and the like) or a theming and styling system. FrontX-published libraries may provide such capabilities as ordinary published libraries, and a template may choose a different library in the same role; nothing in the platform's contracts privileges one choice.
 - FrontX does not include a specific state management library.
-- FrontX does not include specific internationalization or locale handling.
+- The runtime substrate and the lifecycle tooling do not dictate how an application chooses, carries, or applies a locale. FrontX-published libraries may provide locale-aware formatting and parsing as ordinary published libraries; nothing in the platform's contracts privileges one choice.
 - FrontX does not include specific authentication or authorization implementations.
 - FrontX does not include specific layout choices — which extension domains exist, what they are called, or what microfrontends occupy them.
 - FrontX does not include specific shared application state schemas, such as theme, language, or user-locale schemas.
