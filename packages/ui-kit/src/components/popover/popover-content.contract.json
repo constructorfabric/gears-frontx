@@ -85,7 +85,7 @@
     },
     {
       "dont": "Fill the popup with a long article or a wide table",
-      "do_instead": "Keep it to a few controls or a short text - popover.module.css fixes the popup at 18rem wide, so wider content overflows or wraps into a tall narrow column; move long content to a Dialog or the page"
+      "do_instead": "Keep it to a few controls or a short text - popover.module.css fixes the popup at 18rem wide, so long text wraps into a tall narrow column and content that cannot wrap scrolls sideways inside the panel; move long content to a Dialog or the page"
     }
   ],
   "deprecations": {},

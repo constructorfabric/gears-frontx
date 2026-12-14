@@ -58,7 +58,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`@gears-frontx/ui-kit`: the `Resizable` doc writes panel sizes as percentages.** Its examples no longer render a 30 px panel where a 30% one was meant.
 - **`@gears-frontx/ui-kit`: a table that fits no longer scrolls sideways for its last column's resize handle.** The last handle sits wholly inside its cell.
 - **`@gears-frontx/ui-kit`: the warning dot of `StatusDot` and `Badge` is drawn in `--warning-foreground`.** `--warning` is below the 3:1 a graphical mark needs on the light surfaces; dark does not change.
-- **`@gears-frontx/ui-kit`: `Popover` content taller than the room scrolls inside the panel.** The panel is capped at the available height; the DataGrid table configuration keeps its header and scrolls its list, and a `DatePicker` calendar scrolls in the panel too.
+- **`@gears-frontx/ui-kit`: `Popover` content taller than the room scrolls inside the panel.** The panel is capped at the available height; the DataGrid table configuration keeps its header and scrolls its list, and a `DatePicker` calendar scrolls in the panel too. Wider content scrolls sideways inside the panel the same way.
 
 ### Notes
 

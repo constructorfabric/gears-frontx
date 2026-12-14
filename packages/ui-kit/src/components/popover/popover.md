@@ -14,7 +14,12 @@ The panel is `18rem` wide with a `--radius-lg` (10px) corner, a 10px inset
 around its content and the same 10px between its stacked regions, plus the
 shared popover chrome (`--popover-border` hairline and `--popover-shadow`).
 It fades and scales from 95 per cent over 100ms on open and on close.
-Content taller than the available room scrolls inside the panel.
+Content taller or wider than the panel scrolls inside it: the stylesheet
+declares only `overflow-y: auto`, and with one axis scrollable the other
+computes to `auto` too. Known limit: content a few pixels wider than the
+panel's content box (for example `width: calc(100% + 2px)`) makes the
+panel scrollable sideways by those pixels, and with classic scrollbars the
+panel shows a full scrollbar for them.
 
 ## When to use
 
