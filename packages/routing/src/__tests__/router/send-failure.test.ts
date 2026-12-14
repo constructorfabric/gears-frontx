@@ -13,8 +13,19 @@ import {
 // FEATURE (route-ownership-signal) §1.4, Binding obligation, point 2: "removals
 // are dispatched before additions ... and a removal's failure holds back no
 // addition"; Observable Transition Signal, step 2.4.2: a throwing consumer
-// callback leaves the observer's baseline unmoved. Found by a property-based
-// pilot review (leads D2).
+// callback leaves the observer's baseline unmoved.
+//
+// The throwing executor is a contract question, not a defect FrontX's own
+// executor can trigger: DefaultMfeRegistry hands the router its own
+// executeActionsChain, which ends in the mediator's `void this.executeChain(chain)`
+// and never throws synchronously. Only a third-party ActionsChainExecutor that
+// throws reaches this path. The open question is whether executeActionsChain
+// may throw at all, and if so whether the router must isolate each `send`.
+// Tracked in #804.
+//
+// Re-delivery of a lost mount on a later push/replace is out of scope: point 4
+// of the same FEATURE says a transition caused by push or replace dispatches
+// nothing, so no fix to #804 could make that case deliver.
 
 afterEach(cleanupRouters);
 beforeEach(() => {
@@ -42,9 +53,10 @@ async function routerWhoseUnmountThrows(): Promise<{ router: Awaited<ReturnType<
 }
 
 describe('a send that throws during a back or forward step', () => {
-  // KNOWN FAILURE — violates FEATURE (route-ownership-signal) §1.4 point 2
-  // ("a removal's failure holds back no addition"; flow instruction
-  // inst-router-sends-mount-chain). Counterexample: domain holding `alpha`,
+  // KNOWN FAILURE (#804) — relates to FEATURE (route-ownership-signal) §1.4
+  // point 2 ("a removal's failure holds back no addition"; flow instruction
+  // inst-router-sends-mount-chain). Reachable only with an executor that throws
+  // synchronously (see the file header). Counterexample: domain holding `alpha`,
   // user steps back to a URL holding `beta`; the unmount chain for `alpha`
   // throws from `executeActionsChain`; the `mount_ext` for `beta` is never
   // sent, because `dispatch` (router.ts) has no isolation around `send`.
@@ -63,26 +75,5 @@ describe('a send that throws during a back or forward step', () => {
       'test.unmount:extA',
       'test.mount:extB',
     ]);
-  });
-
-  // KNOWN FAILURE (spec gap between two commitments) — D2: the observer keeps
-  // its baseline after the throw (Observable Transition Signal, step 2.4.2),
-  // so a later `push`/`replace` that lands on the same state recomputes the
-  // same diff, but the router sends nothing for those causes (point 2/4), so
-  // the step's mount chains are lost for good rather than "re-delivered".
-  it.fails('delivers the lost additions when the next navigation arrives at the same state', async () => {
-    const page = newPage('/en');
-    const { router, delivered } = await routerWhoseUnmountThrows();
-    const { domainId, route } = addDomain(router, EXTENSIONS);
-    page.history.replace(`/en?${route}=alpha`);
-    router.startDomain(domainId);
-    router.reflect(domainId, ['extA'], 'replace');
-    delivered.length = 0;
-
-    await userNavigates(page, `/en?${route}=beta`);
-    delivered.length = 0;
-    page.history.push(`/en?${route}=beta`);
-
-    expect(delivered.map((chain) => chain.action.type)).toContain('test.mount');
   });
 });

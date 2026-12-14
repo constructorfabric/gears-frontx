@@ -169,14 +169,15 @@ describe('seed/upgrade equivalence for region-union shared files', () => {
     );
   });
 
-  // Seed writes a shared file's regions in (identity, key) order; an upgrade
-  // that introduces a region appends it after the existing ones. Counterexample
-  // (shrunk): owned regions ["s","deps"], v1 has only "s", v2 adds "deps" —
-  // the upgraded file reads s, deps while a v2 seed writes deps, s. The spec
-  // (cpt-frontx-algo-upgrade-changeset-apply inst-app-apply-entry) only
-  // promises other regions stay byte-identical, so this is a spec gap about
-  // ordering rather than a lost edit; recorded so a decision is made.
-  it.fails('known gap: a region added by the upgrade lands where a v2 seed would put it', async () => {
+  // Known failure, tracked in #808 (cpt-frontx-algo-upgrade-changeset-apply,
+  // inst-app-apply-entry). Seed writes a shared file's regions in (identity,
+  // key) order; an upgrade that introduces a region appends it after the
+  // existing ones. Counterexample (shrunk): owned regions ["s","deps"], v1 has
+  // only "s", v2 adds "deps" — the upgraded file reads s, deps while a v2 seed
+  // writes deps, s. The instruction only promises other regions stay
+  // byte-identical, so no edit is lost; the order is undecided. Flip to `it`
+  // once #808 is resolved.
+  it.fails('known failure #808: a region added by the upgrade lands where a v2 seed would put it', async () => {
     const mk = (version: string, bodies: Record<string, string | undefined>): TemplateVersion => ({
       version,
       boundary: {
@@ -280,14 +281,14 @@ describe('change-set classification over any (baseline, target, local)', () => {
     );
   });
 
-  // Counterexample (shrunk): baseline {src/a.ts: "x"}, target {src/a.ts: "y"},
-  // local {} (the developer deleted src/a.ts). The engine reads an absent
-  // file as "not modified" and reports a clean modify, so approving the
-  // upgrade silently recreates the deleted file. Violates "apply never writes
-  // a path whose local content differs from the baseline"
-  // (inst-cmp-check-local-mod): the FEATURE says "locally modified" without
-  // saying whether deletion counts. Spec gap, leaning real bug.
-  it.fails('known failure: a template file the developer deleted is not recreated by an upgrade', async () => {
+  // Known failure, tracked in #807 (cpt-frontx-algo-upgrade-changeset-compute,
+  // inst-cmp-check-local-mod). Counterexample (shrunk): baseline {src/a.ts:
+  // "x"}, target {src/a.ts: "y"}, local {} (the developer deleted src/a.ts).
+  // The engine reads an absent file as "not modified" and reports a clean
+  // modify, so approving the upgrade silently recreates the deleted file. The
+  // instruction says "locally modified" without saying whether deletion counts.
+  // Flip to `it` once #807 is resolved.
+  it.fails('known failure #807: a template file the developer deleted is not recreated by an upgrade', async () => {
     const boundary: OwnershipBoundary = { exclusiveSubtrees: ['src'], sharedFiles: [] };
     const s: ExclusiveScenario = {
       baseline: { version: '1.0.0', boundary, files: { 'src/a.ts': 'x' } },
@@ -300,16 +301,16 @@ describe('change-set classification over any (baseline, target, local)', () => {
     expect(project.files.has(`${ROOT}/src/a.ts`)).toBe(false);
   });
 
+  // Known failure, tracked in #806 (cpt-frontx-algo-upgrade-changeset-compute,
+  // inst-cmp-flag-conflict; approval is inst-if-approved in the same FEATURE).
   // Counterexample (shrunk): baseline {src/a.ts: ""}, target {src/a.ts: "x"},
   // local {src/a.ts: "edited:"}. The change set flags src/a.ts as a conflict,
-  // the developer approves (conflicts do not block approval), apply skips the
-  // file and bumps provenance to 2.0.0, and the next compute reports nothing:
-  // the skipped template change is never offered again. Violates the invariant
-  // "a change left as a conflict is still reported on the next upgrade";
-  // upgrade-changeset FEATURE says conflicts are surfaced for manual
-  // resolution but never says what becomes of an unresolved one — a spec gap
-  // that makes the current behavior lose the change (lead 3: flow.ts approval
-  // does not distinguish conflicts).
+  // the developer approves (open conflicts do not block approval), apply skips
+  // the file and bumps provenance to 2.0.0, and the next compute reports
+  // nothing: the template change is lost. #806 allows two fixes — refuse
+  // approval while conflicts are open, or keep reporting the change on the next
+  // upgrade — so both tests below accept either. Flip them to `it` once #806
+  // is resolved.
   const conflictScenario: ExclusiveScenario = {
     baseline: { version: '1.0.0', boundary: { exclusiveSubtrees: ['src'], sharedFiles: [] }, files: { 'src/a.ts': '' } },
     target: { version: '2.0.0', boundary: { exclusiveSubtrees: ['src'], sharedFiles: [] }, files: { 'src/a.ts': 'x' } },
@@ -329,26 +330,36 @@ describe('change-set classification over any (baseline, target, local)', () => {
     });
   }
 
-  it.fails('known failure: a change left as a conflict is reported again on the next upgrade (example)', async () => {
+  it.fails('known failure #806: a change left as a conflict is not lost by approving the upgrade (example)', async () => {
     const project = projectFor(conflictScenario);
     const applied = await upgradeAcceptingEverything(conflictScenario, project);
-    expect(applied.status).toBe('applied');
+    // Fix A: approval refused while conflicts are open. Nothing else to check.
+    if (applied.status !== 'applied') return;
+    // Fix B: approval goes through, so the change must come back next time.
     expect(project.files.get(`${ROOT}/src/a.ts`)).toBe('edited:');
     const next = await computeFor(project, [conflictScenario.baseline, conflictScenario.target], '2.0.0');
     expect(next.ok && next.changeSet.conflicts.map((c) => c.path)).toEqual(['src/a.ts']);
   });
 
-  it.fails('known failure: a change left as a conflict is reported again on the next upgrade (property)', async () => {
+  // Only conflicts whose local content still differs from the target count: when
+  // the developer's file already equals the target, nothing is lost by dropping
+  // the conflict. A fixed seed plus the shrunk example keep `it.fails`
+  // deterministic: only ~3% of random scenarios reach a lost change.
+  it.fails('known failure #806: a change left as a conflict is not lost by approving the upgrade (property)', async () => {
     await fc.assert(
       fc.asyncProperty(exclusiveScenario, async (s) => {
+        const { target } = oracle(s);
         const project = projectFor(s);
         const first = await computeOk(s, project);
-        fc.pre(first.changeSet.conflicts.length > 0);
-        await upgradeAcceptingEverything(s, project);
+        const lost = first.changeSet.conflicts.filter((c) => (s.local[c.path] ?? null) !== (target[c.path] ?? null));
+        fc.pre(lost.length > 0);
+        const applied = await upgradeAcceptingEverything(s, project);
+        if (applied.status !== 'applied') return;
         const next = await computeFor(project, [s.baseline, s.target], s.target.version);
         const reported = new Set(next.ok ? next.changeSet.conflicts.map((c) => c.path) : []);
-        for (const c of first.changeSet.conflicts) expect(reported.has(c.path)).toBe(true);
+        for (const c of lost) expect(reported.has(c.path)).toBe(true);
       }),
+      { seed: 806, examples: [[conflictScenario]] },
     );
   });
 });

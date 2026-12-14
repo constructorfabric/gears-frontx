@@ -182,18 +182,36 @@ describe('region-scoped apply keeps the frame of the file (inst-app-apply-entry)
 
 const TEMPLATES = ['tpl-a', 'tpl-b', 'tpl-c'];
 const SHARED_PATHS = ['package.json', 'tsconfig.json'];
-const REGION_KEYS = ['s', 'scripts', 'scripts-dev', 'deps'];
+const REGION_KEYS = ['s', 'scripts', 'scripts-dev', 'deps', 'extra'];
+// Disjoint key pools, one per template: two templates can then share a path
+// with region-union without the check refusing a key clash. Those are the only
+// inputs that can reach compose's `key-collision` / `carried-key-collision`
+// refusals, so the biased generator below leans on them.
+const KEY_POOLS: Record<string, readonly string[]> = {
+  'tpl-a': ['s', 'scripts'],
+  'tpl-b': ['scripts-dev'],
+  'tpl-c': ['deps'],
+  'tpl-occupied': ['extra'],
+};
 
-const sharedEntryArb = (sharedPaths: readonly string[]) => fc.record({
-  path: fc.constantFrom(...sharedPaths),
-  mergeStrategy: fc.constantFrom('exclusive', 'region-union', 'region-union'),
-  ownedRegions: fc.subarray(REGION_KEYS, { minLength: 1 }),
-});
+const sharedEntryArb = (sharedPaths: readonly string[], keys: readonly string[], strategies: readonly ('exclusive' | 'region-union')[]) =>
+  fc.record({
+    path: fc.constantFrom(...sharedPaths),
+    mergeStrategy: fc.constantFrom(...strategies),
+    ownedRegions: fc.subarray([...keys], { minLength: 1 }),
+  });
 
-function boundaryArb(subtrees: readonly string[], sharedPaths: readonly string[]): fc.Arbitrary<OwnershipBoundary> {
+function boundaryArb(
+  subtrees: readonly string[],
+  sharedPaths: readonly string[],
+  { keys = REGION_KEYS, biased = false }: { keys?: readonly string[]; biased?: boolean } = {},
+): fc.Arbitrary<OwnershipBoundary> {
   return fc.record({
     exclusiveSubtrees: fc.subarray([...subtrees]),
-    sharedFiles: fc.uniqueArray(sharedEntryArb(sharedPaths), { selector: (entry) => entry.path, maxLength: 2 }),
+    sharedFiles: fc.uniqueArray(
+      sharedEntryArb(sharedPaths, keys, biased ? ['region-union'] : ['exclusive', 'region-union', 'region-union']),
+      { selector: (entry) => entry.path, minLength: biased ? 1 : 0, maxLength: 2 },
+    ),
   });
 }
 
@@ -221,10 +239,35 @@ interface PreflightScenario {
   existing: ProvenanceRecord[];
 }
 
+function scenarioOf(
+  staged: Array<readonly [string, OwnershipBoundary]>,
+  occupiedBoundary: OwnershipBoundary | undefined,
+  extraPaths: string[],
+): PreflightScenario {
+  const assembly: StagedAssembly = {
+    contributions: staged.map(([name, boundary]) => contributionOf(name, boundary, extraPaths)),
+  };
+  const occupied: OccupiedBoundaryEntry[] = [];
+  const onDisk = new Map<string, string>();
+  const existing: ProvenanceRecord[] = [];
+  if (occupiedBoundary) {
+    // An applied template outside this assembly whose region blocks are on
+    // disk exactly where its boundary says they are.
+    occupied.push({ templateName: 'tpl-occupied', boundary: occupiedBoundary });
+    existing.push({ templateIdentity: 'tpl-occupied', scaffoldedFromVersion: '1', sourceSpec: 'local:a/b' });
+    for (const entry of occupiedBoundary.sharedFiles) {
+      if (entry.mergeStrategy === 'region-union') {
+        onDisk.set(`${ROOT}/${entry.path}`, contentFor('tpl-occupied', occupiedBoundary, entry.path));
+      }
+    }
+  }
+  return { assembly, occupied, onDisk, existing };
+}
+
 // `subtrees` decides whether an exclusive subtree may contain another template's
 // shared-file path: with the shared paths outside every subtree the check's two
 // loops (subtree/subtree, shared/shared) judge every collision there is.
-function preflightArb(subtrees: readonly string[], sharedPaths: readonly string[], extraPaths: string[]): fc.Arbitrary<PreflightScenario> {
+function freePreflightArb(subtrees: readonly string[], sharedPaths: readonly string[], extraPaths: string[]): fc.Arbitrary<PreflightScenario> {
   return fc
     .tuple(
       fc.uniqueArray(fc.tuple(fc.constantFrom(...TEMPLATES), boundaryArb(subtrees, sharedPaths)), {
@@ -234,26 +277,33 @@ function preflightArb(subtrees: readonly string[], sharedPaths: readonly string[
       }),
       fc.option(boundaryArb(subtrees, sharedPaths), { nil: undefined }),
     )
-    .map(([staged, occupiedBoundary]): PreflightScenario => {
-      const assembly: StagedAssembly = {
-        contributions: staged.map(([name, boundary]) => contributionOf(name, boundary, extraPaths)),
-      };
-      const occupied: OccupiedBoundaryEntry[] = [];
-      const onDisk = new Map<string, string>();
-      const existing: ProvenanceRecord[] = [];
-      if (occupiedBoundary) {
-        // An applied template outside this assembly whose region blocks are on
-        // disk exactly where its boundary says they are.
-        occupied.push({ templateName: 'tpl-occupied', boundary: occupiedBoundary });
-        existing.push({ templateIdentity: 'tpl-occupied', scaffoldedFromVersion: '1', sourceSpec: 'local:a/b' });
-        for (const entry of occupiedBoundary.sharedFiles) {
-          if (entry.mergeStrategy === 'region-union') {
-            onDisk.set(`${ROOT}/${entry.path}`, contentFor('tpl-occupied', occupiedBoundary, entry.path));
-          }
-        }
-      }
-      return { assembly, occupied, onDisk, existing };
-    });
+    .map(([staged, occupiedBoundary]) => scenarioOf(staged, occupiedBoundary, extraPaths));
+}
+
+// Every staged template and the occupied one draw region keys from their own
+// pool and only ever declare region-union, so the check passes for most
+// scenarios and many put two staged contributors, or a staged contributor and
+// carried on-disk blocks, on one path.
+function biasedPreflightArb(subtrees: readonly string[], sharedPaths: readonly string[], extraPaths: string[]): fc.Arbitrary<PreflightScenario> {
+  const boundaryFor = (name: string) => boundaryArb(subtrees, sharedPaths, { keys: KEY_POOLS[name], biased: true });
+  return fc
+    .tuple(
+      fc.uniqueArray(
+        fc.constantFrom(...TEMPLATES).chain((name) => boundaryFor(name).map((boundary) => [name, boundary] as const)),
+        { selector: ([name]) => name, minLength: 2, maxLength: 3 },
+      ),
+      fc.option(boundaryFor('tpl-occupied'), { nil: undefined, freq: 2 }),
+    )
+    .map(([staged, occupiedBoundary]) => scenarioOf(staged, occupiedBoundary, extraPaths));
+}
+
+// Mostly the biased shape, with the free shape kept so the check's refusals and
+// the exclusive paths still get exercised.
+function preflightArb(subtrees: readonly string[], sharedPaths: readonly string[], extraPaths: string[]): fc.Arbitrary<PreflightScenario> {
+  return fc.oneof(
+    { arbitrary: biasedPreflightArb(subtrees, sharedPaths, extraPaths), weight: 3 },
+    { arbitrary: freePreflightArb(subtrees, sharedPaths, extraPaths), weight: 1 },
+  );
 }
 
 async function composeOf(s: PreflightScenario) {
@@ -266,13 +316,40 @@ async function composeOf(s: PreflightScenario) {
   );
 }
 
+// True when the scenario can reach compose's key-collision or
+// carried-key-collision refusals: two staged region-union contributors on one
+// path, or carried on-disk blocks on a path a staged contributor also writes.
+function reachesCollisionPaths(s: PreflightScenario): boolean {
+  const regionUnionByPath = new Map<string, number>();
+  for (const contribution of s.assembly.contributions) {
+    for (const shared of contribution.ownershipBoundaries.sharedFiles) {
+      if (shared.mergeStrategy === 'region-union') regionUnionByPath.set(shared.path, (regionUnionByPath.get(shared.path) ?? 0) + 1);
+    }
+  }
+  for (const [path, count] of regionUnionByPath) {
+    if (count > 1 || s.onDisk.has(`${ROOT}/${path}`)) return true;
+  }
+  return false;
+}
+
 const MATERIALIZATION_INVARIANTS = ['exclusive-contested', 'key-collision', 'carried-key-collision'];
 
 describe('a passing conflict check means compose never reaches its invariant refusals', () => {
+  // Guards the two properties below against going vacuous: without the bias
+  // ~1% of generated scenarios could reach key-collision / carried-key-collision.
+  it('the generator keeps a substantial share of check-passing scenarios on collision-capable inputs', () => {
+    const sampled = fc
+      .sample(preflightArb(['src', 'docs'], SHARED_PATHS, ['src/a.ts', 'docs/b.ts']), { numRuns: 500, seed: 5 })
+      .filter((s) => checkAssemblyConflicts(s.assembly, s.occupied).ok);
+    expect(sampled.length).toBeGreaterThan(100);
+    expect(sampled.filter(reachesCollisionPaths).length / sampled.length).toBeGreaterThan(0.4);
+  });
+
   it('holds when no exclusive subtree contains another claim\'s shared-file path', async () => {
     await fc.assert(
       fc.asyncProperty(preflightArb(['src', 'docs'], SHARED_PATHS, ['src/a.ts', 'docs/b.ts']), async (s) => {
-        if (!checkAssemblyConflicts(s.assembly, s.occupied).ok) return;
+        // Refused inputs are not the subject here; fc.pre keeps them out of the run count.
+        fc.pre(checkAssemblyConflicts(s.assembly, s.occupied).ok);
         const result = await composeOf(s);
         if (!result.ok) expect(MATERIALIZATION_INVARIANTS).not.toContain(result.reason);
       }),
@@ -282,8 +359,9 @@ describe('a passing conflict check means compose never reaches its invariant ref
   it('writes every path the staged assembly carries once the check and compose pass', async () => {
     await fc.assert(
       fc.asyncProperty(preflightArb(['src', 'docs'], SHARED_PATHS, ['src/a.ts', 'docs/b.ts']), async (s) => {
-        if (!checkAssemblyConflicts(s.assembly, s.occupied).ok) return;
+        fc.pre(checkAssemblyConflicts(s.assembly, s.occupied).ok);
         const result = await composeOf(s);
+        fc.pre(result.ok);
         if (!result.ok) return;
         const staged = new Set(s.assembly.contributions.flatMap((c) => c.files.map((f) => f.path)));
         expect(new Set(result.files.map((f) => f.path))).toEqual(staged);
@@ -291,31 +369,9 @@ describe('a passing conflict check means compose never reaches its invariant ref
     );
   });
 
-  // Issue #546: the check compares subtree-to-subtree and shared-to-shared, so a
-  // template whose exclusive subtree contains another template's declared
-  // shared-file path is waved through; compose then refuses it
-  // (`exclusive-contested`) or drops the file without a word. Violates
-  // cpt-frontx-algo-cli-scaffolding-conflict-check (sole arbiter, refusal
-  // before any file is written). The plain example below is the shrunk shape.
-  it.fails('known failure #546: also holds when a subtree contains another claim\'s shared-file path', async () => {
-    const shared = SHARED_PATHS.map((p) => `cfg/${p}`);
-    await fc.assert(
-      fc.asyncProperty(
-        // Shared files live under `cfg/`, which a template may also claim whole.
-        preflightArb(['cfg'], shared, shared),
-        async (s) => {
-          if (!checkAssemblyConflicts(s.assembly, s.occupied).ok) return;
-          const result = await composeOf(s);
-          if (!result.ok) expect(MATERIALIZATION_INVARIANTS).not.toContain(result.reason);
-          else {
-            const staged = new Set(s.assembly.contributions.flatMap((c) => c.files.map((f) => f.path)));
-            expect(new Set(result.files.map((f) => f.path))).toEqual(staged);
-          }
-        },
-      ),
-    );
-  });
-
+  // The #546 gap: tpl-a claims subtree `src`, tpl-b declares `src/x` as a
+  // shared file, and the check compares subtree-to-subtree and
+  // shared-to-shared only.
   const crossKind = (strategy: 'exclusive' | 'region-union'): StagedAssembly => {
     const owner: OwnershipBoundary = { exclusiveSubtrees: ['src'], sharedFiles: [] };
     const sharer: OwnershipBoundary = {
@@ -339,20 +395,55 @@ describe('a passing conflict check means compose never reaches its invariant ref
     };
   };
 
+  // Known failure, tracked in #546 (cpt-frontx-algo-cli-scaffolding-conflict-check,
+  // inst-cc-foreach-pair: the check is the sole arbiter and refuses before any
+  // file is written). The check waves through a template whose exclusive subtree
+  // contains another template's declared shared-file path; compose then refuses
+  // it (`exclusive-contested`) or drops the file without a word. Only ~3% of
+  // random scenarios reach this, so a fixed seed plus the shrunk scenario as an
+  // example keep `it.fails` deterministic. Flip to `it` once #546 is resolved:
+  // the check then refuses and fc.pre skips the example.
+  it.fails('known failure #546: also holds when a subtree contains another claim\'s shared-file path', async () => {
+    const shared = SHARED_PATHS.map((p) => `cfg/${p}`);
+    await fc.assert(
+      fc.asyncProperty(
+        // Shared files live under `cfg/`, which a template may also claim whole.
+        preflightArb(['cfg'], shared, shared),
+        async (s) => {
+          fc.pre(checkAssemblyConflicts(s.assembly, s.occupied).ok);
+          const result = await composeOf(s);
+          if (!result.ok) expect(MATERIALIZATION_INVARIANTS).not.toContain(result.reason);
+          else {
+            const staged = new Set(s.assembly.contributions.flatMap((c) => c.files.map((f) => f.path)));
+            expect(new Set(result.files.map((f) => f.path))).toEqual(staged);
+          }
+        },
+      ),
+      {
+        seed: 546,
+        examples: [[{ assembly: crossKind('region-union'), occupied: [], onDisk: new Map(), existing: [] }]],
+      },
+    );
+  });
+
+  // The two examples below fail while #546 is open (cpt-frontx-algo-cli-scaffolding-conflict-check,
+  // inst-cc-foreach-pair). They assert only the outcome the spec wants: the
+  // check refuses, or compose neither returns an invariant reason nor loses the
+  // file. They hold after a fix whichever of the two the fix picks, so flip
+  // them to `it` then.
   it.fails('known failure #546 (example): subtree `src` plus region-union `src/x` passes the check, compose refuses', async () => {
     const assembly = crossKind('region-union');
-    expect(checkAssemblyConflicts(assembly, []).ok).toBe(true);
+    if (!checkAssemblyConflicts(assembly, []).ok) return;
     const result = await composeSharedFiles(assembly, ROOT, async () => undefined, async () => null);
-    // Expected by the spec: the check refuses before compose is reached. Actual:
-    // the check passes and compose returns reason "exclusive-contested".
+    // Actual today: the check passes and compose returns reason "exclusive-contested".
     expect(result.ok || !MATERIALIZATION_INVARIANTS.includes(result.reason)).toBe(true);
   });
 
   it.fails('known failure #546 (example): subtree `src` plus exclusive shared `src/x` passes the check, file silently unwritten', async () => {
     const assembly = crossKind('exclusive');
-    expect(checkAssemblyConflicts(assembly, []).ok).toBe(true);
+    if (!checkAssemblyConflicts(assembly, []).ok) return;
     const result = await composeSharedFiles(assembly, ROOT, async () => undefined, async () => null);
-    // Actual: ok:true with `files` lacking `src/x` — neither owner's content is written.
+    // Actual today: ok:true with `files` lacking `src/x` — neither owner's content is written.
     expect(result.ok && result.files.some((f) => f.path === 'src/x')).toBe(true);
   });
 });

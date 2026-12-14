@@ -101,7 +101,10 @@ describe('Concurrent domain per-extension ordering properties', () => {
     );
   });
 
-  // Known failure (Gap 1, a spec gap): see the example test below for the minimal counterexample.
+  // Known failure, tracked in #809 (spec gap between `inst-me-join-in-progress-mount` and
+  // `inst-um-await-mount-settle`); the plain example test below shows the minimal counterexample.
+  // Deterministic: a fixed seed, and the shrunk counterexample is passed as an explicit example so
+  // it is tried first and the property fails for certain while the bug exists.
   it.fails('the final state matches the latest accepted request (latest wins)', async () => {
     // Shrunk counterexample: mount, unmount, mount, then every lifecycle completes.
     // inst-me-join-in-progress-mount joins the second mount to the first; inst-um-await-mount-settle
@@ -113,10 +116,11 @@ describe('Concurrent domain per-extension ordering properties', () => {
         if (latest === undefined) return;
         expect(r.mounted).toBe(latest === 'mount');
       }),
-      { numRuns: 200 }
+      { numRuns: 200, seed: 809, examples: [[['mount', 'unmount', 'mount']]] }
     );
   });
 
+  // Same known failure (#809), as a plain example of the shrunk counterexample.
   it.fails('example: mount(A) in flight, unmount(A) waits, a second mount(A) joins — A ends unmounted though the latest request was a mount', async () => {
     const r = await run(['mount', 'unmount', 'mount']);
     expect(r.accepted).toEqual(['mount', 'unmount', 'mount']);

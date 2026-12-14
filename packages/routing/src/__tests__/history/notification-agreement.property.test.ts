@@ -189,6 +189,22 @@ async function run(program: Program): Promise<Outcome> {
   return { strictViolations, weakDisagreements };
 }
 
+// The shrunk counterexample of the strict-form property (see #805 below).
+const STALE_ROUND_PROGRAM: Program = {
+  initial: [
+    {
+      steps: [
+        [
+          { kind: 'navigate', verb: 'push', path: 1 },
+          { kind: 'navigate', verb: 'push', path: 2 },
+        ],
+      ],
+    },
+  ],
+  spawnable: [{ steps: [] }],
+  topLevel: [{ kind: 'push', path: 3 }],
+};
+
 beforeEach(() => {
   vi.spyOn(console, 'error').mockImplementation(() => undefined);
 });
@@ -204,30 +220,32 @@ describe('notification / live-location agreement (property)', () => {
     );
   });
 
-  // KNOWN FAILURE — violates the strict reading of FEATURE (navigation-substrate)
-  // §1.5 "Contract commitment" and the "Location ... current as of the moment
-  // this round dispatches" line of "Subscriber notification shape"
-  // (instruction ids: cpt-frontx-algo-routing-navigation-substrate-fanout-dispatch
-  // inst-reentrant-new-round). Shrunk counterexample: one program subscriber
-  // whose first invocation pushes twice, then a single top-level push; the
-  // first deferred round is delivered while the live location is already the
-  // second push's, so every subscriber (here the always-present mirror) sees a
-  // notification one navigation behind. A subscriber that navigates once
-  // already stales the notification of every LATER subscriber in the same
-  // round.
+  // KNOWN FAILURE (#805) — breaks FEATURE (navigation-substrate) §1.5,
+  // "A subscriber never observes a round whose notification is stale relative
+  // to `location`" (and its definition of done), together with the "Contract
+  // commitment" and "current as of the moment this round dispatches" lines.
+  // fanout-dispatch.ts implements inst-reentrant-new-round literally
+  // ("deferred to a new, later round"), so under the current design that
+  // instruction and the commitment cannot both hold; this is a spec conflict,
+  // not a deviation from either instruction.
+  // Shrunk counterexample (passed through `examples`, so the failure is certain
+  // while #805 is open): one program subscriber whose first invocation pushes
+  // twice, then a single top-level push. The first deferred round is delivered
+  // while the live location is already the second push's, so every subscriber
+  // (here the always-present mirror) sees a notification one navigation behind.
   // navigation-history.ts builds the notification before dispatch and
-  // fanout-dispatch.ts queues it (deferred round) without refreshing it.
+  // fanout-dispatch.ts queues it without refreshing it.
   it.fails('strict form: in every callback, notification.location equals history.location', async () => {
     await fc.assert(
       fc.asyncProperty(programArb, async (program) => {
         const outcome = await run(program);
         expect(outcome.strictViolations).toEqual([]);
       }),
-      { numRuns: 200 },
+      { seed: 805, numRuns: 200, examples: [[STALE_ROUND_PROGRAM]] },
     );
   });
 
-  // KNOWN FAILURE — plain reproduction of the counterexample above (D1).
+  // KNOWN FAILURE — plain reproduction of the counterexample above (#805), same FEATURE statement.
   it.fails('strict form, example: a later subscriber in the round sees the pre-navigation location after an earlier one navigates', () => {
     const history = createNavigationHistory(new FakeHistoryAdapter('/en'));
     const seen: { notified: string; live: string }[] = [];
@@ -249,7 +267,7 @@ describe('notification / live-location agreement (property)', () => {
     }
   });
 
-  // KNOWN FAILURE — same defect, deferred-round form: one subscriber pushing
+  // KNOWN FAILURE (#805) — same defect, deferred-round form: one subscriber pushing
   // twice in one round makes the first deferred round carry '/a' while the
   // live location is '/b'.
   it.fails('strict form, example: a subscriber that pushes twice in one round receives a deferred round with a stale location', () => {
