@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 date: 2026-12-14
 description: Architecture decision on the vocabulary of the locale package's public API — the names, option shapes and types it exposes — grounded in ECMA-402 Intl and CLDR person-name formatting, with options for package-specific behavior.
 ---
