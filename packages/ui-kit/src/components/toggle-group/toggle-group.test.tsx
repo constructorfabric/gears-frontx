@@ -222,4 +222,86 @@ describe('ToggleGroup', () => {
     );
     expect(screen.getByRole('group', { name: 'Align' }).getAttribute('data-size')).toBe('sm');
   });
+
+  /*
+   * The pressed edge of the join, read off toggle.module.css because
+   * jsdom computes no paint: the strip draws each shared boundary with the
+   * earlier item's inline-end (block-end) border, and a pressed outline or
+   * steel segment paints its own trailing edge in --primary, so the item
+   * before it recolours the half it draws to the same colour. The rules key
+   * on the group's data-segmented/data-orientation attributes and on the
+   * variant classes, which are scoped to their own CSS Module - see
+   * toggle.module.css's comment on the recolour.
+   */
+  describe('pressed edge of the join', () => {
+    const toggleCssPath = join(dirname(fileURLToPath(import.meta.url)), '../toggle/toggle.module.css');
+    const toggleRules = extractRules(readFileSync(toggleCssPath, 'utf8'));
+
+    function recolourRule(axis: 'inline-end' | 'block-end') {
+      return toggleRules.find(
+        (candidate) =>
+          candidate.selector.includes(`:has(`) &&
+          candidate.body.includes(`border-${axis}-color: var(--primary)`),
+      );
+    }
+
+    it('recolours the boundary half the item before a pressed bordered item draws', () => {
+      const horizontal = recolourRule('inline-end');
+      const vertical = recolourRule('block-end');
+      expect(horizontal).toBeDefined();
+      expect(vertical).toBeDefined();
+      // The follower is named in full: a pressed item carrying one of the
+      // two bordered variants, as the immediate next sibling. A looser
+      // substring would survive a changed combinator, a moved [data-pressed]
+      // or a dropped variant restriction - the default variant's
+      // transparent border must stay out of the recolour.
+      const follower = `:has(+ :is(.variantOutline, .variantSteel)[data-pressed])`;
+      for (const rule of [horizontal, vertical]) {
+        expect(rule?.selector.replace(/\s+/g, '')).toContain(
+          follower.replace(/\s+/g, ''),
+        );
+        expect(rule?.selector.replace(/\s+/g, ' ')).toContain(`:is(.variantOutline, .variantSteel)`);
+      }
+      // The recolour reaches only the group's own items: the group stamps
+      // data-segmented for the segmented mode, the one key both modules can
+      // share, and a bare `[data-spacing='0']` parent would also take in
+      // standalone toggles under a consumer's element carrying that
+      // attribute.
+      for (const rule of [horizontal, vertical]) {
+        expect(rule?.selector).toContain(`[data-segmented]`);
+        expect(rule?.selector).not.toContain(`[data-spacing='0']`);
+      }
+      // The two axes are told apart by the group's orientation, the same
+      // way the join's width rules are; the vertical rule must not carry
+      // the horizontal arm's exclusion, which would switch the axes over.
+      expect(horizontal?.selector).toContain(`:not([data-orientation='vertical'])`);
+      expect(vertical?.selector).toContain(`[data-orientation='vertical']`);
+      expect(vertical?.selector).not.toContain(`:not([data-orientation='vertical'])`);
+    });
+
+    it('stamps the segmented marker on the group at zero spacing, and on nothing else', () => {
+      render(
+        <>
+          <ToggleGroup aria-label="Joined" spacing={0} variant="outline">
+            <ToggleGroupItem value="a" aria-label="A" />
+          </ToggleGroup>
+          <ToggleGroup aria-label="Spaced" spacing={12} variant="outline">
+            <ToggleGroupItem value="a" aria-label="A" />
+          </ToggleGroup>
+          <ToggleGroup aria-label="Plain" variant="outline">
+            <ToggleGroupItem value="a" aria-label="A" />
+          </ToggleGroup>
+        </>,
+      );
+      expect(screen.getByRole('group', { name: 'Joined' }).hasAttribute('data-segmented')).toBe(true);
+      expect(screen.getByRole('group', { name: 'Spaced' }).hasAttribute('data-segmented')).toBe(false);
+      expect(screen.getByRole('group', { name: 'Plain' }).hasAttribute('data-segmented')).toBe(false);
+    });
+
+    it('keeps the join one border per boundary: the pressed edge is a colour, not a width', () => {
+      for (const rule of toggleRules.filter((candidate) => candidate.selector.includes(':has('))) {
+        expect(rule.body).not.toMatch(/border-(inline-end|block-end)-width/);
+      }
+    });
+  });
 });
