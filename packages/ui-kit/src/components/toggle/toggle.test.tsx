@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { declarationMap, extractRules } from '../../__test-utils__/css-rules';
+import { declarationMap, extractRules, splitConditionalBlocks } from '../../__test-utils__/css-rules';
 
 import { Toggle } from './toggle';
 import styles from './toggle.module.css';
@@ -171,6 +171,43 @@ describe('Toggle pressed paint', () => {
       'var(--border-width-focus) solid var(--primary-ring)',
     );
     expect(declared('.toggle:focus-visible', 'outline-offset')).toBe('2px');
+  });
+
+  /*
+   * Under forced colors the pressed paint's author colours flatten to one
+   * system pair, so pressed and unpressed need a state mark of their own:
+   * the inset Highlight outline, the same form Item and Calendar draw for
+   * their selected states. :not(:focus-visible) keeps the focus ring the
+   * only outline while the toggle holds keyboard focus, so the mode's block
+   * must carry both arms - the pressed state's and the focus ring's.
+   */
+  it('marks the pressed state in forced colors with an inset Highlight outline, under the focus ring', () => {
+    expect(declared('.toggle[data-pressed]:not(:focus-visible)', 'outline')).toBe(
+      '2px solid Highlight',
+    );
+    expect(declared('.toggle[data-pressed]:not(:focus-visible)', 'outline-offset')).toBe('-2px');
+    // The two forced-colors arms sit in one @media block, so both reach the
+    // page together: the focus ring keeps winning while focused. The block
+    // is found by its prelude, not by the shape of its closing brace, and
+    // read from comment-stripped source, so a reformat cannot hide either
+    // arm from this check (splitConditionalBlocks; `declared` alone reads
+    // the flattened source and cannot tell a block's rules from base ones).
+    const source = readFileSync(
+      join(dirname(fileURLToPath(import.meta.url)), 'toggle.module.css'),
+      'utf8',
+    );
+    const { blocks } = splitConditionalBlocks(source);
+    const forcedRules = blocks
+      // Whitespace-normalised: the prelude's own spacing is formatting, not
+      // meaning, and must not decide whether the arms are found.
+      .filter((block) => block.prelude.replace(/\s+/g, '') === '@media(forced-colors:active)')
+      .flatMap((block) => extractRules(block.inner));
+    expect(forcedRules.some((rule) => rule.selector === '.toggle[data-pressed]:not(:focus-visible)')).toBe(
+      true,
+    );
+    expect(
+      forcedRules.find((rule) => rule.selector === '.toggle:focus-visible')?.body,
+    ).toContain('outline-color: Highlight');
   });
 });
 
