@@ -318,6 +318,22 @@ body role is 14/20, which happens to coincide with upstream's `text-sm`.
   (`group-has-data-[sidebar=menu-action]:pr-8`); a badge gets the same
   footprint here, since a long label sliding under a count reads exactly
   as badly as one sliding under a menu button.
+- **RTL keeps `side` physical.** In a right-to-left page the panel still
+  anchors to the physical edge `side` names, and the reserved spacer moves
+  with it: the root's flex order keys on `:dir(rtl)` and puts the spacer on
+  the panel's own edge, so the panel never covers SidebarInset and no
+  strip on the far side is left empty. The order reorders visually only -
+  DOM sibling selectors (the inset card's `~` rules) and the tab order read
+  the DOM, so they are untouched; LTR rows never match and keep the
+  documented DOM order. The tab order that does not move is readable in
+  RTL: with `side="left"` the panel is first in the provider's row, so
+  focus reaches the panel first although the panel sits at the row's
+  inline end there, and a navigation panel that should come first in
+  reading order takes `side="right"` on a right-to-left page; a direct
+  child of the provider's row placed before a `side="right"` sidebar (a
+  header, for one) then reads between the panel and the content, because
+  the sidebar's own order moves it visually ahead of that child while the
+  DOM keeps the child first.
 - **No RTL icon flip on `SidebarTrigger`.** Upstream mirrors its trigger
   icon horizontally under a dir="rtl" ancestor. This kit has no bundled
   RTL-detection utility that a self-contained Sidebar could depend on
