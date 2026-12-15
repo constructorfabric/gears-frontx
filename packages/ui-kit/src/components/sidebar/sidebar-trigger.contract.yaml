@@ -38,6 +38,43 @@ invariants:
     text: >-
       The trigger reads the provider through useSidebar, so it works at any
       depth inside SidebarProvider and throws outside one.
+  - id: reports-the-panel-state
+    text: >-
+      The trigger carries `aria-expanded` with the mode's own value - the
+      desktop panel's expanded/collapsed state on a desktop viewport, and on
+      mobile `true` only while the sheet is open and a collapsible Sidebar's
+      popup is in the document, `false` otherwise (a closed sheet, an open
+      sheet whose portal has no target, and the frames in which a closing
+      popup is still mounted all report `false`; the mobile value reads the
+      popup presence of every registration, so it holds with several Sidebars
+      under one provider). The one state where the
+      attribute is not generated is a lone registered panel that cannot
+      collapse: a `collapsible="none"` panel takes no part in the open state,
+      the click moves nothing there, and the trigger does not describe a state
+      the click can never make true. Markup produced without running effects
+      (a server render included) carries the attribute with the mode's value
+      already, so the first client render equals it and hydration reports no
+      mismatch; the effects then take it off a lone `collapsible="none"`
+      panel.
+  - id: names-the-panel-in-aria-controls
+    text: >-
+      `aria-controls` is set only while exactly one Sidebar is registered with
+      the provider AND the element that carries its panel id is mounted, and
+      the reference clears when that element unmounts. The desktop panel in
+      every collapsible mode and the `collapsible="none"` panel on every
+      viewport are not popups: such a panel is mounted for as long as its
+      Sidebar is, and the trigger of a lone one references it for that whole
+      time. Only the mobile sheet has a popup, named while it is mounted: the
+      attribute is absent for a closed sheet once its exit transition has
+      taken the popup off the document (during the transition it keeps naming
+      the popup) and for an open sheet waiting for a portal target. It is
+      absent in markup produced without running effects (a server render
+      included), and while the provider holds more than one Sidebar, whose
+      panels can all be mounted while the trigger names none of them. A
+      consumer's own `id` on
+      the Sidebar is that panel's id, and the trigger names it. An explicit
+      `aria-expanded`, `aria-controls` or `id`
+      prop wins over the generated values.
 
 anti_patterns:
   - dont: Restyle SidebarTrigger into a different control
@@ -51,7 +88,38 @@ attestations:
     by: >-
       sidebar.test.tsx finds the trigger by role button with the name
       "Toggle Sidebar" (its default `label`) and asserts a click collapses
-      the sidebar
+      the sidebar; it also asserts aria-expanded with aria-controls on the
+      desktop panel and on the open mobile sheet popup, that a closed mobile
+      sheet and an open sheet waiting for a portal target report
+      aria-expanded="false" with no aria-controls, that two Sidebars on a
+      desktop viewport carry aria-expanded with the provider's open state and
+      no aria-controls, that two Sidebars' sheets closed on a mobile viewport
+      report false and two Sidebars' sheets open on one report true with no
+      aria-controls, that a none Sidebar beside a collapsible one reports the
+      provider's open state with no aria-controls on both viewports, and false
+      on a mobile one while the collapsible one's open sheet waits for a
+      portal target with only the fixed panel in the document, that a
+      provider with no Sidebar reports the open state on a desktop viewport
+      and false on a mobile one, that a consumer ref object on a lone Sidebar
+      receives the element aria-controls names on the desktop panel, the
+      collapsible="none" panel and the open sheet popup, and is null once the
+      Sidebar unmounts, that a consumer ref callback that returns a cleanup
+      has it run when the desktop panel, the collapsible="none" panel or the
+      sheet popup unmounts and when the ref is replaced, with aria-controls
+      cleared once the element is gone, that a consumer ref callback on the
+      mobile Sidebar receives the open sheet popup aria-controls names, that
+      the server markup of
+      zero, one and two Sidebars carries aria-expanded with the mode's value
+      and no aria-controls, that hydration of a collapsible and of a
+      collapsible="none" Sidebar reports no mismatch on console.error or
+      console.warn and the effects then take aria-expanded off the lone
+      collapsible="none" panel, that document.getElementById(aria-controls)
+      is the desktop panel or the open sheet's popup, that the
+      collapsible="none" panel gets no generated aria-expanded on either
+      viewport while aria-controls names it, that two providers get different
+      ids, that a consumer id on the Sidebar is published as the panel id the
+      trigger names and moves with a changed id, and that consumer
+      aria-expanded/aria-controls/id props win
   rtl:
     outcome: failed
     by: >-
