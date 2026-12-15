@@ -72,6 +72,8 @@ Delimiter positions are fixed by rule:
 * a subtree segment must be usable as a repository-relative path and must resolve within the acquired content root;
 * anything else — an empty or trailing-slash subtree segment, a repository path with a segment count other than two, a subtree that escapes the content root — is rejected rather than reinterpreted.
 
+The same form without a subtree, `host:owner/repo@ref`, is a source address: it names a repository at a ref for registration as a template source (`cpt-frontx-adr-template-acquisition-and-location`), and is not the name of a template.
+
 Absence of the subtree segment denotes the repository root; there is no second spelling of that meaning, because a present-but-empty segment is invalid rather than equivalent. The subtree is compared literally, so two references differing only in the case of a subtree segment are two references, even on a filesystem that would not distinguish them. Because the ref selector begins at the first `@`, a subtree path containing `@` is not addressable under this shape.
 
 The `host:` prefix and the `@ref` position are extension points: additional source hosts and additional selector kinds are admitted without changing the shape of existing references.

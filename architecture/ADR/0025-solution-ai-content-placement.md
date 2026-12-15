@@ -62,7 +62,7 @@ The scope of this decision is the placement boundary between solution-agnostic a
 * Bad, because the partition must be enforced — without a check, solution-specific content could accrete into the base over time and silently erode the guarantee.
 * Good, because a base capability that acts on solutions stays useful as the ecosystem grows: parameterized over what templates declare about themselves, it needs no change when a template it has never seen is installed.
 * Bad, because such a capability is only as good as what templates declare - a base capability reading a template's own description inherits that description's quality, and no check on the base can compensate for a template that describes itself poorly.
-* The base **excludes** any built-in mapping from a request to a named template, and any capability that would need one: a capability that cannot be parameterized over what templates declare belongs in a template's own bundle, not in the base.
+* The base **excludes** any built-in mapping from a request to a named template, and any capability that would need one: a capability that cannot be parameterized over what templates declare belongs in a template's own bundle, not in the base. A source address is not such a mapping: it names a repository to register, not a template and not a template for a request, so the base may carry one as replaceable data (`cpt-frontx-adr-template-acquisition-and-location`).
 
 ### Confirmation
 
