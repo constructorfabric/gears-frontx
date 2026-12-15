@@ -1,5 +1,4 @@
 ---
-version: 1
 description: Feature specification of the locale package's person-names entry point — formatting a structured person name with CLDR's person-name patterns for the display locale and the name's own script.
 ---
 

@@ -1,5 +1,4 @@
 ---
-version: 2
 description: Product requirements for the locale package, a framework-agnostic library for localized formatting, number and date/time parsing, and locale facts over the runtime's ECMA-402 Intl plus pinned CLDR data.
 ---
 

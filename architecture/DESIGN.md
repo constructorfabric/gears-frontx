@@ -1,5 +1,4 @@
 ---
-version: 1
 type: DESIGN
 system: frontx
 status: final

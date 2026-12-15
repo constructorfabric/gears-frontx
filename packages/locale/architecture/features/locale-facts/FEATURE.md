@@ -1,6 +1,5 @@
 ---
 description: Feature specification of the locale package's root entry point — string comparison, plural categories, list joining, display names, text direction and measurement system — and of the shared internals every entry point uses to resolve locales and cache Intl formatters.
-version: 2
 ---
 
 # Feature: Locale Facts And Shared Locale Resolution

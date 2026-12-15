@@ -1,5 +1,4 @@
 ---
-version: 1
 description: Feature specification of the locale package's numbers entry point — formatting numbers, money, percents and units, scaling file sizes, and parsing localized number text into normalized exact decimal strings or infinity strings.
 ---
 
