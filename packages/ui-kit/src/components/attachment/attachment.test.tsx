@@ -224,8 +224,11 @@ describe('Attachment parts', () => {
    * on the trigger's :focus-visible, so a mouse press draws nothing, and it
    * has a forced-colors form, which flattens the author colour. The ring is
    * drawn inside the card's bounds, because the group clips what lies
-   * outside its cards. jsdom applies no stylesheet, so the module source is
-   * read, as for the reset above.
+   * outside its cards, and on the card's own ::after overlay as an inset
+   * outline, so a media-only card's picture, which paints into the band,
+   * cannot cover it while a card with content keeps the outline rendering
+   * the card's own box gives the band. jsdom applies no stylesheet, so the
+   * module source is read, as for the reset above.
    */
   describe('AttachmentTrigger keyboard focus indicator', () => {
     const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'attachment.module.css'), 'utf8');
@@ -249,7 +252,10 @@ describe('Attachment parts', () => {
     it('has a forced-colors form drawn in Highlight, and only under forced colors', () => {
       // extractRules flattens @media, so the source is split first: the
       // unconditional rules keep the author ring, the forced-colors block
-      // alone pins Highlight.
+      // alone pins Highlight. The overlay's own selector is matched exactly
+      // (the ::after compound), so dropping the pseudo-element from the
+      // Highlight rule - which would strand the mode's indicator on the
+      // card, where no outline is drawn - fails here.
       const { base, blocks } = splitConditionalBlocks(css);
       const keyed = (rule: { selector: string }) => rule.selector.includes('.attachmentTrigger:focus-visible');
       const unconditional = extractRules(base).filter(keyed);
@@ -263,21 +269,43 @@ describe('Attachment parts', () => {
         .flatMap((block) => extractRules(block.inner))
         .filter(keyed);
       expect(
-        forced.map((rule) => declarationMap(rule.body).get('outline-color')),
+        forced.map((rule) => rule.selector),
+        'the forced-colors Highlight pin names the overlay the ring is drawn on',
+      ).toContain('.attachment:has(> .attachmentTrigger:focus-visible)::after');
+      const highlightDeclarations = forced.map((rule) => {
+        const declarations = declarationMap(rule.body);
+        return declarations.get('outline-color') ?? declarations.get('outline');
+      });
+      expect(
+        highlightDeclarations.some((value) => value?.includes('Highlight')),
         'the forced-colors block pins the card ring to Highlight',
-      ).toContain('Highlight');
+      ).toBe(true);
     });
 
-    it('draws the ring inside the card on the negative token offset', () => {
+    it('draws the ring as an inset outline on the card overlay, on the border box', () => {
+      // The ring band is the 2px inside the border edge. It is drawn on the
+      // card's own ::after as an outline at the negative focus offset: the
+      // overlay's box is the card's border box and its radius is the
+      // card's, so the outline lands exactly where the card's own outline
+      // puts it, corners included, and the overlay paints above the media,
+      // so a media-only card's picture cannot cover the inner row of the
+      // band.
       const cardRing = rules.find(
-        (rule) => rule.selector === '.attachment:has(> .attachmentTrigger:focus-visible)',
+        (rule) => rule.selector === '.attachment:has(> .attachmentTrigger:focus-visible)::after',
       );
       expect(cardRing, 'the card draws the ring for the direct-child trigger focus').toBeDefined();
       const declarations = declarationMap(cardRing?.body ?? '');
+      // The overlay box only exists because the rule generates it: without
+      // `content`, no ::after box is ever painted and no ring is drawn.
+      expect(declarations.get('content')).toBe("''");
       expect(declarations.get('outline')).toBe('var(--border-width-focus) solid var(--ring)');
-      // The inset offset is the form the kit uses where an outside ring
-      // would be clipped: the group clips what lies outside its cards.
       expect(declarations.get('outline-offset')).toBe('calc(-1 * var(--border-width-focus))');
+      expect(declarations.get('position')).toBe('absolute');
+      expect(declarations.get('inset')).toBe('calc(-1 * var(--border-width))');
+      expect(declarations.get('border-radius')).toBe('inherit');
+      // Nothing new intercepts the pointer: the ring overlay is not a
+      // target.
+      expect(declarations.get('pointer-events')).toBe('none');
     });
 
     it('declares no padding-inline and no margin-inline on the group', () => {
