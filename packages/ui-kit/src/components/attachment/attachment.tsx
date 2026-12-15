@@ -265,6 +265,114 @@ function useHorizontalOverflow(ref: RefObject<HTMLDivElement | null>): boolean {
   return overflowing;
 }
 
+/*
+ * A card focused with the keyboard has to sit whole inside the row. The
+ * browser's own focus scrolling moves the least that makes the focused
+ * element visible, and the row's mandatory snap then re-snaps to the
+ * nearest snap position, which is an earlier card's start: the focused
+ * card ends partly outside the row with the inline-end side of its focus
+ * ring cut by the row's overflow. No declaration in the snapping layer
+ * fixes this while the snap stays mandatory: scroll-padding and
+ * scroll-margin move every snap position together, so the focused card's
+ * own position stays one card pitch away while the visibility the focus
+ * scroll restores is at most a gap wide, and the nearest snap position to
+ * the focus scroll's destination is the previous card's whatever they
+ * declare. So on keyboard focus the row scrolls the card onto its own
+ * snap position inside a frame, where mandatory snapping holds it.
+ *
+ * The scroll is keyboard-only: it reads the target's :focus-visible after
+ * the frame, the same signal every kit focus ring keys on
+ * (attachment.module.css, button.module.css), so a pointer-initiated
+ * focus scrolls nothing. A target that lost focus before the frame (fast
+ * tabbing) matches nothing and scrolls nothing.
+ *
+ * A card already whole inside the snapport (the scrollport reduced by the
+ * scroll padding; the inset ring lies inside the card's own box) does not
+ * move the row: the browser's focus scroll and the mandatory snap leave
+ * such a card alone, and scrolling it to its snap position would drag a
+ * neighbouring card out of view for no visibility gain. Only a card the
+ * focus scroll left partly outside is taken to its snap position.
+ *
+ * The destination is computed from the live boxes, never from a scrollLeft
+ * sign convention, which engines disagree on in right-to-left rows: the
+ * card's inline start (its right edge in RTL) is put onto the scrollport's
+ * inline start plus the group's scroll-padding-inline start, the position
+ * `scroll-snap-align: start` aims at. The delta from the current
+ * scrollLeft is clamped to the reachable range, at most the scrollable
+ * overflow away in either direction and sign-free, so the last cards,
+ * whose snap position lies past the row's end, land on the row's end and
+ * stay whole inside it.
+ *
+ * The scroll goes through scrollTo with an explicit behavior: instant
+ * under prefers-reduced-motion, even when a consumer sets
+ * `scroll-behavior: smooth` on the group, and `auto` otherwise. Per
+ * CSSOM View, behavior `auto` performs the scroll with the element's own
+ * computed scroll-behavior, which is exactly what a plain scrollLeft
+ * assignment follows; the explicit `instant` is the only way to keep the
+ * jump instant against a group that declares smooth scrolling, which a
+ * scrollLeft assignment cannot override.
+ */
+function scrollFocusedCardToSnapPosition(group: HTMLDivElement, target: EventTarget): void {
+  requestAnimationFrame(() => {
+    if (!(target instanceof Element) || !target.matches(':focus-visible')) return;
+    const card = Array.from(group.children).find(
+      (child) => child.classList.contains(styles.attachment) && child.contains(target),
+    );
+    if (!card) return;
+    const groupRect = group.getBoundingClientRect();
+    const cardRect = card.getBoundingClientRect();
+    // One coordinate system, layout pixels: the scroll delta is consumed by
+    // `scrollTo`/`scrollLeft`, which count layout pixels, and the scrollport
+    // bounds (`clientLeft`, `clientWidth`) and the computed scroll paddings
+    // are layout sizes too. The card's and the group's rectangles report
+    // what a transformed ancestor paints, so they are read as offsets from
+    // the group's own box and divided by the scale the group's two sizes
+    // yield -- the same ancestor scales both, so its factor is the ratio of
+    // the group's visual border box to its layout one, the `offsetWidth` the
+    // layout itself reports. The client size alone would answer wrong for
+    // a classic vertical scrollbar beside the row, which the layout width
+    // counts and the client width does not: the scrollbar would read as
+    // scale and shrink every card box by the scrollbar's share. When either
+    // width reads zero (nothing rendered, a `scaleX(0)` ancestor that keeps
+    // the layout scrollport, jsdom among them) the coordinate conversion is
+    // unavailable, so the row scrolls nothing.
+    const layoutWidth = group.offsetWidth;
+    if (groupRect.width === 0 || layoutWidth === 0) return;
+    const scale = groupRect.width / layoutWidth;
+    // The scrollport is the client box: the border box without the borders
+    // and the scrollbar. The snapport is the scrollport reduced by the
+    // scroll padding, the inline-start side on the reading direction's
+    // start and the inline-end side on its end.
+    const computed = getComputedStyle(group);
+    const scrollportStart = group.clientLeft;
+    const scrollportEnd = scrollportStart + group.clientWidth;
+    const rtl = computed.direction === 'rtl';
+    const paddingStart = Number.parseFloat(computed.scrollPaddingInlineStart) || 0;
+    const paddingEnd = Number.parseFloat(computed.scrollPaddingInlineEnd) || 0;
+    const snapportStart = rtl ? scrollportStart + paddingEnd : scrollportStart + paddingStart;
+    const snapportEnd = rtl ? scrollportEnd - paddingStart : scrollportEnd - paddingEnd;
+    // The card's edges in layout pixels, as distances from the group's own
+    // border-box start.
+    const cardStart = (cardRect.left - groupRect.left) / scale;
+    const cardEnd = (cardRect.right - groupRect.left) / scale;
+    // A card already whole inside the snapport does not move the row.
+    if (cardStart >= snapportStart && cardEnd <= snapportEnd) return;
+    const inlineStart = rtl ? scrollportEnd - paddingStart : scrollportStart + paddingStart;
+    const delta = rtl ? cardEnd - inlineStart : cardStart - inlineStart;
+    // The reachable scroll positions lie at most the scrollable overflow
+    // away from the current one, whichever sign scrollLeft follows.
+    const overflow = group.scrollWidth - group.clientWidth;
+    group.scrollTo({
+      left: group.scrollLeft + Math.max(-overflow, Math.min(overflow, delta)),
+      top: group.scrollTop,
+      // Instant under prefers-reduced-motion even against a group that
+      // declares smooth scrolling; `auto` follows the group's own computed
+      // scroll-behavior, which a plain scrollLeft assignment follows too.
+      behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'auto',
+    });
+  });
+}
+
 /** Lays out attachments in a horizontally scrollable, snapping row with an
  * edge fade. Applies `scroll-fade-x` and `no-scrollbar` (this package's
  * global utilities, see this file's own header) directly, by class name,
@@ -285,7 +393,13 @@ export function AttachmentGroup({ className, label, tabIndex, ref, ...props }: A
         'aria-label': label,
         tabIndex: tabIndex ?? (overflowing || focused ? 0 : undefined),
         onFocus: (event) => {
-          if (event.target === event.currentTarget) setFocused(true);
+          if (event.target === event.currentTarget) {
+            setFocused(true);
+            return;
+          }
+          // currentTarget is the row the handler is attached to; reading it
+          // here keeps the scroll off the render-time ref.
+          scrollFocusedCardToSnapPosition(event.currentTarget, event.target);
         },
         onBlur: (event) => {
           if (event.target === event.currentTarget) setFocused(false);
