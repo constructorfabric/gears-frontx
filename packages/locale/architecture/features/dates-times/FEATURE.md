@@ -167,7 +167,7 @@ Realizes the date and time requirements and the parsing policy for dates and tim
 4. [x] - `p1` - **IF** the text is the expanded ISO form `+00YYYY-MM-DD` - `inst-if-expanded-iso`
    1. [x] - `p1` - **RETURN** valid with the date it names, or invalid when it names no real date - `inst-return-expanded-iso`
 5. [x] - `p1` - **IF** the mode is strict - `inst-if-date-strict`
-   1. [x] - `p1` - Collect the `YYYY-MM-DD` reading, if any, and the readings of the first resolved locale's calendar-date formatter output, with optional zero padding of numeric months and days. When the runtime writes a year alongside an era despite omitting the year from its resolved options, derive the layout from its text - `inst-strict-date-readings`
+   1. [x] - `p1` - Collect the `YYYY-MM-DD` reading, if any, and the readings of the first resolved locale's calendar-date formatter output, with optional zero padding of numeric months and days. Check the input against the layout’s maximum length before matching. When the runtime writes a year alongside an era despite omitting the year from its resolved options, derive the layout from its text - `inst-strict-date-readings`
       1. [x] - `p1` - Build the configured grammar from sample field sequences, preserving literals and field order - `inst-compile-configured-grammar`
       2. [x] - `p1` - If an era formatter writes a year absent from its resolved options, identify the localized numeric fields, era and weekday in its output - `inst-identify-hidden-year-fields`
       3. [x] - `p1` - Preserve the text between those fields and use the recovered layout to read parts from later samples - `inst-recover-hidden-year-parts`
