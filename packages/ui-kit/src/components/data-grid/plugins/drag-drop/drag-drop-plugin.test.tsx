@@ -4,6 +4,7 @@ import type { ReactNode } from 'react';
 import type { Mock } from 'vitest';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
+import { stubClientRects } from '../../../../__test-utils__/client-rects';
 import { render } from '../../../../__test-utils__/render-with-user';
 import { Dialog, DialogContent } from '../../../dialog/dialog';
 import { PortalContainerProvider } from '../../../portal-container/portal-container';
@@ -463,6 +464,11 @@ describe('createDataGridDragDropPlugin', () => {
     let showPopover: Mock<() => void>;
     const openPreviews = new WeakSet<HTMLElement>();
     let realMatches: typeof HTMLElement.prototype.matches;
+    // jsdom also lays nothing out, so every element reports an empty client rect list and the
+    // preview's rendered-box guard would fire for every node. The stub models a rendered node,
+    // the state a browser reaches when the portal container is drawn; the not-rendered test adds
+    // its subtree to `notRenderedRoots`, and every node inside one reads as not rendered.
+    const notRenderedRoots = new Set<Element>();
     beforeEach(() => {
       showPopover = vi.fn<() => void>();
       realMatches = HTMLElement.prototype.matches;
@@ -474,8 +480,20 @@ describe('createDataGridDragDropPlugin', () => {
         if (selectors === ':popover-open') return openPreviews.has(this);
         return realMatches.call(this, selectors);
       };
+      // jsdom lays nothing out; stubClientRects above models a rendered node.
+      stubClientRects((element) => {
+        for (const root of notRenderedRoots) {
+          if (root.contains(element)) {
+            return false;
+          }
+        }
+        return true;
+      });
     });
     afterEach(() => {
+      // The marked subtree belongs to one test only: a later test reusing a
+      // marked node would inherit this state without anyone noticing.
+      notRenderedRoots.clear();
       Reflect.deleteProperty(HTMLElement.prototype, 'showPopover');
       // Deleting, not assigning back: a `matches` put on HTMLElement.prototype stays there as an
       // own property that shadows Element.prototype's, so the stub would leak into every file
@@ -567,6 +585,33 @@ describe('createDataGridDragDropPlugin', () => {
       expect(session.dataTransfer.setDragImage).toHaveBeenCalledOnce();
       const [parent] = session.previewParents;
       expect(host.contains(parent ?? null), 'the preview sits inside portalContainer').toBe(true);
+    });
+
+    it('is not handed to the browser when the portal container is not rendered, which keeps the browser\'s own image', async () => {
+      // A container under a closed native dialog or a `display: none` subtree gives the open
+      // top-layer node no client rect; jsdom gives none to any node, so the state is modelled on
+      // the subtree the test marks.
+      const wrapper = document.createElement('div');
+      wrapper.style.display = 'none';
+      const host = document.createElement('div');
+      wrapper.appendChild(host);
+      document.body.appendChild(wrapper);
+      onTestFinished(() => wrapper.remove());
+      notRenderedRoots.add(wrapper);
+      const DragDrop = createDataGridDragDropPlugin<Item>({ onDrop: vi.fn() });
+      render(
+        <DataGrid name="drag_drop_preview_unrendered" persistent="memory" load={load} columns={columns} portalContainer={host}>
+          <DragDrop />
+        </DataGrid>,
+      );
+      const rows = await bodyRows();
+
+      await session.start(rows[0]);
+
+      expect(session.dataTransfer.setDragImage).not.toHaveBeenCalled();
+      // The node came off the document before anything was rendered into
+      // it: the portal container the grid was given holds no preview node.
+      expect(host.childElementCount, 'no preview node is left in the portal container').toBe(0);
     });
 
     describe('under a theme scoped to a container', () => {
