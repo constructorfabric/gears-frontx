@@ -122,8 +122,6 @@ __pycache__/
 .agents/skills/cf-coding-review/SKILL.md
 .agents/skills/cf-coding-tests/SKILL.md
 .agents/skills/cf-coding/SKILL.md
-.agents/skills/cf-cyber-pilot-kit-frontx-frontx-project-scaffolding/SKILL.md
-.agents/skills/cf-cyber-pilot-kit-frontx-frontx/SKILL.md
 .agents/skills/cf-debug-prompts/SKILL.md
 .agents/skills/cf-docs-ci/SKILL.md
 .agents/skills/cf-docs-planning/SKILL.md
@@ -135,6 +133,8 @@ __pycache__/
 .agents/skills/cf-documenting-review/SKILL.md
 .agents/skills/cf-explain/SKILL.md
 .agents/skills/cf-explore/SKILL.md
+.agents/skills/cf-frontx-frontx-project-scaffolding/SKILL.md
+.agents/skills/cf-frontx-frontx/SKILL.md
 .agents/skills/cf-generate/SKILL.md
 .agents/skills/cf-git-commit/SKILL.md
 .agents/skills/cf-help/SKILL.md
@@ -163,7 +163,6 @@ __pycache__/
 .agents/skills/cf-sdlc-pr-review/SKILL.md
 .agents/skills/cf-sdlc-pr-status/SKILL.md
 .agents/skills/cf-sdlc-reverse-engineer/SKILL.md
-.agents/skills/cf-sdlc-sdlc/SKILL.md
 .agents/skills/cf-skills-ci/SKILL.md
 .agents/skills/cf-skills-planning/SKILL.md
 .agents/skills/cf-skills-review/SKILL.md
@@ -228,8 +227,6 @@ __pycache__/
 .claude/skills/cf-coding-review/SKILL.md
 .claude/skills/cf-coding-tests/SKILL.md
 .claude/skills/cf-coding/SKILL.md
-.claude/skills/cf-cyber-pilot-kit-frontx-frontx-project-scaffolding/SKILL.md
-.claude/skills/cf-cyber-pilot-kit-frontx-frontx/SKILL.md
 .claude/skills/cf-debug-prompts/SKILL.md
 .claude/skills/cf-docs-ci/SKILL.md
 .claude/skills/cf-docs-planning/SKILL.md
@@ -241,6 +238,8 @@ __pycache__/
 .claude/skills/cf-documenting-review/SKILL.md
 .claude/skills/cf-explain/SKILL.md
 .claude/skills/cf-explore/SKILL.md
+.claude/skills/cf-frontx-frontx-project-scaffolding/SKILL.md
+.claude/skills/cf-frontx-frontx/SKILL.md
 .claude/skills/cf-generate/SKILL.md
 .claude/skills/cf-git-commit/SKILL.md
 .claude/skills/cf-help/SKILL.md
