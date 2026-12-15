@@ -1,5 +1,5 @@
 ---
-name: frontx-project-scaffolding
+name: project-scaffolding
 description: "Applies when a developer wants a FrontX project built from what they say they want, rather than from a reference they already hold - for example a console with a stated number of screens - and equally when they want one more unit added to a project that already holds applied templates. Matches the stated intent against what the locally installed inventory declares about itself, drives the frontx executable to apply the chosen set, and then realizes each unit the intent names inside the applied ground."
 ---
 
