@@ -483,3 +483,385 @@ describe('AttachmentGroup keyboard reachability', () => {
     expect(ref.current).toBe(screen.getByTestId('group'));
   });
 });
+
+/*
+ * The keyboard focus scroll (see scrollFocusedCardToSnapPosition in
+ * attachment.tsx). jsdom lays nothing out, so the boxes the computation
+ * reads are stubbed to a 560 px row of ten 186 px cards one 12 px gap
+ * apart with a 4 px scroll padding, the geometry the browser run measures.
+ * jsdom matches :focus-visible for every focus(), pointer or keyboard, so
+ * the pointer case stubs the very check the production code reads; that
+ * stub is what makes the "no scroll on pointer focus" assertion possible
+ * at all in this suite. The global setup ships a matches:false
+ * window.matchMedia stub; the reduced-motion test replaces it the way
+ * sidebar.test.tsx does. jsdom has no Element.scrollTo, so the tests
+ * capture the scroll options the handler passes by assigning the method.
+ */
+describe('AttachmentGroup keyboard focus snapping', () => {
+  const CARD = 186;
+  const PITCH = 198; // one card plus the group gap
+  const ROW = { left: 32, right: 592, scroll: 1968, client: 560 };
+
+  const rect = (left: number, right: number): DOMRect =>
+    ({
+      x: left,
+      y: 0,
+      width: right - left,
+      height: 98,
+      top: 0,
+      right,
+      bottom: 98,
+      left,
+      toJSON: () => {},
+    }) as DOMRect;
+
+  const originalMatchMedia = window.matchMedia;
+
+  beforeEach(() => {
+    vi.spyOn(HTMLElement.prototype, 'scrollWidth', 'get').mockImplementation(() => ROW.scroll);
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(() => ROW.client);
+  });
+
+  afterEach(() => {
+    window.matchMedia = originalMatchMedia;
+    vi.restoreAllMocks();
+  });
+
+  function renderRow(count: number): HTMLElement {
+    render(
+      <AttachmentGroup data-testid="group" label="Files">
+        {Array.from({ length: count }, (_unused, index) => (
+          <Attachment key={index}>
+            <AttachmentContent>
+              <AttachmentTitle>file-{index}.pdf</AttachmentTitle>
+            </AttachmentContent>
+            <AttachmentTrigger aria-label={`Open file ${index}`} data-testid={`trigger-${index}`} />
+          </Attachment>
+        ))}
+      </AttachmentGroup>,
+    );
+    return screen.getByTestId('group');
+  }
+
+  const stubReducedMotion = (reduce: boolean) => {
+    window.matchMedia = ((query: string) => ({
+      matches: reduce && query === '(prefers-reduced-motion: reduce)',
+      media: query,
+      onchange: null,
+      addListener: () => {},
+      removeListener: () => {},
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      dispatchEvent: () => false,
+    })) as unknown as typeof window.matchMedia;
+  };
+
+  /*
+   * Stubs the row's and the cards' boxes for one direction and captures the
+   * scrollTo calls the component makes. Card boxes mirror the measured
+   * ones: in LTR card i starts at 32 + i * 198 at scrollLeft 0; in RTL
+   * card i ends at 1408 - i * 198. A row that has already scrolled shifts
+   * every box and the row's own scrollLeft by the start position, since
+   * getBoundingClientRect reads the laid-out boxes. A `scale` option lays
+   * the same boxes out under a transformed ancestor: every rectangle is
+   * what the ancestor paints, scaled about the row's own start edge, while
+   * the row's client size and the scroll paddings stay layout pixels.
+   */
+  function stubRow(
+    group: HTMLElement,
+    direction: 'ltr' | 'rtl',
+    options: {
+      startScrollLeft?: number;
+      paddingStart?: string;
+      paddingEnd?: string;
+      scale?: number;
+      borders?: number;
+      scrollbar?: number;
+      borderBox?: number;
+    } = {},
+  ): ScrollToOptions[] {
+    const {
+      startScrollLeft = 0,
+      paddingStart = '4px',
+      paddingEnd = '4px',
+      scale = 1,
+      borders = 0,
+      scrollbar = 0,
+      borderBox = ROW.client,
+    } = options;
+    const scaled = (x: number) => ROW.left + (x - ROW.left) * scale;
+    // The row's rectangle is its visual border box: `borderBox` layout
+    // pixels, painted at the ancestor's scale about the row's own start edge.
+    vi.spyOn(group, 'getBoundingClientRect').mockReturnValue(
+      rect(scaled(ROW.left), scaled(ROW.left + borderBox)),
+    );
+    Array.from(group.children).forEach((card, index) => {
+      const left = direction === 'rtl' ? ROW.right - index * PITCH - CARD : ROW.left + index * PITCH;
+      vi.spyOn(card, 'getBoundingClientRect').mockReturnValue(
+        rect(scaled(left - startScrollLeft), scaled(left + CARD - startScrollLeft)),
+      );
+    });
+    vi.spyOn(group, 'scrollLeft', 'get').mockReturnValue(startScrollLeft);
+    // The boxes the scale factor and the snapport read: the layout width is
+    // the border box (`offsetWidth`), the client box loses the borders and
+    // a classic vertical scrollbar, and the client's start edge is the
+    // border.
+    Object.defineProperty(group, 'offsetWidth', {
+      value: borderBox,
+      configurable: true,
+    });
+    Object.defineProperty(group, 'clientWidth', {
+      value: borderBox - borders * 2 - scrollbar,
+      configurable: true,
+    });
+    Object.defineProperty(group, 'clientLeft', { value: borders, configurable: true });
+    vi.spyOn(window, 'getComputedStyle').mockImplementation(
+      () =>
+        ({
+          direction,
+          scrollPaddingInlineStart: paddingStart,
+          scrollPaddingInlineEnd: paddingEnd,
+          borderLeftWidth: `${borders}px`,
+          borderRightWidth: `${borders}px`,
+        }) as unknown as CSSStyleDeclaration,
+    );
+    const calls: ScrollToOptions[] = [];
+    group.scrollTo = ((options: ScrollToOptions) => {
+      calls.push(options);
+    }) as unknown as typeof group.scrollTo;
+    return calls;
+  }
+
+  const nextFrame = () =>
+    act(async () => {
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+    });
+
+  it('scrolls a keyboard-focused card onto its own snap position', async () => {
+    const group = renderRow(10);
+    const calls = stubRow(group, 'ltr');
+    act(() => screen.getByTestId('trigger-2').focus());
+    // Card 3 sits at 428; its snap position puts its start edge on the
+    // scrollport start (32) plus the 4 px scroll padding. Behavior `auto`
+    // follows the group's own computed scroll-behavior, which the group
+    // declares none of.
+    await waitFor(() => expect(calls).toEqual([{ left: 392, top: 0, behavior: 'auto' }]));
+  });
+
+  it('does not scroll for a pointer-initiated focus', async () => {
+    // jsdom matches :focus-visible for every focus, pointer or keyboard, so
+    // the pointer case is testable here only by stubbing the very check the
+    // production code reads (`target.matches(':focus-visible')`) to false:
+    // what this proves is "no scroll when that check fails", not that a
+    // real pointer focus is distinguished from a keyboard one. Whether a
+    // browser's own :focus-visible decides the pointer case is a browser
+    // measurement, not a jsdom one.
+    const group = renderRow(10);
+    const calls = stubRow(group, 'ltr');
+    const trigger = screen.getByTestId('trigger-2');
+    vi.spyOn(trigger, 'matches').mockReturnValue(false);
+    act(() => trigger.focus());
+    expect(document.activeElement).toBe(trigger);
+    await nextFrame();
+    expect(calls).toEqual([]);
+  });
+
+  it('does not scroll while the focused card is already whole inside the snapport', async () => {
+    const group = renderRow(10);
+    const calls = stubRow(group, 'ltr');
+    // Card 2's box [230, 416] lies inside the scrollport reduced by the
+    // 4 px scroll padding ([36, 588]), so taking it to its snap position
+    // (194) would drag card 1 out of view for no visibility gain.
+    act(() => screen.getByTestId('trigger-1').focus());
+    await nextFrame();
+    expect(calls).toEqual([]);
+  });
+
+  it('counts an action focused inside a card as focus in that card', async () => {
+    render(
+      <AttachmentGroup data-testid="group" label="Files">
+        <Attachment>
+          <AttachmentContent>
+            <AttachmentTitle>file-0.pdf</AttachmentTitle>
+          </AttachmentContent>
+          <AttachmentTrigger aria-label="Open file 0" />
+        </Attachment>
+        <Attachment>
+          <AttachmentContent>
+            <AttachmentTitle>file-1.pdf</AttachmentTitle>
+          </AttachmentContent>
+          <AttachmentTrigger aria-label="Open file 1" />
+        </Attachment>
+        <Attachment>
+          <AttachmentContent>
+            <AttachmentTitle>file-2.pdf</AttachmentTitle>
+          </AttachmentContent>
+          <AttachmentActions>
+            <AttachmentAction aria-label="Remove file 2" data-testid="action-2">
+              x
+            </AttachmentAction>
+          </AttachmentActions>
+          <AttachmentTrigger aria-label="Open file 2" />
+        </Attachment>
+      </AttachmentGroup>,
+    );
+    const calls = stubRow(screen.getByTestId('group'), 'ltr');
+    act(() => screen.getByTestId('action-2').focus());
+    // Card 3 sits partly outside the scrollport ([428, 614] against the
+    // snapport [36, 588]) and its action is the focus target.
+    await waitFor(() => expect(calls).toEqual([{ left: 392, top: 0, behavior: 'auto' }]));
+  });
+
+  it('keeps the last card whole inside the row when its snap position lies past the end', async () => {
+    const group = renderRow(10);
+    const calls = stubRow(group, 'ltr');
+    act(() => screen.getByTestId('trigger-9').focus());
+    // Card 10's own position (1778) is past the reachable range (the 1408
+    // scrollable overflow), so the row stops at its end and the card stays
+    // whole inside it.
+    await waitFor(() => expect(calls).toEqual([{ left: 1408, top: 0, behavior: 'auto' }]));
+  });
+
+  it('keeps the last card whole inside a right-to-left row when its snap position lies past the end', async () => {
+    const group = renderRow(10);
+    const calls = stubRow(group, 'rtl');
+    act(() => screen.getByTestId('trigger-9').focus());
+    // Mirrored: card 10's inline start (its right edge, -1190) puts its own
+    // snap position at -1778, past the reachable range (-1408), so the row
+    // stops at its end (-1408) instead of overshooting it, and the card
+    // stays whole inside it.
+    await waitFor(() => expect(calls).toEqual([{ left: -1408, top: 0, behavior: 'auto' }]));
+  });
+
+  it('scrolls a keyboard-focused card onto its own snap position from an already scrolled row', async () => {
+    const group = renderRow(10);
+    const calls = stubRow(group, 'ltr', { startScrollLeft: 198 });
+    // Card 5 sits at 824 - 198 = 626 after the row's own 198 px scroll, past
+    // the snapport end (592 - 4), so the row scrolls it back: its distance
+    // to the snapport start (32 + 4) is 590, and the destination adds that
+    // distance to the row's own scroll position (198 + 590 = 788), not the
+    // card's absolute position. At scrollLeft 0 the same card sits at 824,
+    // its distance is 788, and the destination is 0 + 788 = 788: the row's
+    // scroll and the card's live box move together, so the destination rides
+    // on the distance from where the row is.
+    act(() => screen.getByTestId('trigger-4').focus());
+    await waitFor(() => expect(calls).toEqual([{ left: 788, top: 0, behavior: 'auto' }]));
+  });
+
+  it('puts the snapport sides where the scroll padding sides put them', async () => {
+    const group = renderRow(10);
+    const calls = stubRow(group, 'ltr', { paddingStart: '4px', paddingEnd: '12px' });
+    // The card ends at 586, past the snapport end the 12 px inline-end
+    // padding draws (592 - 12 = 580) but whole inside the scrollport the
+    // padding-less check would read (592): only the padded bound moves the
+    // row, so this test answers for the inline-end padding on its own.
+    vi.spyOn(screen.getByTestId('trigger-0').closest(`.${styles.attachment}`) as HTMLElement, 'getBoundingClientRect')
+      .mockReturnValue(rect(230, 586));
+    act(() => screen.getByTestId('trigger-0').focus());
+    // The destination keys on the inline-start padding alone: the card's
+    // start (230) goes onto the scrollport start (32) plus the 4 px
+    // inline-start padding.
+    await waitFor(() => expect(calls).toEqual([{ left: 194, top: 0, behavior: 'auto' }]));
+  });
+
+  it('reads the whole-card check and the delta in layout pixels under a scaled ancestor', async () => {
+    // A `scale(.5)` on an ancestor halves what the row's and the cards'
+    // rectangles report while the row's client size and the scroll paddings
+    // stay layout pixels: card 3 paints at [230, 323], which against the
+    // row's own layout bounds (the unscaled [32, 592]) appears whole inside,
+    // and only the layout-pixel read puts it outside -- in layout pixels the
+    // card sits at [428, 614], past the snapport end, so the row scrolls it
+    // to its snap position (428 - 4). The check and the delta both read
+    // layout pixels, which is what the scroll offset they drive counts.
+    const group = renderRow(10);
+    const calls = stubRow(group, 'ltr', { scale: 0.5 });
+    act(() => screen.getByTestId('trigger-2').focus());
+    await waitFor(() => expect(calls).toEqual([{ left: 392, top: 0, behavior: 'auto' }]));
+  });
+
+  it('reads a classic vertical scrollbar as no scale on a bordered row', async () => {
+    // The scale factor is the ratio of the row's visual border box to the
+    // width its layout reports (`offsetWidth`), so the scrollbar the client
+    // box loses is not read as scale: a 600 px border box with 2 px borders
+    // and a 16 px scrollbar is an unscaled row, and a card whose layout box
+    // ends at 588 -- past the snapport end the borders, the scrollbar and the
+    // scroll padding draw (2 + 580 - 4 = 578) -- is taken to its snap
+    // position. Off the layout width, the 600/584 ratio the client size plus
+    // the borders yields would shrink the card's box to 572.29 and leave the
+    // clipped card unscrolled.
+    const group = renderRow(10);
+    const calls = stubRow(group, 'ltr', { borders: 2, scrollbar: 16, borderBox: 600 });
+    vi.spyOn(
+      screen.getByTestId('trigger-0').closest(`.${styles.attachment}`) as HTMLElement,
+      'getBoundingClientRect',
+    ).mockReturnValue(rect(434, 620));
+    act(() => screen.getByTestId('trigger-0').focus());
+    // The card's layout start (434 - 32 = 402) goes onto the scrollport
+    // start (the 2 px border) plus the 4 px scroll padding.
+    await waitFor(() => expect(calls).toEqual([{ left: 396, top: 0, behavior: 'auto' }]));
+  });
+
+  it('scrolls nothing when the row\'s painted width reads zero', async () => {
+    // A row whose painted width reads zero (nothing rendered, or a
+    // `scaleX(0)` ancestor, which keeps the layout scrollport) has no scale
+    // to convert the cards' rectangles with, so the row scrolls nothing.
+    // Card 3's box [428, 614] ends past the snapport end, so a readable row
+    // would scroll it.
+    const group = renderRow(10);
+    const calls = stubRow(group, 'ltr');
+    vi.spyOn(group, 'getBoundingClientRect').mockReturnValue(rect(ROW.left, ROW.left));
+    act(() => screen.getByTestId('trigger-2').focus());
+    await nextFrame();
+    expect(calls).toEqual([]);
+  });
+
+  it('scrolls nothing when the row\'s layout width reads zero', async () => {
+    // As unavailable: `offsetWidth` 0 leaves no layout width to divide the
+    // painted one by. Card 3's box [428, 614] would otherwise be scrolled.
+    const group = renderRow(10);
+    const calls = stubRow(group, 'ltr');
+    Object.defineProperty(group, 'offsetWidth', { value: 0, configurable: true });
+    act(() => screen.getByTestId('trigger-2').focus());
+    await nextFrame();
+    expect(calls).toEqual([]);
+  });
+
+  it('leaves a card whole inside the row in place under an ancestor scale above 1', async () => {
+    // A `scale(2)` doubles what the rectangles report: card 2 paints at
+    // [428, 800] against the row's painted [32, 1152]. Divided by the scale
+    // its layout box is [198, 384] from the row's start, whole inside the
+    // snapport [4, 556], so the row does not move, as the browser's own focus
+    // scroll leaves it.
+    const group = renderRow(10);
+    const calls = stubRow(group, 'ltr', { scale: 2 });
+    act(() => screen.getByTestId('trigger-1').focus());
+    await nextFrame();
+    expect(calls).toEqual([]);
+  });
+
+  it('mirrors the destination in a right-to-left row without assuming a scrollLeft sign', async () => {
+    const group = renderRow(10);
+    const calls = stubRow(group, 'rtl');
+    act(() => screen.getByTestId('trigger-2').focus());
+    // Card 3's inline start (its right edge, 196) goes onto the scrollport
+    // inline start minus the 4 px scroll padding (588).
+    await waitFor(() => expect(calls).toEqual([{ left: -392, top: 0, behavior: 'auto' }]));
+  });
+
+  it('does not scroll when the row itself is the focus target', async () => {
+    const group = renderRow(10);
+    const calls = stubRow(group, 'ltr');
+    act(() => group.focus());
+    expect(document.activeElement).toBe(group);
+    await nextFrame();
+    expect(calls).toEqual([]);
+  });
+
+  it('scrolls instantly under prefers-reduced-motion: reduce', async () => {
+    stubReducedMotion(true);
+    const group = renderRow(10);
+    const calls = stubRow(group, 'ltr');
+    act(() => screen.getByTestId('trigger-2').focus());
+    await waitFor(() => expect(calls).toEqual([{ left: 392, top: 0, behavior: 'instant' }]));
+  });
+});

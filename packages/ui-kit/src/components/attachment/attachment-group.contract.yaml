@@ -59,6 +59,22 @@ invariants:
       forced colors; the row drops its edge fade while the group itself or
       any card or action inside it has keyboard focus, so a focused edge
       card's inset ring is not faded.
+  - id: keyboard-focus-scrolls-the-card-whole-inside-the-row
+    text: >-
+      When keyboard focus lands on a control inside a direct Attachment
+      child (its trigger or an action), the row takes that card to its own
+      snap position when the card is not whole inside the snapport (the
+      scrollport reduced by the scroll padding), so the card and its inset
+      focus ring sit whole inside the row even though the browser's own
+      focus scrolling and the mandatory re-snap would leave it partly
+      outside; a card already whole inside the snapport does not move the
+      row. A card whose snap position lies past the row's end (the last
+      ones) ends on the row's end and stays whole inside it.
+      Pointer-initiated focus scrolls nothing. The scroll goes through
+      scrollTo with behavior instant under prefers-reduced-motion: reduce,
+      even when the group declares scroll-behavior: smooth, and behavior
+      auto otherwise, which follows the group's own computed
+      scroll-behavior.
 
 anti_patterns: []
 
@@ -67,7 +83,12 @@ deprecations: {}
 # attachment.test.tsx asserts the group's classes, the tab stop against
 # stubbed overflow widths, the caller's tabIndex and the label's role and
 # name; jsdom lays nothing out, so the real overflow and arrow-key scrolling
-# are not asserted there.
+# are not asserted there. The keyboard focus scroll is asserted against
+# stubbed boxes and the captured scrollTo calls, and the pointer case stubs
+# the :focus-visible check itself (jsdom matches it for every focus); the
+# stubbed matchMedia answers no preference, and the reduced-motion test
+# replaces it. The real pointer and keyboard geometry is measured in a
+# browser.
 attestations:
   a11y:
     outcome: unknown

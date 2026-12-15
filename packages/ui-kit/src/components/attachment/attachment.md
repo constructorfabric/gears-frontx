@@ -255,7 +255,28 @@ real `<button>` (or your element via `render`).
   the arrow keys, also for a row of presentational attachments with no
   trigger or actions; the focus ring shows on keyboard focus, in forced
   colors too. A row that fits gets no tab stop, so the usual one or two
-  composer attachments add none. Overflow is re-measured as the row or its
+  composer attachments add none. Tabbing to a card whose snap position the
+  row cannot hold puts the card partly outside the row (the browser's own
+  focus scrolling moves the least that fits it, and the mandatory snap
+  re-snaps to the previous card's start), so on keyboard focus the row
+  takes such a card to its own snap position and the card, ring included,
+  sits whole inside the row; a card already whole inside the row (its box,
+  ring included, inside the scrollport reduced by the scroll padding) does
+  not move the row, so tabbing across cards that are already in view does
+  not drag their neighbours away. The last cards, whose snap position lies
+  past the row's end, stop at the row's end and stay whole. The check and
+  the scroll distance are read in layout pixels, the unit the scroll offset
+  itself counts: a transformed ancestor paints scaled rectangles, so the
+  card's box is read as an offset from the row's own and divided by the
+  scale the row's two sizes yield, and an unscaled row reads a factor of 1.
+  When either size reads zero (a row with nothing rendered, or one under a
+  `scaleX(0)` ancestor, which keeps its layout scrollport) the coordinate
+  conversion is unavailable, and the row scrolls nothing. Pointer focus
+  never scrolls the row. The jump is instant under
+  `prefers-reduced-motion: reduce`, even when the group declares
+  `scroll-behavior: smooth`; without that preference it follows the
+  group's own computed scroll-behavior. Overflow is re-measured as the row
+  or its
   attachments resize and as attachments come or go; a focused row keeps its
   stop until it loses focus. Pass `label` so the
   focused row announces what it holds (`role="group"`, not a landmark, so

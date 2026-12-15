@@ -46,6 +46,10 @@
     {
       "id": "focus-stop-while-overflowing",
       "text": "While its content overflows it horizontally, the group is a tab stop (tabIndex 0), so a keyboard user can scroll the row with the arrow keys. The overflow is re-measured when the group or one of its children resizes and when children are added or removed. A focused group keeps its tab stop until it loses focus, so focus never drops to the page body. A tabIndex the caller passes always wins. Keyboard focus draws the kit's focus ring, in the system Highlight color under forced colors; the row drops its edge fade while the group itself or any card or action inside it has keyboard focus, so a focused edge card's inset ring is not faded."
+    },
+    {
+      "id": "keyboard-focus-scrolls-the-card-whole-inside-the-row",
+      "text": "When keyboard focus lands on a control inside a direct Attachment child (its trigger or an action), the row takes that card to its own snap position when the card is not whole inside the snapport (the scrollport reduced by the scroll padding), so the card and its inset focus ring sit whole inside the row even though the browser's own focus scrolling and the mandatory re-snap would leave it partly outside; a card already whole inside the snapport does not move the row. A card whose snap position lies past the row's end (the last ones) ends on the row's end and stays whole inside it. Pointer-initiated focus scrolls nothing. The scroll goes through scrollTo with behavior instant under prefers-reduced-motion: reduce, even when the group declares scroll-behavior: smooth, and behavior auto otherwise, which follows the group's own computed scroll-behavior."
     }
   ],
   "anti_patterns": [],
