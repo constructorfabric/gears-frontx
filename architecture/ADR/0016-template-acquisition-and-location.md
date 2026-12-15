@@ -1,7 +1,7 @@
 ---
 status: accepted
 date: 2026-09-10
-description: "Decides that templates live outside the CLI and are resolved by source-spec at runtime, with a tracked local inventory."
+description: "Decides that templates live outside the CLI, are resolved by source-spec at runtime into a tracked local inventory, and may be registered through sources that the AI tooling kit can seed with one default."
 ---
 
 # Template Acquisition and Location
@@ -22,6 +22,9 @@ description: "Decides that templates live outside the CLI and are resolved by so
   - [Template directories inside the ecosystem repository](#template-directories-inside-the-ecosystem-repository)
   - [A separate repository embedded here as a submodule or a subtree](#a-separate-repository-embedded-here-as-a-submodule-or-a-subtree)
   - [One repository per published template](#one-repository-per-published-template)
+  - [Registered template sources beside direct install, with one default source address the kit may carry](#registered-template-sources-beside-direct-install-with-one-default-source-address-the-kit-may-carry)
+  - [Direct install by source-spec only](#direct-install-by-source-spec-only)
+  - [A template list carried by the AI tooling kit](#a-template-list-carried-by-the-ai-tooling-kit)
 - [More Information](#more-information)
 - [Traceability](#traceability)
 
@@ -35,6 +38,8 @@ The CLI (`cpt-frontx-component-cli`, the `@gears-frontx/cli` package) drives the
 
 Where the templates are published is the other half of the same question. Content is only external if it is actually somewhere else: while template directories sit in the repository that publishes the packages a template pins, template-only guards run on every unrelated ecosystem change, ecosystem tooling can borrow configuration out of template payload, and the tool's own tests can read a template off the disk beside them through a path no consumer has. So this decision fixes both halves — how the tool obtains a template, and which repository holds the templates it obtains.
 
+A third question follows once the templates are external and the family lives in one repository: how does a person, or the AI tooling kit acting for a person who does not know the templates by name, come to have them in the local inventory? Installing one template at a time by source-spec presumes the person already knows the address of each. The base AI tooling must stay free of any template name or spec (`cpt-frontx-adr-solution-ai-content-placement`), so it cannot carry such a list either. This decision therefore also fixes what the tool registers beyond a single template, and what, if anything, the kit may carry to reach a family.
+
 ## Decision Drivers
 
 * **Separation of command surface from content** — the act of scaffolding is a stable capability; the content scaffolded evolves on its own cadence. Binding the two into one distribution couples a slow-moving tool to fast-moving content and the reverse, so the surface must own no template.
@@ -45,6 +50,8 @@ Where the templates are published is the other half of the same question. Conten
 * **One repository, one subject** — the ecosystem repository's guards, its release pipeline and its artifact tree describe the published packages, the CLI and the AI tooling kit. Template-only machinery in the same repository gives it a second subject and a second reason to change.
 * **Keep the family together** — published templates share conventions, share the packages they pin, and are reviewed by the same people. Whatever holds them should let one change touch several of them at once.
 * **Drift must still be caught** — a template that pins ecosystem packages, and mirrors some of their configuration, can fall behind them. Separating the two sides must not turn that into an unwatched divergence.
+* **Reaching a family without naming its members** — a person must be able to obtain the templates a repository publishes without knowing each one's address, and the kit that helps them must be able to do so without carrying a template name or spec (`cpt-frontx-fr-ai-tooling-template-agnostic`).
+* **Consent and locality** — nothing is downloaded or registered without the person's say-so, and removing a template or a source must never touch a project or a repository.
 * **Single resolution path** — every consumer of installed templates (the local inventory, and every template application and assembly) must resolve a reference the same way, so resolution behaviour is defined once and shared.
 
 ## Considered Options
@@ -60,6 +67,12 @@ Once the tool bundles none, the templates still have to be published from somewh
 * **A separate repository embedded here as a submodule or a subtree** — the templates get their own repository, and the ecosystem repository embeds it so the directories still appear at its root.
 * **One repository per published template** — each template gets a repository of its own.
 
+However the templates are published, a person has to be able to reach them, so a third choice concerns registration:
+
+* **Registered template sources beside direct install, with one default source address the kit may carry** — a source is a repository at a ref that the CLI registers in the local inventory and refreshes into the templates it publishes; direct install by source-spec remains; the kit may carry one source address as replaceable data, never a template name or spec.
+* **Direct install by source-spec only** — each template is installed one at a time from an address the person supplies, and the tool registers nothing wider than a single template.
+* **A template list carried by the AI tooling kit** — the kit ships the names or specs of the templates it recommends, and installs them from that list.
+
 ## Decision Outcome
 
 Chosen option: **Externalized templates resolved by source-spec at runtime, with a tracked local inventory**, because it is the only option that satisfies both the separation-of-concerns driver and the independent-versioning driver while still giving the developer a visible, updatable inventory. The command surface declares no dependency on any template and bundles none, so it is fully decoupled from the content it scaffolds; this is the design constraint **CLI-1** (`cpt-frontx-constraint-cli-template-independence`) that this decision establishes and the externalization realizes. Templates are acquired by a versioned source-spec at runtime and materialized into a tracked local inventory, which makes acquisition reproducible and the inventory listable and updatable. The bundled option fails the separation and independent-versioning drivers outright; the no-inventory option satisfies separation but forfeits inventory visibility and local update, and re-fetches content the developer cannot inspect or pin locally.
@@ -67,6 +80,12 @@ Chosen option: **Externalized templates resolved by source-spec at runtime, with
 Resolution of a versioned reference is performed by a single resolver shared across the whole lifecycle: the local template inventory and every template application and assembly resolve references through that one resolver, established as one CLI component in `cpt-frontx-adr-cli-internal-decomposition` and used for preset reference resolution in `cpt-frontx-adr-composed-template-resolution`. Updating an installed template in the local inventory is bounded to the inventory alone: a local template update does not alter any repository. Applying a newer template version to an already-applied template in a repository is a separate, reviewable operation decided by the upgrade change-set engine (`cpt-frontx-adr-project-upgrade-mechanism`); local template update and per-template upgrade are distinct concerns and this decision keeps them separate.
 
 **Where the templates are published**: from **a dedicated templates repository holding the whole family**, because it is the only option that puts the content outside the repository that publishes the packages it pins while keeping templates that share conventions in one place to review and release together. A consumer addresses one template by the subtree form the source-spec already defines (`cpt-frontx-adr-source-spec-syntax`). Nothing in the resolution mechanism changes: publication from a repository of its own is what makes externalization physical rather than nominal, not an amendment to how a reference resolves. What that repository publishes, and how it governs itself, are its own business and are not described here.
+
+**Registered template sources**: the CLI registers a **template source** — a repository at a ref, written `host:owner/repo@ref`, which is the source-spec form without a subtree (`cpt-frontx-adr-source-spec-syntax`) — as local inventory state beside the installed templates. No source is required, and direct install of one template by source-spec remains. A source is identified by `host:owner/repo`; registering a repository already registered updates its ref, and a repository has one ref at a time; a tag or a commit is a valid ref. Discovery inside a source is by manifest presence: every directory that carries the template manifest file `frontx-template.json` is a template of that source, and a directory without one is ignored without error. A refresh resolves the source's ref to a commit and registers each member at that commit, so the member's reference is pinned and its later upgrades have a stable baseline; it does nothing when the commit is unchanged, and a member that has left the source stays registered and is reported. Each inventory entry records the source that registered it, and none for a direct install. A refresh never displaces what the person already holds: an identity installed from a different address is skipped with the refusal install already gives, the first registered wins, and a directly installed template is left alone; every skip is reported.
+
+**Removal is local**: uninstalling a template removes its entry and stored content from the local inventory, and removing a source de-registers it and keeps the templates it registered; only when the person asks for them to go too are the templates that this source registered also uninstalled, and a template installed directly from the same repository is not touched. Neither operation reads or writes a project or alters any repository; projects that applied a template keep working because an upgrade re-resolves its baseline from the project's own provenance, never from the inventory (`cpt-frontx-adr-project-provenance-record`). Where an installed template references one being removed, that is named in the output and the removal proceeds.
+
+**The kit's default source**: the AI tooling kit may carry **one default source address** as organisation-replaceable data — one declared, non-public data file that survives kit updates when an organisation replaces it — and never a template name, a template spec, or a mapping from a request to a template. A source address names a repository to register; it is not the name of a template and not a request-to-template mapping, so the placement boundary of `cpt-frontx-adr-solution-ai-content-placement` holds: which templates exist, and what each is for, are read from the registered inventory at invocation time. The default source is registered only when a project is requested and no templates are registered, after one plain-language confirmation from the person; it is also offered, never added unasked, when templates exist but none match the request and the default source is not registered; when it is registered and nothing matches, a refresh is offered, never run automatically. The default source address is `github:constructorfabric/gears-frontx-templates@main`, stated explicitly; it moves to a release line when that repository has one.
 
 **The ecosystem repository therefore holds no template, and nothing that existed only to serve one.** No template-only guard, job or publish step belongs in its continuous integration: manifest validation of a candidate template, template composition, template publication and the checks over template payload all sit with the side that holds the payload. Version-bump governance for packages a template contains belongs to the repository that releases them. The CLI's end-to-end tests resolve **synthetic fixture templates**, which is also the honest test: a fixture is resolved through the same path a consumer uses, and it does not break when unrelated content changes. Ecosystem tooling borrows no configuration out of template payload.
 
@@ -82,6 +101,13 @@ Resolution of a versioned reference is performed by a single resolver shared acr
 * Good, because one shared resolver defines reference resolution once for the local inventory and every template application and assembly, avoiding divergent resolution behaviour.
 * Bad, because scaffolding depends on the external source being reachable at install time and on a successful first acquisition, rather than reading content already present in the tool.
 * Bad, because a tracked local inventory introduces inventory-state management (what is installed, at which version) that a bundled or no-inventory tool would not carry.
+* Good, because a person, or the kit acting for them, reaches every template a repository publishes by registering one address, and a later refresh brings newer versions and new templates without any kit change.
+* Good, because each member is registered at the commit the ref resolved to, so a member's later upgrade has a stable baseline even when the source tracks a branch.
+* Good, because the kit carries one replaceable address and no template name or spec, so the template-agnostic guarantee of `cpt-frontx-adr-solution-ai-content-placement` holds, and an organisation can point the kit at its own source.
+* Good, because removal is bounded to the local inventory, so no project and no repository is ever altered by uninstalling a template or removing a source.
+* Bad, because a source tracking a branch moves between refreshes, so what a refresh registers depends on when it runs, until that repository publishes a release line the address can name.
+* Bad, because a template whose identity is already held from another address is not registered by a refresh, so a person may need to uninstall and refresh to hand it to a source.
+* Bad, because the inventory carries one more kind of state, the registered sources and each entry's registering source, beside the installed templates.
 * Good, because the repository layout now agrees with the layer partition the PRD and DESIGN state, so a reader is not told one thing by the artifacts and another by the directory listing.
 * Good, because the CLI is exercised the way a developer uses it: every template a test resolves is resolved through the source-spec path, from a fixture rather than from a neighbouring directory.
 * Good, because the ecosystem repository keeps one subject — its published packages, the CLI and the AI tooling kit — and carries no guard or pipeline step for content it does not hold.
@@ -96,6 +122,8 @@ Resolution of a versioned reference is performed by a single resolver shared acr
 ### Confirmation
 
 Compliance with the externalization decision is confirmed by enforcing the **CLI-1** constraint (`cpt-frontx-constraint-cli-template-independence`) as a continuous-integration check on the CLI package: a grep-style boundary check over the `@gears-frontx/cli` package manifest and sources that fails if any template is declared as a dependency or bundled as a packaged asset, asserting zero template dependency. Design and code review additionally confirm that (1) every template the CLI operates on is acquired through the shared source-spec resolver rather than read from the tool's own distribution, and (2) the local-update path mutates only the local inventory and writes nothing into any scaffolded project.
+
+Compliance with the source-registration decision is confirmed by CLI tests and by the kit's own validation. CLI tests assert that discovery registers exactly the directories carrying the manifest file and ignores the rest without error, that a refresh registers members at the resolved commit and does nothing when it is unchanged, that an identity held from a different address is skipped and reported, and that uninstalling a template or removing a source writes nothing outside the local inventory. The kit's validation asserts that the default source is one declared, non-public, user-modifiable data file and that no kit document contains a template name or spec.
 
 Compliance with the publication half is confirmed by the repository state and by continuous integration: no top-level directory in this repository carries a template manifest, template discovery over this repository returns an empty set, no template-only guard, job or publish step remains in its continuous integration, and the CLI's end-to-end tests resolve synthetic fixture templates only. The rest is review-held, because this repository does not own the artifacts on the other side: that the comparison against the published packages runs there and is acted on by re-pinning, and that a change spanning the boundary publishes the packages before the re-pin, are confirmed by review in the repository that owns them.
 
@@ -170,11 +198,37 @@ Each template gets a repository of its own.
 * Bad, because the comparison against the published packages is set up and maintained once per repository.
 * Bad, because it multiplies repository administration ahead of any demonstrated need for the templates to move apart.
 
+### Registered template sources beside direct install, with one default source address the kit may carry
+
+A source is a repository at a ref registered in the local inventory and refreshed into the templates it publishes, found by manifest presence and pinned to a resolved commit; direct install stays; the kit may carry one replaceable source address and no template name or spec.
+
+* Good, because one registered address reaches a whole family, and a refresh brings newer versions and new templates.
+* Good, because the kit stays free of any template name or spec, since an address is neither.
+* Good, because nothing is required: direct install keeps working, and a registration or removal touches only the local inventory.
+* Neutral, because it rests on the subtree-less form of the source-spec and on the manifest file the templates already carry.
+* Bad, because the inventory gains source state and overlap rules between a source's members and templates installed from elsewhere.
+
+### Direct install by source-spec only
+
+Each template is installed one at a time from an address the person supplies; nothing wider than a template is registered.
+
+* Good, because the inventory holds one kind of entry and there is no overlap to settle.
+* Bad, because a person who does not know the templates by name cannot reach them, and the kit has nothing to offer them without carrying names itself.
+* Bad, because newer versions and new templates of a family are found only by someone who already knows to look for them.
+
+### A template list carried by the AI tooling kit
+
+The kit ships the names or specs of the templates it recommends and installs them from that list.
+
+* Good, because a person needs to supply nothing.
+* Bad, because the kit then names templates, breaking the template-agnostic guarantee (`cpt-frontx-adr-solution-ai-content-placement`).
+* Bad, because a template published after the kit shipped is unreachable until the kit is republished.
+
 ## More Information
 
-This decision establishes the **CLI-1** design constraint (`cpt-frontx-constraint-cli-template-independence`) for the `@gears-frontx/cli` package and is the resolution mechanism that constraint links. The versioned-reference form a developer supplies is decided in `cpt-frontx-adr-source-spec-syntax`. The single shared resolver's standing as one CLI component is decided in `cpt-frontx-adr-cli-internal-decomposition`, and its use for preset reference resolution in `cpt-frontx-adr-composed-template-resolution`. The separate, reviewable application of a newer template version to an already-applied template is decided in `cpt-frontx-adr-project-upgrade-mechanism`. The repository that publishes the templates governs itself: what it publishes, and whether it authors an artifact tree over template internals, are its decisions, not this one's (`cpt-frontx-adr-template-territory-traceability`). These are non-binding pointers to related decisions and do not form part of this decision's durable identity.
+This decision establishes the **CLI-1** design constraint (`cpt-frontx-constraint-cli-template-independence`) for the `@gears-frontx/cli` package and is the resolution mechanism that constraint links. The versioned-reference form a developer supplies is decided in `cpt-frontx-adr-source-spec-syntax`. The single shared resolver's standing as one CLI component is decided in `cpt-frontx-adr-cli-internal-decomposition`, and its use for preset reference resolution in `cpt-frontx-adr-composed-template-resolution`. The separate, reviewable application of a newer template version to an already-applied template is decided in `cpt-frontx-adr-project-upgrade-mechanism`. The repository that publishes the templates governs itself: what it publishes, and whether it authors an artifact tree over template internals, are its decisions, not this one's (`cpt-frontx-adr-template-territory-traceability`). The placement boundary that keeps template names out of the base AI tooling is decided in `cpt-frontx-adr-solution-ai-content-placement`. These are non-binding pointers to related decisions and do not form part of this decision's durable identity.
 
-Applicability of the remaining checklist categories: **PERF** — Not applicable, because this is local developer tooling with no throughput or latency budget on the decision. **SEC** — Not applicable, because the decision introduces no secret material and no authentication surface; reachability of an external source is an availability note, not a security control. **REL** — Not applicable, because there is no service availability target; the tool runs locally and on demand. **DATA** — Not applicable, because no persistent database or schema is defined here; the local inventory's shape is a design-document concern, not this decision. **OPS** — addressed: release ordering across the boundary is part of this decision — the packages publish first and a template re-pins after — and the comparison that keeps the pinning honest runs on the side that holds the pins, against a checkout of this one. **MAINT** — addressed: separating the command surface from template content, and the packages from the templates that pin them, reduces coupling and lets each side evolve independently, at the cost of ordered cross-repository changes and a guard whose walking half exists on both sides. **UX** — addressed implicitly: a single predictable command surface with a listable inventory. **BIZ** — Not applicable, because product requirements are stated in the PRD and only cited here by ID.
+Applicability of the remaining checklist categories: **PERF** — Not applicable, because this is local developer tooling with no throughput or latency budget on the decision. **SEC** — Not applicable, because the decision introduces no secret material and no authentication surface; reachability of an external source is an availability note, not a security control. **REL** — Not applicable, because there is no service availability target; the tool runs locally and on demand. **DATA** — Not applicable, because no persistent database or schema is defined here; the local inventory's shape is a design-document concern, not this decision. **OPS** — addressed: release ordering across the boundary is part of this decision — the packages publish first and a template re-pins after — and the comparison that keeps the pinning honest runs on the side that holds the pins, against a checkout of this one. **MAINT** — addressed: separating the command surface from template content, and the packages from the templates that pin them, reduces coupling and lets each side evolve independently, at the cost of ordered cross-repository changes and a guard whose walking half exists on both sides. **UX** — addressed: a single predictable command surface with a listable inventory, and registration, refresh and removal that happen only on the person's request and touch only the local inventory. **BIZ** — Not applicable, because product requirements are stated in the PRD and only cited here by ID.
 
 ## Traceability
 
@@ -190,5 +244,7 @@ This decision directly addresses the following requirements and design elements:
 * `cpt-frontx-contract-source-spec` — Resolution is keyed on the versioned-reference contract, which this decision consumes through the shared resolver.
 * `cpt-frontx-adr-source-spec-syntax` — The subtree form of a reference is what lets one repository publish a whole family of addressable templates, and it is the form a consumer uses to address one.
 * `cpt-frontx-principle-template-agnostic-tooling` — The tooling bundles no template or solution content; publishing the templates from a repository of their own draws the same line through the repository layout, so the decoupling holds in the directory structure as well as in the code.
+* `cpt-frontx-adr-solution-ai-content-placement` — The kit carries at most one source address, which is neither a template name nor a request-to-template mapping, so the base AI tooling stays free of any template.
+* `cpt-frontx-fr-ai-tooling-template-agnostic` — The default source is data the kit carries and an organisation replaces; the templates it leads to are read from the registered inventory at invocation time.
 * `cpt-frontx-principle-per-concern-versioning` — Templates version and release on their own line, in their own repository, rather than sharing this repository's branch and release train.
 * `cpt-frontx-nfr-evolvability` — Each side evolves on its own cadence, and the ecosystem repository stops carrying guards and pipeline steps for content it does not hold.
