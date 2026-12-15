@@ -182,7 +182,95 @@ In both modes the table never shrinks below its content's natural width
 (`min-inline-size: max-content`), so a grid with many columns scrolls sideways
 rather than squeezing every column. In an engine that cannot size a fixed-layout
 table's natural width, `'fixed'` floors at `min-content` (the sum of the pixel
-column widths) instead; `--data-grid-table-min-inline-size` replaces the floor in
+column widths) instead, and there a widthless column can be left nothing
+in a container narrower than the pixel columns: `--data-grid-table-min-inline-size`
+is the way out. Under `'fixed'`, the kit measures the header labels of the
+widthless columns, with the cell's padding, and floors the table at the pixel
+tracks plus those widths, whatever the container's width. That is the table in
+which the widthless columns share the floor equally: one widthless column gets
+its label whole, and with several of them a label longer than the equal share
+is clipped with an ellipsis. It is the table an engine that counts the labels
+in a fixed table's own floor reaches on its own, so the floor changes nothing
+there. The measured floor is written only while it accounts for every visible
+column: a column with a definite pixel track (a `width`, a lone `minWidth` or
+`maxWidth`, a measured `min-content` column, a plugin extra column with a plain
+px width) counts its track, and a widthless column counts its measured header
+label. Each measured label width is rounded up to the next 1/64 px, the layout
+unit both engines lay a table out in: a floor written between two grid points
+would be laid out at the lower one, the fraction a label loses at its clip
+edge, and a label already on the grid is measured unchanged. The
+columns the sum cannot account for are a closed list, and any one of them leaves
+the grid uncovered:
+
+- a percent width, a negative length, or another track the kit cannot read in
+  pixels (`10rem`, `calc()`), on the column or on its lone `minWidth`/`maxWidth`
+  alias;
+- a `min-content` column whose measurement has not landed and that has no pixel
+  alias;
+- a widthless column with a custom header component;
+- a widthless column with a wrapping label (`headerOverflow: 'wrap'`);
+- a grid whose registered `header-cell-label` renderer is not one the kit ships;
+- a widthless column whose label measurement has not landed;
+- a plugin extra column whose width is not a plain px length;
+- a widthless column whose header renders inside a scaled ancestor;
+- any column group, whose header label the engine's own floor counts and the
+  sum, reading the leaf columns alone, does not.
+
+No floor is written then, and the engine's own sizing stands, which is never
+narrower than the sum. A widthless column whose header renders inside a scaled
+ancestor (`transform: scale()`, `scale`, `zoom`) is one of those cases because
+its label and end slot are measured in rendered pixels. Each measurement reads
+the scale off the two boxes it measures, the label's hidden measure box and the
+end slot, which are sized by their own content alone, so neither the column's
+width nor the floor changes that reading; a measurement taken while either box
+renders scaled clears the column's stored width, so a label or end slot that
+changes under the scale leaves no floor from an earlier measurement. A grid
+whose every column has a definite pixel track (a `width`, a lone `minWidth` or
+`maxWidth`, a measured `min-content` column, a plugin extra column with a plain
+px width) measures no label and writes its floor under a scale as well: a
+`min-content` column's track is read off its layout box, which a scale does not
+change. A scale applied or removed changes no layout size and triggers no
+measurement, so the stored state stands until the next one: a floor measured
+unscaled keeps feeding the table under a scale applied later, and a column
+first measured under a scale stays unmeasured until a re-measure taken
+unscaled. The floor is written on the
+table's own element, and the
+table rule resets the variable there, so a grid nested inside another grid's
+cell or detail row reads no floor of its own while its own measurement has not
+landed: it keeps the engine's own `max-content` instead of inheriting the
+outer grid's pixel floor. The engine workaround
+block, `@supports (-moz-appearance: none)`, does not read the measured floor at
+all: that engine keeps the `min-content` floor described above, and a widthless
+column can be squeezed to nothing there. The floor re-measures
+when a label's text changes and when the set or the visibility of the columns
+changes in the very commit that changes them (a gained column is measured as it
+mounts, a lost or hidden one stops counting), so the table is floored correctly
+in the frame the change first paints in; when the end slot of a measured header
+changes (the order plugin's sort icon mounts into the sorted column's slot); and
+whenever the label's laid-out width changes, which the kit follows through a size
+observer of its own on a hidden measure box, laid out at the label's
+full width that the clamp keeping the label inside its column does not constrain
+(and that clips itself, so it paints nothing and widens no scroll range). The
+box carries the label text in an attribute and renders it as generated content,
+so it has the label's width with no text node in the cell: the cell's text
+content stays the visible label's once, and a text query over the document finds
+the label once. The box inherits the visible label's font, so a
+web font that swaps in re-measures the floor wherever the floor is read; the
+engine the workaround block serves does not read the measured floor and keeps
+the `min-content` floor described above. A change only a size observer can see
+lands one frame after its report: the report happens in the frame's own
+rendering steps, and the style write needs the render that follows it. A label
+that wraps, a column with a custom header component, and a widthless column of
+a grid whose registered `header-cell-label` renderer is not one the kit ships
+(the kit's own are the default label and the order plugin's, each of which lays
+the label text out inline where the range read measures it) are not measured:
+their laid-out content sits where the range read does not necessarily follow it,
+so reading it could feed the floor a width the label does not contribute to the
+engine's own floor. Other changes that leave
+the watched boxes the same
+size (a density or font token change that only alters the cell's padding) are
+not seen until something else re-measures the label.
+`--data-grid-table-min-inline-size` replaces the floor in
 every engine and both modes (see "CSS customization").
 
 Under `'fixed'` the three width props collapse into one track: a lone `width`,
@@ -208,10 +296,29 @@ column unconstrained to absorb the slack (a development-only warning says so).
    one column stays flexible; give every column a `width` and they all stretch in
    proportion. Several long-text columns share the slack evenly when none has a
    `width`. Extra columns a plugin adds with no width are flexible too.
-5. A flexible column in a narrow container can collapse to a word per line, and
-   in some engines to nothing beside pixel columns; a definite track (a `width`,
-   or a lone `minWidth`) gives it a floor while the table scrolls around it. If
-   the grid only starves in a narrow pane, raise the table's floor with
+5. A flexible column beside pixel columns keeps its header label's width when
+   it is the only widthless one: the table's floor is the pixel tracks plus the
+   widthless columns' measured header-label widths with the cell padding, and
+   the fixed layout shares the room among the widthless columns equally, so one
+   widthless column gets its label whole and several of them clip a label
+   longer than the equal share with an ellipsis. The table scrolls when the
+   container is narrower than that floor. The engine the workaround block serves
+   (`@supports (-moz-appearance: none)`) does not read the measured floor and
+   keeps the `min-content` floor described under `tableLayout`, so there a
+   widthless column can be squeezed to nothing. A `width` or a lone
+   `minWidth` also gives a column a definite track of its own. The measured
+   floor is written only while every column is accounted for, and the columns it
+   cannot account for are a closed list: a percent width, a negative length, or
+   another track that is not plain pixels, on the column or on its lone
+   `minWidth`/`maxWidth` alias; a `min-content` column whose measurement has not
+   landed and that has no pixel alias; a widthless column with a custom header
+   component; a widthless column with a `wrap` label; a grid whose registered
+   `header-cell-label` renderer is not one the kit ships; a
+   widthless column whose label measurement has not landed; a plugin extra column
+   whose width is not a plain px length; a widthless column whose header renders
+   inside a scaled ancestor; any column group. Any one of them leaves the whole floor
+   unwritten, the engine's own sizing standing in its place. If you want
+   a wider floor than the labels need, raise the table's floor with
    `--data-grid-table-min-inline-size` and leave the columns alone.
 6. Bodies default to `'wrap'` and headers to `'nowrap'`. Do not truncate
    identifier or code columns: they must stay readable and copyable in full.
@@ -1383,7 +1490,7 @@ Set these on the grid or any ancestor:
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `--data-grid-table-min-inline-size` | `max-content` (`min-content` for a fixed table in an engine that cannot size its natural width, see `tableLayout`) | Floor for the table's width. Raise it for a narrow pane that starves flexible columns, set it to `0` for a grid that must fit its wrapper. |
+| `--data-grid-table-min-inline-size` | `max-content`, replaced under the fixed layout by the pixel tracks plus the widthless columns' measured header-label widths with the cell padding while that sum accounts for every visible column; the columns that leave a grid uncovered are a closed list (see `tableLayout`): a percent or negative or non-px track on a column or on its lone `minWidth`/`maxWidth` alias, a `min-content` or widthless column whose label is not measured and that has no pixel alias, a widthless column with a custom header component or a `wrap` label, a grid whose registered `header-cell-label` renderer is not one the kit ships, a plugin extra column without a plain px width, a widthless column whose header renders inside a scaled ancestor, and any column group. An uncovered grid keeps `max-content` (`min-content` for a fixed table in an engine that cannot size its natural width, where the measured floor is not read, see `tableLayout`) | Floor for the table's width. The widthless columns share the measured floor equally, so one of them keeps its label whatever the container's width and a label longer than the equal share clips with an ellipsis, in the engines that read the floor; the engine the workaround block serves (see `tableLayout`) does not read the measured floor and keeps the `min-content` floor there, where the variable applies in its place. Raise it for a wider floor than the labels need, or set it to `0` for a grid that must fit its wrapper. |
 | `--data-grid-header-background` | `var(--card)` | Fill of the header cells while `stickyHeader` is on |
 | `--data-grid-text-search-inline-size` | `initial` | Width of the search box; a fixed value stops it shifting as the clear button appears |
 | `--data-grid-table-configuration-min-inline-size` | `304px` | Minimum width of the table configuration panel. The panel renders in a portal: set it on `:root`, `body` or the grid's `portalContainer` (`:host` when that is a shadow root) |
@@ -1555,6 +1662,9 @@ columns' minimum content widths.
 - A key in `filters` that no entity owns any more, and any stored value of the
   wrong shape (see Persistence), still reach `load`.
 - There is no plugin unregister.
+- A scale so close to 1 that a widthless column's header label or end slot renders less than 1 px
+  off its layout width is not detected, so that header is measured at the scale and the table's
+  floor is off by less than 1 px for each such box.
 
 ## Anti-patterns
 
