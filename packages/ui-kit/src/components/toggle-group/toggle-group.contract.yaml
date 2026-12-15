@@ -54,8 +54,15 @@ capabilities:
       `sm`), and on a horizontal group each item's inline padding becomes
       `--space-2` (none for an icon-only item). The joined border is visible
       only with a variant that draws one (`outline`, `steel`); the `default`
-      variant's border is transparent. Left unset, items keep a fixed
-      `--space-1` gap and their own borders and corners.
+      variant's border is transparent. A pressed `outline` or `steel` item's
+      shared edge with an item before it that also draws one (`outline` or
+      `steel`) takes the pressed border colour
+      (`--primary`), so the pressed segment reads as one uniformly edged
+      control; a `default` item before a pressed `outline` or `steel` item
+      draws no edge to recolour, so that shared edge stays transparent. The
+      `default` variant, drawing no edge, keeps none. Left
+      unset, items keep a fixed `--space-1` gap and their own borders and
+      corners.
   - name: icon_only
     enabled_by: iconOnly
     description: >-

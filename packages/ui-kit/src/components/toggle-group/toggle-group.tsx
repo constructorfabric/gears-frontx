@@ -68,6 +68,14 @@ export function ToggleGroup<Value extends string = string>({
     <ToggleGroupPrimitive
       data-spacing={spacing}
       /*
+       * The segmented mode carries a marker of its own, so a stylesheet
+       * outside this module can scope a zero-spacing rule to the group
+       * instead of to any element that happens to set `data-spacing="0"`
+       * (toggle.module.css's pressed-edge recolour is the consumer: a class
+       * of this file's module cannot be matched from another module).
+       */
+      data-segmented={spacing === 0 || undefined}
+      /*
        * The group's own size, mirrored onto the element so the collapsed
        * outer corner can follow it: the corner belongs to the group's edge,
        * not to any one item, so it cannot be keyed off an item's class.

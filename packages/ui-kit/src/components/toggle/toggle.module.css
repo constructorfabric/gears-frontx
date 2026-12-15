@@ -143,6 +143,40 @@
   border-color: var(--primary);
 }
 
+/*
+ * The joined strip (`ToggleGroup` with `spacing={0}`, whose join idiom lives
+ * in toggle-group.module.css) draws each shared boundary once, with the
+ * earlier item's inline-end border - the later item's leading border is
+ * removed there. A pressed outline or steel segment paints its own trailing
+ * edge in `--primary`, so the item before it recolours the half it draws to
+ * the same colour and the pressed segment reads as one uniformly edged
+ * control. Keyed here rather than in toggle-group.module.css because class
+ * selectors are scoped to their own CSS Module: the variant classes this
+ * rule needs are declared in this file, and the group reaches the items
+ * through its own `data-segmented` marker - the attribute `ToggleGroup`
+ * stamps when `spacing={0}`, the one key both modules can share, since a
+ * class of the group's module cannot be matched from here and a bare
+ * `[data-spacing='0']` would also take in standalone toggles a consumer
+ * placed under its own element carrying that attribute. The default
+ * variant stays out of the recolour: its border is transparent, and a
+ * recoloured hairline would invent an edge that variant does not draw.
+ * Boundary ownership is by logical side, so the same rules hold in RTL
+ * without mirroring.
+ */
+[data-segmented]:not([data-orientation='vertical'])
+  > :is(.variantOutline, .variantSteel):has(
+    + :is(.variantOutline, .variantSteel)[data-pressed]
+  ) {
+  border-inline-end-color: var(--primary);
+}
+
+[data-segmented][data-orientation='vertical']
+  > :is(.variantOutline, .variantSteel):has(
+    + :is(.variantOutline, .variantSteel)[data-pressed]
+  ) {
+  border-block-end-color: var(--primary);
+}
+
 /* Toggles sit on the same control/height scale as Button. */
 .sizeDefault {
   height: var(--control-height-md);
