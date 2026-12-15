@@ -28,7 +28,14 @@ invariants:
     text: >-
       A `theme` entry's dark value applies under `[data-theme='dark']` and,
       when no `data-theme='light'` is set on the root, under
-      `prefers-color-scheme: dark`; its light value applies otherwise.
+      `prefers-color-scheme: dark`; its light value applies otherwise. The
+      attribute form keys on a themed ancestor of the chart in the same tree
+      and the media form on `:root`, so a chart inside a shadow root keeps
+      its light series colours on a dark document unless the theme attribute
+      is mirrored onto an element of the root around it, and a
+      `data-theme='light'` scope nested under a dark document (dark set by
+      the attribute, or by the OS scheme with no attribute) does not hold the
+      light values back.
   - id: empty-config-renders-nothing
     text: >-
       An empty config renders no style element at all.
