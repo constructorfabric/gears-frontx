@@ -9,7 +9,7 @@
         "scripts/**/*.{ts,mjs}"
       ]
     },
-    "packages/cyber-pilot-kit-frontx": {
+    "packages/studio-kit-frontx": {
       "entry": ["skills/**/scripts/*.mjs"]
     },
     "packages/ui-kit": {

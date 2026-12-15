@@ -17,7 +17,7 @@ function resource(overrides: Partial<KitResourceEntry> = {}): KitResourceEntry {
 
 function validManifest(kitOverrides: Partial<KitDefinition> = {}): KitManifest {
   const kit: KitDefinition = {
-    slug: 'cyber-pilot-kit-frontx',
+    slug: 'frontx',
     name: 'FrontX AI Tooling Kit',
     version: '0.3.0-alpha.0',
     resources: [resource()],

@@ -84,7 +84,7 @@ describe('shipped manifest on disk — canonical shape and KIT-1 prefix', () => 
     const core = parseToml(fs.readFileSync(corePath, 'utf8')) as unknown as {
       kits: Record<string, { version: string }>;
     };
-    const registration = core.kits['cyber-pilot-kit-frontx'];
+    const registration = core.kits['frontx'];
     expect(registration).toBeDefined();
     expect(registration.version).toBe(loadShippedManifest().kits[0].version);
   });

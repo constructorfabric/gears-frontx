@@ -181,7 +181,7 @@ describe('readDeclaredEdgeRange / readEcosystemArtifacts', () => {
       'gts-plugin': { version: '0.3.0-alpha.0' },
       api: { version: '0.2.0-alpha.0' },
       cli: { version: '0.1.0-alpha.0' },
-      'cyber-pilot-kit-frontx': { version: '0.4.0-alpha.0' },
+      'studio-kit-frontx': { version: '0.4.0-alpha.0' },
     });
 
     const artifacts = readEcosystemArtifacts(rootDir);
@@ -199,7 +199,7 @@ describe('readDeclaredEdgeRange / readEcosystemArtifacts', () => {
       'gts-plugin': { version: '0.3.0-alpha.0' },
       api: { version: '0.3.0-alpha.0' },
       cli: { version: '0.3.0-alpha.0' },
-      'cyber-pilot-kit-frontx': { version: '0.3.0-alpha.0' },
+      'studio-kit-frontx': { version: '0.3.0-alpha.0' },
     });
 
     expect(readDeclaredEdgeRange(rootDir)).toBe('^0.3.0');
@@ -436,7 +436,7 @@ describe('runCli', () => {
     const rootDir = await makeFixtureRoot({
       mfesRange: '^0.3.0',
       gtsPluginVersion: '0.3.0-alpha.0',
-      versions: { api: '1.4.0-alpha.0', cli: '0.1.0-alpha.0', 'cyber-pilot-kit-frontx': '2.0.0' },
+      versions: { api: '1.4.0-alpha.0', cli: '0.1.0-alpha.0', 'studio-kit-frontx': '2.0.0' },
     });
 
     expect(runCli({ rootDir })).toBe(0);
