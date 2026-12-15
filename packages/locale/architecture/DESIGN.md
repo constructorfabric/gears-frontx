@@ -49,10 +49,10 @@ Generated tables from a pinned CLDR release supply measurement and person-name d
 
 | Requirement | Design Response |
 |-------------|------------------|
-| `cpt-frontx-locale-fr-locale-argument` | `cpt-frontx-locale-component-shared-internals` canonicalizes every locale argument through `Intl`, so a malformed tag throws `RangeError` from `Intl` itself; locale-derived data reads the first locale the runtime supports, or the runtime default. No component reads the environment for a locale. |
+| `cpt-frontx-locale-fr-locale-argument` | `cpt-frontx-locale-component-shared-internals` canonicalizes every locale argument through `Intl`, so a malformed tag throws `RangeError` from `Intl` itself; locale resolution preserves the selected tag’s extensions. No component reads the environment for a locale. |
 | `cpt-frontx-locale-fr-formatter-reuse` | One bounded cache per `Intl` formatter kind, keyed by the canonical locales and a snapshot of recognized option keys. Cached formatters are frozen. Date-time formatting supplies the cache with an inherited-default key and, when it reuses a detected time zone, an options override that pins construction to the zone in the key. See the [locale-facts feature](features/locale-facts/FEATURE.md#cached-formatter-lookup) for runtime detection paths. |
 | `cpt-frontx-locale-fr-intl-facts` | `cpt-frontx-locale-component-locale-facts` delegates to cached `Intl.Collator`, `Intl.PluralRules`, `Intl.ListFormat` and `Intl.DisplayNames`. |
-| `cpt-frontx-locale-fr-text-direction` | The locale's text info when the runtime has it; otherwise the generated right-to-left script table applied to the locale's likely script. |
+| `cpt-frontx-locale-fr-text-direction` | The maximized locale supplies direction through its text info or its script and the generated right-to-left script table. |
 | `cpt-frontx-locale-fr-measurement-system` | Generated regional measurement and temperature tables, with the `ms` extension taking precedence over `rg`, and `rg` over the locale's own or likely region. |
 | `cpt-frontx-locale-fr-week-info` | `cpt-frontx-locale-component-dates-times` reads the locale's native week info when present, otherwise the generated week tables, applying `rg` and `fw` overrides. |
 | `cpt-frontx-locale-fr-number-formatting` | `cpt-frontx-locale-component-numbers` uses a cached `Intl.NumberFormat` with recognized option keys and passes the numeric value unchanged, including decimal strings. The formatter's options control display rounding. |
@@ -236,7 +236,7 @@ Gives an application the locale facts it needs beside formatting — ordering, p
 ##### Responsibility scope
 
 - String comparison, plural categories, list joining and display names, each through a cached `Intl` formatter.
-- Text direction from the locale's text info, or from the generated right-to-left script table applied to the locale's likely script.
+- Text direction from the maximized locale’s text info or its script and the generated right-to-left script table.
 - Measurement system from the generated regional tables, honouring the `ms` and `rg` locale extensions and an optional temperature category.
 
 ##### Responsibility boundaries
@@ -335,7 +335,7 @@ Holds the one copy of what every domain needs, so locale resolution and caching 
 
 ##### Responsibility scope — Shared Internals
 
-- Canonicalizing a locale argument through `Intl`, resolving the first supported locale for locale-derived data, and resolving the input locales of lenient parsing.
+- Canonicalizing a locale argument through `Intl`, selecting a locale for formatter-backed data and for tag-based facts, and resolving the input locales of lenient parsing.
 - One cache per `Intl` formatter kind. Equivalent keys return the same frozen formatter. Keys use canonical locales and a snapshot of recognized options with `undefined` values omitted. Only string, boolean and finite numeric option values are eligible for keying. Each cache holds at most 128 entries and evicts the oldest entry on insertion at capacity.
 - Normalizing Unicode decimal digits to ASCII.
 - Reading whole Unicode locale keyword values for override validation by the consuming domain.

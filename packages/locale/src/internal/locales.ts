@@ -6,7 +6,7 @@ export function canonicalLocales(locale: Intl.LocalesArgument): string[] {
   // @cpt-end:cpt-frontx-locale-algo-locale-facts-canonicalize:p1:inst-return-canonical
 }
 
-/** Locale-derived data must come from a single supported tag, including its extensions. */
+/** Selects a locale supported by the runtime’s date-time formatter. */
 // @cpt-algo:cpt-frontx-locale-algo-locale-facts-resolve-locale:p1
 export function resolveLocale(locales: readonly string[]): string {
   // @cpt-begin:cpt-frontx-locale-algo-locale-facts-resolve-locale:p1:inst-supported-locales
@@ -15,6 +15,14 @@ export function resolveLocale(locales: readonly string[]): string {
   // @cpt-begin:cpt-frontx-locale-algo-locale-facts-resolve-locale:p1:inst-return-first-supported
   return supported ?? new Intl.DateTimeFormat().resolvedOptions().locale;
   // @cpt-end:cpt-frontx-locale-algo-locale-facts-resolve-locale:p1:inst-return-first-supported
+}
+
+export function resolveLocaleFact(locales: readonly string[]): Intl.Locale {
+  // @cpt-begin:cpt-frontx-locale-algo-locale-facts-resolve-locale:p1:inst-resolve-tag-fact
+  const [first] = locales;
+  const [supported] = locales.length > 1 ? Intl.DateTimeFormat.supportedLocalesOf(locales) : [];
+  return new Intl.Locale(supported ?? first ?? resolveLocale([]));
+  // @cpt-end:cpt-frontx-locale-algo-locale-facts-resolve-locale:p1:inst-resolve-tag-fact
 }
 
 export type InputGrammarOptions = {
