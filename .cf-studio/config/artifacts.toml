@@ -366,7 +366,7 @@ extensions = [".ts"]
 # as gts-plugin above. The PRD owns the package's requirements per the 3-layer model.
 [[systems.children]]
 name = "FrontX AI Tooling Kit"
-slug = "cyber-pilot-kit-frontx"
+slug = "studio-kit-frontx"
 kit = "sdlc"
 artifacts_dir = "packages/studio-kit-frontx/architecture"
 

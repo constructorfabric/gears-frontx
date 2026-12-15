@@ -32,7 +32,7 @@ description: Specifies packaging of the AI tooling framework as a Constructor St
 
 ### 1.1 Overview
 
-Ships the AI Tooling Framework as a Constructor Studio kit (`cyber-pilot-kit-frontx`) with a declarative manifest, `frontx_`-prefixed resource identifiers, and solution-agnostic base ecosystem capabilities — making those capabilities available to AI agents at session start with no solution-specific content bundled into the base.
+Ships the AI Tooling Framework as a Constructor Studio kit (`studio-kit-frontx`) with a declarative manifest, `frontx_`-prefixed resource identifiers, and solution-agnostic base ecosystem capabilities — making those capabilities available to AI agents at session start with no solution-specific content bundled into the base.
 
 ### 1.2 Purpose
 
@@ -77,12 +77,12 @@ User-facing interactions that start with an actor (human or external system) and
 - A required resource declared in the manifest is missing from the installed kit; the resource is skipped and the agent is notified of the partial-capability state.
 
 **Steps**:
-1. [x] - `p1` - AI agent session starts in a project that has `cyber-pilot-kit-frontx` installed - `inst-session-start`
-2. [x] - `p1` - AI Tooling CLI locates the kit registration at `[kits.cyber-pilot-kit-frontx]` in `core.toml` - `inst-locate-registration`
+1. [x] - `p1` - AI agent session starts in a project that has `studio-kit-frontx` installed - `inst-session-start`
+2. [x] - `p1` - AI Tooling CLI locates the kit registration at `[kits.frontx]` in `core.toml` - `inst-locate-registration`
 3. [x] - `p1` - **IF** the kit registration is missing or `core.toml` is unreadable - `inst-if-no-registration`
    1. [x] - `p1` - Surface a diagnostic error indicating the kit is not installed; agent session proceeds without AI Tooling capabilities - `inst-no-registration-error`
    2. [x] - `p1` - **RETURN** partial-capability state, reported as `PACKAGED` — the kit is not installed - `inst-return-no-kit`
-4. [x] - `p1` - Read the kit's `.cf-studio-kit.toml` from the path recorded in `[kits.cyber-pilot-kit-frontx].path` - `inst-read-manifest`
+4. [x] - `p1` - Read the kit's `.cf-studio-kit.toml` from the path recorded in `[kits.frontx].path` - `inst-read-manifest`
 5. [x] - `p1` - Invoke **Process**: `cpt-frontx-algo-ai-kit-packaging-manifest-validation` to validate the manifest and enforce `frontx_`-prefix and solution-agnostic-base rules - `inst-invoke-validation`
 6. [x] - `p1` - **IF** manifest validation fails - `inst-if-manifest-invalid`
    1. [x] - `p1` - Surface validation errors; agent session proceeds without AI Tooling capabilities - `inst-manifest-invalid-error`
@@ -116,7 +116,7 @@ Internal system functions and procedures that do not interact with actors direct
 4. [x] - `p1` - **FOR EACH** entry in the kit's `resources` - `inst-for-each-entry`
    1. [x] - `p1` - Confirm the entry has required fields: `id`, `source`, `install_path`, `type` - `inst-check-entry-required`
    2. [x] - `p1` - Confirm `id` matches the pattern `^[a-z][a-z0-9_]*$` (base schema requirement) - `inst-check-id-pattern`
-   3. [x] - `p1` - **[target]** Confirm `id` begins with literal prefix `frontx_` (KIT-1 enforcement specific to `cyber-pilot-kit-frontx`) - `inst-check-frontx-prefix`
+   3. [x] - `p1` - **[target]** Confirm `id` begins with literal prefix `frontx_` (KIT-1 enforcement specific to `studio-kit-frontx`) - `inst-check-frontx-prefix`
    4. [x] - `p1` - **IF** the `frontx_` prefix check fails - `inst-if-prefix-fail`
       1. [x] - `p1` - Record violation: resource id `id` does not carry the required `frontx_` prefix - `inst-record-prefix-violation`
    5. [x] - `p1` - Confirm `type` is one of `file` or `directory` - `inst-check-type-enum`
@@ -124,13 +124,13 @@ Internal system functions and procedures that do not interact with actors direct
    7. [x] - `p1` - **IF** either path escapes the kit root - `inst-if-path-escapes`
       1. [x] - `p1` - Record violation: the path may resolve outside the kit directory, which the kit substrate refuses - `inst-record-path-escape`
    8. [x] - `p1` - **IF** `public` is present, confirm it is a boolean and, when true, that `kind` is one of `skill`, `agent`, or `rule` (the only kinds the kit substrate admits as public) - `inst-check-public-kind`
-   9. [x] - `p2` - **[target]** **IF** `public` is `true`, confirm `kind` is `skill` or `rule` (KIT-4 restricts public agent-facing entry points in `cyber-pilot-kit-frontx` to these two kinds; the kit declares no `agent`-kind resource) - `inst-check-public-kind-restricted`
+   9. [x] - `p2` - **[target]** **IF** `public` is `true`, confirm `kind` is `skill` or `rule` (KIT-4 restricts public agent-facing entry points in `studio-kit-frontx` to these two kinds; the kit declares no `agent`-kind resource) - `inst-check-public-kind-restricted`
    10. [x] - `p2` - **IF** the KIT-4 public-kind check fails - `inst-if-public-kind-restricted-fail`
        1. [x] - `p2` - Record violation: resource `id` is declared `public` with a `kind` other than `skill` or `rule` - `inst-record-public-kind-violation`
    11. [x] - `p2` - **[target]** **IF** `public` is `true`, confirm the resource's own document (the file at `source`, in its frontmatter or `description`) carries non-empty applicability metadata stating when the capability applies (KIT-4: applicability metadata lives in the resource document, not the manifest) - `inst-check-applicability-metadata`
    12. [x] - `p2` - **IF** the applicability-metadata check fails - `inst-if-applicability-metadata-fail`
        1. [x] - `p2` - Record violation: resource `id` is declared `public` without non-empty applicability metadata in its resource document - `inst-record-applicability-violation`
-5. [x] - `p1` - **[target]** Scan the manifest resource set for any entry whose `id` or `description` names a known solution or template-specific concept (solution-agnostic-base enforcement for `cyber-pilot-kit-frontx`) - `inst-scan-solution-content`
+5. [x] - `p1` - **[target]** Scan the manifest resource set for any entry whose `id` or `description` names a known solution or template-specific concept (solution-agnostic-base enforcement for `studio-kit-frontx`) - `inst-scan-solution-content`
 6. [x] - `p1` - **IF** any solution-specific entry is detected - `inst-if-solution-content`
    1. [x] - `p1` - Record violation: base kit contains solution-specific content, which is prohibited by `cpt-frontx-adr-solution-ai-content-placement` - `inst-record-solution-violation`
 7. [x] - `p1` - **IF** any violations were recorded - `inst-if-violations`
@@ -148,10 +148,10 @@ Internal system functions and procedures that do not interact with actors direct
 **Initial State**: `PACKAGED`
 
 **Transitions**:
-1. [x] - `p1` - **FROM** `PACKAGED` **TO** `INSTALLED` **WHEN** the AI Tooling CLI installs `cyber-pilot-kit-frontx` into the consuming project and records the kit registration at `[kits.cyber-pilot-kit-frontx]` in `core.toml` with its `format`, `path`, `install_mode`, and `version` - `inst-transition-packaged-to-installed`
+1. [x] - `p1` - **FROM** `PACKAGED` **TO** `INSTALLED` **WHEN** the AI Tooling CLI installs `studio-kit-frontx` into the consuming project and records the kit registration at `[kits.frontx]` in `core.toml` with its `format`, `path`, `install_mode`, and `version` - `inst-transition-packaged-to-installed`
 2. [x] - `p1` - **FROM** `INSTALLED` **TO** `SESSION_ACTIVE` **WHEN** an AI agent session starts, locates the kit registration, reads the manifest, passes manifest validation (including `frontx_`-prefix and solution-agnostic-base checks), and exposes all available resources to the agent session - `inst-transition-installed-to-active`
 3. [x] - `p1` - **FROM** `SESSION_ACTIVE` **TO** `INSTALLED` **WHEN** the agent session ends; the kit registration and installed resources remain on disk unchanged - `inst-transition-active-to-installed`
-4. [x] - `p1` - **FROM** `INSTALLED` **TO** `PACKAGED` **WHEN** the AI Tooling CLI uninstalls or removes the kit from the consuming project, deleting the `[kits.cyber-pilot-kit-frontx]` registration and installed resources - `inst-transition-installed-to-packaged`
+4. [x] - `p1` - **FROM** `INSTALLED` **TO** `PACKAGED` **WHEN** the AI Tooling CLI uninstalls or removes the kit from the consuming project, deleting the `[kits.frontx]` registration and installed resources - `inst-transition-installed-to-packaged`
 
 Transitions 1, 3, and 4 are performed outside this package: the AI Tooling CLI writes and deletes the registration, and a session ends with its process. This package realizes transition 2 (`loadKitSession` returning `SESSION_ACTIVE`) and names the states; no code here writes `core.toml`.
 
@@ -161,7 +161,7 @@ Transitions 1, 3, and 4 are performed outside this package: the AI Tooling CLI w
 
 - [x] `p1` - **ID**: `cpt-frontx-dod-ai-kit-packaging-install-and-activate`
 
-The system **MUST** install `cyber-pilot-kit-frontx` through the AI Tooling CLI such that all `frontx_`-prefixed resources declared in the kit manifest are made available to AI agents at session start, the kit lifecycle reaches `SESSION_ACTIVE`, and the installed base carries no solution-specific content.
+The system **MUST** install `studio-kit-frontx` through the AI Tooling CLI such that all `frontx_`-prefixed resources declared in the kit manifest are made available to AI agents at session start, the kit lifecycle reaches `SESSION_ACTIVE`, and the installed base carries no solution-specific content.
 
 **Implements**:
 - `cpt-frontx-flow-ai-kit-packaging-session-availability`
@@ -172,7 +172,7 @@ The system **MUST** install `cyber-pilot-kit-frontx` through the AI Tooling CLI 
 **Touches**:
 - Entities: `Kit`
 - Resource shape: canonical kit manifest (`manifest_version` + `kits[]`, each kit carrying `slug`, `version`, and a `resources[]` array with `id`, `kind`, `source`, `install_path`, `type`, `user_modifiable`, `public` per entry)
-- Registration: `[kits.cyber-pilot-kit-frontx]` block in `core.toml` (fields: `format`, `path`, `install_mode`, `version`); register-mode installs record no per-resource sub-tables and re-derive resource locations from the manifest
+- Registration: `[kits.frontx]` block in `core.toml` (fields: `format`, `path`, `install_mode`, `version`); register-mode installs record no per-resource sub-tables and re-derive resource locations from the manifest
 - No API surface; no persistent database
 
 ### Public Entry Points are Declared Skill/Rule Resources
@@ -199,7 +199,7 @@ The system **MUST** declare every public agent-facing entry point in the kit man
 
 ## 6. Acceptance Criteria
 
-- [x] `cyber-pilot-kit-frontx` installs through the Constructor Studio CLI and the kit registration appears at `[kits.cyber-pilot-kit-frontx]` in `core.toml` with `format`, `path`, `install_mode`, and `version` fields
+- [x] `studio-kit-frontx` installs through the Constructor Studio CLI and the kit registration appears at `[kits.frontx]` in `core.toml` with `format`, `path`, `install_mode`, and `version` fields
 - [x] Every resource `id` declared in the kit's `.cf-studio-kit.toml` begins with the literal prefix `frontx_` (KIT-1); the package test suite parses the shipped manifest from disk and asserts all ids match `^frontx_`
 - [x] The kit manifest validates against the canonical kit-manifest schema (`manifest_version` + non-empty `kits[]`, each kit carrying a non-empty `resources[]`; required fields present on every entry, `source`/`install_path` contained within the kit root, and `public` admitted only for `skill`/`agent`/`rule` kinds)
 - [x] No solution-specific content is present in the base kit manifest; the solution-agnostic-base admission check passes

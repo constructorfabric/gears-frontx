@@ -8,7 +8,7 @@ template-specific content ships here.
 
 Delivered as a Constructor Studio kit, installed from this repository by Git
 reference (`cpt-frontx-adr-ai-tooling-framework-packaging`). The
-`@gears-frontx/cyber-pilot-kit-frontx` package is private: it is not published
+`@gears-frontx/studio-kit-frontx` package is private: it is not published
 to npm.
 
 ## Kit shape
@@ -34,7 +34,7 @@ subdirectory. `cfs generate-agents` then writes the agent integrations for the
 kit's skills:
 
 ```sh
-cfs kit install git/https://github.com/constructorfabric/gears-frontx.git//packages/cyber-pilot-kit-frontx
+cfs kit install git/https://github.com/constructorfabric/gears-frontx.git//packages/studio-kit-frontx
 cfs generate-agents
 ```
 
@@ -52,21 +52,21 @@ resource `source` must be a path Git does not ignore. A source under `dist/`,
 for one, leaves the resource declared and absent from every installed copy,
 which the kit's own suite asserts against.
 
-Installation records the kit at `[kits.cyber-pilot-kit-frontx]` in
+Installation records the kit at `[kits.frontx]` in
 `.cf-studio/config/core.toml`. Only declared resources install, each at its
 `install_path`.
 
 ### In this monorepo
 
 Already registered — do not re-install. The registration uses
-`install_mode = "register"` against `../packages/cyber-pilot-kit-frontx`, so
+`install_mode = "register"` against `../packages/studio-kit-frontx`, so
 resources resolve in place from source rather than being copied, and edits to
 `SKILL.md`/`skills/`/`AGENTS.md`/`guidelines/` take effect without a reinstall.
 
 ## Validate
 
 ```sh
-cfs kit validate packages/cyber-pilot-kit-frontx
+cfs kit validate packages/studio-kit-frontx
 ```
 
 Omitting the path validates every kit registered in `core.toml`, which is what
