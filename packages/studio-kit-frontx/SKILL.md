@@ -1,5 +1,5 @@
 ---
-name: frontx
+name: ecosystem
 description: "FrontX ecosystem AI capabilities: MFE runtime substrate, GTS type system, API protocol surface, CLI scaffolding, and AI tooling kit. Routes a FrontX request to the capability that serves it. Solution-agnostic base only."
 ---
 
