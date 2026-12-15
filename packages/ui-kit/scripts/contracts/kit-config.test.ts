@@ -152,6 +152,13 @@ describe('kit configuration: refusals', () => {
     }
   });
 
+  it('refuses a title word that is not one word of letters and digits', () => {
+    for (const titlePrefix of ['Ui Kit', 'Ui-Kit', 'Widgets.', '']) {
+      expect(refused({ ...FOREIGN, titlePrefix }), titlePrefix).toThrow(/"titlePrefix" (must be one word of letters and digits|is required)/);
+    }
+    expect(refused({ ...FOREIGN, titlePrefix: 'Ui Kit' })).toThrow(/"titlePrefix" must be one word of letters and digits - got "Ui Kit"/);
+  });
+
   it('refuses a path that leaves the kit root', () => {
     expect(refused({ ...FOREIGN, componentsDir: '../other/src' })).toThrow(/"componentsDir" must be a path relative to the kit root/);
     expect(refused({ ...FOREIGN, contractsDir: '/abs/contracts' })).toThrow(/"contractsDir" must be a path relative to the kit root/);
@@ -175,6 +182,22 @@ describe('kit configuration: discovery', () => {
     writeFileSync(join(root, KIT_CONFIG_FILE), JSON.stringify(FOREIGN));
     expect(findKitRoot(nested)).toBe(root);
     expect(loadKitConfig(nested)).toMatchObject({ kitRoot: root, vendorPackage: 'acme.widgets', componentsDir: 'src' });
+  });
+
+  it('looks no higher than the package the directory is in', () => {
+    // A file of the same name above a package root belongs to something else.
+    const outer = join(root, 'outer');
+    const pkg = join(outer, 'packages', 'kit');
+    const nested = join(pkg, 'src', 'chip');
+    mkdirSync(nested, { recursive: true });
+    writeFileSync(join(outer, KIT_CONFIG_FILE), JSON.stringify(FOREIGN));
+    writeFileSync(join(pkg, 'package.json'), '{}');
+    expect(findKitRoot(nested)).toBeUndefined();
+    expect(findKitRoot(pkg)).toBeUndefined();
+    expect(loadKitConfig(nested)).toEqual(defaultKitConfig());
+    // The same package with its own file beside its package.json is found.
+    writeFileSync(join(pkg, KIT_CONFIG_FILE), JSON.stringify(FOREIGN));
+    expect(findKitRoot(nested)).toBe(pkg);
   });
 
   it('names the file when it is not JSON', () => {

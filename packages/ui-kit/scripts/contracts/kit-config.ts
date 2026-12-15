@@ -9,9 +9,9 @@
 //
 // Another kit states its own values in ONE file at its root,
 // `contracts.config.json`, read once per process. The kit root is the nearest
-// directory holding that file, walking up from the working directory - the
-// way a tsconfig or an eslint config is found - and this package when there is
-// none. Nothing else in the tooling reads an environment variable, a flag or a
+// directory holding that file, walking up from the working directory no
+// further than the package the working directory is in, and this package when
+// there is none. Nothing else in the tooling reads an environment variable, a flag or a
 // second file to decide any of this.
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -169,12 +169,18 @@ export function parseKitConfig(kitRoot: string, raw: unknown, path: string = joi
 }
 // @cpt-end:cpt-frontx-ui-kit-algo-component-contracts-kit-configuration:p2:inst-kc-merge
 
-// The nearest directory at or above `from` that holds a configuration file.
+// The nearest directory at or above `from` that holds a configuration file,
+// looking no higher than the root of the package `from` is in. A kit is a
+// package, so its file sits beside its package.json; a file of the same name
+// further up - in a monorepo root, a consumer's repository or the directory a
+// checkout happens to sit in - belongs to something else and must not decide
+// which kit a run describes.
 // @cpt-begin:cpt-frontx-ui-kit-algo-component-contracts-kit-configuration:p2:inst-kc-locate
 export function findKitRoot(from: string): string | undefined {
   let dir = resolve(from);
   for (;;) {
     if (existsSync(join(dir, KIT_CONFIG_FILE))) return dir;
+    if (existsSync(join(dir, 'package.json'))) return undefined;
     const parent = dirname(dir);
     if (parent === dir) return undefined;
     dir = parent;

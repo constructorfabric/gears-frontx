@@ -104,6 +104,7 @@ Prose describing a component can only be reviewed by a person, one screen at a t
 - Developer asks for the shared schemas instead of a directory, and the component type and every vocabulary type are written from their builders, each written path reported.
 
 **Error Scenarios**:
+- The kit's configuration file is refused - not JSON, or failing any check of the kit configuration algorithm: the run fails naming the file and the offence before anything is read or written.
 - No directory named: the usage line is printed and the run fails.
 - The directory carries no overlay: the directory is named and the run fails, so a mistyped directory cannot look like a successful no-op.
 - The overlay restates a fact the compiler reads from the code, writes an entry the compiler fills, carries a field the vocabulary does not define, or names a prop the component does not declare: the compile is refused naming the offence and nothing is written.
@@ -137,6 +138,7 @@ Prose describing a component can only be reviewed by a person, one screen at a t
 
 **Error Scenarios**:
 - A subcommand invoked without the base reference it needs, or a subcommand the command does not answer to: the usage line is printed and the run fails.
+- The kit's configuration file is refused - not JSON, or failing any check of the kit configuration algorithm: every subcommand fails naming the file and the offence before any component is examined.
 - The enrollment report finds a prop one edit from a name the contract declares: the run fails naming the prop, the declared name and the example it sits in.
 - An enrolled component's committed artifacts no longer equal a fresh compile: the run fails naming the component and the command that regenerates it.
 - An enrolled component's directory no longer exists: the run fails, because the enrolled set still names it.
@@ -353,9 +355,9 @@ This is what replaced closing the schema. A closed schema answered "invalid" to 
 The harness was written for this package, and this package states none of these: with no configuration file every field is this package's own value, so its artifacts are what they were before the configuration existed. Another kit states its own values in one file at its root. One process describes one kit, because identifiers, schemas and paths are built from the configuration when their modules load.
 
 **Steps**:
-1. [x] - `p1` - Locate the kit root as the nearest directory, at or above the working directory, that holds a configuration file, and use this package when there is none - `inst-kc-locate`
+1. [x] - `p1` - Locate the kit root as the nearest directory, at or above the working directory, that holds a configuration file, looking no higher than the root of the package the working directory is in, and use this package when there is none. A file of the same name above that package belongs to something else and is not read - `inst-kc-locate`
 2. [x] - `p1` - Hold this package's own values as the defaults: its vendor namespace, its title word, its component and contract-data directories, its entry-file naming, its compiler configuration, and the primitive and wrapped libraries it was written against - `inst-kc-defaults`
-3. [x] - `p1` - Refuse a configuration file that is not an object, that carries a key the harness does not define, that leaves out the vendor namespace or the title word, whose vendor namespace is not two tokens in the identifier grammar, whose paths leave the kit root, or whose library entries are not package path prefixes - by name, before anything is compiled. The two identity fields are required because a file exists only for a kit that is not this one, and a kit leaving either out would publish contracts under this package's name - `inst-kc-refuse`
+3. [x] - `p1` - Refuse a configuration file that is not readable as JSON, that is not an object, that carries a key the harness does not define, that leaves out the vendor namespace or the title word, whose vendor namespace is not two tokens in the identifier grammar, whose title word is not one word of letters and digits, whose entry-file naming is not one the harness knows, whose paths leave the kit root, or whose library entries are not package path prefixes - by name, before anything is compiled. The two identity fields are required because a file exists only for a kit that is not this one, and a kit leaving either out would publish contracts under this package's name - `inst-kc-refuse`
 4. [x] - `p1` - Take every layout field the file leaves out from the defaults, and ADD the file's libraries to the default lists rather than replacing them, so a library this package already classifies is classified the same way for every kit. A prop declared in a package on neither list stays refused - `inst-kc-merge`
 5. [x] - `p1` - Read the configuration once per process and hand every caller the same value - `inst-kc-once`
 6. [x] - `p1` - **RETURN** the paths the configuration implies - the components directory, the contract-data directory, the compiler configuration and a component directory's entry file - so no caller builds one by hand - `inst-kc-paths`
