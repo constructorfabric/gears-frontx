@@ -34,6 +34,10 @@ Other props follow Base UI Toggle (`disabled`, `render`, ...).
 - A pressed toggle paints the `--primary` pair. On a dark `--secondary`
   surface that fill is 2.77:1 against the surface, below the 3:1 a state
   indicator is held to elsewhere.
+- In forced colours the pressed fill flattens to the mode's own pair, so a
+  pressed toggle draws a 2px `Highlight` inset outline to stay
+  distinguishable; while it also holds keyboard focus the focus ring is the
+  only outline drawn.
 
 ## Examples
 

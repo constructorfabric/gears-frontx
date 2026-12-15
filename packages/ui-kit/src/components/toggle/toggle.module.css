@@ -80,6 +80,20 @@
   .toggle:focus-visible {
     outline-color: Highlight;
   }
+
+  /*
+   * The pressed paint is author colours, which the mode replaces with one
+   * system pair, so pressed and unpressed render alike and the state needs
+   * a mark of its own: the inset Highlight outline, the form Item and
+   * Calendar draw for their selected states. :not(:focus-visible) keeps the
+   * focus ring the only outline on a focused toggle - a pressed and focused
+   * toggle shows the outside focus ring above, and a pressed unfocused one
+   * the inset outline here.
+   */
+  .toggle[data-pressed]:not(:focus-visible) {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
 }
 
 /* disabled opacity: see input.module.css */
