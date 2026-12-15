@@ -339,6 +339,35 @@ describe('Attachment parts', () => {
       expect(hoverDeclares('.attachment:has(> button):hover')).toBeUndefined();
     });
   });
+
+  /*
+   * The backing band behind a focused action over media. jsdom applies no
+   * stylesheet, so the module source is read, as for the trigger ring
+   * above.
+   */
+  describe('AttachmentAction focus band over media', () => {
+    const rule = declaredIn(import.meta.url, 'attachment.module.css');
+
+    it('backs the focused action with the page surface in a vertical card', () => {
+      // The band is the ring's own offset gap (Button draws its ring as an
+      // outline offset 2px, button.module.css), so the ring reads against
+      // --background instead of the picture.
+      expect(
+        rule('.attachment.orientationVertical .attachmentAction:focus-visible', 'box-shadow'),
+      ).toBe('0 0 0 2px var(--background)');
+    });
+
+    it('backs no action outside the vertical orientation, where the ring reads against the card', () => {
+      const css = readFileSync(
+        join(dirname(fileURLToPath(import.meta.url)), 'attachment.module.css'),
+        'utf8',
+      );
+      const keyed = extractRules(css)
+        .filter((candidate) => candidate.selector.includes('.attachmentAction:focus-visible'))
+        .map((candidate) => candidate.selector);
+      expect(keyed).toEqual(['.attachment.orientationVertical .attachmentAction:focus-visible']);
+    });
+  });
 });
 
 describe('AttachmentGroup', () => {

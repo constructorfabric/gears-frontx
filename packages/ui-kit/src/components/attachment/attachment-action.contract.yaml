@@ -36,6 +36,18 @@ invariants:
       unless `end` carries content that is announced (a glyph is
       `aria-hidden`), so it needs an `aria-label` then. It is squared as
       icon-only (Button's `data-icon-only`) only when `end` is absent too.
+  - id: focus-ring-reads-against-a-backing-band-over-media
+    text: >-
+      In a vertical card the actions sit absolutely over the media, so a
+      focused action's Button ring (an outline offset 2px off the button)
+      reads against a 2px `--background` band drawn into that offset gap
+      (attachment.module.css
+      `.attachment.orientationVertical .attachmentAction:focus-visible`)
+      instead of against the picture; the band follows the button's own
+      border radius. In a horizontal card the actions sit inside the card's
+      padding and get no band. Under forced colors the band is not drawn (a
+      box-shadow is not a forced-colors indicator) and the ring stays the
+      system Highlight through Button's own forced-colors rule.
 
 anti_patterns:
   - dont: Leave an icon-only action without an `aria-label`
