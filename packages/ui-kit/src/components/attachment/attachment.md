@@ -243,12 +243,37 @@ real `<button>` (or your element via `render`).
   and the `AttachmentTrigger` never trap each other — both remain
   separately focusable and clickable. The trigger's keyboard focus draws
   the ring on the card inside its bounds (the full `--ring` at
-  `--border-width-focus`, inset with
-  `outline-offset: calc(-1 * var(--border-width-focus))`, because the
-  group clips what lies outside its cards), so a mouse press draws nothing
+  `--border-width-focus`, the 2px band inside the border edge, because the
+  group clips what lies outside its cards; the band is drawn by the card's
+  own overlay above the media as an inset outline at the negative focus
+  offset on the card's border box and radius, so a card made of
+  `AttachmentMedia` alone, whose picture has no padding under it, keeps
+  the whole ring, and a card with content keeps the rendering the card's
+  own outline gives that band), so
+  a mouse press draws nothing
   and a focused `AttachmentAction` shows only its own Button ring, marking
-  the control that actually has focus. In forced-colors mode the ring is
-  drawn in the system Highlight.
+  the control that actually has focus. In a vertical card the actions sit
+  over the media, so a focused action's ring reads against a 2px
+  `--background` band drawn into the ring's own offset gap instead of
+  against the picture; in a horizontal card the actions sit inside the
+  card's padding and the ring reads against the card surface as every
+  Button's does. The indicator over the media is the pair of the ring and
+  the band, not either alone. The pair's own contrast - the ring against
+  the band - is 4.83:1 in the light theme and 3.38:1 in the dark theme,
+  and the same number is what each half reads against media painted in the
+  other half's colour: the band against media of the ring's colour (where
+  the ring's own outer edge has no contrast, 1:1) and the ring against
+  media of the band's colour. Over a mid-tone image neither reaches 3:1:
+  at the grey where the ring and the band read the same, each reads about
+  2.2:1 in the light theme (measured 2.2:1 for both) and about 1.8:1 in
+  the dark theme (measured 1.84:1 for the ring, 1.83:1 for the band) - the
+  square root of the pair's own contrast. One step lighter recovers the
+  ring in the light theme (3.16:1) and one step darker the band there
+  (3.11:1); in the dark theme neither recovers within a step (2.32:1 for
+  the band, at best). Measured in Chrome 159 and
+  WebKit 27.2, equal in both. In forced-colors mode the card's ring is
+  drawn in the system Highlight by the same overlay, so it is whole on a
+  media-only card there too.
 - **Keyboard scrolling.** `AttachmentGroup` scrolls horizontally with a
   hidden scrollbar. While its attachments overflow the row, the group puts
   itself in the tab order, so a keyboard user can focus it and scroll with
