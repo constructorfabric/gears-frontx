@@ -110,6 +110,33 @@ mechanism instead — `[data-theme='dark'] [data-chart=id]` plus a
 mirroring `theme.css`'s own light/dark selectors. Nothing about the public
 API changes — only the CSS text `ChartStyle` generates internally.
 
+### Known limitations
+
+The attribute form keys on a themed ancestor of the chart in the same tree
+and the media form on the document root, so three scope shapes
+resolve against what the kit's own tokens do on the same element (measured
+in Chrome 159 and WebKit 27.2, reading the computed `--color-<key>` on the
+chart element):
+
+- A chart inside an open shadow root keeps its light series colours on a
+  `data-theme='dark'` document: no selector of the generated block crosses
+  the shadow boundary, and no ancestor the shadow tree can see declares
+  the per-series properties. The kit's own tokens on the same element do
+  follow the document theme, because they inherit through the shadow host.
+- The working arrangement there is the theme attribute inside the root:
+  with `data-theme='dark'` mirrored onto an element of the shadow root
+  around the chart, the dark values apply.
+- A `data-theme='light'` scope nested in a dark document does not hold the
+  light series colours: the chart inside it takes the dark values while
+  the scope's own `--background` stays light. The same happens with no
+  attribute on the document when the OS scheme is dark and the chart sits
+  in a light scope, since the media fallback keys on `:root` only.
+
+A consumer whose chart lives in one of these shapes drives the series
+colours from outside today: resolve the theme where the chart is composed
+and pass it as the entry's `color`, or mirror the theme attribute into the
+shadow root as above.
+
 ## Props (kit level)
 
 `ChartContainer`:
