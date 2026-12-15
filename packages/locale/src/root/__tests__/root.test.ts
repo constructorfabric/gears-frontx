@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   formatList,
   getDirection,
@@ -6,10 +6,6 @@ import {
   getPlural,
   getStringComparator,
 } from '../index.js';
-
-afterEach(() => {
-  vi.unstubAllGlobals();
-});
 
 // cpt-frontx-locale-dod-locale-facts-intl-facts
 describe('root Intl formatters', () => {
@@ -50,18 +46,31 @@ describe(getDirection, () => {
   it.each(['en', 'ar', 'he', 'fa', 'az-Arab', 'ar-Latn', 'ff-Adlm'])(
     'matches native direction for %s when getTextInfo is absent',
     (locale) => {
-      const { direction: expected } = new Intl.Locale(locale).getTextInfo();
-      class LocaleWithoutTextInfo extends Intl.Locale {}
-      Object.defineProperty(LocaleWithoutTextInfo.prototype, 'getTextInfo', { value: undefined });
-      vi.stubGlobal('Intl', Object.create(Intl, { Locale: { value: LocaleWithoutTextInfo } }));
+      const { direction: expected } = new Intl.Locale(locale).maximize().getTextInfo();
+      const nativeMaximize = Intl.Locale.prototype.maximize;
+      using maximize = vi.spyOn(Intl.Locale.prototype, 'maximize');
+      maximize.mockImplementation(function (this: Intl.Locale) {
+        const maximized = nativeMaximize.call(this);
+        Object.defineProperty(maximized, 'getTextInfo', { value: undefined });
+        return maximized;
+      });
 
       expect(getDirection(['zz-ZZ', locale, 'de'])).toBe(expected);
     },
   );
 
+  it.each(['arz', 'und-Arab'])('reports right-to-left direction for %s', (locale) => {
+    const defaultOptions = new Intl.DateTimeFormat('en-US').resolvedOptions();
+    using resolve = vi.spyOn(Intl.DateTimeFormat.prototype, 'resolvedOptions');
+    resolve.mockReturnValue(defaultOptions);
+
+    expect(getDirection(locale)).toBe('rtl');
+    expect(getDirection([locale])).toBe('rtl');
+  });
+
   it('uses the runtime default with an empty preference list', () => {
     const { locale } = new Intl.DateTimeFormat().resolvedOptions();
-    expect(getDirection([])).toBe(new Intl.Locale(locale).getTextInfo().direction);
+    expect(getDirection([])).toBe(new Intl.Locale(locale).maximize().getTextInfo().direction);
   });
 });
 

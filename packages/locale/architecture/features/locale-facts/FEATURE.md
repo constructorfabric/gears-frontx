@@ -113,11 +113,12 @@ Realizes the locale-handling and locale-fact requirements. The shared internals 
 
 **Input**: A canonical locale list
 
-**Output**: One supported locale tag, Unicode extensions included
+**Output**: One locale with its Unicode extensions
 
 **Steps**:
-1. [x] - `p1` - Ask the runtime which of the listed locales its date-time formatter supports - `inst-supported-locales`
-2. [x] - `p1` - Return the first supported locale with its Unicode extensions, or the runtime’s default locale when none is supported - `inst-return-first-supported`
+1. [x] - `p1` - For formatter-backed data, ask the runtime which of the listed locales its date-time formatter supports - `inst-supported-locales`
+2. [x] - `p1` - For formatter-backed data, return the first supported locale or the runtime’s default locale - `inst-return-first-supported`
+3. [x] - `p1` - For direction and measurement, use a single supplied tag directly. For a preference list, use the first supported tag or the first supplied tag if none is supported. Use the runtime default for an empty list - `inst-resolve-tag-fact`
 
 ### Resolve Input Locales
 
@@ -170,7 +171,7 @@ When the runtime exposes Node’s main-thread check and the initial native `Intl
 
 **Steps**:
 1. [x] - `p1` - Resolve one locale (`cpt-frontx-locale-algo-locale-facts-resolve-locale`) and build an `Intl.Locale` from it - `inst-direction-resolve`
-2. [x] - `p1` - Return native text direction when available, otherwise use the script fallback - `inst-return-text-info-direction`
+2. [x] - `p1` - Return native text direction from the maximized locale when available, otherwise use the script fallback - `inst-return-text-info-direction`
 3. [x] - `p1` - Find the locale's likely script by maximizing it - `inst-likely-script`
 4. [x] - `p1` - **RETURN** `rtl` when the generated CLDR table lists that script as right-to-left, otherwise `ltr` - `inst-return-script-direction`
 
@@ -187,7 +188,7 @@ When the runtime exposes Node’s main-thread check and the initial native `Intl
 2. [x] - `p1` - Read each Unicode keyword’s complete value from the canonical locale, ignoring private-use text - `inst-read-keywords`
 3. [x] - `p1` - **IF** the extension carries a valid `ms` value naming one of the three systems - `inst-if-ms-override`
    1. [x] - `p1` - **RETURN** that system, for either category - `inst-return-ms-override`
-4. [x] - `p1` - Use the territory from an `rg` value that matches a known two-letter territory followed by `zzzz` or an entire known subdivision code. Otherwise use the locale’s own region, its likely region, or the world region, in that order - `inst-measurement-region`
+4. [x] - `p1` - Use the territory from an `rg` value that matches a known two-letter territory followed by `zzzz` or an entire known subdivision code. Otherwise use the maximized locale’s region or the world region - `inst-measurement-region`
 5. [x] - `p1` - Look up the regional temperature system for the temperature category - `inst-return-temperature-system`
 6. [x] - `p1` - **RETURN** the temperature result when available, otherwise the region’s general system or the world region’s general system. Only `ms` and `rg` affect the lookup - `inst-return-measurement-system`
 
@@ -229,7 +230,7 @@ When the runtime exposes Node’s main-thread check and the initial native `Intl
 
 - [x] `p1` - **ID**: `cpt-frontx-locale-dod-locale-facts-locale-argument`
 
-The system **MUST** accept a tag, an `Intl.Locale` or a list of either as the first argument of every locale-aware function, **MUST** apply the runtime default for `undefined` or an empty list, **MUST** throw `RangeError` for a malformed tag, and **MUST** resolve locale-derived data from the first supported locale with its Unicode extensions preserved.
+The system **MUST** accept a tag, an `Intl.Locale` or a list of either as the first argument of every locale-aware function, **MUST** apply the runtime default for `undefined` or an empty list, **MUST** throw `RangeError` for a malformed tag, and **MUST** preserve the chosen tag’s Unicode extensions when resolving locale-derived data.
 
 **Implements**:
 - `cpt-frontx-locale-algo-locale-facts-canonicalize`
@@ -272,7 +273,7 @@ The system **MUST** return a locale-aware string comparator, the plural category
 
 - [x] `p1` - **ID**: `cpt-frontx-locale-dod-locale-facts-direction-measurement`
 
-The system **MUST** report text direction from the runtime's text info where present and from the generated right-to-left script table otherwise, and **MUST** report the measurement system from the generated tables with `ms` taking precedence over `rg` and `rg` over the locale's region.
+The system **MUST** report text direction from the maximized locale's text info where present and from its script through the generated right-to-left script table otherwise, and **MUST** report the measurement system from the generated tables with `ms` taking precedence over `rg` and `rg` over the maximized locale's region.
 
 **Implements**:
 - `cpt-frontx-locale-algo-locale-facts-direction`
@@ -304,6 +305,7 @@ The system **MUST** convert digits of every Unicode decimal digit set to ASCII a
 - [x] With a supported locale and a cached default time zone, a changed offset at any probe triggers detection on the next request. Equal offsets defer detection until at least one second has elapsed since the last zone check. During that interval, cache hits and misses both use the same detected zone.
 - [x] With a supported locale, an explicit time zone bypasses default time-zone detection.
 - [x] `ar` and `he` report `rtl` and `en` reports `ltr`, with and without the runtime's text info.
+- [x] `arz` and `und-Arab` report `rtl`. The tag `xx-US` reports `ussystem`.
 - [x] `en-US` reports `ussystem`, `en-GB` `uksystem`, `de-DE` `metric`; an `ms` extension overrides an `rg` extension, which overrides the region.
 - [x] An entire known subdivision such as `gbeng` overrides the measurement region. An extended value such as `gbeng-extra` leaves the locale’s region in effect.
 - [x] Arabic-Indic and mathematical-style digits convert to the matching ASCII digits, and other characters are unchanged.

@@ -1,4 +1,4 @@
-import { canonicalLocales, resolveLocale } from '../internal/locales.js';
+import { canonicalLocales, resolveLocaleFact } from '../internal/locales.js';
 import { territories } from '../internal/territories.js';
 import { getUnicodeKeywords } from '../internal/unicode-extension.js';
 import { measurementSystem, temperatureSystem } from './measurement-data.js';
@@ -33,7 +33,7 @@ export function getMeasurementSystem(
 ): MeasurementSystem {
   // @cpt-begin:cpt-frontx-locale-flow-locale-facts-read-fact:p1:inst-return-measurement
   // @cpt-begin:cpt-frontx-locale-algo-locale-facts-measurement-system:p2:inst-measurement-resolve
-  const resolved = new Intl.Locale(resolveLocale(canonicalLocales(locale)));
+  const resolved = resolveLocaleFact(canonicalLocales(locale));
   const keywords = getUnicodeKeywords(resolved);
   // @cpt-end:cpt-frontx-locale-algo-locale-facts-measurement-system:p2:inst-measurement-resolve
   // @cpt-begin:cpt-frontx-locale-algo-locale-facts-measurement-system:p2:inst-if-ms-override
@@ -54,7 +54,7 @@ export function getMeasurementSystem(
     (/^[a-z]{2}zzzz$/u.test(regionCode) || subdivisions.has(regionCode))
       ? requestedRegion
       : undefined;
-  const region = regionOverride ?? resolved.region ?? resolved.maximize().region ?? '001';
+  const region = regionOverride ?? resolved.maximize().region ?? '001';
   // @cpt-end:cpt-frontx-locale-algo-locale-facts-measurement-system:p2:inst-measurement-region
 
   // @cpt-begin:cpt-frontx-locale-algo-locale-facts-measurement-system:p2:inst-return-temperature-system

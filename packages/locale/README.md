@@ -3,9 +3,10 @@
 Framework-agnostic locale utilities built on Intl and Unicode CLDR 48.
 
 Functions that use a locale take it first. Pass a BCP 47 locale tag, an `Intl.Locale`, or a list
-of either in preference order. `formatPersonName`, `getDirection`, `getMeasurementSystem`, and
-`getWeekInfo` use the first supported locale and preserve its Unicode extensions. An empty locale list or
-`undefined` uses the runtime's default locale. Malformed tags, including tags with underscores
+of either in preference order. `formatPersonName` and `getWeekInfo` use the first supported locale.
+`getDirection` and `getMeasurementSystem` also accept a single tag directly and use the first
+supplied tag when the runtime supports none in the list. These functions preserve the selected
+tag’s Unicode extensions. An empty locale list or `undefined` uses the runtime's default locale. Malformed tags, including tags with underscores
 such as `en_US`, throw `RangeError`. Option and result types, such as `ParseNumberResult` and
 `CalendarDateFormatOptions`, are exported from the same entry point as the function that uses them.
 The declarations support TypeScript 5.4.2 with the ES2023 and DOM libraries.

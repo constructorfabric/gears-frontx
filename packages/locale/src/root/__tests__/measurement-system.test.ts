@@ -5,6 +5,7 @@ import { getMeasurementSystem } from '../index.js';
 describe(getMeasurementSystem, () => {
   it.each([
     ['en-US', 'ussystem'],
+    ['xx-US', 'ussystem'],
     ['en-GB', 'uksystem'],
     ['en-LR', 'ussystem'],
     ['my-MM', 'uksystem'],
@@ -61,9 +62,14 @@ describe(getMeasurementSystem, () => {
     );
   });
 
-  it('uses the runtime default when every locale is unsupported', () => {
-    const { locale } = new Intl.DateTimeFormat().resolvedOptions();
+  it('preserves the first tag and its overrides when every locale is unsupported', () => {
+    const defaultOptions = new Intl.DateTimeFormat('de-DE').resolvedOptions();
+    using resolve = vi.spyOn(Intl.DateTimeFormat.prototype, 'resolvedOptions');
+    resolve.mockReturnValue(defaultOptions);
 
-    expect(getMeasurementSystem(['zz-ZZ-u-ms-uksystem'])).toBe(getMeasurementSystem(locale));
+    expect(getMeasurementSystem('xx-US')).toBe('ussystem');
+    expect(getMeasurementSystem(['xx-US', 'zz-GB'])).toBe('ussystem');
+    expect(getMeasurementSystem('xx-US-u-rg-gbzzzz')).toBe('uksystem');
+    expect(getMeasurementSystem('xx-US-u-ms-metric-rg-gbzzzz')).toBe('metric');
   });
 });
