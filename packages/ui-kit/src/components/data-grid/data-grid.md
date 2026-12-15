@@ -1170,7 +1170,10 @@ set it goes to `<body>`. With the Popover API the preview node carries `popover=
 lifted into the top layer from that container, so an ancestor of it with a transform, a filter or
 paint containment (the popup of a kit Dialog among them) neither moves the preview nor cuts it
 with its clip; when the preview cannot be opened in the top layer, the browser keeps its own drag
-image. The preview's backdrop is not rendered, so an application's own `::backdrop` rule does
+image. A portal container that is not rendered is the same: a closed native `<dialog>`, a
+`display: none` ancestor or a `visibility: hidden` one leaves the open preview node without a
+painted box, and the browser keeps its own drag image instead of being handed a node that draws
+nothing. The preview's backdrop is not rendered, so an application's own `::backdrop` rule does
 not darken the page while a row is picked up, with the exceptions Known limitations lists.
 Without the Popover API the preview is built in `<body>` whatever the portal container is, and
 takes the document's theme. One step of that order differs: inside a kit popup (a Dialog, a
@@ -1508,6 +1511,10 @@ columns' minimum content widths.
   library listens on the document, and there a drag from inside a shadow root appears to come from
   the shadow host, so the library cannot find the row. Rows can still be reordered wherever the
   grid is not inside a shadow root.
+- With the drag and drop plugin, a portal container that is not rendered keeps the browser's own
+  drag image: a closed native `<dialog>`, a `display: none` ancestor, a `display: none` child of a
+  shadow root, and a `visibility: hidden` ancestor all leave the preview node without a painted
+  box, so the node is not handed to the browser. The drag completes and `onDrop` runs.
 - With the drag and drop plugin, the preview node's backdrop is hidden by a rule of the kit's
   stylesheet, so an application's unscoped `::backdrop` rule does not darken the page while a row
   is dragged. The hiding travels with the kit's CSS: a portal container that is a shadow root

@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { beforeEach, describe, expect, it, onTestFinished, vi, type Mock } from 'vitest';
+import { stubClientRects } from '../../../../__test-utils__/client-rects';
 import { declarationMap, extractRules, splitConditionalBlocks } from '../../../../__test-utils__/css-rules';
 import styles from './components/data-grid-drag-drop.module.css';
 import { buildClonedRowPreview, mountDragPreview, resolveDragPreviewParent } from './drag-preview';
@@ -100,7 +101,15 @@ describe('mountDragPreview', () => {
   const getOffset = () => ({ x: 0, y: 0 });
   const nativeSetDragImage = vi.fn();
 
+  // jsdom lays nothing out, so every element reports an empty client rect
+  // list, and the mount's rendered-box guard would fire for every node (see
+  // the shared stubClientRects). The stub models a rendered node, the state
+  // a browser reaches when the portal container is drawn; a test whose
+  // container is not rendered narrows it with `renderedAnswer`.
+  let renderedAnswer: (element: HTMLElement) => boolean = () => true;
   beforeEach(() => {
+    renderedAnswer = () => true;
+    stubClientRects((element) => renderedAnswer(element));
     nativeSetDragImage.mockClear();
   });
 
@@ -267,6 +276,87 @@ describe('mountDragPreview', () => {
     expect(warn).toHaveBeenCalledOnce();
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('could not be opened in the top layer'));
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('SyntaxError'));
+  });
+
+  it('is removed, and not rendered into, when the container gives the node no client rects: the browser keeps its own image', async () => {
+    stubPopoverApi();
+    const parent = document.createElement('div');
+    document.body.appendChild(parent);
+    onTestFinished(() => parent.remove());
+    // What a container under a closed native dialog or a `display: none` ancestor gives the node:
+    // an open top-layer node with no client rect. The stub answers that for the mount's node,
+    // which sits directly in the test's parent.
+    renderedAnswer = (element) => element.parentElement !== parent;
+    const render = vi.fn(() => undefined);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    onTestFinished(() => warn.mockRestore());
+
+    const cleanup = mountDragPreview({
+      parent,
+      nativeSetDragImage,
+      getOffset,
+      render,
+    });
+    // The node without a box comes off the document before the mount returns, the same path a
+    // cancelled open takes, so nothing is rendered into it and nothing is handed over.
+    expect(parent.childElementCount).toBe(0);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(render).not.toHaveBeenCalled();
+    expect(parent.childElementCount).toBe(0);
+    expect(nativeSetDragImage).not.toHaveBeenCalled();
+    expect(() => {
+      cleanup();
+      cleanup();
+    }).not.toThrow();
+    expect(warn).toHaveBeenCalledOnce();
+    // The mount path reports the failure the same way the capture path does:
+    // the container or an ancestor above it is not rendered or is hidden, so
+    // a container under a `visibility: hidden` ancestor is named right too.
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('no rendered box'));
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringContaining('its portal container or an ancestor is not rendered or is hidden'),
+    );
+  });
+
+  it('is not handed to the browser when it computes hidden at capture time, without the Popover API', async () => {
+    // A `visibility: hidden` ancestor leaves the node with geometry but nothing painted, and an
+    // engine takes it for the drag image all the same. Without the Popover API the node is a plain
+    // child of the body path's parent, so the read that catches it is the capture microtask's.
+    const parent = document.createElement('div');
+    document.body.appendChild(parent);
+    onTestFinished(() => parent.remove());
+    const render = vi.fn(() => undefined);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    onTestFinished(() => warn.mockRestore());
+    const realGetComputedStyle = getComputedStyle.bind(window);
+    const spy = vi.spyOn(window, 'getComputedStyle').mockImplementation((element, pseudo) => {
+      if (element instanceof HTMLElement && element.parentElement === parent) {
+        return { visibility: 'hidden' } as unknown as CSSStyleDeclaration;
+      }
+      return realGetComputedStyle(element as Element, pseudo);
+    });
+    onTestFinished(() => spy.mockRestore());
+
+    const cleanup = mountDragPreview({
+      parent,
+      nativeSetDragImage,
+      getOffset,
+      render,
+    });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    // The node is rendered into, and dropped again at capture, so the browser keeps its own
+    // image and nothing is left behind.
+    expect(render).toHaveBeenCalledOnce();
+    expect(nativeSetDragImage).not.toHaveBeenCalled();
+    expect(parent.childElementCount).toBe(0);
+    // The capture path reports the failure the same way the mount path does.
+    expect(warn).toHaveBeenCalledOnce();
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringContaining('no rendered box at capture time'),
+    );
+    expect(() => cleanup()).not.toThrow();
   });
 
   it('stays in its parent, is rendered into, and is handed to the browser, when the open leaves it open', async () => {

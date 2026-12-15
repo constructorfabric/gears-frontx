@@ -52,6 +52,32 @@ function isSafari(): boolean {
   return userAgent.includes('AppleWebKit') && !userAgent.includes('Chrome');
 }
 
+/**
+ * Whether the node has a rendered box at the moment of the read: the CSSOM View test for being
+ * rendered (at least one client rect, which a node under a `display: none` ancestor or a closed
+ * native dialog fails) plus a `visible` computed visibility, which a `visibility: hidden`
+ * ancestor defeats while the node has geometry it does not paint. Engines hand a node that fails
+ * either read to `setDragImage` all the same, so the caller decides against such a node.
+ */
+function isRendered(container: HTMLElement): boolean {
+  return container.getClientRects().length > 0 && getComputedStyle(container).visibility === 'visible';
+}
+
+/*
+ * One wording for both failed reads, so a developer whose preview never
+ * reaches the browser gets the same hint from either path: the container or
+ * an ancestor is not rendered (no client rect, which a `display: none`
+ * ancestor or a closed native dialog gives) or is hidden (a `visibility:
+ * hidden` ancestor), and the engine takes such a node for the drag image all
+ * the same.
+ */
+function warnUnrendered(atCaptureTime: boolean): void {
+  if (process.env.NODE_ENV === 'production') return;
+  console.warn(
+    `[DataGrid] The drag preview has no rendered box${atCaptureTime ? ' at capture time' : ''}: its portal container or an ancestor is not rendered or is hidden.`,
+  );
+}
+
 interface MountDragPreviewArgs {
   parent: HTMLElement | ShadowRoot;
   nativeSetDragImage: DataTransfer['setDragImage'] | null;
@@ -136,15 +162,37 @@ export function mountDragPreview({ parent, nativeSetDragImage, getOffset, render
       container.remove();
       return () => {};
     }
+    // A portal container that is not rendered (a closed native dialog, a `display: none`
+    // ancestor, a `display: none` child of a shadow root) leaves the open top-layer node without
+    // a client rect, and a `visibility: hidden` ancestor leaves it with a box it does not paint.
+    // An engine takes such a node for the drag image all the same, and the drag shows nothing.
+    // The same failed path a cancelled opening takes applies: the node comes off the document
+    // before anything is rendered into it, and the browser keeps its own drag image.
+    if (!isRendered(container)) {
+      warnUnrendered(false);
+      container.remove();
+      return () => {};
+    }
   }
   const unmount = render(container);
 
   // A framework may render into the container on the next microtask; this runs after that and
   // before the browser takes its picture of the container. A container out of the document by
   // then (the grid unmounted, or its portal container was removed) is not handed to the browser,
-  // which keeps its own drag image, and the cleanup runs now instead of at the drag start.
+  // and neither is one that lost its rendered box in the same window, which keeps the browser's
+  // own drag image; the cleanup runs at once instead of at the drag start.
   queueMicrotask(() => {
     if (!container.isConnected) {
+      cleanup();
+      return;
+    }
+    if (!isRendered(container)) {
+      // The capture-path counterpart of the mount-time guard: without the
+      // Popover API no mount-time read runs, so a container that is itself
+      // unrendered or hidden first gets its content here and fails here, and
+      // a hidden or unrendered ancestor anywhere above the node defeats the
+      // read just as it does at open time.
+      warnUnrendered(true);
       cleanup();
       return;
     }
