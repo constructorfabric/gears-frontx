@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, onTestFinished } from 'vitest';
 
 import { declarationMap, extractRules } from '../../../../../__test-utils__/css-rules';
 
@@ -116,16 +116,92 @@ describe('data-grid-table-configuration.module.css', () => {
       // would differ by nothing; the pressed pin paints the row's pair inverted instead: fill in
       // the row's text colour, glyph in the fill colour. The Toggle declares no box-shadow of its
       // own, and its focus outline sits 2px outside the box, so nothing draws a ring around the
-      // pressed pin on the highlight.
+      // pressed pin on the highlight: the inverted pair already reads against the highlight.
       const pressed = rule('.configurationItem:is(:hover, :focus) .pin[data-pressed]');
       expect(pressed.get('background-color')).toBe('var(--accent-foreground)');
       expect(pressed.get('color')).toBe('var(--accent)');
       expect(pressed.get('box-shadow')).toBeUndefined();
-      // No other pin rule draws the ring the inverted pair replaced.
-      const pinRing = extractRules(readFileSync(css, 'utf-8')).filter(
-        (candidate) => candidate.selector.includes('.pin') && candidate.body.includes('box-shadow'),
+      // No rule drawing a pressed pin's paint carries a ring either: the ring is the unpressed
+      // hovered pin's boundary (below), not the pressed state's. The guard resolves which rules
+      // would apply to a pressed, hovered pin rather than matching selector substrings, so a
+      // ring written as `.pin:hover`, `.pin:hover[data-pressed]` or in any other arm order is
+      // caught all the same. jsdom cannot switch a real :hover on, so the hover pseudo-class is
+      // read as the always-true `[data-hover]` attribute, which every element of the fixture
+      // carries.
+      const fixture = document.createElement('div');
+      fixture.className = 'configurationItem';
+      fixture.setAttribute('data-hover', '');
+      fixture.innerHTML = '<button class="pin" data-pressed data-hover></button>';
+      document.body.appendChild(fixture);
+      onTestFinished(() => fixture.remove());
+      const pressedPin = fixture.querySelector('.pin') as Element;
+      // `:hover` and `:focus` read as the always-true `[data-hover]`
+      // attribute, so a rule keyed on the row's hover or the pin's own hover
+      // both reach the fixture. Only the bare pseudo-classes are rewritten:
+      // the negative lookahead leaves `:focus-visible` and `:focus-within`
+      // alone, which a `[data-hover]` substitution would turn into the
+      // invalid `[data-hover]-visible` and silently drop from the check. The
+      // attribute is appended into every functional pseudo-class's argument
+      // list (`:is` and `:where`, not just the first one), and each list is
+      // also tried as a whole replaced by the attribute, so both arm orders
+      // reach the fixture -- a list whose earlier arms do not match still
+      // reaches it through its hover arm. The comma split reads commas that
+      // separate selectors, not the ones inside one level of parentheses; a
+      // selector nesting a comma deeper than that (a `:is` inside an `:is`)
+      // would split wrong, and this stylesheet declares none.
+      const asHovered = (selector: string): string[] =>
+        selector
+          .split(/,(?![^(]*\))/)
+          .flatMap((member) => {
+            const plain = member
+              .trim()
+              .replace(/:(?:hover|focus)(?![\w-])/g, '[data-hover]');
+            if (!/:(?:is|where)\(/.test(plain)) {
+              return [plain];
+            }
+            return [
+              plain.replace(/:(is|where)\(([^()]*)\)/g, (_all: string, fn: string, inner: string) => `:${fn}(${inner}, [data-hover])`),
+              plain.replace(/:(?:is|where)\([^()]*\)/g, '[data-hover]'),
+            ];
+          });
+      // A part that fails to parse is collected, not swallowed: a rewritten
+      // selector that lands here would drop a ring rule out of the check
+      // without a word, so the guard asserts the list stays empty.
+      const unparseable: string[] = [];
+      const ringedArms = extractRules(readFileSync(css, 'utf-8'))
+        .filter((candidate) => candidate.body.includes('box-shadow'))
+        .filter((candidate) =>
+          asHovered(candidate.selector).some((part) => {
+            try {
+              return pressedPin.matches(part);
+            } catch {
+              unparseable.push(part);
+              return false;
+            }
+          }),
+        );
+      expect(unparseable).toEqual([]);
+      expect(ringedArms.map((arm) => arm.selector)).toEqual([]);
+    });
+
+    it('rings a hovered unpressed pin in the row\'s text colour, the way the checked switch is ringed', () => {
+      // The kit hover fill is within 1.49:1 of the highlight in the dark theme, so the boundary
+      // is the same ring the checked switch of the row wears. A pressed pin takes no ring: it
+      // keeps its inverted pair under the pointer, the kit Toggle's own pressed-on-hover stance.
+      expect(
+        rule('.configurationItem:is(:hover, :focus) .pin:not([data-pressed]):hover').get('box-shadow'),
+      ).toBe('0 0 0 var(--border-width) var(--accent-foreground)');
+      // And the pressed rule stays hover-independent: no arm keys on the
+      // pressed pin's own hover (the row's hover alone decides its paint).
+      // The check reads the exact spelling `.pin[data-pressed]:hover` -- the
+      // way the stylesheet writes a pin's own hover elsewhere. A ring on
+      // that state is caught in any arm order by the matches-based guard
+      // above; this one catches a pressed-hover rule that paints without a
+      // box-shadow, which that guard does not look at.
+      const pressedHoverArms = extractRules(readFileSync(css, 'utf-8')).filter(
+        (candidate) => candidate.selector.includes('.pin[data-pressed]:hover'),
       );
-      expect(pinRing).toEqual([]);
+      expect(pressedHoverArms).toEqual([]);
     });
 
     it('keeps the pin icon readable: the row\'s text colour, unless the button has its own fill', () => {
