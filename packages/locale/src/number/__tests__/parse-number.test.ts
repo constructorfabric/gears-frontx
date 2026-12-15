@@ -16,6 +16,20 @@ it.each([
 });
 
 it.each([
+  { locale: 'de', text: '0.125', options: {} },
+  { locale: 'en', text: '0,125', options: {} },
+  { locale: 'en', text: '0,125%', options: { style: 'percent' } },
+  { locale: 'en', text: '0,000,001', options: {} },
+  { locale: 'en', text: '00,125', options: {} },
+  { locale: 'en', text: '000,125', options: {} },
+  { locale: 'en', text: '01,125', options: {} },
+  { locale: 'ar-EG', text: '٠٬١٢٥', options: {} },
+] as const)('rejects a zero-led group in $locale input $text', ({ locale, text, options }) => {
+  expect(parseNumber(locale, text, options)).toEqual({ state: 'invalid' });
+  expect(parseNumber(locale, text, { ...options, mode: 'strict' })).toEqual({ state: 'invalid' });
+});
+
+it.each([
   { locale: 'es-ES', text: '1.234,5', options: {} },
   { locale: 'pl-PL', text: '1 234,5', options: {} },
   { locale: 'pt-PT', text: '1 234,5', options: {} },
@@ -401,9 +415,13 @@ it.each([
 it.each([
   ['0,123', '0.123', '123'],
   ['0,500', '0.5', '500'],
-])('rejects competing unmarked currency readings of %s in en-DE', (text, decimal, currency) => {
+])('rejects fallback zero-led currency groups in %s in en-DE', (text, decimal, currency) => {
   const options = { style: 'currency', currency: 'USD' } as const;
-  expect(parseNumber('en-DE', `US$${text}`, options)).toEqual({ state: 'valid', value: currency });
+  expect(parseNumber('en-DE', `US$${text}`, options)).toEqual({ state: 'invalid' });
+  expect(parseNumber('en-DE', `US$${text}`, { ...options, minimumIntegerDigits: 4 })).toEqual({
+    state: 'valid',
+    value: currency,
+  });
   expect(parseNumber('en-DE', text, options)).toEqual({ state: 'invalid' });
   expect(parseNumber('en-DE', text, { ...options, mode: 'strict' })).toEqual({
     state: 'valid',

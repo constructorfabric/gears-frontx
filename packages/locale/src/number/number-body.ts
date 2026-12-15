@@ -27,7 +27,7 @@ export function bodyPattern(locale: string, options: Intl.NumberFormatOptions): 
     const separator = group === '’' ? "[’']" : patternLiteral(pasteSpaces(group));
     const primary = widths.at(-1);
     const secondary = widths.at(-2);
-    integer += `|\\d{1,${secondary}}(?:${separator}\\d{${secondary}})*${separator}\\d{${primary}}`;
+    integer += `|(?<grouped>\\d{1,${secondary}}(?:${separator}\\d{${secondary}})*${separator}\\d{${primary}})`;
   }
   const fraction = decimal ? `(?:${patternLiteral(decimal)}(?<fraction>\\d+))?` : '';
   const pattern = new RegExp(`^(?<integer>${integer})${fraction}$`, 'u');

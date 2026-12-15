@@ -567,7 +567,7 @@ function readGrammar(
   input: string,
   readings: Set<Intl.StringNumericLiteral>,
   observedMarkers?: Set<string>,
-): void {
+): boolean {
   // @cpt-begin:cpt-frontx-locale-algo-numbers-lenient-reading:p1:inst-derive-number-grammar
   const { locale, numberingSystem, style, currency } = formatter.resolvedOptions();
   const decode = formatterDigits(locale, numberingSystem);
@@ -579,13 +579,14 @@ function readGrammar(
     // @cpt-begin:cpt-frontx-locale-algo-numbers-lenient-reading:p1:inst-return-lenient-readings
     for (const value of native.keys()) readings.add(value);
     // @cpt-end:cpt-frontx-locale-algo-numbers-lenient-reading:p1:inst-return-lenient-readings
-    return;
+    return false;
   }
   // @cpt-end:cpt-frontx-locale-algo-numbers-lenient-reading:p1:inst-prefer-native-reading
   // @cpt-begin:cpt-frontx-locale-algo-numbers-lenient-reading:p1:inst-derive-number-grammar
   const plain = bodyPattern(locale, { numberingSystem });
   const styled = currency ? bodyPattern(locale, { numberingSystem, style, currency }) : plain;
   // @cpt-end:cpt-frontx-locale-algo-numbers-lenient-reading:p1:inst-derive-number-grammar
+  let rejectedGrouping = false;
   function readBody(text: string, negative: boolean, marker?: string) {
     // @cpt-begin:cpt-frontx-locale-algo-numbers-lenient-reading:p1:inst-read-separators
     const marked = marker !== undefined;
@@ -615,6 +616,12 @@ function readGrammar(
       )
         continue;
       // @cpt-end:cpt-frontx-locale-algo-numbers-lenient-reading:p1:inst-read-separators
+      // @cpt-begin:cpt-frontx-locale-algo-numbers-lenient-reading:p1:inst-read-number-body
+      if (match.grouped?.startsWith('0')) {
+        rejectedGrouping = true;
+        continue;
+      }
+      // @cpt-end:cpt-frontx-locale-algo-numbers-lenient-reading:p1:inst-read-number-body
       // @cpt-begin:cpt-frontx-locale-algo-numbers-lenient-reading:p1:inst-return-lenient-readings
       readings.add(value);
       if (marker !== undefined) observedMarkers?.add(marker);
@@ -633,7 +640,7 @@ function readGrammar(
     // @cpt-begin:cpt-frontx-locale-algo-numbers-lenient-reading:p1:inst-return-lenient-readings
     for (const value of collectReadings(signed, localized, decode).keys()) readings.add(value);
     // @cpt-end:cpt-frontx-locale-algo-numbers-lenient-reading:p1:inst-return-lenient-readings
-    return;
+    return false;
   }
   // @cpt-end:cpt-frontx-locale-algo-numbers-lenient-reading:p1:inst-read-unit-sign
   // @cpt-begin:cpt-frontx-locale-algo-numbers-lenient-reading:p1:inst-read-plain-currency
@@ -659,7 +666,7 @@ function readGrammar(
       // @cpt-begin:cpt-frontx-locale-algo-numbers-lenient-reading:p1:inst-return-lenient-readings
       readings.add(unmarked.value);
       // @cpt-end:cpt-frontx-locale-algo-numbers-lenient-reading:p1:inst-return-lenient-readings
-      return;
+      return false;
     }
     for (const [value, amount] of plainReadings) {
       // @cpt-begin:cpt-frontx-locale-algo-numbers-lenient-reading:p1:inst-return-lenient-readings
@@ -674,6 +681,7 @@ function readGrammar(
     if (marker === undefined || acceptsMarker(marker)) readBody(body, negative, marker);
     // @cpt-end:cpt-frontx-locale-algo-numbers-lenient-reading:p1:inst-reject-other-currency
   });
+  return rejectedGrouping;
 }
 
 /**
@@ -734,7 +742,9 @@ export function parseNumber(
   // @cpt-end:cpt-frontx-locale-algo-numbers-parse:p1:inst-if-foreign-marker
   // @cpt-begin:cpt-frontx-locale-algo-numbers-parse:p1:inst-collect-number-readings
   // @cpt-begin:cpt-frontx-locale-state-numbers-parse-attempt:p1:inst-st-received-read
-  for (const grammar of grammars) readGrammar(grammar, input, readings, markers);
+  const rejectedGrouping = grammars.some((grammar) =>
+    readGrammar(grammar, input, readings, markers),
+  );
   // @cpt-end:cpt-frontx-locale-state-numbers-parse-attempt:p1:inst-st-received-read
   // @cpt-end:cpt-frontx-locale-algo-numbers-parse:p1:inst-collect-number-readings
   // @cpt-begin:cpt-frontx-locale-algo-numbers-parse:p1:inst-if-foreign-marker
@@ -755,7 +765,7 @@ export function parseNumber(
     // @cpt-end:cpt-frontx-locale-flow-numbers-parse:p1:inst-return-number-not-valid
   // @cpt-begin:cpt-frontx-locale-algo-numbers-parse:p1:inst-return-number-reading
   const [value] = readings;
-  return readings.size === 1 && value !== undefined
+  return !rejectedGrouping && readings.size === 1 && value !== undefined
     // @cpt-begin:cpt-frontx-locale-flow-numbers-parse:p1:inst-return-number-valid
     // @cpt-begin:cpt-frontx-locale-state-numbers-parse-attempt:p1:inst-st-read-valid
     ? { state: 'valid', value }
