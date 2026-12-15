@@ -109,6 +109,25 @@
   }
 }
 
+/*
+ * In a right-to-left row the spacer follows the reading direction, while
+ * the fixed panel anchors to the physical edge `side` names, so the two
+ * land on opposite sides of the page. The root's flex order puts the
+ * spacer on the panel's own edge: `side="left"` orders last (the physical
+ * left is the row's inline end in RTL), `side="right"` orders first. LTR
+ * rows never match, so the documented DOM order decides there. `order`
+ * reorders visually only: sibling-combinator rules
+ * (`[data-variant='inset'] ~ .inset`) read the DOM order and the tab order
+ * follows the DOM, so neither moves.
+ */
+.wrapper > .root:dir(rtl)[data-side='left'] {
+  order: 1;
+}
+
+.wrapper > .root:dir(rtl)[data-side='right'] {
+  order: -1;
+}
+
 /* The layout spacer: occupies the width the fixed .container visually
    overlays, so surrounding flex/grid content reflows around the sidebar's
    current width without the container itself needing to participate in

@@ -60,7 +60,12 @@ invariants:
       The panel holds its width in the provider's row where it is placed,
       so a `side="right"` Sidebar goes after SidebarInset; an inset card
       then does not apply, because it only follows an earlier
-      inset-variant Sidebar.
+      inset-variant Sidebar. `side` stays physical in a right-to-left page
+      too: the reserved spacer's flex order keys on `:dir(rtl)` and puts it
+      on the panel's own edge (the left side's space stays on the physical
+      left), so the fixed panel and SidebarInset do not overlap and no
+      strip on the far side is left empty. The order reorders visually
+      only, so DOM sibling selectors and the tab order are untouched.
   - id: panel-is-fixed-to-the-viewport
     text: >-
       The desktop panel is `position: fixed`, so it resolves against the

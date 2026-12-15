@@ -9,7 +9,6 @@ import { renderToString } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { declarationMap, declaredIn, extractRules } from '../../__test-utils__/css-rules';
-
 import {
   Sidebar,
   SidebarContent,
@@ -449,6 +448,21 @@ describe('sidebar.module.css horizontal geometry', () => {
     );
     expect(insetRule?.selector).toBe(qualifier);
     expect(declarationMap(insetRule?.body ?? '').get('width')).toBe('auto');
+  });
+
+  /*
+   * jsdom resolves neither flex layout nor `:dir()`, so the RTL reservation
+   * is read off the module source: in a right-to-left row the spacer follows
+   * the reading direction while the fixed panel anchors to the physical edge
+   * `side` names, and the root's flex order is what moves the spacer to the
+   * panel's edge (left side last, right side first). The selectors key on a
+   * direct child of the wrapper, so a Sidebar nested deeper (which `order`
+   * could not place anyway) never matches.
+   */
+  it('orders the RTL root onto the panel\'s physical side', () => {
+    const declared = declaredIn(import.meta.url, 'sidebar.module.css');
+    expect(declared(".wrapper > .root:dir(rtl)[data-side='left']", 'order')).toBe('1');
+    expect(declared(".wrapper > .root:dir(rtl)[data-side='right']", 'order')).toBe('-1');
   });
 });
 
