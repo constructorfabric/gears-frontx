@@ -1,5 +1,4 @@
 ---
-version: 2
 type: DESIGN
 system: frontx-locale
 status: draft

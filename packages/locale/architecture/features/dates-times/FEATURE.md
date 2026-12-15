@@ -1,5 +1,4 @@
 ---
-version: 2
 description: Feature specification of the locale package's dates-and-times entry point — instants, calendar dates and local times with their parsing, relative time, durations and week conventions.
 ---
 
