@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 date: 2026-12-14
 description: Architecture decision on what the locale package's parsers accept — lenient parsing requires exactly one distinct reading, and strict parsing uses the selected formatter grammar with documented exceptions.
 ---

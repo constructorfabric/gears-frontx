@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 date: 2026-12-14
 description: Architecture decision on where the locale data the runtime's Intl lacks comes from — generated from a pinned CLDR release by checked-in scripts and committed whole.
 ---

@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 date: 2026-12-14
 description: Architecture decision on the shape of the locale package's public surface — standalone functions taking the locale first, grouped by domain behind four entry points.
 ---
