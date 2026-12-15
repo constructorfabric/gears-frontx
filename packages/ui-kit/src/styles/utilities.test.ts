@@ -113,7 +113,7 @@ describe('shimmer utility', () => {
  * in an unconditional rule of the same element (a reset in the base rule,
  * or the rule's own value) - the same "fallback or same-rule value" bar the shimmer
  * guard above applies, applied per utility family so a modifier selector
- * (.scroll-fade-s:where([dir='rtl']) ...), which relies on the base rule's
+ * (.scroll-fade-s:where(:dir(rtl)) ...), which relies on the base rule's
  * reset, is covered too.
  */
 describe('shadow-root resets of the non-inherited utility properties', () => {
