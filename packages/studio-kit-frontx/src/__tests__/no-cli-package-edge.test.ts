@@ -1,6 +1,6 @@
 // @cpt-dod:cpt-frontx-dod-ai-upgrade-orchestration-single-engine:p1
 //
-// Guard: `@gears-frontx/cyber-pilot-kit-frontx` holds NO intra-ecosystem
+// Guard: `@gears-frontx/studio-kit-frontx` holds NO intra-ecosystem
 // package edge to `@gears-frontx/cli` — coordination with the CLI happens
 // ONLY over its command/invocation surface (DESIGN §3.4;
 // cpt-frontx-dod-ai-upgrade-orchestration-single-engine). This source-string

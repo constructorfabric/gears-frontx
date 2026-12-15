@@ -25,8 +25,8 @@ reason = "Unmarked build/test tooling has no CDSL backing. Three CI guards added
 patterns = ["scripts/test-runner/*", "scripts/check-test-dependency-versions.mjs", "scripts/run-monorepo-unit-tests.mjs", "scripts/version-bump-on-change-check.mjs", "scripts/mfes-import-boundary-check.mjs", "packages/mfes/scripts/verify-dist-import-pragmas.mjs"]
 
 [[ignore]]
-reason = "A kit skill's helper script is tooling the kit installs for an agent to run, not ecosystem behaviour a numbered instruction specifies, so no marker has an instruction to point at. The registry already says as much: the kit's own registered codebase is packages/cyber-pilot-kit-frontx/src with .ts only (see its [[systems.children.codebase]] below), and these .mjs helpers reach the scan solely through the root system's packages/ + .mjs catch-all. Removal criterion: this entry is lifted once the kit registers a skills/ path in its own [[systems.children.codebase]] and a kit FEATURE gives the script numbered instructions to carry. NOT satisfied by adding skills/ to the root system's codebase - that is the catch-all this entry corrects. Scoped to skills/*/scripts/* rather than the package or all of skills/, so the kit's src/ stays scanned and its SKILL.md and checklist assets keep their current treatment."
-patterns = ["packages/cyber-pilot-kit-frontx/skills/*/scripts/*"]
+reason = "A kit skill's helper script is tooling the kit installs for an agent to run, not ecosystem behaviour a numbered instruction specifies, so no marker has an instruction to point at. The registry already says as much: the kit's own registered codebase is packages/studio-kit-frontx/src with .ts only (see its [[systems.children.codebase]] below), and these .mjs helpers reach the scan solely through the root system's packages/ + .mjs catch-all. Removal criterion: this entry is lifted once the kit registers a skills/ path in its own [[systems.children.codebase]] and a kit FEATURE gives the script numbered instructions to carry. NOT satisfied by adding skills/ to the root system's codebase - that is the catch-all this entry corrects. Scoped to skills/*/scripts/* rather than the package or all of skills/, so the kit's src/ stays scanned and its SKILL.md and checklist assets keep their current treatment."
+patterns = ["packages/studio-kit-frontx/skills/*/scripts/*"]
 
 [[ignore]]
 reason = "scripts/fs-types.mjs is a type-only shared @typedef module (no runtime behavior, no @cpt marker) consumed via JSDoc import by check-test-dependency-versions.mjs and test-runner/discovery.mjs. Deliberately unregistered: it implements no ecosystem behaviour a numbered instruction specifies, so no marker has an instruction to point at."
@@ -365,15 +365,15 @@ extensions = [".ts"]
 # packaging, upgrade orchestration and template AI extensions, same shape and rationale
 # as gts-plugin above. The PRD owns the package's requirements per the 3-layer model.
 [[systems.children]]
-name = "Cyber Pilot Kit"
+name = "FrontX AI Tooling Kit"
 slug = "cyber-pilot-kit-frontx"
 kit = "sdlc"
-artifacts_dir = "packages/cyber-pilot-kit-frontx/architecture"
+artifacts_dir = "packages/studio-kit-frontx/architecture"
 
 [[systems.children.autodetect]]
 kit = "sdlc"
 system_root = "{project_root}"
-artifacts_root = "packages/cyber-pilot-kit-frontx/architecture"
+artifacts_root = "packages/studio-kit-frontx/architecture"
 
 [systems.children.autodetect.artifacts.PRD]
 pattern = "PRD.md"
@@ -391,7 +391,7 @@ traceability = "FULL"
 required = true
 
 [[systems.children.codebase]]
-path = "packages/cyber-pilot-kit-frontx/src"
+path = "packages/studio-kit-frontx/src"
 extensions = [".ts"]
 
 # UI Kit owns the PRD, the DESIGN and the FEATURE that describe it, same shape and rationale as

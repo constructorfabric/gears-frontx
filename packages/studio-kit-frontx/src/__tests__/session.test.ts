@@ -9,7 +9,7 @@ const validRegistration: KitRegistration = {
   format: 'CFS',
   path: '/fake/kit/path',
   version: '0.1.0',
-  source: 'npm:@gears-frontx/cyber-pilot-kit-frontx',
+  source: 'npm:@gears-frontx/studio-kit-frontx',
   install_mode: 'register',
 };
 
@@ -20,7 +20,7 @@ const validManifestContent = `
 manifest_version = "1.0"
 
 [[kits]]
-slug = "cyber-pilot-kit-frontx"
+slug = "frontx"
 name = "FrontX AI Tooling Kit"
 version = "0.3.0-alpha.0"
 
@@ -99,7 +99,7 @@ describe('loadKitSession', () => {
 manifest_version = "1.0"
 
 [[kits]]
-slug = "cyber-pilot-kit-frontx"
+slug = "frontx"
 version = "0.3.0-alpha.0"
 
 [[kits.resources]]

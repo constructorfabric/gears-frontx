@@ -10,7 +10,7 @@
 manifest_version = "1.0"
 
 [[kits]]
-slug = "cyber-pilot-kit-frontx"
+slug = "frontx"
 name = "FrontX AI Tooling Kit"
 version = "0.4.0"
 

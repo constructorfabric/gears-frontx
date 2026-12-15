@@ -71,7 +71,7 @@ const CORE_PACKAGES = Object.freeze(
 // Projects-orchestration layer (DESIGN §1.3): units that act on a project's
 // lifecycle across the other layers — the lifecycle CLI and the AI Tooling
 // Framework kit that drives it. Directory names under `packages/`.
-const PROJECTS_ORCHESTRATION_PACKAGES = Object.freeze(['cli', 'cyber-pilot-kit-frontx']);
+const PROJECTS_ORCHESTRATION_PACKAGES = Object.freeze(['cli', 'studio-kit-frontx']);
 
 // Build internals (DESIGN §1.3): packages that exist only to configure the
 // build, are never published, and belong to no layer. Still subject to the
@@ -203,7 +203,7 @@ const ALLOWED_ECOSYSTEM_EDGES = Object.freeze({
   // import-graph side of that is `frontx-single-intra-ecosystem-edge-kit-standalone`
   // in the root `.dependency-cruiser.cjs`; listing `@gears-frontx/cli` here would
   // permit exactly the manifest edge the ADR forbids.
-  'cyber-pilot-kit-frontx': Object.freeze({
+  'studio-kit-frontx': Object.freeze({
     runtime: Object.freeze([]),
     // Test-only path-containment helper, exercised by the kit's own test suite.
     dev: Object.freeze(['@gears-frontx/test-support']),
