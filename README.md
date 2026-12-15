@@ -102,8 +102,10 @@ by the ecosystem:
 
 - UI component libraries, styling, and theming
 - Layout choices — which extension domains exist, what they are called, and what occupies them
-- State management, internationalization, and authentication
+- State management, application internationalization, and authentication
 - Build-tooling configuration, and application business logic of any kind
+
+FrontX-published libraries may provide locale-aware formatting and parsing.
 
 That boundary is what lets one runtime host any application shape while the CLI
 and AI Tooling Framework carry a project through its lifecycle.
