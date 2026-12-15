@@ -1,10 +1,13 @@
 import { describe, expect, it, vi } from 'vitest';
+import { useRef, type RefObject } from 'react';
 import { screen, within } from '@testing-library/react';
 import { render } from '../../../../../__test-utils__/render-with-user';
 import { DataGrid } from '../../../data-grid';
 import { createDataGridPlugin } from '../../plugins/plugins-helpers';
 import type { DataGridLoadResult } from '../../../data-grid-types';
 import tableStyles from '../../../../table/table.module.css';
+import cellStyles from './data-grid-cell.module.css';
+import { DataGridCell } from './data-grid-cell';
 import type { DataGridTableColumn } from '../table-types';
 
 vi.stubGlobal(
@@ -275,5 +278,77 @@ describe('DataGridCell — pinned column', () => {
     for (const cell of nameCells) {
       expect(cell.style.insetInlineStart).toBe('40px');
     }
+  });
+});
+
+describe('DataGridCell - the content row wrapper', () => {
+  const columns: DataGridTableColumn<TestItem>[] = [{ id: 'bio', label: 'Bio' }];
+  // A cell that carries a measure box but no end slot must still get the wrapper the measurement
+  // watches: the flexible header's floor depends on the wrapper's ref and on the box being inside
+  // it, so dropping either silences the measurement and the table floor stays unwritten.
+  let contentRowRef: RefObject<HTMLSpanElement | null>;
+
+  function CapturingMeasureBoxCell() {
+    const ref = useRef<HTMLSpanElement>(null);
+    contentRowRef = ref;
+    return (
+      <DataGridCell
+        columnId="measure-probe"
+        measureBox={<span data-testid="probe-measure-box" />}
+        contentRowRef={ref}
+      >
+        Probe
+      </DataGridCell>
+    );
+  }
+
+  it('renders the wrapper for a measure box without an end slot, and attaches the ref to it', () => {
+    render(
+      <DataGrid name="cell_measure_box_grid" load={loadData} columns={columns}>
+        {/* A cell renders a `th` or a `td`, so the probe stands in the row it would occupy. */}
+        <table>
+          <tbody>
+            <tr>
+              <CapturingMeasureBoxCell />
+            </tr>
+          </tbody>
+        </table>
+      </DataGrid>,
+    );
+
+    const cell = document.querySelector('[data-column-id="measure-probe"]') as HTMLElement;
+    expect(cell).not.toBeNull();
+    // The wrapper holds the content, the measure box and the end-slot span, in that order, so the
+    // end-slot span stays the wrapper's last element child the measurement reads.
+    const row = cell.firstElementChild as HTMLElement;
+    expect(row.children).toHaveLength(3);
+    expect(row.children[0].textContent).toBe('Probe');
+    expect(row.querySelector('[data-testid="probe-measure-box"]')).not.toBeNull();
+    expect(row.lastElementChild!.className).toContain(cellStyles.endSlot);
+    // The ref lands on the wrapper the observer would watch, not on the cell.
+    expect(contentRowRef!.current).toBe(row);
+  });
+
+  it('renders no wrapper for a cell with neither a measure box nor an end slot', () => {
+    function PlainCell() {
+      return <DataGridCell columnId="plain-probe">Plain</DataGridCell>;
+    }
+    render(
+      <DataGrid name="cell_plain_grid" load={loadData} columns={columns}>
+        {/* A cell renders a `th` or a `td`, so the probe stands in the row it would occupy. */}
+        <table>
+          <tbody>
+            <tr>
+              <PlainCell />
+            </tr>
+          </tbody>
+        </table>
+      </DataGrid>,
+    );
+
+    const cell = document.querySelector('[data-column-id="plain-probe"]') as HTMLElement;
+    // The content span is the cell's only child: no wrapper, no empty end-slot span.
+    expect(cell.children).toHaveLength(1);
+    expect(cell.firstElementChild!.textContent).toBe('Plain');
   });
 });

@@ -9,6 +9,7 @@ import { isDeepEqual } from '../../utils/deep-equal';
 import { create } from 'zustand';
 import type { DataGridItem } from '../../data-grid-types';
 import { createDataGridPlugin } from '../../services/plugins/plugins-helpers';
+import { registerKitHeaderCellLabel } from '../../services/table/components/kit-header-cell-labels';
 import type {
   LoadContextOrderItem,
   OrderDirection,
@@ -78,6 +79,10 @@ export const DataGridOrderPlugin = createDataGridPlugin<
 
     // Register table components
     context.registerComponent('header-cell-label', DataGridOrderHeaderCellLabel);
+    // The order label is one of the kit's own label renderers: it lays the label text out inline
+    // in the cell's content span, so the header cells' range read measures it and the fixed
+    // layout's floor stays covered while this plugin runs (see `kit-header-cell-labels`).
+    registerKitHeaderCellLabel(DataGridOrderHeaderCellLabel);
     context.registerTableSlot('header-cell-end', { component: DataGridOrderIcon });
     // The header cells read `aria-sort` from this source.
     context.registerColumnSortSource({

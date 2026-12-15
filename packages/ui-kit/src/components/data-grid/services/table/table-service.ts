@@ -6,6 +6,7 @@ import type { DataGridItem, InternalContext } from '../../data-grid-types';
 import { DataGridBodyCellContent } from './components/data-grid-body-cell-content';
 import { DataGridContent } from './components/data-grid-content';
 import { DataGridHeaderCellLabel } from './components/data-grid-header-cell-label';
+import { isKitHeaderCellLabel } from './components/kit-header-cell-labels';
 import { DataGridHeaderGroup } from './components/data-grid-header-group';
 import { DataGridRow } from './components/data-grid-row';
 import { DataGridTable } from './components/data-grid-table';
@@ -14,7 +15,7 @@ import { prepareTableColumns } from './table-columns';
 import { prepareTableColumnsPersistence } from './table-columns-persistence';
 import { prepareTableExtraColumns } from './table-extra-columns';
 import { prepareTableHeader } from './table-header';
-import { prepareTableMinContentWidth } from './table-min-content-width';
+import { prepareTableMinContentWidth, computeTableMinInlineSize } from './table-min-content-width';
 import { prepareTableSlots } from './table-slots';
 import { prepareTableSticky } from './table-sticky';
 import { createTableStore } from './table-store';
@@ -79,6 +80,7 @@ export function createTableService<TItem extends DataGridItem>(
     useColumnSortSource,
     useConfigurationColumns,
     useTableLayout,
+    useTableMinInlineSize,
     useStickyHeader,
     ...slotsApi,
     ...extraColumnsApi,
@@ -119,6 +121,31 @@ export function createTableService<TItem extends DataGridItem>(
 
   function useTableLayout(): DataGridTableLayout {
     return useTableStore((state) => state.tableLayout);
+  }
+
+  // The inline size the fixed layout's measured floor holds the table at (see `DataGridTable`), or
+  // null when the sum does not account for every visible column or under `tableLayout="auto"`:
+  // there the floor is not written and the table reads the engine's own. A column group is one
+  // more uncovered case (see `computeTableMinInlineSize`): the group header's label is part of the
+  // engine's own floor and not of this sum. So is a registered `header-cell-label` renderer the
+  // kit does not ship: its label may lay out where the range read does not follow it, so no
+  // widthless column is measured while one is in place. One value, so a change to any of its
+  // inputs re-renders only what reads it.
+  function useTableMinInlineSize(): number | null {
+    return useTableStore((state) =>
+      state.tableLayout === 'fixed'
+        ? computeTableMinInlineSize(
+            state.flatColumns.filter((col) => state.columnVisibility.get(col.id) !== false),
+            [...state.extraColumnsStart, ...state.extraColumnsEnd],
+            state.minContentWidths,
+            state.columns.some(isTableGroup),
+            isKitHeaderCellLabel(
+              state.components.get('header-cell-label') ??
+                defaultComponents.get('header-cell-label'),
+            ),
+          )
+        : null,
+    );
   }
 
   function updateStickyHeader(stickyHeader: boolean) {
