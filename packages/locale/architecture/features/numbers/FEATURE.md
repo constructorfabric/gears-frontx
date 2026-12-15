@@ -143,10 +143,10 @@ The end user types an amount into a number field. The application passes the loc
 4. [x] - `p1` - **RETURN** empty if nothing remains - `inst-return-number-empty`
 5. [x] - `p1` - In strict mode **RETURN** the strict reading (`cpt-frontx-locale-algo-numbers-strict-reading`) - `inst-return-number-strict`
 6. [x] - `p1` - Resolve the input locales and obtain a number formatter for each with the same options - `inst-number-grammars`
-7. [x] - `p1` - Collect each input formatter's readings of the whole text into one set of distinct numeric strings (`cpt-frontx-locale-algo-numbers-lenient-reading`) - `inst-collect-number-readings`
+7. [x] - `p1` - Collect each input formatter's readings of the whole text into one set of distinct numeric strings and record any rejected fallback group (`cpt-frontx-locale-algo-numbers-lenient-reading`) - `inst-collect-number-readings`
 8. [x] - `p1` - **IF** exactly one distinct value is read and there are multiple input locales, check markers from successful currency readings under all input locales - `inst-if-foreign-marker`
    1. [x] - `p1` - **RETURN** invalid if any locale identifies a marker as another currency's code, standard symbol or localized name, or as a symbol uniquely associated with another currency, even when that locale cannot read the amount - `inst-return-foreign-marker`
-9. [x] - `p1` - **RETURN** valid with the value if the set holds exactly one value, or invalid otherwise - `inst-return-number-reading`
+9. [x] - `p1` - **RETURN** valid with the value if the set holds exactly one value and no fallback group was rejected, or invalid otherwise - `inst-return-number-reading`
 
 ### Lenient Reading Under One Locale
 
@@ -167,7 +167,7 @@ The end user types an amount into a number field. The application passes the loc
 8. [x] - `p1` - For percent style, try the unmarked number grammar and return a unique reading if found - `inst-read-plain-percent`
 9. [x] - `p1` - Try the number body with an optional currency or percent marker before or after it, with or without a separating space. Accept a sign before the body or directly after a leading marker - `inst-accept-marker-position`
 10. [x] - `p1` - Skip marked readings when the currency marker is unacceptable - `inst-reject-other-currency`
-11. [x] - `p1` - Read native or ASCII digits with leading zeros, grouping only at the locale's group positions or omitted, and any number of fraction digits. Allow a straight apostrophe for the Swiss right apostrophe, and accounting parentheses where the locale uses them - `inst-read-number-body`
+11. [x] - `p1` - Read native or ASCII digits with any number of fraction digits. Allow leading zeros in ungrouped integers and grouping at the locale's group positions. Reject a fallback grouped reading with a leading zero as ambiguous. Allow a straight apostrophe for the Swiss right apostrophe, and accounting parentheses where the locale uses them - `inst-read-number-body`
 12. [x] - `p1` - For an unmarked body, require a plain number match. For a marked body, also try the currency separators. Omit a plain-separator reading when the formatter's currency affixes match around the amount and the two separator patterns differ - `inst-read-separators`
 13. [x] - `p1` - Normalize finite readings without rounding. Remove redundant leading integer zeros and trailing fractional zeros, and shift the decimal point two places left for percent values. Read zero as negative only when the sign is distinguishable or written in a relaxed form - `inst-to-decimal-string`
 14. [x] - `p1` - Add each accepted reading to the caller's set, recording its marker when the caller checks markers across locales - `inst-return-lenient-readings`
