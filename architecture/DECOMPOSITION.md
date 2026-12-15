@@ -214,34 +214,34 @@ The installed SDLC kit currently defines feature-entry identifiers only in DECOM
 **Installed-kit coverage references**:
 - `cpt-frontx-cli-principle-reviewed-reversible-mutation`
 
-### 2.16 [AI Tooling Kit Packaging & Base Content](../packages/cyber-pilot-kit-frontx/architecture/features/ai-kit-packaging/) - HIGH
+### 2.16 [AI Tooling Kit Packaging & Base Content](../packages/studio-kit-frontx/architecture/features/ai-kit-packaging/) - HIGH
 
 - [x] `p1` - **ID**: `cpt-frontx-feature-ai-kit-packaging`
 
-**Owner**: Member-owned compatibility anchor only; behavior is defined in [FEATURE.md](../packages/cyber-pilot-kit-frontx/architecture/features/ai-kit-packaging/FEATURE.md).
+**Owner**: Member-owned compatibility anchor only; behavior is defined in [FEATURE.md](../packages/studio-kit-frontx/architecture/features/ai-kit-packaging/FEATURE.md).
 
 **Installed-kit coverage references**:
 - `cpt-frontx-component-ai-tooling-kit`
 - `cpt-frontx-component-ai-base-kit`
 - `cpt-frontx-constraint-kit-prefixed-resource-ids`
 - `cpt-frontx-constraint-kit-zero-solution-content`
-- `cpt-frontx-cyber-pilot-kit-frontx-principle-surface-only-integration`
+- `cpt-frontx-studio-kit-frontx-principle-surface-only-integration`
 
-### 2.17 [Template AI-Extension Contract & Discovery/Activation](../packages/cyber-pilot-kit-frontx/architecture/features/template-ai-extensions/) - HIGH
+### 2.17 [Template AI-Extension Contract & Discovery/Activation](../packages/studio-kit-frontx/architecture/features/template-ai-extensions/) - HIGH
 
 - [x] `p1` - **ID**: `cpt-frontx-feature-template-ai-extensions`
 
-**Owner**: Member-owned compatibility anchor only; behavior is defined in [FEATURE.md](../packages/cyber-pilot-kit-frontx/architecture/features/template-ai-extensions/FEATURE.md).
+**Owner**: Member-owned compatibility anchor only; behavior is defined in [FEATURE.md](../packages/studio-kit-frontx/architecture/features/template-ai-extensions/FEATURE.md).
 
 **Installed-kit coverage references**:
 - `cpt-frontx-component-ai-extension-host`
 - `cpt-frontx-constraint-kit-declared-skill-rule-resources`
 
-### 2.18 [AI-Driven Upgrade Orchestration](../packages/cyber-pilot-kit-frontx/architecture/features/ai-upgrade-orchestration/) - HIGH
+### 2.18 [AI-Driven Upgrade Orchestration](../packages/studio-kit-frontx/architecture/features/ai-upgrade-orchestration/) - HIGH
 
 - [x] `p1` - **ID**: `cpt-frontx-feature-ai-upgrade-orchestration`
 
-**Owner**: Member-owned compatibility anchor only; behavior is defined in [FEATURE.md](../packages/cyber-pilot-kit-frontx/architecture/features/ai-upgrade-orchestration/FEATURE.md).
+**Owner**: Member-owned compatibility anchor only; behavior is defined in [FEATURE.md](../packages/studio-kit-frontx/architecture/features/ai-upgrade-orchestration/FEATURE.md).
 
 **Installed-kit coverage references**:
 - `cpt-frontx-component-ai-upgrade-orchestration`
@@ -308,7 +308,7 @@ The installed SDLC kit currently defines feature-entry identifiers only in DECOM
 - `cpt-frontx-telemetry-principle-sdk-owned-identity`
 - `cpt-frontx-telemetry-principle-additive-cross-version`
 
-### 2.22 [AI-Driven Project Scaffolding from Intent](../packages/cyber-pilot-kit-frontx/architecture/features/ai-project-scaffolding/) - HIGH
+### 2.22 [AI-Driven Project Scaffolding from Intent](../packages/studio-kit-frontx/architecture/features/ai-project-scaffolding/) - HIGH
 
 <!-- The [x] below is the cfs coverage rollup - this entry's references resolve
      and its coverage holds - and NOT a claim that the feature is implemented.
@@ -318,7 +318,7 @@ The installed SDLC kit currently defines feature-entry identifiers only in DECOM
      pairs with their CDSL instructions and none may be checked. -->
 - [x] `p1` - **ID**: `cpt-frontx-feature-ai-project-scaffolding`
 
-**Owner**: Member-owned compatibility anchor only; behavior is defined in [FEATURE.md](../packages/cyber-pilot-kit-frontx/architecture/features/ai-project-scaffolding/FEATURE.md).
+**Owner**: Member-owned compatibility anchor only; behavior is defined in [FEATURE.md](../packages/studio-kit-frontx/architecture/features/ai-project-scaffolding/FEATURE.md).
 
 ### 2.23 [UI Kit Compatibility Anchor](../packages/ui-kit/architecture/) - MEDIUM
 

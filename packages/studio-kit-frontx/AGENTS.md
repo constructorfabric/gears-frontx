@@ -6,7 +6,7 @@ description: "Agent navigation rules for FrontX ecosystem package boundaries, CL
 
 ## Package Boundaries (always enforce)
 
-- Ecosystem packages: `mfes`, `gts-plugin`, `api`, `cli`, `cyber-pilot-kit-frontx`
+- Ecosystem packages: `mfes`, `gts-plugin`, `api`, `cli`, `studio-kit-frontx`
 - Template packages: the active template (external, source-spec-resolved) and its sub-packages
 - Never add ecosystem→template imports; never add template→ecosystem src-level coupling
 

@@ -90,7 +90,7 @@ hands control back, subject to the person's request.
 | `@gears-frontx/gts-plugin` | Ecosystem | GTS default type-system plugin |
 | `@gears-frontx/api` | Ecosystem | API protocol surface — handler-agnostic fetch, cache sharing |
 | `@gears-frontx/cli` | Ecosystem | Template resolution CLI — zero bundled template content (CLI-1) |
-| `@gears-frontx/cyber-pilot-kit-frontx` | Ecosystem | This AI tooling kit |
+| `@gears-frontx/studio-kit-frontx` | Ecosystem | This AI tooling kit |
 
 ## Architecture Principles
 

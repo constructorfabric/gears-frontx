@@ -42,7 +42,7 @@ description: Product requirements for @gears-frontx/cli, which installs, applies
 
 ### 1.1 Purpose
 
-`@gears-frontx/cli` is the ecosystem's projects-orchestration unit for the repository lifecycle. It installs, lists, updates, and validates templates from the source registry. It applies a template to seed a new repository or extend an existing one. It assembles a repository from multiple independently-applied templates while detecting and preventing conflicting assembly. It records per-applied-template provenance and upgrades each applied template independently as reviewable change sets. This PRD owns the CLI's lifecycle, publication, assembly, provenance, and upgrade requirements. Ecosystem-level requirements are owned by the [root PRD](../../../architecture/PRD.md), and template AI-extension obligations are owned by the [AI Tooling Framework PRD](../../cyber-pilot-kit-frontx/architecture/PRD.md).
+`@gears-frontx/cli` is the ecosystem's projects-orchestration unit for the repository lifecycle. It installs, lists, updates, and validates templates from the source registry. It applies a template to seed a new repository or extend an existing one. It assembles a repository from multiple independently-applied templates while detecting and preventing conflicting assembly. It records per-applied-template provenance and upgrades each applied template independently as reviewable change sets. This PRD owns the CLI's lifecycle, publication, assembly, provenance, and upgrade requirements. Ecosystem-level requirements are owned by the [root PRD](../../../architecture/PRD.md), and template AI-extension obligations are owned by the [AI Tooling Framework PRD](../../studio-kit-frontx/architecture/PRD.md).
 
 ### 1.2 Background / Problem Statement
 
@@ -123,7 +123,7 @@ The CLI runs as the `frontx` executable wherever the supported JavaScript/TypeSc
 ### 4.2 Out of Scope
 
 - What any template produces (owned by the template).
-- Template-bundled AI-extension obligations and AI-driven upgrade orchestration above the change-set engine (owned by the [AI Tooling Framework PRD](../../cyber-pilot-kit-frontx/architecture/PRD.md)).
+- Template-bundled AI-extension obligations and AI-driven upgrade orchestration above the change-set engine (owned by the [AI Tooling Framework PRD](../../studio-kit-frontx/architecture/PRD.md)).
 - Runtime behaviour of composed applications (published libraries layer).
 
 ## 5. Functional Requirements
@@ -320,7 +320,7 @@ The root PRD's §6.2 exclusions (safety, privacy, accessibility, internationaliz
 
 ### 7.2 External Integration Contracts
 
-This package owns repository-lifecycle contracts for templates. The contracts below define what a template must satisfy to be acquired, assembled, and upgraded by the CLI. Template-bundled AI-extension obligations are owned by the [AI Tooling Framework PRD](../../cyber-pilot-kit-frontx/architecture/PRD.md).
+This package owns repository-lifecycle contracts for templates. The contracts below define what a template must satisfy to be acquired, assembled, and upgraded by the CLI. Template-bundled AI-extension obligations are owned by the [AI Tooling Framework PRD](../../studio-kit-frontx/architecture/PRD.md).
 
 #### Source-spec contract
 

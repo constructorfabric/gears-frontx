@@ -1,13 +1,13 @@
 ---
 type: DESIGN
-system: frontx-cyber-pilot-kit-frontx
+system: frontx-studio-kit-frontx
 status: draft
 description: Technical design of the FrontX AI tooling kit — a Constructor Studio kit shipping base ecosystem capabilities, hosting template AI extensions, and orchestrating AI-driven template upgrades.
 ---
 
 # Technical Design — AI Tooling Kit
 
-- [ ] `p3` - **ID**: `cpt-frontx-cyber-pilot-kit-frontx-design-ai-tooling-kit`
+- [ ] `p3` - **ID**: `cpt-frontx-studio-kit-frontx-design-ai-tooling-kit`
 
 <!-- toc -->
 
@@ -60,7 +60,7 @@ The same posture governs how this package touches the rest of the ecosystem. It 
 | NFR ID | NFR Summary | Allocated To | Design Response | Verification Approach |
 |--------|-------------|--------------|-----------------|----------------------|
 | `cpt-frontx-nfr-evolvability` | Versioned releases without lockstep upgrades | `cpt-frontx-component-ai-base-kit`, `cpt-frontx-component-ai-extension-host` | Template-sourced expertise plus automatic discovery-and-activation lets each template's AI capabilities evolve and ship on the template's own line while the base kit stays solution-agnostic, so agent capability tracks installed-template versions rather than a lockstep framework release. | Discovery test asserting a newly installed template version activates its bundled extension without a base-kit release, and that removing the template deactivates only its extension. |
-| `cpt-frontx-cyber-pilot-kit-frontx-nfr-surface-only-integration` | No intra-ecosystem edges; CLI reached only over its command surface | The kit package | The kit's manifest declares no intra-ecosystem dependency; upgrade orchestration invokes the `frontx` CLI as a process, and template content and provenance are read from the consuming project's filesystem after the CLI has written them (`cpt-frontx-cyber-pilot-kit-frontx-principle-surface-only-integration`). | The boundary guards (`arch:edges`, `arch:deps`) hold the manifest and import graph to the orchestration layer's rules; the depcruise single-edge rule keeps the kit standalone. |
+| `cpt-frontx-studio-kit-frontx-nfr-surface-only-integration` | No intra-ecosystem edges; CLI reached only over its command surface | The kit package | The kit's manifest declares no intra-ecosystem dependency; upgrade orchestration invokes the `frontx` CLI as a process, and template content and provenance are read from the consuming project's filesystem after the CLI has written them (`cpt-frontx-studio-kit-frontx-principle-surface-only-integration`). | The boundary guards (`arch:edges`, `arch:deps`) hold the manifest and import graph to the orchestration layer's rules; the depcruise single-edge rule keeps the kit standalone. |
 
 **ADR coverage references:**
 
@@ -76,11 +76,11 @@ The same posture governs how this package touches the rest of the ecosystem. It 
 
 ### 1.3 Architecture Layers
 
-- [x] `p3` - **ID**: `cpt-frontx-cyber-pilot-kit-frontx-tech-kit-stack`
+- [x] `p3` - **ID**: `cpt-frontx-studio-kit-frontx-tech-kit-stack`
 
 ```mermaid
 graph TD
-    CLI["AI Tooling CLI integration (Constructor Studio)"] -- "kit installation and resource discovery" --> Kit[cyber-pilot-kit-frontx]
+    CLI["AI Tooling CLI integration (Constructor Studio)"] -- "kit installation and resource discovery" --> Kit[studio-kit-frontx]
     Kit --> Base[AI Base Kit]
     Kit --> Host[AI Extension Host]
     Kit --> Upgrade[AI Upgrade Orchestration]
@@ -107,7 +107,7 @@ graph TD
 
 #### Integration Through Public Surfaces And Filesystem Handoffs Only
 
-- [x] `p2` - **ID**: `cpt-frontx-cyber-pilot-kit-frontx-principle-surface-only-integration`
+- [x] `p2` - **ID**: `cpt-frontx-studio-kit-frontx-principle-surface-only-integration`
 
 This package has no compile-time dependency on any other ecosystem package and calls no internal API of another component. It interacts with the rest of the ecosystem in two ways only: it runs public commands, and it reads files another component has already written. The CLI has a single change-set engine; this package reaches it only by running `frontx upgrade` (KIT-3) and does not import the engine's functions or types. Its own types for the change set and the provenance record are defined locally and mirror the command's JSON output — they are not imports of the CLI package. It reads template-bundled AI content from `.frontx/ai/` and applied-template provenance from `.frontx/provenance.json` after the CLI has written them — on the upgrade path to select the applied template to upgrade, and on the scaffolding path to establish which templates a target directory already holds before planning an application and to report the applied set back to the developer afterwards; the CLI never calls or notifies this package. Everything this package learns about the CLI's own state — the installed template inventory included — reaches it as the output of an invoked command, never as a read of CLI-internal storage.
 
@@ -119,7 +119,7 @@ Two checks enforce this. The package manifest declares no runtime dependency on 
 
 - [x] `p2` - **ID**: `cpt-frontx-constraint-kit-prefixed-resource-ids`
 
-Every resource identifier in the AI Tooling kit (`cyber-pilot-kit-frontx`) carries the `frontx_` prefix, so the kit's contributed skills, workflows, and reference artifacts are unambiguously namespaced within a consuming project's Constructor Studio environment.
+Every resource identifier in the AI Tooling kit (`studio-kit-frontx`) carries the `frontx_` prefix, so the kit's contributed skills, workflows, and reference artifacts are unambiguously namespaced within a consuming project's Constructor Studio environment.
 
 **ADRs**: [AI Tooling Framework Packaging](../../../architecture/ADR/0022-ai-tooling-framework-packaging.md)
 
@@ -127,7 +127,7 @@ Every resource identifier in the AI Tooling kit (`cyber-pilot-kit-frontx`) carri
 
 - [x] `p2` - **ID**: `cpt-frontx-constraint-kit-zero-solution-content`
 
-The AI Tooling Framework (`cyber-pilot-kit-frontx`) ships no solution-specific AI content of its own; its base kit carries only solution-agnostic ecosystem capabilities. Solution-specific skills, workflows, guidelines, and reference artifacts enter a project exclusively as extensions bundled with installed templates, discovered and activated by the extension host. CI-enforceable invariant: the packaged base kit contains no template- or solution-named resource, and every solution-specific capability present in a project traces to an installed-template bundle.
+The AI Tooling Framework (`studio-kit-frontx`) ships no solution-specific AI content of its own; its base kit carries only solution-agnostic ecosystem capabilities. Solution-specific skills, workflows, guidelines, and reference artifacts enter a project exclusively as extensions bundled with installed templates, discovered and activated by the extension host. CI-enforceable invariant: the packaged base kit contains no template- or solution-named resource, and every solution-specific capability present in a project traces to an installed-template bundle.
 
 **ADRs**: [Placement of Solution-Specific AI Content](../../../architecture/ADR/0025-solution-ai-content-placement.md), [One Monolithic AI-Tooling Component Fuses Base Kit, Extension Host, and Upgrade Orchestration](../../../architecture/ADR/0029-ai-tooling-internal-decomposition.md)
 
@@ -145,7 +145,7 @@ The AI Tooling Framework's workflows orchestrate and enrich the CLI's engines; t
 
 - [x] `p2` - **ID**: `cpt-frontx-constraint-kit-declared-skill-rule-resources`
 
-Every capability the AI Tooling kit (`cyber-pilot-kit-frontx`) exposes as a public agent entry point is declared in the kit manifest as a resource of kind `skill` (invocable agent entry points) or kind `rule` (always-loaded agent navigation rules). Supporting knowledge content — the guidelines directory, for example — ships as declared non-public resources of the kind that fits it, installed and readable in the project but not surfaced as an entry point of its own. Nothing agent-facing enters a consuming project undeclared. The applicability metadata that states when a capability applies lives in each resource document itself, in its frontmatter or description (for example the `description` field of `SKILL.md`), and is surfaced to agent hosts by the `generate-agents` step — not in manifest fields, which carry identity, kind, and install location. The kit contributes no `agent`-kind personas; introducing one requires revisiting KIT-4. This realizes `cpt-frontx-fr-ai-agent-skill-resources` and supports `cpt-frontx-fr-ai-session-start-knowledge`, since rule resources are what an agent host loads at session start. CI-enforceable invariant: every public agent entry point in the packaged kit traces to a manifest resource of kind `skill` or `rule`, and every such resource document carries non-empty applicability metadata. The kind-plus-metadata assertion is automated in the kit's own test suite (`validateKitManifest`'s public-kind-restricted and applicability-metadata checks, asserted against the real shipped manifest and resource files in `kit-self-validation.test.ts`), per [AI Tooling Framework Packaging](../../../architecture/ADR/0022-ai-tooling-framework-packaging.md) Confirmation.
+Every capability the AI Tooling kit (`studio-kit-frontx`) exposes as a public agent entry point is declared in the kit manifest as a resource of kind `skill` (invocable agent entry points) or kind `rule` (always-loaded agent navigation rules). Supporting knowledge content — the guidelines directory, for example — ships as declared non-public resources of the kind that fits it, installed and readable in the project but not surfaced as an entry point of its own. Nothing agent-facing enters a consuming project undeclared. The applicability metadata that states when a capability applies lives in each resource document itself, in its frontmatter or description (for example the `description` field of `SKILL.md`), and is surfaced to agent hosts by the `generate-agents` step — not in manifest fields, which carry identity, kind, and install location. The kit contributes no `agent`-kind personas; introducing one requires revisiting KIT-4. This realizes `cpt-frontx-fr-ai-agent-skill-resources` and supports `cpt-frontx-fr-ai-session-start-knowledge`, since rule resources are what an agent host loads at session start. CI-enforceable invariant: every public agent entry point in the packaged kit traces to a manifest resource of kind `skill` or `rule`, and every such resource document carries non-empty applicability metadata. The kind-plus-metadata assertion is automated in the kit's own test suite (`validateKitManifest`'s public-kind-restricted and applicability-metadata checks, asserted against the real shipped manifest and resource files in `kit-self-validation.test.ts`), per [AI Tooling Framework Packaging](../../../architecture/ADR/0022-ai-tooling-framework-packaging.md) Confirmation.
 
 **ADRs**: [AI Tooling Framework Packaging](../../../architecture/ADR/0022-ai-tooling-framework-packaging.md)
 
@@ -166,13 +166,13 @@ Every capability the AI Tooling kit (`cyber-pilot-kit-frontx`) exposes as a publ
 
 - [x] `p2` - **ID**: `cpt-frontx-component-ai-tooling-kit`
 
-Concrete artifact: `cyber-pilot-kit-frontx` (a Constructor Studio kit).
+Concrete artifact: `studio-kit-frontx` (a Constructor Studio kit).
 
 ##### Why this component exists
 
 AI agents working in a FrontX project need ecosystem fluency from session start and the ability to gain template-specific expertise automatically when a template is installed. This component delivers those capabilities as a Constructor Studio kit — the framework's delivered public surface — installed through the AI Tooling CLI.
 
-This component is the package-level anchor for `cyber-pilot-kit-frontx`: it is the kit that Constructor Studio installs, and it delegates its concerns to three internal components — base kit, extension host, and upgrade orchestration — so the framework reads as single-responsibility parts rather than one fused unit ([One Monolithic AI-Tooling Component Fuses Base Kit, Extension Host, and Upgrade Orchestration](../../../architecture/ADR/0029-ai-tooling-internal-decomposition.md)).
+This component is the package-level anchor for `studio-kit-frontx`: it is the kit that Constructor Studio installs, and it delegates its concerns to three internal components — base kit, extension host, and upgrade orchestration — so the framework reads as single-responsibility parts rather than one fused unit ([One Monolithic AI-Tooling Component Fuses Base Kit, Extension Host, and Upgrade Orchestration](../../../architecture/ADR/0029-ai-tooling-internal-decomposition.md)).
 
 ##### Responsibility scope
 
@@ -196,7 +196,7 @@ This component is the package-level anchor for `cyber-pilot-kit-frontx`: it is t
 
 - [x] `p2` - **ID**: `cpt-frontx-component-ai-base-kit`
 
-Internal component of `cyber-pilot-kit-frontx`.
+Internal component of `studio-kit-frontx`.
 
 ##### Why this component exists — AI Base Kit
 
@@ -220,7 +220,7 @@ AI agents working in a FrontX project need ecosystem fluency from session start,
 
 - [x] `p2` - **ID**: `cpt-frontx-component-ai-extension-host`
 
-Internal component of `cyber-pilot-kit-frontx`.
+Internal component of `studio-kit-frontx`.
 
 ##### Why this component exists — AI Extension Host
 
@@ -245,7 +245,7 @@ Template-specific expertise must become agent-visible automatically when a templ
 
 - [x] `p2` - **ID**: `cpt-frontx-component-ai-upgrade-orchestration`
 
-Internal component of `cyber-pilot-kit-frontx`.
+Internal component of `studio-kit-frontx`.
 
 ##### Why this component exists — AI Upgrade Orchestration
 
@@ -267,7 +267,7 @@ AI-driven upgrade workflows must add review gating, change-impact analysis, and 
 
 ### 3.3 API Contracts
 
-- [x] `p2` - **ID**: `cpt-frontx-cyber-pilot-kit-frontx-interface-package-entry`
+- [x] `p2` - **ID**: `cpt-frontx-studio-kit-frontx-interface-package-entry`
 
 - **Contracts**: `cpt-frontx-interface-ai-tooling-framework` (the ecosystem-level AI Tooling Framework interface this package realizes), `cpt-frontx-contract-kit-installation` (the installation path through the AI Tooling CLI integration)
 - **Technology**: Dual surface — declarative kit resources (skills, rules, and supporting knowledge content installed and read by Constructor Studio) plus a TypeScript library entry point (manifest validation, session/lifecycle resolution, extension discovery and activation, upgrade enrichment)
@@ -289,7 +289,7 @@ AI-driven upgrade workflows must add review gating, change-impact analysis, and 
 
 ### 3.4 Internal Dependencies
 
-None. `package.json` declares no intra-ecosystem package dependency — its only runtime dependency is `smol-toml`, an external TOML parser, and its `devDependencies` are build and test tooling (`tsup`, `typescript`, `vitest`). Coordination with the CLI is an orchestration relationship over the CLI's command surface, not a compile-time package dependency: this package reaches the CLI's single change-set engine only through the `frontx upgrade` command/invocation surface, and it reaches template-bundled AI content and provenance only by reading `.frontx/ai/` and `.frontx/provenance.json` after the CLI has already written them into the scaffolded project — a filesystem handoff in the Kit-reads-project direction, never a CLI-to-Kit call (`cpt-frontx-cyber-pilot-kit-frontx-principle-surface-only-integration`).
+None. `package.json` declares no intra-ecosystem package dependency — its only runtime dependency is `smol-toml`, an external TOML parser, and its `devDependencies` are build and test tooling (`tsup`, `typescript`, `vitest`). Coordination with the CLI is an orchestration relationship over the CLI's command surface, not a compile-time package dependency: this package reaches the CLI's single change-set engine only through the `frontx upgrade` command/invocation surface, and it reaches template-bundled AI content and provenance only by reading `.frontx/ai/` and `.frontx/provenance.json` after the CLI has already written them into the scaffolded project — a filesystem handoff in the Kit-reads-project direction, never a CLI-to-Kit call (`cpt-frontx-studio-kit-frontx-principle-surface-only-integration`).
 
 **Dependency Rules** (per project conventions):
 - No circular dependencies at the design level: the CLI never imports this package, and this package never imports the CLI
@@ -303,7 +303,7 @@ None. `package.json` declares no intra-ecosystem package dependency — its only
 
 | Dependency Module | Interface Used | Purpose |
 |-------------------|----------------|---------|
-| AI Tooling CLI / kit system (`cpt-frontx-actor-ai-tooling-cli`) | kit installation and resource discovery | Installs `cyber-pilot-kit-frontx` into a consuming project and surfaces its `frontx_`-prefixed resources to agents at session start ([AI Tooling Framework Packaging](../../../architecture/ADR/0022-ai-tooling-framework-packaging.md)). |
+| AI Tooling CLI / kit system (`cpt-frontx-actor-ai-tooling-cli`) | kit installation and resource discovery | Installs `studio-kit-frontx` into a consuming project and surfaces its `frontx_`-prefixed resources to agents at session start ([AI Tooling Framework Packaging](../../../architecture/ADR/0022-ai-tooling-framework-packaging.md)). |
 
 **Dependency Rules** (per project conventions):
 - This package is the sole owner of the AI Tooling CLI / kit system dependency; no other component reaches it directly
@@ -313,7 +313,7 @@ None. `package.json` declares no intra-ecosystem package dependency — its only
 
 #### Extension Contract Scan And Activation
 
-- [x] `p3` - **ID**: `cpt-frontx-cyber-pilot-kit-frontx-seq-extension-scan-and-activate`
+- [x] `p3` - **ID**: `cpt-frontx-studio-kit-frontx-seq-extension-scan-and-activate`
 
 **Use cases**: `cpt-frontx-usecase-bundle-template-ai-extensions`
 
@@ -322,7 +322,7 @@ None. `package.json` declares no intra-ecosystem package dependency — its only
 ```mermaid
 sequenceDiagram
     participant PDev as Project Developer
-    participant Kit as AI Tooling Framework (cyber-pilot-kit-frontx)
+    participant Kit as AI Tooling Framework (studio-kit-frontx)
     participant Repo as Scaffolded project (.frontx/ai/)
     participant Base as AI Base Kit
     participant Agent as AI agent host
@@ -391,7 +391,7 @@ sequenceDiagram
     participant PDev as Project Developer
     participant CLI as CLI (@gears-frontx/cli)
     participant Repo as Scaffolded project
-    participant Kit as AI Tooling Framework (cyber-pilot-kit-frontx)
+    participant Kit as AI Tooling Framework (studio-kit-frontx)
     participant Agent as AI agent
     TDev->>GH: publish template with bundled AI extension (extension contract)
     PDev->>CLI: apply template into project
