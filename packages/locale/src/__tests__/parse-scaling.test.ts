@@ -16,6 +16,13 @@ it.each([
     state: 'invalid',
   },
   {
+    label: 'strict full date words and separators',
+    parse: (size: number) =>
+      parseCalendarDate('en-US', `x${'1, '.repeat(size)}`, { dateStyle: 'full', mode: 'strict' })
+        .state,
+    state: 'invalid',
+  },
+  {
     label: 'time punctuation',
     parse: (size: number) => parseLocalTime('en-US', `1${'.'.repeat(size)}x`).state,
     state: 'invalid',

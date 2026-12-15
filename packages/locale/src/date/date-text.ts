@@ -222,11 +222,10 @@ function* readGregorianDate(
   input: string,
   reference: CalendarDate | undefined,
   windowStart?: number,
-  bounded?: boolean,
 ): Iterable<CalendarDate> {
   if (!['gregory', 'iso8601'].includes(formatter.resolvedOptions().calendar)) return;
   const pattern = getDatePattern(formatter);
-  if (bounded && input.length > pattern.maxLength) return;
+  if (input.length > pattern.maxLength) return;
   const { twoDigitYear } = pattern;
   for (const fields of pattern.read(input)) {
     yield* readStrictFields(fields, reference, windowStart, twoDigitYear, pattern, input);
@@ -498,7 +497,7 @@ export function parseCalendarDate(
   // @cpt-begin:cpt-frontx-locale-algo-dates-times-parse-calendar-date:p1:inst-if-date-contradicts-strict
   if (mode !== 'strict') {
     const strict = new Set(
-      [...readGregorianDate(formatter, input, reference, twoDigitYearStart, true)].filter(
+      [...readGregorianDate(formatter, input, reference, twoDigitYearStart)].filter(
         (candidate) => candidate !== undefined,
       ),
     );
