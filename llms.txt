@@ -43,7 +43,7 @@ Exact rules, each one checked:
 - `frontx seed` and `frontx add` take the scoped names exactly as written above. Short names are not found.
 - Run `npm install` after `frontx add`, not before: `add` brings new workspace packages.
 - `npm run dev:all` builds the packages, starts the host and one preview server per screen package, and prints the host address. It keeps running: start it in the background and wait for the address. A cold start takes a few minutes.
-- A new project has no screens: the menu says "No screens yet". That is the starting state. Add the first screen at once.
+- A new project has no screens: the menu says "No screens yet". That is the starting state. Add the first screen at once. The packages already under `src-app/mfe_packages/` are the template's examples: they are left out of the running application, and `_blank-mfe` is the scaffold a new screen is copied from.
 
 ## Build what was asked
 
