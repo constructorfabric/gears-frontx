@@ -110,8 +110,6 @@ The present concrete instantiation of the default provider is `@gears-frontx/gts
 * DATA — Not applicable here because schema content is owned by the provider and described at design altitude rather than enumerated in this record.
 * OPS — Not applicable because no deployed-service operational procedure is governed by this decision.
 
-Amended 2026-10-09 (#665): the store the provider registers into at construction is shared by every compatible copy in a realm unless the instance is isolated, and registering identical content again changes nothing. Amended 2026-10-12 (#665): copies share a store on the GTS library line rather than on the library's exact version, and every reading of GTS identifiers and entities inside the provider is delegated to the GTS library.
-
 ## Traceability
 
 - **PRD**: [PRD.md](../PRD.md)

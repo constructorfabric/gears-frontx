@@ -165,8 +165,6 @@ Integration analysis (**INT**): the source-spec is a client-supplied contract (`
 
 Applicability of the remaining checklist categories: **PERF** - Not applicable at decision altitude, because parsing a short reference carries no throughput or latency budget; the acquisition cost of member templates is recorded as a consequence rather than as a performance target. **REL** - Not applicable, because there is no service availability target for a parsed reference. **DATA** - Not applicable, because no persistent schema is defined here; the reference is a transient input shape, and the record that stores it is decided in `cpt-frontx-adr-project-provenance-record`. **OPS** - Not applicable, because no operational procedure attaches to a reference shape. **MAINT** - addressed: one addressing vocabulary shared with the substrate, and one repository able to hold a family of templates, reduce both cognitive load and repository sprawl. **UX** - addressed: the reference remains a single compact, copy-pasteable token. **BIZ** - Not applicable, because product requirements live in the PRD and are cited here by ID.
 
-Amended 2026-09-17 (#609): the consequence that independent member versioning is carried in the ref, the shape offering no second place for it.
-
 ## Traceability
 
 - **PRD**: [PRD.md](../PRD.md)

@@ -108,8 +108,6 @@ Integration analysis (**INT**): the manifest is a bidirectional internal contrac
 
 Applicability of the remaining checklist categories: **PERF** — Not applicable, because reading a per-template manifest has no throughput or latency budget at decision altitude. **SEC** — Not applicable, because the manifest carries descriptive structure, not secret material or an authentication surface. **REL** — Not applicable, because there is no service availability target for a local manifest read. **DATA** — addressed by deliberate omission: this decision fixes the manifest's categories of information but does NOT define a complete schema; the full schema is owned by `cpt-frontx-feature-template-manifest` per `cpt-frontx-adr-contract-schema-ownership` (DATA-ADR-NO-001). **OPS** — Not applicable, because no operational procedure attaches to a manifest contract. **MAINT** — addressed: one versioned contract governs how every template describes itself, concentrating evolution in one place. **UX** — addressed implicitly: authors get a single descriptor to maintain and a single pre-publish check. **BIZ** — Not applicable, because product requirements live in the PRD and are cited here by ID.
 
-Amended 2026-09-17 (#609): the absent compatibility-requirement category, the consequence it leaves, and the criterion that reopens it.
-
 ## Traceability
 
 - **PRD**: [PRD.md](../PRD.md)
