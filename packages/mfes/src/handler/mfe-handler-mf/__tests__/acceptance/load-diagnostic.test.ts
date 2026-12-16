@@ -1,6 +1,6 @@
 /**
  * Acceptance: a load on the fetch-list path writes exactly one diagnostic at
- * `console.warn` level naming the manifest, once its listed units are
+ * `console.debug` level naming the manifest, once its listed units are
  * fetched and minted, with the bytes of the units it fetched itself and the
  * realm cache's own figures — or a statement that they are unavailable when
  * the adopted cache has no `getDiagnostics`
@@ -64,7 +64,7 @@ const load = (manifest: ReturnType<typeof buildManifest>, id: string) =>
 
 describe('acceptance: the per-load shared-dependency diagnostic', () => {
   it('is written once, names the manifest, counts the unit bytes the load fetched and not its own code, and reports the realm cache figures', async () => {
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const debug = vi.spyOn(console, 'debug').mockImplementation(() => {});
     const router = createFetchRouter({
       [`${PUBLIC_PATH}assets/lifecycle.js`]: { body: `import "./own.js";\n${ENTRY_BODY}` },
       [`${PUBLIC_PATH}assets/own.js`]: { body: OWN_TEXT },
@@ -77,7 +77,7 @@ describe('acceptance: the per-load shared-dependency diagnostic', () => {
     });
     await load(manifest, 'ext-diagnostic');
 
-    const [message, ...others] = diagnosticsOf(warn);
+    const [message, ...others] = diagnosticsOf(debug);
     expect(others).toEqual([]);
     expect(message).toContain(`'${manifest.id}'`);
     expect(message).toContain(`fetched ${new TextEncoder().encode(REACT_TEXT).length} bytes`);
@@ -89,7 +89,7 @@ describe('acceptance: the per-load shared-dependency diagnostic', () => {
   });
 
   it('is not written by a load whose unit fails before its listed units are minted, and is kept by a load whose own chunk fails afterwards', async () => {
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const debug = vi.spyOn(console, 'debug').mockImplementation(() => {});
     const failingUnit = createFetchRouter({
       [`${PUBLIC_PATH}assets/lifecycle.js`]: { body: ENTRY_BODY },
       [`${PUBLIC_PATH}shared/react/index.abc.js`]: { body: 'missing', notFound: true },
@@ -97,11 +97,11 @@ describe('acceptance: the per-load shared-dependency diagnostic', () => {
     vi.spyOn(globalThis, 'fetch').mockImplementation(failingUnit as typeof fetch);
     const manifest = buildManifest({ units: [REACT], lists: { './lifecycle': listOf([REACT]) } });
     await expect(load(manifest, 'ext-unit-fails')).rejects.toThrow();
-    expect(diagnosticsOf(warn)).toEqual([]);
+    expect(diagnosticsOf(debug)).toEqual([]);
 
     resetRealmSharedDepTextCache();
     vi.restoreAllMocks();
-    const warnAgain = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const debugAgain = vi.spyOn(console, 'debug').mockImplementation(() => {});
     const failingOwn = createFetchRouter({
       [`${PUBLIC_PATH}assets/lifecycle.js`]: { body: `import "./unlisted.js";\n${ENTRY_BODY}` },
       [`${PUBLIC_PATH}assets/unlisted.js`]: { body: 'missing', notFound: true },
@@ -109,11 +109,11 @@ describe('acceptance: the per-load shared-dependency diagnostic', () => {
     });
     vi.spyOn(globalThis, 'fetch').mockImplementation(failingOwn as typeof fetch);
     await expect(load(manifest, 'ext-own-fails')).rejects.toThrow();
-    expect(diagnosticsOf(warnAgain)).toHaveLength(1);
+    expect(diagnosticsOf(debugAgain)).toHaveLength(1);
   });
 
   it('states that the figures are unavailable when the adopted realm cache has no getDiagnostics, and the load completes', async () => {
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const debug = vi.spyOn(console, 'debug').mockImplementation(() => {});
     // An entry another copy published: `get`, `set` and `delete`, no `getDiagnostics`.
     Reflect.set(globalThis, SHARED_DEP_TEXT_CACHE_SYMBOL, {
       v: 1,
@@ -127,7 +127,7 @@ describe('acceptance: the per-load shared-dependency diagnostic', () => {
     const manifest = buildManifest({ units: [REACT], lists: { './lifecycle': listOf([REACT]) } });
 
     await expect(load(manifest, 'ext-adopted-no-diagnostics')).resolves.toBeDefined();
-    const [message, ...others] = diagnosticsOf(warn);
+    const [message, ...others] = diagnosticsOf(debug);
     expect(others).toEqual([]);
     expect(message).toContain('unavailable');
   });
