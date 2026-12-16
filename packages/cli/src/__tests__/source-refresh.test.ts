@@ -494,6 +494,19 @@ describe('frontx source remove --with-templates', () => {
     expect(sources.lookup('github:acme/more')).toBeDefined();
   });
 
+  it('keeps a template installed directly from the same repository', async () => {
+    const { host, run, inventory } = setup();
+    host.publish(REPO, 'main', SHA_1, twoMembers);
+    host.publish(REPO, 'v0', SHA_3, twoMembers);
+    await inventory.install(`${SRC}//shell@v0`, host.fetchFn);
+    await run(['add', `${SRC}@main`]);
+    await run(['refresh']);
+    const out = await run(['remove', SRC, '--with-templates']);
+    expect(out.stdout).toBe(`Removed source ${SRC}. Uninstalled the templates it registered: @acme/ui.`);
+    expect((await inventory.list()).map((e) => e.name)).toEqual(['@acme/shell']);
+    expect(inventory.lookup('@acme/shell')?.ref).toBe('v0');
+  });
+
   it('names installed templates that referenced the uninstalled ones', async () => {
     const { host, run, inventory } = setup();
     host.publish(REPO, 'main', SHA_1, { 'frontx-template.json': manifest('@acme/base') });
