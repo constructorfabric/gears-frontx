@@ -2547,11 +2547,41 @@ describe('kit self-validation — setup entry point and default source resource'
     expect(unmetStatements(checkSetupFlow(merged))).toEqual(['inst-su-add-and-refresh', 'inst-su-remove']);
     expect(unmetStatements(checkRemoval(merged))).toEqual(['inst-rm-run']);
     expect(unmetStatements(checkDefaultSourceProcedure(merged))).toEqual(['inst-ds-offer-refresh']);
-    const comparison = "The default source is registered when a `frontx source list --json` record's `name` equals the source identity of the address in the data file.";
+    const comparison =
+      "The default source is registered when a `frontx source list --json` record's `name` equals the source identity of the address in the data file and its `ref` equals that address's ref.";
     expect(unmetStatements(checkDefaultSourceProcedure(without(text, comparison)))).toEqual(['inst-ds-read-address']);
+    const differentRef = 'A record with that `name` and a different `ref` is not the default source as the data file states it:';
+    expect(unmetStatements(checkDefaultSourceProcedure(without(text, differentRef)))).toEqual(['inst-ds-read-address']);
     const alreadyRegistered =
-      'This holds whether or not the default source is already registered: when it is, `frontx source add` reports it already registered and the refresh registers the templates it finds missing.';
+      "This holds whether or not a source with the default source's identity is already registered: `frontx source add` then reports the source already registered at that ref, or that its ref changed, and in either case the refresh that follows registers the templates it finds missing.";
     expect(unmetStatements(checkDefaultSourceProcedure(without(text, alreadyRegistered)))).toEqual(['inst-ds-add-on-yes']);
+  });
+
+  // A record with the default source's identity at another ref is not the default
+  // source as the data file states it, so the comparison holds both halves.
+  it('the default-source comparison fails when its ref half is removed', () => {
+    const text = read('skills/setup/SKILL.md');
+    expect(unmetStatements(checkDefaultSourceProcedure(without(text, "and its `ref` equals that address's ref")))).toEqual(['inst-ds-read-address']);
+  });
+
+  // What a refresh left alone, what left the source, and a refresh that registered
+  // nothing are each relayed, and each statement fails exactly its own instruction.
+  it.each([
+    ['For each identity in `leftAlone`,', ['inst-su-foreach-left-alone']],
+    ['tell the person in plain words that this template was installed directly and was left as it is.', ['inst-su-relay-left-alone']],
+    ['For each identity in `leftSource`,', ['inst-su-foreach-left-source']],
+    ['tell the person that the source no longer publishes it and that it was kept.', ['inst-su-relay-left-source']],
+    ['Present those templates as above, from their own `frontx list --json` records.', ['inst-su-relay-left-alone', 'inst-su-relay-left-source']],
+    [
+      'When `registered` and `skipped` are both empty and `frontx list --json` shows no template registered after the refresh,',
+      ['inst-su-if-nothing-registered'],
+    ],
+    [
+      "tell the person that the source published no templates at that ref; when `status` is `failed`, relay the record's `error` as the CLI worded it instead.",
+      ['inst-su-relay-nothing-registered'],
+    ],
+  ])('the refresh relay fails exactly its own instruction without "%s"', (sentence, unmet) => {
+    expect(unmetStatements(checkSetupFlow(without(read('skills/setup/SKILL.md'), sentence)))).toEqual(unmet);
   });
 
   it('the plan states the revision as the cited wording does and fails on a different revision rule', () => {
@@ -2593,12 +2623,13 @@ describe('kit self-validation — setup entry point and default source resource'
 
     it('the verification definitions of done are met, and fail when the split is undone', () => {
       const v = read('skills/ui-verification/SKILL.md');
+      const c = read('skills/ui-verification/verification-checklist.md');
       const [s] = documents();
-      expect(unmetStatements(checkVerificationDefinition(v, s))).toEqual([]);
-      expect(unmetStatements(checkVerificationDefinition(v, `${s}\nSee verification-checklist.md.`))).toEqual(['verification-entry-point']);
-      expect(unmetStatements(checkVerificationDefinition(v, `${s}\nRun verify-walk.mjs.`))).toEqual(['verification-entry-point']);
-      expect(unmetStatements(checkVerificationDefinition(v.split('verify-walk.mjs').join(''), s))).toEqual(['verification-entry-point']);
-      expect(unmetStatements(checkVerificationDefinition(v, s.replace('without such a declared check no browser walk happens', '')))).toEqual(['verification-entry-point']);
+      expect(unmetStatements(checkVerificationDefinition(v, s, c))).toEqual([]);
+      expect(unmetStatements(checkVerificationDefinition(v, `${s}\nSee verification-checklist.md.`, c))).toEqual(['verification-entry-point']);
+      expect(unmetStatements(checkVerificationDefinition(v, `${s}\nRun verify-walk.mjs.`, c))).toEqual(['verification-entry-point']);
+      expect(unmetStatements(checkVerificationDefinition(v.split('verify-walk.mjs').join(''), s, c))).toEqual(['verification-entry-point']);
+      expect(unmetStatements(checkVerificationDefinition(v, s.replace('without such a declared check no browser walk happens', ''), c))).toEqual(['verification-entry-point']);
     });
 
     // The rules the checklist's reporting items depend on are stated in the
@@ -2606,11 +2637,25 @@ describe('kit self-validation — setup entry point and default source resource'
     // scaffolding report cites them rather than restating them.
     it('the reporting rules live in the verification document and fail when moved back, dropped or no longer cited', () => {
       const v = read('skills/ui-verification/SKILL.md');
+      const c = read('skills/ui-verification/verification-checklist.md');
       const [s] = documents();
       const rule = '**Publish only numbers a command printed.**';
-      expect(unmetStatements(checkVerificationDefinition(v.replace(rule, ''), s))).toEqual(['reporting-rules-in-verification']);
-      expect(unmetStatements(checkVerificationDefinition(v, s.replace('## Worked shape', `${rule}\n\n## Worked shape`)))).toEqual(['reporting-rules-in-verification']);
-      expect(unmetStatements(checkVerificationDefinition(v, s.replaceAll('(`frontx_ui_verification`, section "Report")', '')))).toEqual(['reporting-rules-in-verification']);
+      expect(unmetStatements(checkVerificationDefinition(v.replace(rule, ''), s, c))).toEqual(['reporting-rules-in-verification']);
+      expect(unmetStatements(checkVerificationDefinition(v, s.replace('## Worked shape', `${rule}\n\n## Worked shape`), c))).toEqual(['reporting-rules-in-verification']);
+      expect(unmetStatements(checkVerificationDefinition(v, s.replaceAll('(`frontx_ui_verification`, section "Report")', ''), c))).toEqual(['reporting-rules-in-verification']);
+    });
+
+    // The checklist's claim that every item traces to the verification document names
+    // its one exception, and the exception's rule is where the checklist says it is.
+    it('the checklist names the items that trace to the scaffolding document, and fails when the claim or those items lose it', () => {
+      const v = read('skills/ui-verification/SKILL.md');
+      const c = read('skills/ui-verification/verification-checklist.md');
+      const [s] = documents();
+      const exception = 'except the VER-REPORT-004 items that apply where the run was reached from the scaffolding flow, which trace to the rule the scaffolding document states in its Step 7';
+      expect(unmetStatements(checkVerificationDefinition(v, s, without(c, exception)))).toEqual(['checklist-traces-qualified']);
+      const scoped = 'Where the run was reached from the scaffolding flow, scaffolding is not reported as complete over a failing gate, as the scaffolding document\'s Step 7 states';
+      expect(unmetStatements(checkVerificationDefinition(v, s, without(c, scoped)))).toEqual(['checklist-traces-qualified']);
+      expect(unmetStatements(checkVerificationDefinition(v, without(s, 'Do not report scaffolding complete,'), c))).toEqual(['checklist-traces-qualified']);
     });
 
     it('the declared skill surface is met by the shipped manifest and documents, and fails when an entry is dropped or misnamed', () => {
