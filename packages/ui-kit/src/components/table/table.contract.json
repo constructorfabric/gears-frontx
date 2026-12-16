@@ -44,7 +44,7 @@
   "invariants": [
     {
       "id": "props-land-on-the-table-not-the-wrapper",
-      "text": "Table renders a scrolling div around the <table>: it scrolls horizontally when the table is wider than it, and vertically once it is given a height. `label`, `containerClassName` (merged after the wrapper's kit class), `containerStyle` and `containerRef` land on that wrapper. Every other prop apart from `density`, `variant` and `stickyHeader` - className, style, ref, aria attributes, event handlers - lands on the inner <table>."
+      "text": "Table renders a scrolling div around the <table>: it scrolls horizontally when the table is wider than it, and vertically once it is given a height. `label`, `containerClassName` (merged after the wrapper's kit class), `containerStyle` and `containerRef` land on that wrapper. The wrapper also takes a `dir`: none where `containerStyle` has a `direction`; else, where `style` has a `direction`, its `ltr` or `rtl` and none for another value; else the `ltr` or `rtl` of `dir`, which lands on the <table> as well. An empty `direction` counts as not given. Every other prop apart from `density`, `variant` and `stickyHeader` - className, style, ref, aria attributes, event handlers - lands on the inner <table>."
     },
     {
       "id": "wrapper-is-always-a-focus-stop",
@@ -92,7 +92,7 @@
   "unexposed_parts": [
     {
       "part": "the scroll wrapper div",
-      "reason": "Table renders a div around its <table> with overflow auto and tabIndex 0; it is not exported, and `label`, `containerClassName`, `containerStyle` and `containerRef` are the only props that reach it."
+      "reason": "Table renders a div around its <table> with overflow auto and tabIndex 0; it is not exported, and `label`, `containerClassName`, `containerStyle`, `containerRef` and `dir` are the only props that reach it."
     }
   ],
   "examples": {

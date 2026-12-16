@@ -335,6 +335,109 @@ th:last-child > .columnResizer::after {
   translate: none;
 }
 
+/*
+ * The boundary a resize moves belongs to the table: its columns are laid out
+ * in the table's direction, so the trailing edge is the column's right edge
+ * in a left-to-right table and its left edge in a right-to-left one. The
+ * logical insets above resolve on the heading's direction, which is the
+ * table's unless the heading, its row or its row group has a `dir` of its
+ * own. Such a heading takes the table's trailing edge from the rules below
+ * instead, as physical edges: `:dir()` matches the direction the `dir`
+ * attributes give, inherited from a row or a row group as well, and it
+ * follows a change of them at once, before any script runs. Where the
+ * table's computed direction differs from its `:dir()` (a CSS `direction`
+ * against the `dir` markup around it), the handle of such a heading
+ * carries `data-fx-table-direction-mismatch="true"`, which it sets itself
+ * on the client (see table.tsx), and the table's direction is then the
+ * opposite of its `:dir()`. The rules match that one value, so a value
+ * other code writes there changes nothing. Server markup has no attribute,
+ * so there such a handle takes its side when it first runs on the client.
+ * A heading that takes its direction from the table never carries it: the
+ * logical insets above follow the table at once. An engine without `:dir()`
+ * drops these rules and the handle never sets the attribute. Each rule runs from the table through its row groups and rows, or
+ * straight from a row the table holds, to its own headings by child
+ * combinators, so a table nested inside a cell of another one keeps its
+ * own. Each sets both physical edges, so the logical inset resolves to
+ * neither. The grab area's rules sit wholly in `:where()`, so they have no
+ * specificity. The base inset still applies to such a handle, on the heading's inline end, but
+ * with both physical edges set the heading's direction drops the inset on
+ * its inline end, so the edge these rules set holds. The last hairline's
+ * rules keep the conditions in `:where()`, so each has the specificity of
+ * the base hairline rule, (0,2,2), and applies over it by coming later. The pinned, sticky and collection rules set no
+ * inset on the handle.
+ */
+:where(table:dir(ltr) > :is(thead, tbody, tfoot) > tr > th:dir(rtl) > .columnResizer:not([data-fx-table-direction-mismatch="true"])),
+:where(table:dir(rtl) > :is(thead, tbody, tfoot) > tr > th:dir(rtl) > .columnResizer[data-fx-table-direction-mismatch="true"]),
+:where(table:dir(ltr) > tr > th:dir(rtl) > .columnResizer:not([data-fx-table-direction-mismatch="true"])),
+:where(table:dir(rtl) > tr > th:dir(rtl) > .columnResizer[data-fx-table-direction-mismatch="true"]) {
+  left: auto;
+  right: calc(var(--_table-resizer-width) / -2);
+}
+
+:where(table:dir(rtl) > :is(thead, tbody, tfoot) > tr > th:dir(ltr) > .columnResizer:not([data-fx-table-direction-mismatch="true"])),
+:where(table:dir(ltr) > :is(thead, tbody, tfoot) > tr > th:dir(ltr) > .columnResizer[data-fx-table-direction-mismatch="true"]),
+:where(table:dir(rtl) > tr > th:dir(ltr) > .columnResizer:not([data-fx-table-direction-mismatch="true"])),
+:where(table:dir(ltr) > tr > th:dir(ltr) > .columnResizer[data-fx-table-direction-mismatch="true"]) {
+  right: auto;
+  left: calc(var(--_table-resizer-width) / -2);
+}
+
+:where(table:dir(ltr) > :is(thead, tbody, tfoot) > tr > th:dir(rtl):last-child > .columnResizer:not([data-fx-table-direction-mismatch="true"])),
+:where(table:dir(rtl) > :is(thead, tbody, tfoot) > tr > th:dir(rtl):last-child > .columnResizer[data-fx-table-direction-mismatch="true"]),
+:where(table:dir(ltr) > tr > th:dir(rtl):last-child > .columnResizer:not([data-fx-table-direction-mismatch="true"])),
+:where(table:dir(rtl) > tr > th:dir(rtl):last-child > .columnResizer[data-fx-table-direction-mismatch="true"]) {
+  left: auto;
+  right: 0;
+}
+
+:where(table:dir(rtl) > :is(thead, tbody, tfoot) > tr > th:dir(ltr):last-child > .columnResizer:not([data-fx-table-direction-mismatch="true"])),
+:where(table:dir(ltr) > :is(thead, tbody, tfoot) > tr > th:dir(ltr):last-child > .columnResizer[data-fx-table-direction-mismatch="true"]),
+:where(table:dir(rtl) > tr > th:dir(ltr):last-child > .columnResizer:not([data-fx-table-direction-mismatch="true"])),
+:where(table:dir(ltr) > tr > th:dir(ltr):last-child > .columnResizer[data-fx-table-direction-mismatch="true"]) {
+  right: auto;
+  left: 0;
+}
+
+:where(table:dir(ltr) > :is(thead, tbody, tfoot) > tr) > th:where(:dir(rtl)):last-child > .columnResizer:where(:not([data-fx-table-direction-mismatch="true"]))::after,
+:where(table:dir(rtl) > :is(thead, tbody, tfoot) > tr) > th:where(:dir(rtl)):last-child > .columnResizer:where([data-fx-table-direction-mismatch="true"])::after,
+:where(table:dir(ltr) > tr) > th:where(:dir(rtl)):last-child > .columnResizer:where(:not([data-fx-table-direction-mismatch="true"]))::after,
+:where(table:dir(rtl) > tr) > th:where(:dir(rtl)):last-child > .columnResizer:where([data-fx-table-direction-mismatch="true"])::after {
+  left: auto;
+  right: 0;
+}
+
+:where(table:dir(rtl) > :is(thead, tbody, tfoot) > tr) > th:where(:dir(ltr)):last-child > .columnResizer:where(:not([data-fx-table-direction-mismatch="true"]))::after,
+:where(table:dir(ltr) > :is(thead, tbody, tfoot) > tr) > th:where(:dir(ltr)):last-child > .columnResizer:where([data-fx-table-direction-mismatch="true"])::after,
+:where(table:dir(rtl) > tr) > th:where(:dir(ltr)):last-child > .columnResizer:where(:not([data-fx-table-direction-mismatch="true"]))::after,
+:where(table:dir(ltr) > tr) > th:where(:dir(ltr)):last-child > .columnResizer:where([data-fx-table-direction-mismatch="true"])::after {
+  right: auto;
+  left: 0;
+}
+
+/*
+ * A table with a resizable heading whose `dir` is opposite to its
+ * container's (a native `<table>` given a `dir` of its own) is held at its
+ * own inline start once it is narrower than the container, so a resize of
+ * its last column moves that column's trailing edge. A native `<table>`
+ * shrinks to its content, so it usually sits there from the first paint,
+ * and in a flex container the margin takes the free space. A table
+ * whose container has its direction already sits there, and gets no
+ * margin. The margin maps on the table's own computed direction and has no
+ * effect while the table fills its container. `:where()` keeps it at no
+ * specificity, so where a consumer gives the table a margin outside
+ * cascade layers, that margin applies. This rule lies outside layers and
+ * sets only the table's inline-end margin: a consumer's declaration for
+ * that margin inside a layer does not apply, whatever its specificity,
+ * while a consumer's margin on the other side applies. The handle reads
+ * none of them.
+ */
+:where(:dir(ltr) > table:dir(rtl):has(> :is(thead, tbody, tfoot) > tr > th > .columnResizer)),
+:where(:dir(rtl) > table:dir(ltr):has(> :is(thead, tbody, tfoot) > tr > th > .columnResizer)),
+:where(:dir(ltr) > table:dir(rtl):has(> tr > th > .columnResizer)),
+:where(:dir(rtl) > table:dir(ltr):has(> tr > th > .columnResizer)) {
+  margin-inline-end: auto;
+}
+
 .columnResizer:hover::after,
 .columnResizer:focus-visible::after,
 .columnResizer:active::after {
