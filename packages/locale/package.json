@@ -36,6 +36,7 @@
     "build": "tsup && tsc --emitDeclarationOnly && node scripts/check-consumer-types.ts",
     "lint": "eslint . --max-warnings 0",
     "check:cldr": "node scripts/generate-cldr.ts --check",
+    "check:person-names": "node scripts/generate-person-names.ts --check",
     "type-check": "tsc --noEmit",
     "type-check:test": "tsc -p tsconfig.test.json",
     "test": "npm run test:unit",
