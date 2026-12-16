@@ -149,6 +149,7 @@ function acceptsAlternateSymbol(
 const affixes = createBoundedCache<{
   markers: Set<string>;
   accounting: boolean;
+  acceptsNarrowSymbol: (token: string) => boolean;
   acceptsMarker: (token: string) => boolean;
 }>();
 
@@ -161,6 +162,7 @@ export function numberAffixes(formatter: Intl.NumberFormat) {
     () => {
   // @cpt-end:cpt-frontx-locale-algo-numbers-lenient-reading:p1:inst-derive-number-grammar
       const markers = new Set<string>();
+      let acceptsNarrowSymbol: (token: string) => boolean = () => false;
       let acceptsMarker: (token: string) => boolean = () => true;
       let accounting = false;
       if (currency && style === 'currency') {
@@ -168,10 +170,17 @@ export function numberAffixes(formatter: Intl.NumberFormat) {
         markers.add(currency);
         const options = { style, currency, numberingSystem } as const;
         const nativeSymbols = currencyParts(getNumberFormat(locale, options), 1);
+        const narrow = getNumberFormat(locale, { ...options, currencyDisplay: 'narrowSymbol' });
+        const narrowSymbols = currencyParts(narrow, 1);
+        acceptsNarrowSymbol = (marker) =>
+          currencyDisplay === 'narrowSymbol' &&
+          narrowSymbols.includes(marker) &&
+          (marker === currency || !getCurrencyCodes().has(marker));
         const names = currencyNames(locale, currency, numberingSystem);
         acceptsMarker = (token) => {
           const marker = pasteSpaces(token);
-          if (marker === currency || nativeSymbols.includes(marker)) return true;
+          if (marker === currency || nativeSymbols.includes(marker) || acceptsNarrowSymbol(marker))
+            return true;
           if (names.has(marker) || currencyDisplay === 'name') {
             const owners = currencyNameOwners(locale, numberingSystem).get(marker);
             return !owners || (owners.size === 1 && owners.has(currency));
@@ -179,9 +188,11 @@ export function numberAffixes(formatter: Intl.NumberFormat) {
           return acceptsAlternateSymbol(locale, numberingSystem, currency, marker);
         };
         for (const symbol of nativeSymbols) markers.add(symbol);
-        const narrow = getNumberFormat(locale, { ...options, currencyDisplay: 'narrowSymbol' });
-        for (const symbol of currencyParts(narrow, 1)) {
-          if (acceptsAlternateSymbol(locale, numberingSystem, currency, symbol))
+        for (const symbol of narrowSymbols) {
+          if (
+            acceptsNarrowSymbol(symbol) ||
+            acceptsAlternateSymbol(locale, numberingSystem, currency, symbol)
+          )
             markers.add(symbol);
         }
         for (const name of names) markers.add(name);
@@ -196,7 +207,7 @@ export function numberAffixes(formatter: Intl.NumberFormat) {
           if (part.type === 'percentSign') markers.add(part.value);
         }
       }
-      return { markers, accounting, acceptsMarker };
+      return { markers, accounting, acceptsNarrowSymbol, acceptsMarker };
         // @cpt-end:cpt-frontx-locale-algo-numbers-lenient-reading:p1:inst-derive-number-grammar
     },
   );
@@ -242,12 +253,13 @@ export function hasForeignCurrencyMarker(formatter: Intl.NumberFormat, marker: s
   // @cpt-begin:cpt-frontx-locale-algo-numbers-parse:p1:inst-return-foreign-marker
   const { locale, numberingSystem, currency } = formatter.resolvedOptions();
   if (!currency || marker === currency) return false;
+  if (getCurrencyCodes().has(marker)) return true;
+  if (numberAffixes(formatter).acceptsNarrowSymbol(marker)) return false;
 
   const { standard, all } = currencySymbolOwners(locale, numberingSystem);
   const nativeOwners = standard.get(marker);
   const uniqueOwner = all.get(marker);
   if (
-    getCurrencyCodes().has(marker) ||
     (nativeOwners && [...nativeOwners].some((owner) => owner !== currency)) ||
     (uniqueOwner && uniqueOwner !== currency)
   ) {

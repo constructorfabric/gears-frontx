@@ -2,7 +2,7 @@ import { expect, it } from 'vitest';
 import { stubCurrencyNames } from './currency-name-fixture.js';
 import { localeIndices } from '../../name/person-name-data.js';
 import { selectSweepLocales } from '../../__tests__/sweep-locales.js';
-import { parseNumber } from '../index.js';
+import { formatNumber, parseNumber } from '../index.js';
 
 const locales = selectSweepLocales(
   Intl.NumberFormat.supportedLocalesOf(Object.keys(localeIndices)),
@@ -23,7 +23,12 @@ function* currencyPasteCases(locale: string) {
       yield { currency, text: `+${currency.toLowerCase()}${body}`, value: shown };
       yield { currency, text: `${body} ${currency}`, value: shown };
       yield { currency, text: decimal.format(number), value: number };
-      yield { currency, text: parts.map((part) => part.value).join(''), value: shown };
+      yield {
+        currency,
+        text: parts.map((part) => part.value).join(''),
+        value: shown,
+        native: true,
+      };
       yield {
         currency,
         text: parts
@@ -37,10 +42,14 @@ function* currencyPasteCases(locale: string) {
 }
 
 it.each(locales)('never changes the value of native decimal or currency paste in %s', (locale) => {
-  for (const { currency, text, value } of currencyPasteCases(locale)) {
+  for (const { currency, text, value, native } of currencyPasteCases(locale)) {
     const options = { style: 'currency', currency } as const;
     const strict = parseNumber(locale, text, { ...options, mode: 'strict' });
     const result = parseNumber(locale, text, options);
+    if (native) {
+      expect(result, `${locale} ${currency}: ${text}`).toEqual({ state: 'valid', value: String(value) });
+      continue;
+    }
     if (strict.state === 'valid' && result.state === 'valid') {
       expect(result, `${locale} ${currency}: ${text}`).toEqual(strict);
     }
@@ -52,18 +61,17 @@ it.each(locales)('never changes the value of native decimal or currency paste in
   }
 });
 
-it.each(locales)('agrees across parsing modes for native and narrow symbols in %s', (locale) => {
-  for (const currency of ['USD', 'AUD', 'SEK', 'NOK']) {
+// cpt-frontx-locale-dod-numbers-round-trip
+it.each(locales)('round-trips native and narrow currency symbols in %s', (locale) => {
+  for (const currency of ['USD', 'CAD', 'AUD', 'MXN', 'CNY', 'SEK', 'NOK', 'EUR', 'CHF', 'INR', 'BRL']) {
     for (const currencyDisplay of ['symbol', 'narrowSymbol'] as const) {
       const options = { style: 'currency', currency, currencyDisplay } as const;
-      const formatter = new Intl.NumberFormat(locale, options);
       for (const value of [-12, 12, 1234.5]) {
-        const text = formatter.format(value);
-        const strict = parseNumber(locale, text, { ...options, mode: 'strict' });
-        const lenient = parseNumber(locale, text, options);
-        if (strict.state === 'valid' && lenient.state === 'valid') {
-          expect(lenient, text).toEqual(strict);
-        }
+        const text = formatNumber(locale, value, options);
+        const expected = { state: 'valid', value: String(value) };
+        const label = `${locale} ${currency} ${currencyDisplay}: ${text}`;
+        expect(parseNumber(locale, text, { ...options, mode: 'strict' }), label).toEqual(expected);
+        expect(parseNumber(locale, text, options), label).toEqual(expected);
       }
     }
   }

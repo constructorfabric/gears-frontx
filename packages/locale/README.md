@@ -70,11 +70,13 @@ marker before the amount, as in `USD-12`. Swiss grouping with a right apostrophe
 Currency and percent markers are optional. In lenient mode they can precede or follow
 the amount, touching it or separated by a space. Use the field currency's ISO code in
 any ASCII letter case, a localized currency name, or the locale's standard symbol for
-the field currency. Other symbol forms, including narrow symbols, are accepted only when no other currency
-in the locale uses that text as its standard or narrow symbol. For example, `$12` reads as USD in en-US and AUD in
-en-AU. In es-MX, `$` is the standard symbol for MXN, so a USD field rejects `$12`.
-With multiple input locales, a marker that identifies another currency in any of those locales makes
-the amount invalid even if that locale uses different numeric separators. Use an ISO code when two
+the field currency. Set `currencyDisplay: 'narrowSymbol'` to accept the field currency's narrow
+symbol even when another currency uses it. For example, a CAD field in English reads `$12` as 12
+with this option and rejects it with the default display. Other alternate symbols are accepted
+only when no other currency in the locale uses them as standard or narrow symbols.
+With multiple input locales, each locale can veto a foreign marker even if it cannot read the
+amount. The opt-in exempts a marker in locales where it is the field currency's narrow symbol.
+Foreign ISO codes still cause refusal. Use an ISO code when two
 currencies share a name in a locale. Currency codes are discovered on first use from
 CLDR data and the runtime when `Intl.supportedValuesOf('currency')` is available.
 

@@ -37,7 +37,7 @@ description: Technical design of the locale package — locale-first functions o
 
 The package exposes locale-first functions over the runtime's ECMA-402 `Intl`. Between calls it retains frozen shared `Intl` formatters and derived data, including date layouts and grammars, number patterns and affix data, and person-name scripts and patterns. The functions are grouped by domain behind four entry points — locale facts at the package root, and numbers, dates and times, and person names on their own subpaths — so an application loads only the domains it imports (`cpt-frontx-locale-adr-entry-point-shape`). The four entry points share one internal module graph that resolves locales, keys and bounds the formatter caches, normalizes digits and reads Unicode locale extensions.
 
-The central decision for parsing is that **a parser reads what the runtime's formatter writes**. The runtime's formatted parts supply each number, date and time grammar for its locale and options. The dates and times component supplements the lenient English date grammar with common abbreviations absent from the runtime's locale data. Lenient parsing obtains each input locale's grammar, deriving it on a cache miss where applicable, and requires exactly one distinct reading (`cpt-frontx-locale-adr-parse-acceptance`). Currency parsing also checks for conflicting marker interpretations.
+The central decision for parsing is that **a parser reads what the runtime's formatter writes**. The runtime's formatted parts supply each number, date and time grammar for its locale and options. The dates and times component supplements the lenient English date grammar with common abbreviations absent from the runtime's locale data. Lenient parsing obtains each input locale's grammar, deriving it on a cache miss where applicable, and requires exactly one distinct reading (`cpt-frontx-locale-adr-parse-acceptance`). Currency parsing also checks for conflicting marker interpretations and applies the caller's narrow-symbol choice to each input locale's grammar.
 
 Generated tables from a pinned CLDR release supply measurement and person-name data and support fallbacks for duration formatting, week info and text direction (`cpt-frontx-locale-adr-missing-locale-data-source`). Currency parsing discovers codes on first use and combines runtime enumeration, when available, with generated CLDR currency codes. The runtime supplies the localized currency formatting and symbols. The public API uses ECMA-402 and CLDR vocabulary where the standards supply it and adds options for behavior the package provides (`cpt-frontx-locale-adr-public-vocabulary`).
 
@@ -522,7 +522,7 @@ sequenceDiagram
     end
 ```
 
-**Description**: The lenient path every parser follows. Each grammar is derived from the runtime's own formatted output, and agreeing readings count once. The currency marker check includes locales that could not read the amount. A calendar date is refused if strict parsing of the same text yields a different day.
+**Description**: The lenient path every parser follows. Each grammar is derived from the runtime's own formatted output, and agreeing readings count once. The currency marker check includes locales that could not read the amount and respects the explicit narrow-symbol exception in each locale. A calendar date is refused if strict parsing of the same text yields a different day.
 
 ### 3.7 Database schemas & tables
 
