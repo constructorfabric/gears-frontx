@@ -15,10 +15,12 @@ afterEach(() => {
 describe('LoadDiagnosticsAccumulator.summarize', () => {
   it('writes the bytes the load fetched and the cache figures it reports, naming the manifest', () => {
     const debug = vi.spyOn(console, 'debug').mockImplementation(() => {});
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const cache = new ByteBudgetLruCache(1000);
     new LoadDiagnosticsAccumulator().summarize('manifest-a', 12, cache);
 
     expect(debug).toHaveBeenCalledTimes(1);
+    expect(warn).not.toHaveBeenCalled();
     const message = String(debug.mock.calls[0][0]);
     expect(message).toContain("'manifest-a'");
     expect(message).toContain('fetched 12 bytes');
@@ -37,13 +39,5 @@ describe('LoadDiagnosticsAccumulator.summarize', () => {
     expect(message).toContain('fetched 7 bytes');
     expect(message).toContain('unavailable');
     expect(message).not.toContain('holds 0 bytes');
-  });
-
-  it('writes nothing at console.warn level', () => {
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    const cache = new ByteBudgetLruCache(1000);
-    new LoadDiagnosticsAccumulator().summarize('manifest-c', 3, cache);
-
-    expect(warn).not.toHaveBeenCalled();
   });
 });

@@ -29,7 +29,7 @@ Everything below is how you drive those capabilities. What each project
 npm install -g @gears-frontx/cli
 ```
 
-Requirements: Node.js 24+, npm 11+. Verify with `frontx help`.
+Requirements: Node.js 24+, npm 11+ (projects created from the FrontX templates need it). Verify with `frontx help`.
 
 ## Using the CLI
 

@@ -155,7 +155,7 @@ The runtime itself stays UI-framework-agnostic and holds no application code: wh
 ### Requirements
 
 - Node.js 24+
-- npm 11+
+- npm 11+ (projects created from the FrontX templates need it)
 
 ### Install the CLI
 
