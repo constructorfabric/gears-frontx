@@ -29,6 +29,7 @@ import type { InstallCommandResult } from './commands/install';
 import { listCommand, listJsonEnvelope } from './commands/list';
 import { updateLocalCommand } from './commands/update-local';
 import { uninstallCommand } from './commands/uninstall';
+import { sourceAddCommand, sourceListCommand, sourceRemoveCommand } from './commands/source';
 import { validateCommand } from './commands/validate';
 import { seedRepository } from './commands/seed-repository';
 import { addTemplate } from './commands/add-template';
@@ -56,6 +57,8 @@ import type {
 
 import { FsInventoryIndex } from './adapters/fs-inventory-index';
 import { FsContentStore } from './adapters/fs-content-store';
+import { FsSourceRegistry } from './adapters/fs-source-registry';
+import type { SourceRegistryPort } from './inventory/SourceRegistry';
 import { createFsReadContentItemsFn } from './adapters/fs-read-content-items';
 import { createGithubFetchFn, resolveInventoryRoot } from './adapters/github-fetch';
 import { createLocalFetchFn } from './adapters/local-fetch';
@@ -91,7 +94,7 @@ export interface CommandOutcome {
 
 // --- argv parse (cpt-frontx-algo-cli-invocation-parse-dispatch) ---
 
-const KNOWN_COMMANDS = ['install', 'list', 'update-local', 'validate', 'seed', 'add', 'upgrade', 'uninstall'] as const;
+const KNOWN_COMMANDS = ['install', 'list', 'update-local', 'validate', 'seed', 'add', 'upgrade', 'uninstall', 'source'] as const;
 export type KnownCommand = (typeof KNOWN_COMMANDS)[number];
 
 const HELP_TOKENS = new Set(['help', '-h', '--help']);
@@ -146,6 +149,11 @@ export function usageText(): string {
     // @cpt-begin:cpt-frontx-algo-template-sources-dispatch-commands:p1:inst-disp-usage-uninstall
     '  uninstall <identity>                    Remove an installed template from the local inventory',
     // @cpt-end:cpt-frontx-algo-template-sources-dispatch-commands:p1:inst-disp-usage-uninstall
+    // @cpt-begin:cpt-frontx-algo-template-sources-dispatch-commands:p1:inst-disp-usage-source
+    '  source add <address>                    Register a template source (host:owner/repo@ref)',
+    '  source list [--json]                    List registered template sources',
+    '  source remove <name>                    Remove a registered template source (its templates are kept)',
+    // @cpt-end:cpt-frontx-algo-template-sources-dispatch-commands:p1:inst-disp-usage-source
     '  validate <templateDir>                  Validate a template manifest for publication',
     '  seed <templateRef> <targetDir>          Seed a new repository from a template',
     '  add <templateRef> <targetDir>           Add a template into an existing repository',
@@ -165,6 +173,7 @@ export function usageText(): string {
 
 export interface CliDeps {
   inventory: TemplateInventory;
+  sources: SourceRegistryPort;
   fetchFn: FetchFn;
   readContentFn: ReadContentItemsFn;
   writeFileFn: WriteFileFn;
@@ -187,6 +196,7 @@ export function createRealDeps(): CliDeps {
   const inventory = new TemplateInventory(new FsInventoryIndex(inventoryRoot), new FsContentStore(inventoryRoot));
   return {
     inventory,
+    sources: new FsSourceRegistry(inventoryRoot),
     // TEST-ONLY offline hook: when `FRONTX_TEST_LOCAL_SOURCE_DIR` is set,
     // `install`/`update-local`/`upgrade` resolve against that local directory
     // instead of the network, via the SAME `FetchFn` seam. Unset, this is
@@ -396,6 +406,52 @@ export async function runCommand(command: KnownCommand, args: string[], deps: Cl
       return { exitCode: EXIT_SUCCESS, stdout: result.message };
     }
     // @cpt-end:cpt-frontx-algo-template-sources-dispatch-commands:p1:inst-disp-uninstall
+
+    // dispatch -> cpt-frontx-flow-template-sources-{add,list,remove}
+    case 'source': {
+      const [sub, ...rest] = args;
+      const usage = 'Usage: frontx source add <address> | source list [--json] | source remove <name>';
+      switch (sub) {
+        // @cpt-begin:cpt-frontx-algo-template-sources-dispatch-commands:p1:inst-disp-source-add
+        case 'add': {
+          if (rest.length !== 1 || rest[0].startsWith('-')) {
+            return { exitCode: EXIT_USER_ERROR, stderr: 'Usage: frontx source add <address>' };
+          }
+          // @cpt-begin:cpt-frontx-flow-template-sources-add:p1:inst-sadd-invoke
+          const result = sourceAddCommand(rest[0], deps.sources);
+          // @cpt-end:cpt-frontx-flow-template-sources-add:p1:inst-sadd-invoke
+          if (!result.ok) return { exitCode: EXIT_USER_ERROR, stderr: result.message };
+          return { exitCode: EXIT_SUCCESS, stdout: result.message };
+        }
+        // @cpt-end:cpt-frontx-algo-template-sources-dispatch-commands:p1:inst-disp-source-add
+        // @cpt-begin:cpt-frontx-algo-template-sources-dispatch-commands:p1:inst-disp-source-list
+        case 'list': {
+          const unknown = rest.filter((arg) => arg !== '--json');
+          if (unknown.length > 0) {
+            return { exitCode: EXIT_USER_ERROR, stderr: 'Usage: frontx source list [--json]' };
+          }
+          // @cpt-begin:cpt-frontx-flow-template-sources-list:p1:inst-slist-invoke
+          const result = sourceListCommand(deps.sources, rest.includes('--json'));
+          // @cpt-end:cpt-frontx-flow-template-sources-list:p1:inst-slist-invoke
+          return { exitCode: EXIT_SUCCESS, stdout: result.message };
+        }
+        // @cpt-end:cpt-frontx-algo-template-sources-dispatch-commands:p1:inst-disp-source-list
+        // @cpt-begin:cpt-frontx-algo-template-sources-dispatch-commands:p1:inst-disp-source-remove
+        case 'remove': {
+          if (rest.length !== 1 || rest[0].startsWith('-')) {
+            return { exitCode: EXIT_USER_ERROR, stderr: 'Usage: frontx source remove <name>' };
+          }
+          // @cpt-begin:cpt-frontx-flow-template-sources-remove:p1:inst-sremove-invoke
+          const result = await sourceRemoveCommand(rest[0], deps.sources, deps.inventory);
+          // @cpt-end:cpt-frontx-flow-template-sources-remove:p1:inst-sremove-invoke
+          if (!result.ok) return { exitCode: EXIT_USER_ERROR, stderr: result.message };
+          return { exitCode: EXIT_SUCCESS, stdout: result.message };
+        }
+        // @cpt-end:cpt-frontx-algo-template-sources-dispatch-commands:p1:inst-disp-source-remove
+        default:
+          return { exitCode: EXIT_USER_ERROR, stderr: usage };
+      }
+    }
 
     // dispatch -> cpt-frontx-flow-template-manifest-validate-for-publication (validateCommand)
     case 'validate': {

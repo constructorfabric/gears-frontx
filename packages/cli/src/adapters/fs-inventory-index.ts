@@ -2,6 +2,7 @@
 // @cpt-algo:cpt-frontx-algo-template-resolution-resolve-to-inventory:p1
 // @cpt-algo:cpt-frontx-algo-template-resolution-bounded-update:p1
 // @cpt-state:cpt-frontx-state-template-resolution-inventory-lifecycle:p1
+// @cpt-algo:cpt-frontx-algo-template-sources-entry-registering-source:p1
 import fs from 'node:fs';
 import path from 'node:path';
 import { InventoryState } from '../inventory/types';
@@ -25,8 +26,12 @@ export class FsInventoryIndex implements InventoryIndexPort {
   // @cpt-begin:cpt-frontx-state-template-resolution-inventory-lifecycle:p1:inst-state-to-installed
   record(entry: InventoryEntry): void {
     const entries = this.readAll();
+    // @cpt-begin:cpt-frontx-algo-template-sources-entry-registering-source:p1:inst-esrc-persist
+    // The whole entry is written, so registeringSource and registeredAt persist
+    // with it; an index written before they existed reads back without them.
     entries[entry.name] = entry;
     this.writeAll(entries);
+    // @cpt-end:cpt-frontx-algo-template-sources-entry-registering-source:p1:inst-esrc-persist
   }
   // @cpt-end:cpt-frontx-state-template-resolution-inventory-lifecycle:p1:inst-state-to-installed
   // @cpt-end:cpt-frontx-algo-template-resolution-resolve-to-inventory:p1:inst-resolve-index
