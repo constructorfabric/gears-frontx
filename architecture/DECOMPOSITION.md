@@ -35,6 +35,7 @@ description: "Decomposes the root-owned FrontX ecosystem work into prioritized e
   - [2.25 Routing Route Ownership Signal And FrontX Router - MEDIUM](#225-routing-route-ownership-signal-and-frontx-router---medium)
   - [2.26 Routing Engine Provider - MEDIUM](#226-routing-engine-provider---medium)
   - [2.27 Locale Compatibility Anchor - MEDIUM](#227-locale-compatibility-anchor---medium)
+  - [2.28 Registered Template Sources - HIGH](#228-registered-template-sources---high)
 - [3. Feature Dependencies](#3-feature-dependencies)
 - [4. Known Validator Debt](#4-known-validator-debt)
 
@@ -400,6 +401,42 @@ The installed SDLC kit currently defines feature-entry identifiers only in DECOM
 - `cpt-frontx-locale-principle-caller-owns-locale`
 - `cpt-frontx-locale-principle-standard-vocabulary`
 
+### 2.28 [Registered Template Sources](../packages/cli/architecture/features/template-sources/) - HIGH
+
+- [ ] `p1` - **ID**: `cpt-frontx-feature-template-sources`
+
+**Status**: NOT_STARTED
+
+**Owner**: Member-owned; behavior is defined in [FEATURE.md](../packages/cli/architecture/features/template-sources/FEATURE.md).
+
+**Depends On**: `cpt-frontx-feature-template-resolution`
+
+**Purpose**: Lets a developer register a repository at a ref as a template source and reach every template it publishes, each registered at a resolved commit.
+
+**Scope**:
+- Registering, repinning, listing, refreshing and removing template sources.
+- Registering each member of a source at the resolved commit, the unchanged-commit no-op, keeping and reporting a member that left the source, and the overlap rules.
+- Removing a source with or without the templates it registered.
+- The inventory-entry field that records the registering source.
+
+**Out of Scope**:
+- Installing, listing, updating and uninstalling a template directly, owned by `cpt-frontx-feature-template-resolution`.
+- Dispatching `frontx <command>`, owned by `cpt-frontx-feature-cli-invocation`.
+
+**Requirements Covered**:
+- `cpt-frontx-fr-cli-source-add`
+- `cpt-frontx-fr-cli-source-list`
+- `cpt-frontx-fr-cli-source-refresh`
+- `cpt-frontx-fr-cli-source-remove`
+
+**Design Components**:
+- `cpt-frontx-component-cli-template-resolver`
+- `cpt-frontx-cli-interface-source-commands`
+- `cpt-frontx-cli-seq-source-refresh`
+- `cpt-frontx-constraint-cli-template-independence`
+- `cpt-frontx-constraint-cli-shared-resolver`
+- `cpt-frontx-principle-template-agnostic-tooling`
+
 ## 3. Feature Dependencies
 
 ```text
@@ -414,12 +451,13 @@ F2 type-substrate-port           (foundation)
 F9 api-protocol-surface          (foundation, standalone)
 F10 template-resolution          (foundation)
    ├─→ F11 template-manifest
+   ├─→ F28 template-sources
    ├─→ F12 cli-scaffolding ──→ F13 composed-provenance ──→ F14 upgrade-changeset
    └─→ F16 template-ai-extensions (also ← F15)
 F15 ai-kit-packaging             (foundation)
    ├─→ F16 template-ai-extensions
    └─→ F17 ai-upgrade-orchestration (also ← F14)
-F18 cli-invocation               (aggregator ← F10, F11, F12, F13, F14 — dispatches to each)
+F18 cli-invocation               (aggregator ← F10, F11, F12, F13, F14, F28 — dispatches to each)
 F19 ecosystem-governance         (foundation, standalone)
 F20 ai-project-scaffolding       (← F10, F11, F12, F13, F15, F16)
 F21 routing-navigation-substrate (foundation, standalone)
@@ -444,6 +482,7 @@ F24 unit-format-contract         (foundation — defines the contract F5's load 
 - `cpt-frontx-feature-mfe-isolation` requires `cpt-frontx-feature-mfe-registry`: isolated mounts are driven by the registry's load orchestration.
 - `cpt-frontx-feature-mfe-isolation` requires `cpt-frontx-feature-mfe-loading`: isolation wraps the load execution path.
 - `cpt-frontx-feature-template-manifest` requires `cpt-frontx-feature-template-resolution`: the manifest is read at install/scaffold through the resolver.
+- `cpt-frontx-feature-template-sources` requires `cpt-frontx-feature-template-resolution`: a refresh registers each member through the shared resolver and uninstalls through the uninstall algorithm the resolution feature owns.
 - `cpt-frontx-feature-cli-scaffolding` requires `cpt-frontx-feature-template-resolution`: scaffolding consumes templates from the resolved inventory.
 - `cpt-frontx-feature-composed-provenance` requires `cpt-frontx-feature-cli-scaffolding`: composition extends the scaffolding path.
 - `cpt-frontx-feature-composed-provenance` requires `cpt-frontx-feature-template-resolution`: recursive composition resolves each composed template through the shared resolver.
@@ -452,7 +491,7 @@ F24 unit-format-contract         (foundation — defines the contract F5's load 
 - `cpt-frontx-feature-template-ai-extensions` requires `cpt-frontx-feature-template-resolution`: discovery is triggered on template install (cross-package edge F16 ← F10).
 - `cpt-frontx-feature-ai-upgrade-orchestration` requires `cpt-frontx-feature-upgrade-changeset`: orchestration drives the single CLI change-set engine (cross-package edge F17 ← F14).
 - `cpt-frontx-feature-ai-upgrade-orchestration` requires `cpt-frontx-feature-ai-kit-packaging`: the orchestration workflow ships inside the base AI kit.
-- `cpt-frontx-feature-cli-invocation` requires `cpt-frontx-feature-template-resolution`, `cpt-frontx-feature-template-manifest`, `cpt-frontx-feature-cli-scaffolding`, `cpt-frontx-feature-composed-provenance`, and `cpt-frontx-feature-upgrade-changeset`: the invocation surface is the cross-command aggregator that dispatches `frontx <command>` to each owning behavior; it sits above them in the graph and none depend back on it.
+- `cpt-frontx-feature-cli-invocation` requires `cpt-frontx-feature-template-resolution`, `cpt-frontx-feature-template-manifest`, `cpt-frontx-feature-cli-scaffolding`, `cpt-frontx-feature-composed-provenance`, `cpt-frontx-feature-upgrade-changeset`, and `cpt-frontx-feature-template-sources`: the invocation surface is the cross-command aggregator that dispatches `frontx <command>` to each owning behavior; it sits above them in the graph and none depend back on it.
 - `cpt-frontx-feature-ai-project-scaffolding` requires `cpt-frontx-feature-ai-kit-packaging` (its entry points ship in the base kit), `cpt-frontx-feature-template-manifest` (selection matches intent against manifest-declared descriptions), `cpt-frontx-feature-template-resolution` (the local inventory it selects over), `cpt-frontx-feature-cli-scaffolding` (the seed/add assembly it drives over the command surface), `cpt-frontx-feature-composed-provenance` (the applied set is reported from provenance), and `cpt-frontx-feature-template-ai-extensions` (per-unit realization drives the applied templates' activated extension skills).
 - `cpt-frontx-feature-routing-route-ownership-signal` requires `cpt-frontx-feature-routing-navigation-substrate`: the entry-resolution primitive it exposes, and the observable signal it builds on top of that primitive, both bind against the single navigation history the substrate owns. Its mention of the abstract router contract owned by `cpt-frontx-feature-mfe-host-communication`, to which the FrontX router conforms, is a pointer, not a dependency, so the graph stays acyclic.
 - `cpt-frontx-feature-routing-engine-provider` requires `cpt-frontx-feature-routing-navigation-substrate`: the provider implements the engine port the substrate defines — a cross-package edge (`@gears-frontx/routing-tanstack` depends on `@gears-frontx/routing`) under the package boundaries `cpt-frontx-adr-core-package-boundaries` records.
