@@ -46,9 +46,12 @@ description: "Agent navigation rules for FrontX ecosystem package boundaries, CL
 
 - CLI resolves templates by source-spec at runtime; it bundles no template content
 - Source-spec format: `host:owner/repo[//subtree]@ref` — the optional `//subtree` addresses a template occupying a subdirectory of a repository
-- Supported commands are `install`, `list`, `update-local`, `validate`, `seed`, `add`, `upgrade`, and `help`
+- Supported commands are `install`, `list`, `update-local`, `uninstall`, `validate`, `seed`, `add`, `upgrade`, `source`, `help`, and `version`
+- `uninstall <identity>` removes an installed template from the local inventory; projects the template was applied to are unaffected
+- `source` manages registered template sources: `source add <address>`, `source list [--json]`, `source refresh [name] [--json]` and `source remove <name> [--with-templates]`; refresh fetches the templates a source publishes, and remove keeps them unless `--with-templates` is given
+- `version` prints the installed CLI version
 - `seed` applies a template into a **new** repository, `add` into an **existing** one; both take the identity the template's own manifest declares, which is what `list` reports. `seed` refuses a target that already holds content and names the exact rule in its refusal - read that rather than reproducing the rule here, since a copy of it in this file is a copy that falls out of step
-- `list --json` is the machine-readable form: one record per installed template carrying its identity, pinned reference, source address, and declared description
+- `list --json` is the machine-readable form: one record per installed template carrying its identity, pinned reference, source address, declared description, the source that registered it (absent for a direct install), and the registration date
 
 ## When a request is to create or extend a project
 

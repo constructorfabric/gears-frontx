@@ -587,7 +587,7 @@ The system **MUST** add the kit's default source when a project is requested and
 
 **Verifiable clauses**:
 - [x] The setup document directs the agent to read the address from the default source data file, run `frontx source add` and then `frontx source refresh`, after one plain-language yes
-- [x] The setup and scaffolding documents state that the default source is offered and never added unasked when templates exist but none matches and it is not registered, and that a refresh is offered and never run automatically when it is registered and nothing matches
+- [x] The setup document states that the default source is offered and never added unasked when templates exist but none matches and it is not registered, and that a refresh is offered and never run automatically when it is registered and nothing matches; the scaffolding document cites the setup procedure without restating its cases
 
 ### Registered Templates Are Presented in Plain Words
 

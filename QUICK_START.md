@@ -47,6 +47,18 @@ frontx install github:acme/my-template@v1.0.0        # template at the repositor
 frontx install github:acme/templates//shell@v1.0.0   # template in the shell/ subtree
 frontx list          # show installed templates and versions
 frontx list --json   # same set, one machine-readable record per entry
+frontx uninstall <identity>   # remove a template from the local inventory; applied projects are unaffected
+```
+
+A source is a repository at a ref (`host:owner/repo@ref`). Registering one lets the CLI
+fetch every template it publishes, each pinned to the commit the ref resolved to:
+
+```bash
+frontx source add github:acme/templates@main
+frontx source list [--json]
+frontx source refresh [name]      # fetch the source's templates again
+frontx source remove <name> [--with-templates]   # templates are kept unless --with-templates
+frontx version                    # print the installed CLI version
 ```
 
 `acme` above is a placeholder: any repository can publish templates. The FrontX

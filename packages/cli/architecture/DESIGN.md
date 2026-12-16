@@ -617,7 +617,7 @@ sequenceDiagram
     else commit changed
         Res->>GH: fetch source at the commit
         GH-->>Res: source content
-        Res->>Res: members = every directory carrying frontx-template.json; others ignored
+        Res->>Res: members = every directory carrying frontx-template.json, except inside node_modules or .git; others ignored
         loop each member
             alt identity held from a different address
                 Res-->>Dev: skip with the existing refusal (reported)
@@ -632,7 +632,7 @@ sequenceDiagram
     end
 ```
 
-**Description**: With no name, the sequence below runs for every registered source one after another and each is reported; with a name, for that source only. A refresh resolves the source's ref to a commit first. When the commit equals the last resolved one it does nothing. Otherwise it fetches the source at that commit and treats every directory carrying `frontx-template.json` as a template of the source; a directory without one is ignored without error. Each member is registered at the commit through the same resolution path as a direct install. An identity already installed from a different address is skipped with the existing refusal and the refresh continues, so the template registered first wins; a directly installed template is left alone and reported; every skip appears in the output and in its machine-readable form. A member that has left the source stays registered and is reported. The refresh reads and writes only the local inventory ([Template Acquisition and Location](../../../architecture/ADR/0016-template-acquisition-and-location.md)).
+**Description**: With no name, the sequence below runs for every registered source one after another and each is reported; with a name, for that source only. A refresh resolves the source's ref to a commit first. When the commit equals the last resolved one it does nothing. Otherwise it fetches the source at that commit and treats every directory carrying `frontx-template.json`, other than those inside a `node_modules` or `.git` directory, as a template of the source; a directory without one is ignored without error. Each member is registered at the commit through the same resolution path as a direct install. An identity already installed from a different address is skipped with the existing refusal and the refresh continues, so the template registered first wins; a directly installed template is left alone and reported; every skip appears in the output and in its machine-readable form. A member that has left the source stays registered and is reported. The refresh reads and writes only the local inventory ([Template Acquisition and Location](../../../architecture/ADR/0016-template-acquisition-and-location.md)).
 
 ### 3.7 Database schemas & tables
 
