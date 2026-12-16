@@ -21,6 +21,11 @@ import {
   checkScaffoldingFlow,
   checkScaffoldingDefinitions,
   checkRoutingCarry,
+  checkRoutingVerifyRow,
+  checkVerificationFlow,
+  checkScaffoldingVerification,
+  checkVerificationDefinition,
+  checkDeclaredSkillSurface,
 } from '../skill-document-checks.js';
 import type { KitManifest, KitResourceEntry, ResourceBodyReader } from '../types.js';
 
@@ -350,6 +355,7 @@ describe('kit self-validation — declared public resource surface (cpt-frontx-d
 describe('kit self-validation — routing and scaffolding entry points (cpt-frontx-dod-ai-project-scaffolding-declared-skill-surface)', () => {
   const SCAFFOLDING_ID = 'frontx_project_scaffolding';
   const ROUTING_ID = 'frontx_skill';
+  const VERIFICATION_ID = 'frontx_ui_verification';
 
   function resourceById(id: string): KitResourceEntry | undefined {
     return loadShippedManifest().kits.flatMap((kit) => kit.resources).find((r) => r.id === id);
@@ -464,7 +470,7 @@ describe('kit self-validation — routing and scaffolding entry points (cpt-fron
       expect(resource).toMatchObject({
         kind: 'checklist',
         type: 'file',
-        source: 'skills/project-scaffolding/verification-checklist.md',
+        source: 'skills/ui-verification/verification-checklist.md',
       });
       // Absent rather than false: Studio rejects `public = true` for this kind
       // outright, so the key is left off exactly as it is for frontx_guidelines.
@@ -495,14 +501,17 @@ describe('kit self-validation — routing and scaffolding entry points (cpt-fron
     });
 
     // The wiring is what makes the checklist load-bearing rather than a file
-    // nobody opens: Step 7 names it as the browser walk's definition of done,
-    // and Step 8 requires the per-category status walk over it.
-    it('is named by the scaffolding document as the walk definition of done and as the report status walk', () => {
-      const body = shippedBody(SCAFFOLDING_ID);
+    // nobody opens: the verification document names it as the browser walk's
+    // definition of done, and the scaffolding report requires the per-category
+    // status walk over it without naming the file.
+    it('is named by the verification document as the walk definition of done, and the scaffolding document carries the report status walk without naming it', () => {
+      const body = shippedBody(VERIFICATION_ID);
 
       expect(body).toContain('verification-checklist.md');
       expect(body).toContain(CHECKLIST_ID);
-      expect(body).toContain('per-category status walk');
+      expect(shippedBody(SCAFFOLDING_ID)).toContain('per-category status walk');
+      expect(shippedBody(SCAFFOLDING_ID)).not.toContain('verification-checklist');
+      expect(shippedBody(SCAFFOLDING_ID)).not.toContain(CHECKLIST_ID);
     });
   });
 
@@ -532,7 +541,7 @@ describe('kit self-validation — routing and scaffolding entry points (cpt-fron
     }
 
     const DRIVER_ID = 'frontx_verify_walk';
-    const DRIVER_SOURCE = 'skills/project-scaffolding/scripts/verify-walk.mjs';
+    const DRIVER_SOURCE = 'skills/ui-verification/scripts/verify-walk.mjs';
     const driverPath = () => path.join(kitRoot, DRIVER_SOURCE);
     // The driver has no default browser command, so every invocation below names
     // a pinned one. The stubs answer whatever version is named.
@@ -552,13 +561,15 @@ describe('kit self-validation — routing and scaffolding entry points (cpt-fron
     });
 
     // Without this, the driver could ship, validate and still be reached by
-    // nobody: the document is the only thing that sends a run to it.
-    it('is named by the scaffolding document as what the walk runs, with hand-driving as the fallback', () => {
-      const body = shippedBody(SCAFFOLDING_ID);
+    // nobody: the verification document is the only thing that sends a run to it.
+    it('is named by the verification document as what the walk runs, with hand-driving as the fallback, and by no scaffolding document', () => {
+      const body = shippedBody(VERIFICATION_ID);
 
       expect(body).toContain(DRIVER_ID);
       expect(body).toContain(DRIVER_SOURCE);
       expect(body).toContain('Hand-authored browser calls are the fallback');
+      expect(shippedBody(SCAFFOLDING_ID)).not.toContain(DRIVER_ID);
+      expect(shippedBody(SCAFFOLDING_ID)).not.toContain('verify-walk');
     });
 
     // Everything a project contributes reaches this driver as a caller-declared
@@ -2394,7 +2405,7 @@ describe('kit self-validation — setup entry point and default source resource'
     });
 
     it('no shipped skill document, guideline or manifest field other than the data file carries the default address', () => {
-      const carriers = ['SKILL.md', 'AGENTS.md', '.cf-studio-kit.toml', 'skills/setup/SKILL.md', 'skills/project-scaffolding/SKILL.md'];
+      const carriers = ['SKILL.md', 'AGENTS.md', '.cf-studio-kit.toml', 'skills/setup/SKILL.md', 'skills/project-scaffolding/SKILL.md', 'skills/ui-verification/SKILL.md'];
       for (const relative of carriers) expect(read(relative), relative).not.toContain('gears-frontx-templates');
       const guidelinesDir = path.join(kitRoot, 'guidelines');
       for (const file of fs.readdirSync(guidelinesDir)) {
@@ -2403,7 +2414,7 @@ describe('kit self-validation — setup entry point and default source resource'
     });
 
     it('no shipped document carries an @cpt- marker', () => {
-      for (const relative of ['SKILL.md', 'skills/setup/SKILL.md', 'sources/default-source.json']) {
+      for (const relative of ['SKILL.md', 'skills/setup/SKILL.md', 'skills/ui-verification/SKILL.md', 'sources/default-source.json']) {
         expect(read(relative), relative).not.toContain('@cpt-');
       }
     });
@@ -2420,6 +2431,9 @@ describe('kit self-validation — setup entry point and default source resource'
     ['setup command surface', () => read('skills/setup/SKILL.md'), checkSetupCommandSurface],
     ['scaffolding flow', () => read('skills/project-scaffolding/SKILL.md'), checkScaffoldingFlow],
     ['routing carry of the staged-step rule', () => read('SKILL.md'), checkRoutingCarry],
+    ['routing row for verification', () => read('SKILL.md'), checkRoutingVerifyRow],
+    ['verification flow', () => read('skills/ui-verification/SKILL.md'), (text) => checkVerificationFlow(text, read('skills/ui-verification/verification-checklist.md'))],
+    ['scaffolding side of verification', () => read('skills/project-scaffolding/SKILL.md'), checkScaffoldingVerification],
   ];
   describe.each(suites)('%s checks', (_name, document, check) => {
     it('every statement is met by the shipped document', () => {
@@ -2479,6 +2493,27 @@ describe('kit self-validation — setup entry point and default source resource'
       expect(unmetStatements(checkScaffoldingDefinitions(s.replace('Code is modified here only as guided by an applied template', ''), r, g))).toEqual(['guided-modification-only']);
     });
 
+    it('the verification definitions of done are met, and fail when the split is undone', () => {
+      const v = read('skills/ui-verification/SKILL.md');
+      const [s] = documents();
+      expect(unmetStatements(checkVerificationDefinition(v, s))).toEqual([]);
+      expect(unmetStatements(checkVerificationDefinition(v, `${s}\nSee verification-checklist.md.`))).toEqual(['verification-entry-point']);
+      expect(unmetStatements(checkVerificationDefinition(v, `${s}\nRun verify-walk.mjs.`))).toEqual(['verification-entry-point']);
+      expect(unmetStatements(checkVerificationDefinition(v.split('verify-walk.mjs').join(''), s))).toEqual(['verification-entry-point']);
+      expect(unmetStatements(checkVerificationDefinition(v, s.replace('without such a declared check no browser walk happens', '')))).toEqual(['verification-entry-point']);
+    });
+
+    it('the declared skill surface is met by the shipped manifest and documents, and fails when an entry is dropped or misnamed', () => {
+      const resources = loadShippedManifest().kits.flatMap((kit) => kit.resources);
+      const sources = ['SKILL.md', 'skills/setup/SKILL.md', 'skills/project-scaffolding/SKILL.md', 'skills/ui-verification/SKILL.md'];
+      const docs = Object.fromEntries(sources.map((source) => [source, read(source)]));
+      expect(unmetStatements(checkDeclaredSkillSurface(resources, docs))).toEqual([]);
+      expect(unmetStatements(checkDeclaredSkillSurface(resources.filter((r) => r.id !== 'frontx_ui_verification'), docs))).toContain('entry-points-declared');
+      expect(unmetStatements(checkDeclaredSkillSurface(resources, { ...docs, 'skills/ui-verification/SKILL.md': docs['skills/ui-verification/SKILL.md'].replace('name: ui-verification', 'name: other') }))).toEqual(['frontmatter-names']);
+      expect(unmetStatements(checkDeclaredSkillSurface(resources, { ...docs, 'skills/ui-verification/SKILL.md': docs['skills/ui-verification/SKILL.md'].replace(/^description: ".+"$/m, 'description: ""') }))).toEqual(['applicability-metadata']);
+      expect(unmetStatements(checkDeclaredSkillSurface(resources.map((r) => (r.id === 'frontx_verify_walk' ? { ...r, source: 'skills/project-scaffolding/scripts/verify-walk.mjs' } : r)), docs))).toEqual(['verification-files-beside-entry-point']);
+    });
+
     it('the guideline names no template and carries no template package string', () => {
       const g = read('guidelines/extension-steps.md');
       expect(findForbiddenSolutionName(g)).toBeUndefined();
@@ -2487,7 +2522,7 @@ describe('kit self-validation — setup entry point and default source resource'
     });
 
     it('the scaffolding and routing documents keep no template package string or catalog wording', () => {
-      for (const doc of [read('skills/project-scaffolding/SKILL.md'), read('SKILL.md')]) {
+      for (const doc of [read('skills/project-scaffolding/SKILL.md'), read('SKILL.md'), read('skills/ui-verification/SKILL.md')]) {
         expect(doc.replace(/<template-[a-z-]+>/g, '')).not.toMatch(/template-[a-z]/i);
         expect(doc).not.toMatch(/catalog/i);
       }

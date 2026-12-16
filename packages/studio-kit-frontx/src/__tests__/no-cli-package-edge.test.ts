@@ -89,7 +89,7 @@ describe('shipped kit documents reach the CLI only over its command surface', ()
     expect(found).toContain('SKILL.md');
     expect(found).toContain(join('skills', 'project-scaffolding', 'SKILL.md'));
     expect(found).toContain('AGENTS.md');
-    expect(found).toContain(join('skills', 'project-scaffolding', 'scripts', 'verify-walk.mjs'));
+    expect(found).toContain(join('skills', 'ui-verification', 'scripts', 'verify-walk.mjs'));
   });
 
   it('contains no import/require specifier naming @gears-frontx/cli in any shipped document', () => {
