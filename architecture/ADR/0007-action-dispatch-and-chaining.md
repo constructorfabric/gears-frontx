@@ -248,8 +248,6 @@ The envelope a `CrossHopRoute` carries across a hop holds a version and the sub-
 * UX — Not applicable because this decision governs dispatch and routing internal to the runtime between registries; it has no end-user-facing behavior of its own.
 * BIZ — Not applicable because this is an internal architecture decision about a coordination mechanism, not a business or product decision.
 
-Amended 2026-10-09 (#665): the reason a forwarding advertisement treats its target identifier as opaque. Two registries may now share what their default providers know (`cpt-frontx-gts-plugin-adr-type-store-scope`), so the reason is that the runtime cannot assume a shared provider, not that type systems are per registry.
-
 ## Traceability
 
 - **PRD**: [PRD.md](../PRD.md)
