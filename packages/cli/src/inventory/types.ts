@@ -39,12 +39,14 @@ export interface ContentStorePort {
   replace(name: string, content: string): void;
   read(name: string): string | undefined;
   has(name: string): boolean;
+  remove(name: string): void;
 }
 
 export interface InventoryIndexPort {
   record(entry: InventoryEntry): void;
   lookup(name: string): InventoryEntry | undefined;
   update(name: string, patch: Partial<InventoryEntry>): void;
+  remove(name: string): void;
   all(): InventoryEntry[];
   getState(name: string): InventoryState;
   toJSON(): string;

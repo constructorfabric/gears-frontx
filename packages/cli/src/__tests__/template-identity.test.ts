@@ -83,6 +83,10 @@ class AccumulatingStore implements ContentStorePort {
   has(name: string): boolean {
     return this.materialized.has(name);
   }
+
+  remove(name: string): void {
+    this.materialized.delete(name);
+  }
 }
 
 // The files an envelope materializes into. Every fixture in this file is an

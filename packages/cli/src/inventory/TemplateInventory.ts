@@ -1,3 +1,5 @@
+// @cpt-flow:cpt-frontx-flow-template-resolution-uninstall:p1
+// @cpt-state:cpt-frontx-state-template-resolution-uninstall-lifecycle:p1
 // @cpt-flow:cpt-frontx-flow-template-resolution-install:p1
 // @cpt-flow:cpt-frontx-flow-template-resolution-list:p1
 // @cpt-flow:cpt-frontx-flow-template-resolution-update-local:p1
@@ -10,6 +12,7 @@ import { formatTemplateAddress, parseSourceSpec } from '../spec-parser/parse';
 import type { StructuredRef } from '../spec-parser/types';
 import { resolveToInventory } from '../resolver/resolve';
 import type { FetchFn } from '../resolver/types';
+import { readManifestFromContent } from '../manifest/validate-contract';
 import { InventoryIndex } from './InventoryIndex';
 import { InventoryStore } from './InventoryStore';
 import { InventoryState } from './types';
@@ -295,6 +298,46 @@ export class TemplateInventory {
 
   // --- lookup (shared resolver access for scaffolding) ---
 
+  /**
+   * cpt-frontx-algo-template-resolution-uninstall — removes the entry and its
+   * stored content from the local inventory; reads and writes no project or
+   * repository. Names the other installed templates that reference it.
+   */
+  async uninstall(name: string): Promise<InventoryResult<{ name: string; referencedBy: string[] }>> {
+    // @cpt-begin:cpt-frontx-algo-template-resolution-uninstall:p1:inst-unin-lookup
+    const existing = this.index.lookup(name);
+    // @cpt-end:cpt-frontx-algo-template-resolution-uninstall:p1:inst-unin-lookup
+
+    // @cpt-begin:cpt-frontx-algo-template-resolution-uninstall:p1:inst-unin-absent-check
+    if (!existing) {
+      // @cpt-begin:cpt-frontx-algo-template-resolution-uninstall:p1:inst-unin-absent-fail
+      // @cpt-begin:cpt-frontx-state-template-resolution-uninstall-lifecycle:p1:inst-state-uninstall-unchanged-loop
+      return {
+        ok: false,
+        error: { message: `Template not found in local inventory: "${name}". Nothing was uninstalled.` },
+      };
+      // @cpt-end:cpt-frontx-state-template-resolution-uninstall-lifecycle:p1:inst-state-uninstall-unchanged-loop
+      // @cpt-end:cpt-frontx-algo-template-resolution-uninstall:p1:inst-unin-absent-fail
+    }
+    // @cpt-end:cpt-frontx-algo-template-resolution-uninstall:p1:inst-unin-absent-check
+
+    // @cpt-begin:cpt-frontx-algo-template-resolution-uninstall:p1:inst-unin-collect-referrers
+    const referencedBy = this.index
+      .all()
+      .filter((other) => other.name !== existing.name && referencesTemplate(other, existing))
+      .map((other) => other.name);
+    // @cpt-end:cpt-frontx-algo-template-resolution-uninstall:p1:inst-unin-collect-referrers
+
+    // @cpt-begin:cpt-frontx-state-template-resolution-uninstall-lifecycle:p1:inst-state-to-uninstalled
+    this.index.remove(existing.name);
+    this.store.remove(existing.name);
+    // @cpt-end:cpt-frontx-state-template-resolution-uninstall-lifecycle:p1:inst-state-to-uninstalled
+
+    // @cpt-begin:cpt-frontx-algo-template-resolution-uninstall:p1:inst-unin-return
+    return { ok: true, value: { name: existing.name, referencedBy } };
+    // @cpt-end:cpt-frontx-algo-template-resolution-uninstall:p1:inst-unin-return
+  }
+
   lookup(name: string): InventoryEntry | undefined {
     return this.index.lookup(name);
   }
@@ -317,4 +360,20 @@ function addressesSameTemplate(recordedSpec: string, requested: StructuredRef): 
   const recorded = parseSourceSpec(recordedSpec);
   if (!recorded.ok) return false;
   return formatTemplateAddress(recorded.value) === formatTemplateAddress(requested);
+}
+
+// A preset references the templates it applies together by `ref`: a registered
+// identity or a source-spec. A referrer whose manifest cannot be read names
+// nothing.
+function referencesTemplate(referrer: InventoryEntry, target: InventoryEntry): boolean {
+  const manifest = readManifestFromContent(referrer.content);
+  if (!manifest.ok) return false;
+  const targetAddress = parseSourceSpec(target.source);
+  return (manifest.manifest.referencedTemplates ?? []).some(({ ref }) => {
+    if (ref === target.name) return true;
+    const parsed = parseSourceSpec(ref);
+    return (
+      parsed.ok && targetAddress.ok && formatTemplateAddress(parsed.value) === formatTemplateAddress(targetAddress.value)
+    );
+  });
 }

@@ -187,7 +187,7 @@ User-facing interactions that start with an actor (human or external system) and
 
 ### Uninstall Template From Local Inventory
 
-- [ ] `p1` - **ID**: `cpt-frontx-flow-template-resolution-uninstall`
+- [x] `p1` - **ID**: `cpt-frontx-flow-template-resolution-uninstall`
 
 **Actor**: `cpt-frontx-actor-project-developer`
 
@@ -199,14 +199,14 @@ User-facing interactions that start with an actor (human or external system) and
 - The identity is not installed in the local inventory; the command exits non-zero and nothing is changed
 
 **Steps**:
-1. [ ] - `p1` - Developer invokes the CLI uninstall command with the template identity - `inst-uninstall-invoke`
-2. [ ] - `p1` - CLI looks up the identity in the tracked local inventory index - `inst-uninstall-lookup`
-3. [ ] - `p1` - **IF** the identity is absent from the local inventory: - `inst-uninstall-unknown-check`
-   1. [ ] - `p1` - **RETURN** an unknown-identity error to developer with a non-zero exit; nothing in the inventory is changed - `inst-uninstall-unknown-fail`
-4. [ ] - `p1` - CLI removes the entry and its stored content through the uninstall algorithm, working on the local inventory only - `inst-uninstall-remove`
-5. [ ] - `p1` - **IF** installed templates reference the removed template: - `inst-uninstall-referrers-check`
-   1. [ ] - `p1` - Name those templates in the output; the uninstall has proceeded - `inst-uninstall-referrers-name`
-6. [ ] - `p1` - **RETURN** uninstall success naming the removed identity to developer - `inst-uninstall-success`
+1. [x] - `p1` - Developer invokes the CLI uninstall command with the template identity - `inst-uninstall-invoke`
+2. [x] - `p1` - CLI looks up the identity in the tracked local inventory index - `inst-uninstall-lookup`
+3. [x] - `p1` - **IF** the identity is absent from the local inventory: - `inst-uninstall-unknown-check`
+   1. [x] - `p1` - **RETURN** an unknown-identity error to developer with a non-zero exit; nothing in the inventory is changed - `inst-uninstall-unknown-fail`
+4. [x] - `p1` - CLI removes the entry and its stored content through the uninstall algorithm, working on the local inventory only - `inst-uninstall-remove`
+5. [x] - `p1` - **IF** installed templates reference the removed template: - `inst-uninstall-referrers-check`
+   1. [x] - `p1` - Name those templates in the output; the uninstall has proceeded - `inst-uninstall-referrers-name`
+6. [x] - `p1` - **RETURN** uninstall success naming the removed identity to developer - `inst-uninstall-success`
 
 ## 3. Processes / Business Logic (CDSL)
 
@@ -284,20 +284,20 @@ Internal system functions and procedures that do not interact with actors direct
 
 ### Remove Template From Local Inventory
 
-- [ ] `p1` - **ID**: `cpt-frontx-algo-template-resolution-uninstall`
+- [x] `p1` - **ID**: `cpt-frontx-algo-template-resolution-uninstall`
 
 **Input**: A template identity
 
 **Output**: The inventory without that entry and its stored content, together with the installed templates that referenced the removed one, or an unknown-identity error; no project or repository is read or written
 
 **Steps**:
-1. [ ] - `p1` - Look up the identity in the inventory index - `inst-unin-lookup`
-2. [ ] - `p1` - **IF** the identity is absent: - `inst-unin-absent-check`
-   1. [ ] - `p1` - **RETURN** unknown-identity error; abort with no inventory change - `inst-unin-absent-fail`
-3. [ ] - `p1` - Collect the identities of the other installed templates that reference the identity being removed, in the sense of a preset's referenced templates (`cpt-frontx-fr-cli-composed-template-resolution`) - `inst-unin-collect-referrers`
-4. [ ] - `p1` - Remove the entry from the inventory index through the index port - `inst-unin-index-remove`
-5. [ ] - `p1` - Remove the template's stored content from the inventory store through the content-store port - `inst-unin-content-remove`
-6. [ ] - `p1` - **RETURN** the removed identity together with the collected referencing identities - `inst-unin-return`
+1. [x] - `p1` - Look up the identity in the inventory index - `inst-unin-lookup`
+2. [x] - `p1` - **IF** the identity is absent: - `inst-unin-absent-check`
+   1. [x] - `p1` - **RETURN** unknown-identity error; abort with no inventory change - `inst-unin-absent-fail`
+3. [x] - `p1` - Collect the identities of the other installed templates that reference the identity being removed, in the sense of a preset's referenced templates (`cpt-frontx-fr-cli-composed-template-resolution`) - `inst-unin-collect-referrers`
+4. [x] - `p1` - Remove the entry from the inventory index through the index port - `inst-unin-index-remove`
+5. [x] - `p1` - Remove the template's stored content from the inventory store through the content-store port - `inst-unin-content-remove`
+6. [x] - `p1` - **RETURN** the removed identity together with the collected referencing identities - `inst-unin-return`
 
 ## 4. States (CDSL)
 
@@ -321,7 +321,7 @@ Include when entities have explicit lifecycle states.
 
 ### Inventory Entry Removal State Machine
 
-- [ ] `p2` - **ID**: `cpt-frontx-state-template-resolution-uninstall-lifecycle`
+- [x] `p2` - **ID**: `cpt-frontx-state-template-resolution-uninstall-lifecycle`
 
 **States**: INSTALLED, UNINSTALLED
 
@@ -330,8 +330,8 @@ Include when entities have explicit lifecycle states.
 An entry in the INSTALLED state is an entry the local inventory tracks, whether or not it has been locally updated.
 
 **Transitions**:
-1. [ ] - `p1` - **FROM** INSTALLED **TO** UNINSTALLED **WHEN** an uninstall names the entry's identity and removes the entry from the inventory index and its stored content from the inventory store without touching any project or repository - `inst-state-to-uninstalled`
-2. [ ] - `p1` - **FROM** INSTALLED **TO** INSTALLED **WHEN** an uninstall names an identity other than the entry's, or fails because the identity is not tracked, and the inventory is not changed - `inst-state-uninstall-unchanged-loop`
+1. [x] - `p1` - **FROM** INSTALLED **TO** UNINSTALLED **WHEN** an uninstall names the entry's identity and removes the entry from the inventory index and its stored content from the inventory store without touching any project or repository - `inst-state-to-uninstalled`
+2. [x] - `p1` - **FROM** INSTALLED **TO** INSTALLED **WHEN** an uninstall names an identity other than the entry's, or fails because the identity is not tracked, and the inventory is not changed - `inst-state-uninstall-unchanged-loop`
 
 ## 5. Definitions of Done
 
@@ -385,7 +385,7 @@ The system **MUST** replace a named inventory entry with the newly fetched conte
 
 ### CLI Uninstalls Template From Local Inventory
 
-- [ ] `p1` - **ID**: `cpt-frontx-dod-template-resolution-uninstall-from-inventory`
+- [x] `p1` - **ID**: `cpt-frontx-dod-template-resolution-uninstall-from-inventory`
 
 The system **MUST** remove an installed template's entry from the tracked local inventory index and its stored content from the inventory store when the developer invokes the uninstall command with its identity, operating on the local inventory only: no project or repository is read or written and projects that applied the template remain unaffected. The system **MUST** report an identity that is not installed as an error with a non-zero exit and change nothing. When other installed templates reference the removed one, the system **MUST** name them in the output and the uninstall **MUST** proceed.
 
@@ -460,12 +460,12 @@ The system **MUST** take a template's identity from the identity its own manifes
 - [x] CLI list command offers a machine-readable form carrying each installed template's identity, pinned reference, source address, and manifest-declared description, emitting an empty collection for an empty inventory and no description for an entry whose manifest declares none (`target`)
 - [x] CLI list command refuses an unrecognized argument with a usage line naming it, emitting neither listing form, while a repeated recognized flag is accepted (`target`)
 - [x] An entry whose stored manifest no longer satisfies the manifest contract is listed with no description and marked unreadable, distinguishably from an entry that conforms and declares none (`target`)
-- [ ] CLI uninstall command removes the named entry from the local inventory index and its stored content from the inventory store, and reads or writes no project or repository
-- [ ] CLI uninstall command with an identity that is not installed fails with an error and a non-zero exit, and the inventory is unchanged
-- [ ] CLI uninstall command names the installed templates that reference the removed one in its output, and the uninstall proceeds
+- [x] CLI uninstall command removes the named entry from the local inventory index and its stored content from the inventory store, and reads or writes no project or repository
+- [x] CLI uninstall command with an identity that is not installed fails with an error and a non-zero exit, and the inventory is unchanged
+- [x] CLI uninstall command names the installed templates that reference the removed one in its output, and the uninstall proceeds
 - [ ] CLI list command's machine-readable form carries `registeringSource`, absent for a directly installed template, and `registeredAt` on each record
 - [ ] CLI update-local command replaces the named inventory entry with newly fetched content at the new pinned version, leaving every scaffolded project path unmodified
 - [ ] CLI update-local command reports a not-found error when the named template is absent from the local inventory
 - [ ] No template content is bundled in the CLI distribution (zero template assets or dependencies in the CLI package)
-- [ ] Inventory entry removal state machine moves an entry from INSTALLED to UNINSTALLED under a successful uninstall and leaves every entry INSTALLED when the uninstall names an unknown identity
+- [x] Inventory entry removal state machine moves an entry from INSTALLED to UNINSTALLED under a successful uninstall and leaves every entry INSTALLED when the uninstall names an unknown identity
 - [ ] Inventory template state machine cycles UNRESOLVED → RESOLVED → INSTALLED → UPDATED under successful install and update flows
