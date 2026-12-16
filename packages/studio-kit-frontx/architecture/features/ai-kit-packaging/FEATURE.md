@@ -26,7 +26,7 @@ description: Specifies packaging of the AI tooling framework as a Constructor St
 
 <!-- /toc -->
 
-- [ ] `p1` - **ID**: `cpt-frontx-featstatus-ai-kit-packaging`
+- [x] `p1` - **ID**: `cpt-frontx-featstatus-ai-kit-packaging`
 ## 1. Feature Context
 
 - [x] `p2` - `cpt-frontx-feature-ai-kit-packaging`
@@ -200,7 +200,7 @@ The system **MUST** declare every public agent-facing entry point in the kit man
 
 ### Default Source is a Declared Non-Public Data Resource
 
-- [ ] `p1` - **ID**: `cpt-frontx-dod-ai-kit-packaging-default-source-resource`
+- [x] `p1` - **ID**: `cpt-frontx-dod-ai-kit-packaging-default-source-resource`
 
 The system **MUST** carry the one default template source address as a single declared data resource, `frontx_default_source`, that is non-public and `user_modifiable = true`, so an organisation can replace the address without changing any skill; the base kit carries no template name or spec, and the manifest admission check keeps rejecting template names in resource bodies.
 
@@ -215,11 +215,11 @@ The system **MUST** carry the one default template source address as a single de
 - No API surface; no persistent database
 
 **Verifiable clauses**:
-- [ ] The resource id begins with `frontx_` and contains none of the words `template`, `solution` or `screenset` (nor a framework name), because the manifest id and description scan rejects each of them as a whole word, case-insensitively
-- [ ] The entry declares no `public` key, since `public = true` is admitted only for the `skill`, `agent` and `rule` kinds, and declares no `description` key, since a description is scanned against the same word list
-- [ ] The entry declares `user_modifiable = true`, so the document can be replaced by an organisation and is not overwritten as kit-owned content
-- [ ] The document carries a source address only: the resource body scan rejects the structural shape of a template package name (the word `template` hyphen-joined to a flavor word, optionally prefixed `frontx-`, excluding `template-specific` and a leading `<` placeholder) and the framework names, and the default address does not match that shape
-- [ ] The kit's test suite asserts the first three clauses and runs the body scan over the shipped document
+- [x] The resource id begins with `frontx_` and contains none of the words `template`, `solution` or `screenset` (nor a framework name), because the manifest id and description scan rejects each of them as a whole word, case-insensitively
+- [x] The entry declares no `public` key, since `public = true` is admitted only for the `skill`, `agent` and `rule` kinds, and declares no `description` key, since a description is scanned against the same word list
+- [x] The entry declares `user_modifiable = true`, so the document can be replaced by an organisation and is not overwritten as kit-owned content
+- [x] The document carries a source address only: the resource body scan rejects the structural shape of a template package name (the word `template` hyphen-joined to a flavor word, optionally prefixed `frontx-`, excluding `template-specific` and a leading `<` placeholder) and the framework names, and the default address does not match that shape
+- [x] The kit's test suite asserts the first three clauses and runs the body scan over the shipped document
 
 ## 6. Acceptance Criteria
 

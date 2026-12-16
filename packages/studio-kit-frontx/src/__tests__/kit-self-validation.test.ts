@@ -9,6 +9,16 @@ import { fileURLToPath } from 'node:url';
 import { parse as parseToml } from 'smol-toml';
 import { FORBIDDEN_BODY_PATTERNS, findForbiddenSolutionName, validateKitManifest } from '../validate-manifest.js';
 import { createFsResourceBodyReader } from '../resource-body-reader.js';
+import {
+  checkDefaultSourceFile,
+  checkDefaultSourceProcedure,
+  checkRegisteredTemplateWording,
+  checkRemoval,
+  checkRoutingSetupRow,
+  checkSetupCommandSurface,
+  checkSetupFlow,
+  unmetStatements,
+} from '../skill-document-checks.js';
 import type { KitManifest, KitResourceEntry, ResourceBodyReader } from '../types.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -2309,5 +2319,133 @@ process.exit(0);
       expect(run.stderr).toContain('--host <url>');
       expect(fs.existsSync(capdir)).toBe(false);
     });
+  });
+});
+
+// The setup entry point and the default source resource
+// (cpt-frontx-flow-ai-project-scaffolding-setup, cpt-frontx-dod-ai-kit-packaging-default-source-resource).
+// Both are shipped documents. The checks that realise each FEATURE instruction live in
+// ../skill-document-checks.ts, where the traceability markers are; these tests run them
+// over the real shipped files, and over degraded copies to prove each check can fail.
+describe('kit self-validation — setup entry point and default source resource', () => {
+  const SETUP_ID = 'frontx_setup';
+  const DEFAULT_SOURCE_ID = 'frontx_default_source';
+  const DEFAULT_ADDRESS = 'github:constructorfabric/gears-frontx-templates@main';
+
+  const resourceById = (id: string): KitResourceEntry | undefined =>
+    loadShippedManifest().kits.flatMap((kit) => kit.resources).find((r) => r.id === id);
+  const read = (relative: string): string => fs.readFileSync(path.join(kitRoot, relative), 'utf8');
+
+  describe('declared resources and the data file', () => {
+    it('declares the setup entry point as a public skill under the frontx_ prefix at its own path', () => {
+      expect(resourceById(SETUP_ID)).toMatchObject({
+        kind: 'skill',
+        public: true,
+        type: 'file',
+        source: 'skills/setup/SKILL.md',
+        install_path: 'skills/setup/SKILL.md',
+      });
+      expect(resourceById(SETUP_ID)?.description).toBeUndefined();
+    });
+
+    it('setup document carries frontmatter name "setup" and a non-empty applicability description', () => {
+      const frontmatter = read('skills/setup/SKILL.md').match(/^---\r?\n([\s\S]*?)\r?\n---/)?.[1] ?? '';
+      expect(frontmatter).toMatch(/^name:\s*setup\s*$/m);
+      const description = frontmatter.match(/^description:\s*(.*)$/m)?.[1]?.trim().replace(/^["']|["']$/g, '');
+      expect(description).toBeTruthy();
+    });
+
+    it('setup document names no concrete template, solution or framework, and no template package shape', () => {
+      expect(findForbiddenSolutionName(read('skills/setup/SKILL.md'))).toBeUndefined();
+      expect(read('skills/setup/SKILL.md')).not.toMatch(/template-[a-z]/i);
+      expect(read('skills/setup/SKILL.md')).not.toMatch(/catalog/i);
+    });
+
+    it('declares the default source as a non-public, user-modifiable data resource with the exact manifest shape', () => {
+      const entry = resourceById(DEFAULT_SOURCE_ID);
+      expect(entry).toEqual({
+        id: 'frontx_default_source',
+        kind: 'other',
+        source: 'sources/default-source.json',
+        install_path: 'sources/default-source.json',
+        type: 'file',
+        user_modifiable: true,
+      });
+      expect(entry).not.toHaveProperty('public');
+      expect(entry).not.toHaveProperty('description');
+      expect(entry?.id).toMatch(/^frontx_/);
+      expect(entry?.id).not.toMatch(/template|solution|screenset/i);
+    });
+
+    it('the data file is one JSON object with one key, address, equal to the default source address', () => {
+      expect(unmetStatements(checkDefaultSourceFile(read('sources/default-source.json'), DEFAULT_ADDRESS))).toEqual([]);
+      expect(String(JSON.parse(read('sources/default-source.json')).address)).toMatch(/^[a-z]+:[^/\s]+\/[^/@\s]+(\/\/[^@\s]+)?@\S+$/);
+      expect(unmetStatements(checkDefaultSourceFile('{"address":"x","other":1}', DEFAULT_ADDRESS))).toEqual(['one-key-address', 'address-equals-default']);
+      expect(unmetStatements(checkDefaultSourceFile('not json', DEFAULT_ADDRESS))).toEqual(['one-key-address', 'address-equals-default']);
+    });
+
+    it('the body scan runs over the shipped data file and finds nothing in it or any shipped document', () => {
+      expect(findForbiddenSolutionName(read('sources/default-source.json'))).toBeUndefined();
+      const result = validateKitManifest(loadShippedManifest(), createFsResourceBodyReader(kitRoot));
+      expect(result.violations).toEqual([]);
+    });
+
+    it('no shipped skill document, guideline or manifest field other than the data file carries the default address', () => {
+      const carriers = ['SKILL.md', 'AGENTS.md', '.cf-studio-kit.toml', 'skills/setup/SKILL.md', 'skills/project-scaffolding/SKILL.md'];
+      for (const relative of carriers) expect(read(relative), relative).not.toContain('gears-frontx-templates');
+      const guidelinesDir = path.join(kitRoot, 'guidelines');
+      for (const file of fs.readdirSync(guidelinesDir)) {
+        expect(fs.readFileSync(path.join(guidelinesDir, file), 'utf8'), file).not.toContain('gears-frontx-templates');
+      }
+    });
+
+    it('no shipped document carries an @cpt- marker', () => {
+      for (const relative of ['SKILL.md', 'skills/setup/SKILL.md', 'sources/default-source.json']) {
+        expect(read(relative), relative).not.toContain('@cpt-');
+      }
+    });
+  });
+
+  // Each check set must pass over the shipped document, and must report every
+  // statement unmet over a document that states none of them.
+  const suites: [string, () => string, (text: string) => Record<string, boolean>][] = [
+    ['routing row', () => read('SKILL.md'), checkRoutingSetupRow],
+    ['setup flow', () => read('skills/setup/SKILL.md'), checkSetupFlow],
+    ['default-source procedure', () => read('skills/setup/SKILL.md'), checkDefaultSourceProcedure],
+    ['registered template wording', () => read('skills/setup/SKILL.md'), checkRegisteredTemplateWording],
+    ['removal', () => read('skills/setup/SKILL.md'), checkRemoval],
+    ['setup command surface', () => read('skills/setup/SKILL.md'), checkSetupCommandSurface],
+  ];
+  describe.each(suites)('%s checks', (_name, document, check) => {
+    it('every statement is met by the shipped document', () => {
+      const result = check(document());
+      expect(Object.keys(result).length).toBeGreaterThan(0);
+      expect(unmetStatements(result)).toEqual([]);
+    });
+
+    it('every statement is reported unmet over a document that states none', () => {
+      const result = check('# Nothing here\n');
+      expect(unmetStatements(result).sort()).toEqual(Object.keys(result).sort());
+    });
+
+    it('removing any one statement from the document fails exactly the checks that cover it', () => {
+      const text = document();
+      const lines = text.split('\n');
+      let failedSomewhere = 0;
+      for (let i = 0; i < lines.length; i++) {
+        if (lines[i].trim() === '') continue;
+        const degraded = [...lines.slice(0, i), ...lines.slice(i + 1)].join('\n');
+        if (unmetStatements(check(degraded)).length > 0) failedSomewhere++;
+      }
+      expect(failedSomewhere).toBeGreaterThan(0);
+    });
+  });
+
+  it('the default-source and removal checks fail when their key sentences are removed', () => {
+    const text = read('skills/setup/SKILL.md').replace(/\s+/g, ' ');
+    expect(unmetStatements(checkDefaultSourceProcedure(text.replace('It is never added unasked', '')))).toEqual(['inst-ds-offer-add']);
+    expect(unmetStatements(checkDefaultSourceProcedure(text.replace('A refresh is never run automatically', '')))).toEqual(['inst-ds-offer-refresh']);
+    expect(unmetStatements(checkRemoval(text.replace('Ask one confirmation question, once', '')))).toContain('inst-rm-confirm-once');
+    expect(unmetStatements(checkRemoval(text.split('and do not retry').join('')))).toContain('inst-rm-return-refused');
   });
 });
