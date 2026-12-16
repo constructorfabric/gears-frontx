@@ -24,6 +24,7 @@ description: Product requirements for @gears-frontx/cli, which installs, applies
   - [5.1 Template Acquisition](#51-template-acquisition)
   - [5.2 Assembly](#52-assembly)
   - [5.3 Upgrade](#53-upgrade)
+  - [5.4 Template Inventory and Sources](#54-template-inventory-and-sources)
 - [6. Non-Functional Requirements](#6-non-functional-requirements)
   - [6.1 NFR Inclusions](#61-nfr-inclusions)
   - [6.2 NFR Exclusions](#62-nfr-exclusions)
@@ -67,6 +68,9 @@ This PRD uses the root PRD's shared vocabulary ([root PRD §1.4](../../../archit
 | template provenance | The recorded source and version identity of a template that has been applied to a project. |
 | upgrade | Applying a newer version of an already applied template to a project as a reviewable change set. |
 | update | Replacing the locally installed copy of a template with a newer version without changing any project. |
+| template source | A repository at a ref, written `host:owner/repo@ref`, registered in the local inventory; every template it publishes can be registered from it. Identified by `host:owner/repo`. |
+| refresh | Resolving a template source's ref to a commit and registering each of the source's templates at that commit. |
+| uninstall | Removing an installed template from the local inventory without changing any project. |
 
 ## 2. Actors
 
@@ -101,7 +105,7 @@ The CLI runs as the `frontx` executable wherever the supported JavaScript/TypeSc
 ### 3.1 Module-Specific Environment Constraints
 
 - Requires the supported JavaScript/TypeScript runtime, filesystem access to the target repository, and process execution support for the CLI command surface.
-- Requires network access to the source registry for install, local template update, and upgrade lifecycle operations that fetch template versions. This PRD makes no offline guarantee for inventory or inspection operations unless a requirement states one explicitly.
+- Requires network access to the source registry for install, local template update, source refresh, and upgrade lifecycle operations that fetch template versions. This PRD makes no offline guarantee for inventory or inspection operations unless a requirement states one explicitly.
 - Holds no intra-ecosystem package dependency; the AI Tooling Framework reaches it only over its command surface.
 
 ## 4. Scope
@@ -109,7 +113,9 @@ The CLI runs as the `frontx` executable wherever the supported JavaScript/TypeSc
 ### 4.1 In Scope
 
 - Installing a template from a public source registry by versioned reference.
-- Listing installed templates and their versions.
+- Listing installed templates and their versions, including each template's registering source and registration date.
+- Removing an installed template from the local inventory.
+- Registering, listing, refreshing and removing template sources.
 - Updating an installed template locally to a newer version.
 - Validating a template's structure — including that its declared ownership boundaries are well-formed — against the publication contract before publishing.
 - Applying an installed template to seed a new repository in a chosen target directory.
@@ -142,11 +148,11 @@ The system **MUST** allow a developer to install a template from the source regi
 
 #### List installed templates and their versions
 
-- [x] `p1` - **ID**: `cpt-frontx-fr-cli-template-list`
+- [ ] `p1` - **ID**: `cpt-frontx-fr-cli-template-list`
 
-The system **MUST** allow a developer to list the templates currently installed and their versions.
+The system **MUST** allow a developer to list the templates currently installed and their versions. The machine-readable listing **MUST** give each template's registering source, absent for a template installed directly, and its registration date.
 
-**Rationale**: Gives developers visibility into their template inventory, so they can confirm what is available to scaffold from and at which version.
+**Rationale**: Gives developers visibility into their template inventory, so they can confirm what is available to scaffold from and at which version, and gives tools acting for them the source and date to show where and when a template was fetched.
 
 **Actors**: `cpt-frontx-actor-template-developer`, `cpt-frontx-actor-project-developer`
 
@@ -254,6 +260,62 @@ After an approved upgrade is applied, the system **MUST** allow a developer to r
 
 **Actors**: `cpt-frontx-actor-project-developer`
 
+### 5.4 Template Inventory and Sources
+
+#### Uninstall a template from the local inventory
+
+- [ ] `p1` - **ID**: `cpt-frontx-fr-cli-template-uninstall`
+
+The system **MUST** allow a developer to remove an installed template from the local inventory by its identity. Uninstall **MUST** be bounded to the local inventory: it **MUST NOT** alter any project or repository, and projects that applied the template remain unaffected. An identity that is not installed **MUST** be reported as an error. When other installed templates reference the removed template, the output **MUST** name them, and the uninstall **MUST** proceed.
+
+**Rationale**: Lets a developer drop a template they do not want available without any risk to the repositories already scaffolded from it, and tells them which remaining templates referenced it so the effect on the inventory is visible.
+
+**Actors**: `cpt-frontx-actor-template-developer`, `cpt-frontx-actor-project-developer`
+
+#### Register a template source
+
+- [ ] `p1` - **ID**: `cpt-frontx-fr-cli-source-add`
+
+The system **MUST** allow a developer to register a template source: a repository at a ref, written `host:owner/repo@ref`. A source is identified by `host:owner/repo`. Registering a repository that is already registered **MUST** update its ref and say so; a repository has one ref at a time, and a tag or a commit is a valid ref. Registering a source only records it: nothing is fetched, no network is needed, and the output says to refresh the source. No source is required: installing a template directly by versioned reference remains available.
+
+**Rationale**: Lets a developer reach every template a repository publishes by registering one address, without knowing the address of each template.
+
+**Actors**: `cpt-frontx-actor-template-developer`, `cpt-frontx-actor-project-developer`
+
+#### List registered template sources
+
+- [ ] `p1` - **ID**: `cpt-frontx-fr-cli-source-list`
+
+The system **MUST** allow a developer to list the registered template sources, in a human-readable form and in a machine-readable form. For each source the listing shows its identity, its ref, and the commit it last resolved to, or that it has never been refreshed; the machine-readable form carries the same three.
+
+**Rationale**: Gives developers, and tools acting for them, visibility into which sources are registered and at which ref.
+
+**Actors**: `cpt-frontx-actor-template-developer`, `cpt-frontx-actor-project-developer`
+
+#### Refresh a template source
+
+- [ ] `p1` - **ID**: `cpt-frontx-fr-cli-source-refresh`
+
+The system **MUST** allow a developer to refresh a registered template source, named by its identity `host:owner/repo`. With no name, every registered source is refreshed one after another and each is reported; with a name, only that source is refreshed. A refresh **MUST** resolve the source's ref to a commit and register each of the source's templates at that commit, and **MUST** do nothing when the commit is unchanged. Every directory of the source that carries a template manifest is a template of the source; a directory without one **MUST** be ignored without error. A template that has left the source **MUST** be kept and reported.
+
+When a template of the source has an identity already installed from a different address, the refresh **MUST** skip it with the existing refusal, **MUST** continue with the remaining templates, and the template registered first wins. A template that was installed directly **MUST** be left alone and reported. Every skip **MUST** appear in the output, including the machine-readable form.
+
+A refresh is bounded to the local inventory and **MUST NOT** alter any project or repository.
+
+**Rationale**: Lets a developer bring newer versions and new templates of a source into the local inventory in one step, at a pinned commit so that each registered template has a stable baseline, while never replacing a template the developer holds from elsewhere.
+
+**Actors**: `cpt-frontx-actor-template-developer`, `cpt-frontx-actor-project-developer`, `cpt-frontx-actor-github`
+
+#### Remove a template source
+
+- [ ] `p1` - **ID**: `cpt-frontx-fr-cli-source-remove`
+
+The system **MUST** allow a developer to remove a registered template source, named by its identity `host:owner/repo`. Removal **MUST** keep the templates and list them. When the developer asks for it, removal **MUST** also uninstall the templates that source registered and no other; a template installed directly is not touched. Removal is bounded to the local inventory and **MUST NOT** alter any project or repository.
+
+**Rationale**: Lets a developer stop following a source without losing templates they may still use, and lets them clear out what a source brought when they want to.
+
+**Actors**: `cpt-frontx-actor-template-developer`, `cpt-frontx-actor-project-developer`
+
 ## 6. Non-Functional Requirements
 
 ### 6.1 NFR Inclusions
@@ -290,7 +352,7 @@ The system **MUST** keep inventory, assembly, conflict reporting, and upgrade pr
 The system **MUST** support both first-time learning and expert use through its command help and lifecycle feedback.
 
 **Thresholds**:
-- A developer can discover install, validate, seed, add, list, update, and upgrade capabilities from product help without reading source code.
+- A developer can discover install, uninstall, source, validate, seed, add, list, update, and upgrade capabilities from product help without reading source code.
 - Lifecycle failures name the failed operation, affected template or boundary when known, and the next developer action.
 - Repeated lifecycle commands expose enough stable command and argument names for scripted or AI-agent-driven use.
 
@@ -312,7 +374,7 @@ The root PRD's §6.2 exclusions (safety, privacy, accessibility, internationaliz
 
 **Stability**: unstable
 
-**Description**: The CLI owns the repository lifecycle: it installs, lists, updates, and validates templates from the source registry; applies a template to seed a new repository or extend an existing one; assembles a repository from multiple independently-applied templates and resolves any templates a preset references as part of a single operation; detects and prevents conflicting assembly before any files are written by honoring each template's declared ownership boundaries; records per-applied-template provenance; and upgrades each applied template independently to a newer version as reviewable change sets that a developer approves before they apply.
+**Description**: The CLI owns the repository lifecycle: it installs, lists, updates, uninstalls, and validates templates from the source registry; registers, lists, refreshes, and removes template sources; applies a template to seed a new repository or extend an existing one; assembles a repository from multiple independently-applied templates and resolves any templates a preset references as part of a single operation; detects and prevents conflicting assembly before any files are written by honoring each template's declared ownership boundaries; records per-applied-template provenance; and upgrades each applied template independently to a newer version as reviewable change sets that a developer approves before they apply.
 
 **Documentation / Help Obligation**: The developer-facing lifecycle surface **MUST** be documented and discoverable through product help so developers can understand the available lifecycle capabilities, stability expectations, and template-contract responsibilities without reading source code.
 
@@ -445,11 +507,36 @@ This package owns repository-lifecycle contracts for templates. The contracts be
 **Alternative Flows**:
 - **Upgrade rejected**: the Project Developer rejects the change set; the CLI writes no repository files and leaves provenance unchanged.
 
+#### Project Developer registers a template source and obtains its templates
+
+- [ ] `p2` - **ID**: `cpt-frontx-usecase-register-template-source`
+
+**Actor**: `cpt-frontx-actor-project-developer`
+
+**Preconditions**:
+- The source registry (`cpt-frontx-actor-github`) is reachable.
+- The product is installed.
+
+**Main Flow**:
+1. The Project Developer registers a template source (`cpt-frontx-fr-cli-source-add`).
+2. The Project Developer refreshes the source (`cpt-frontx-fr-cli-source-refresh`); each template of the source is registered at the resolved commit.
+3. The Project Developer lists the installed templates and sees each one's registering source and registration date (`cpt-frontx-fr-cli-template-list`).
+
+**Postconditions**:
+- The source's templates are in the local inventory, each recording the source that registered it; no repository was changed.
+
+**Alternative Flows**:
+- **Identity held from another address**: the refresh skips that template, reports the skip and continues (`cpt-frontx-fr-cli-source-refresh`).
+- **Source removed**: the Project Developer removes the source; its templates stay and are listed, or are uninstalled when asked (`cpt-frontx-fr-cli-source-remove`).
+
 ## 9. Acceptance Criteria
 
 - [ ] A developer (or an AI agent acting for one) can drive the full lifecycle end to end: install, validate, seed, add, assemble with conflict refusal, and upgrade with review — verifiable via `cpt-frontx-usecase-publish-composed-project-template`, `cpt-frontx-usecase-scaffold-composed-project`, `cpt-frontx-usecase-add-microfrontend-to-project`, and `cpt-frontx-usecase-upgrade-applied-template`.
 - [ ] A developer can see installed templates and their versions — verifiable via `cpt-frontx-fr-cli-template-list`.
 - [ ] A developer can update an installed template locally to a newer version without altering any project scaffolded from that template — verifiable via `cpt-frontx-fr-cli-template-update-local`.
+- [ ] `frontx list --json` gives each template's registering source (absent for a template installed directly) and its registration date — verifiable via `cpt-frontx-fr-cli-template-list`.
+- [ ] A developer can uninstall a template from the local inventory; the uninstall alters no project, an unknown identity is an error, and the output names installed templates that reference the removed one — verifiable via `cpt-frontx-fr-cli-template-uninstall`.
+- [ ] A developer can register, list, refresh and remove template sources; re-registering a repository updates its ref and says so; refresh registers each template at the resolved commit, does nothing when the commit is unchanged, and reports every skip and every template that left the source; removal keeps the templates unless asked to uninstall them, and no operation alters a project or repository — verifiable via `cpt-frontx-fr-cli-source-add`, `cpt-frontx-fr-cli-source-list`, `cpt-frontx-fr-cli-source-refresh`, `cpt-frontx-fr-cli-source-remove`.
 - [ ] No assembly writes files when two templates claim the same ground — verifiable via `cpt-frontx-fr-cli-assembly-conflict-prevention`.
 - [ ] Every upgrade is applied as a reviewable change set approved before files change — verifiable via `cpt-frontx-fr-cli-project-upgrade-changeset` and `cpt-frontx-fr-cli-upgrade-review-approval`.
 - [ ] A developer can restore the repository to the previously applied template state after an applied upgrade — verifiable via `cpt-frontx-fr-cli-upgrade-restore` and retained provenance.
