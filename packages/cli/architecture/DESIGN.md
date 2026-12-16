@@ -505,6 +505,8 @@ None. The package declares no runtime dependency in its manifest and imports no 
 |-------------------|----------------|---------|
 | GitHub source registry (`cpt-frontx-actor-github`) | versioned source-spec fetch | Hosts the templates this package resolves and fetches by versioned source-spec at runtime ([Template Acquisition and Location](../../../architecture/ADR/0016-template-acquisition-and-location.md), [Source-Spec Syntax for Versioned Template References](../../../architecture/ADR/0017-source-spec-syntax.md)). |
 
+A configured GitHub token is sent as a bearer credential only on a request whose parsed address uses `https` and the host `api.github.com` exactly, whether it fetches content or looks up the commit a ref names; a request to any other host carries no credential (`cpt-frontx-algo-template-resolution-resolve-to-inventory`).
+
 This dependency is shared with the AI Tooling Framework, which resolves its own kit content from the same registry through the AI tooling CLI integration rather than through this package's source-spec mechanism; this package's ownership of the registry is limited to template resolution.
 
 #### npm package registry
@@ -619,12 +621,14 @@ sequenceDiagram
         GH-->>Res: source content
         Res->>Res: members = every directory carrying frontx-template.json, except inside node_modules or .git; others ignored
         loop each member
-            alt identity held from a different address
-                Res-->>Dev: skip with the existing refusal (reported)
+            alt identity already declared by an earlier member in this scan
+                Res-->>Dev: skip naming the first member (reported)
+            else identity held from a different address, directly or by another source
+                Res-->>Dev: skip naming the holder and the uninstall-and-refresh remedy (reported)
             else identity installed directly
                 Res-->>Dev: left alone (reported)
             else
-                Res->>Inv: register member at the commit, recording the source
+                Res->>Inv: register member at the commit, recording the source (replacing an entry this source registered from another member address)
             end
         end
         Res->>Inv: record the commit as last resolved, with the identities of the members found at it
@@ -632,7 +636,7 @@ sequenceDiagram
     end
 ```
 
-**Description**: With no name, the sequence below runs for every registered source one after another and each is reported; with a name, for that source only. A refresh resolves the source's ref to a commit first. When the commit equals the last resolved one and every template the source's last scan found at that commit has an inventory entry, whoever registered it, it does nothing. Otherwise it fetches the source at that commit and treats every directory carrying `frontx-template.json`, other than those inside a `node_modules` or `.git` directory, as a template of the source; a directory without one is ignored without error. Each member is registered at the commit through the same resolution path as a direct install; a member this source already registered from the same address at that commit is left as it is, and a member whose manifest cannot be read or resolved is skipped and reported with its address, and by its identity when its manifest declares one. An identity already installed from a different address is skipped with the existing refusal and the refresh continues, so the template registered first wins; a directly installed template is left alone and reported; every skip appears in the output and in its machine-readable form. A member that has left the source stays registered and is reported. The refresh records the commit and the identities of the members found at it. The refresh reads and writes only the local inventory ([Template Acquisition and Location](../../../architecture/ADR/0016-template-acquisition-and-location.md)).
+**Description**: With no name, the sequence below runs for every registered source one after another and each is reported; with a name, for that source only. A refresh resolves the source's ref to a commit first. When the commit equals the last resolved one and every template the source's last scan found at that commit has an inventory entry, whoever registered it, it does nothing. Otherwise it fetches the source at that commit and treats every directory carrying `frontx-template.json`, other than those inside a `node_modules` or `.git` directory, as a template of the source; a directory without one is ignored without error. Each member is registered at the commit through the same resolution path as a direct install; a member this source already registered from the same address at that commit is left as it is, and a member whose manifest cannot be read or resolved is skipped and reported with its address, and by its identity when its manifest declares one. An identity already installed from a different address, directly or by another source, is skipped with a reason naming the address that holds it and saying that uninstalling that template and refreshing registers it from this source, and the refresh continues, so the template registered first wins; an identity this source registered from a different member address is a template that moved within the source and is registered from its new address; when two members declare one identity, the first in scan order is registered and each later one is skipped; a directly installed template is left alone and reported; every skip appears in the output and in its machine-readable form. A member that has left the source stays registered and is reported. The refresh records the commit and the identities of the members found at it. The refresh reads and writes only the local inventory ([Template Acquisition and Location](../../../architecture/ADR/0016-template-acquisition-and-location.md)).
 
 ### 3.7 Database schemas & tables
 

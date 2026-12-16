@@ -445,6 +445,102 @@ describe('frontx source refresh', () => {
     expect(human).not.toContain('Left the source');
   });
 
+  it('gives the skip its own reason: uninstall the holder and refresh, never update-local', async () => {
+    const { host, run, inventory } = setup();
+    host.publish('other/stuff', 'main', SHA_3, { 'frontx-template.json': manifest('@acme/shell') });
+    await inventory.install('github:other/stuff@main', host.fetchFn);
+    host.publish(REPO, 'main', SHA_1, twoMembers);
+    await run(['add', `${SRC}@main`]);
+    const [record] = JSON.parse((await run(['refresh', '--json'])).stdout as string);
+    const { reason } = record.skipped[0];
+    expect(reason).toBe(
+      `Template identity "@acme/shell" is already installed from "github:other/stuff@main", so ${SRC}//shell@${SHA_1} was not registered. ` +
+        `To register it from ${SRC}, uninstall it with "frontx uninstall @acme/shell" and refresh the source.`,
+    );
+    expect(reason).not.toContain('update-local');
+  });
+
+  it('skips an identity another source registered, with the same reason', async () => {
+    const { host, run, inventory } = setup();
+    host.publish('acme/more', 'main', SHA_3, { 'frontx-template.json': manifest('@acme/shell') });
+    host.publish(REPO, 'main', SHA_1, twoMembers);
+    await run(['add', 'github:acme/more@main']);
+    await run(['add', `${SRC}@main`]);
+    const records = JSON.parse((await run(['refresh', '--json'])).stdout as string);
+    expect(records[1].skipped).toEqual([
+      expect.objectContaining({ name: '@acme/shell', heldFrom: `github:acme/more@${SHA_3}` }),
+    ]);
+    expect(records[1].skipped[0].reason).toContain('frontx uninstall @acme/shell');
+    expect(records[1].skipped[0].reason).not.toContain('update-local');
+    expect(inventory.lookup('@acme/shell')?.registeringSource).toBe('github:acme/more');
+  });
+
+  // inst-ovl-addr-moved
+  it('registers a template that moved to another directory of its own source from the new address', async () => {
+    const { host, run, inventory } = setup();
+    host.publish(REPO, 'main', SHA_1, twoMembers);
+    await run(['add', `${SRC}@main`]);
+    await run(['refresh']);
+    const moved: Files = {
+      'apps/shell/frontx-template.json': manifest('@acme/shell'),
+      'apps/shell/src/main.ts': 'export {}',
+      'ui/frontx-template.json': manifest('@acme/ui'),
+      'ui/a.txt': 'a',
+    };
+    host.publish(REPO, 'main', SHA_2, moved);
+    const [record] = JSON.parse((await run(['refresh', '--json'])).stdout as string);
+    expect(record.registered).toEqual(['@acme/shell', '@acme/ui']);
+    expect(record.skipped).toEqual([]);
+    expect(record.leftSource).toEqual([]);
+    const shell = inventory.lookup('@acme/shell');
+    expect(shell?.source).toBe(`${SRC}//apps/shell@${SHA_2}`);
+    expect(shell?.registeringSource).toBe(SRC);
+    expect(shell?.content).toContain('src/main.ts');
+    expect(shell?.content).not.toContain('src/index.ts');
+  });
+
+  // inst-reg-duplicate
+  it('registers the first of two members declaring one identity and skips the other, without flip-flopping', async () => {
+    const { host, run, inventory, sources } = setup();
+    const dup: Files = {
+      'a/frontx-template.json': manifest('@acme/dup'),
+      'b/frontx-template.json': manifest('@acme/dup'),
+    };
+    host.publish(REPO, 'main', SHA_1, dup);
+    await run(['add', `${SRC}@main`]);
+    const [first] = JSON.parse((await run(['refresh', '--json'])).stdout as string);
+    expect(first.registered).toEqual(['@acme/dup']);
+    expect(first.skipped).toEqual([
+      {
+        name: '@acme/dup',
+        address: `${SRC}//b@${SHA_1}`,
+        reason: `Template identity "@acme/dup" is already declared by ${SRC}//a@${SHA_1} in this refresh of ${SRC}, so ${SRC}//b@${SHA_1} was not registered: the first member in scan order is registered.`,
+      },
+    ]);
+    expect(inventory.lookup('@acme/dup')?.source).toBe(`${SRC}//a@${SHA_1}`);
+    expect(sources.lookup(SRC)?.lastMembers).toEqual(['@acme/dup']);
+
+    // unchanged commit, identity held: nothing is fetched and nothing moves
+    host.tarballCalls.length = 0;
+    const [unchanged] = JSON.parse((await run(['refresh', '--json'])).stdout as string);
+    expect(unchanged.status).toBe('unchanged');
+    expect(host.tarballCalls).toHaveLength(0);
+
+    // unchanged commit, identity missing: the first member is registered again
+    await inventory.uninstall('@acme/dup');
+    const [again] = JSON.parse((await run(['refresh', '--json'])).stdout as string);
+    expect(again.registered).toEqual(['@acme/dup']);
+    expect(again.skipped.map((m: { address: string }) => m.address)).toEqual([`${SRC}//b@${SHA_1}`]);
+    expect(inventory.lookup('@acme/dup')?.source).toBe(`${SRC}//a@${SHA_1}`);
+
+    // changed commit: still registered from the first member
+    host.publish(REPO, 'main', SHA_2, dup);
+    const [changed] = JSON.parse((await run(['refresh', '--json'])).stdout as string);
+    expect(changed.registered).toEqual(['@acme/dup']);
+    expect(changed.skipped.map((m: { address: string }) => m.address)).toEqual([`${SRC}//b@${SHA_2}`]);
+    expect(inventory.lookup('@acme/dup')?.source).toBe(`${SRC}//a@${SHA_2}`);
+  });
+
   it('reports the skip in the human output', async () => {
     const { host, run, inventory } = setup();
     host.publish('other/stuff', 'main', SHA_3, { 'frontx-template.json': manifest('@acme/shell') });
@@ -703,6 +799,25 @@ describe('frontx source remove --with-templates', () => {
     expect(out.stdout).toBe(
       `Removed source ${SRC}. Uninstalled the templates it registered: @acme/base. Installed templates that referenced them: @acme/preset. They were left in place.`,
     );
+  });
+
+  it('does not name a referrer that the same removal uninstalled', async () => {
+    const { host, run, inventory } = setup();
+    host.publish(REPO, 'main', SHA_1, {
+      'base/frontx-template.json': manifest('@acme/base'),
+      'preset/frontx-template.json': JSON.stringify({
+        name: '@acme/preset',
+        version: '1.0.0',
+        ownershipBoundaries: { exclusiveSubtrees: [], sharedFiles: [] },
+        referencedTemplates: [{ ref: '@acme/base' }],
+      }),
+    });
+    await run(['add', `${SRC}@main`]);
+    await run(['refresh']);
+    expect((await inventory.list()).map((e) => e.name)).toEqual(['@acme/base', '@acme/preset']);
+    const out = await run(['remove', SRC, '--with-templates']);
+    expect(out.stdout).toBe(`Removed source ${SRC}. Uninstalled the templates it registered: @acme/base, @acme/preset.`);
+    expect(await inventory.list()).toEqual([]);
   });
 
   it('with no registered templates it only de-registers', async () => {
