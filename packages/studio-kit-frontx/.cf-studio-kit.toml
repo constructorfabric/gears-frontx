@@ -37,6 +37,32 @@ type = "file"
 user_modifiable = false
 public = true
 
+# The setup entry point: seeing which templates are registered, registering and
+# refreshing sources, and removing on explicit request. Declared with no
+# `description` key for the reason stated above the scaffolding entry; its
+# applicability metadata lives in the document's own frontmatter.
+[[kits.resources]]
+id = "frontx_setup"
+kind = "skill"
+source = "skills/setup/SKILL.md"
+install_path = "skills/setup/SKILL.md"
+type = "file"
+user_modifiable = false
+public = true
+
+# The one default source address, as data. The setup skill reads it from here and
+# nowhere else, so an organisation replaces this one file and every entry point
+# follows. No `public` key (`public = true` is admitted only for the skill, agent
+# and rule kinds) and no `description` key (a description is scanned against the
+# generic solution-term list).
+[[kits.resources]]
+id = "frontx_default_source"
+kind = "other"
+source = "sources/default-source.json"
+install_path = "sources/default-source.json"
+type = "file"
+user_modifiable = true
+
 # The accounting layer over the scaffolding skill's Step 7 browser walk and Step 8
 # report: what must be true for a claim to stand, as categories with stable ids the
 # report walks one by one. The mechanics stay in the skill; this file only records

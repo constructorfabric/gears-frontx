@@ -1,0 +1,306 @@
+// @cpt-flow:cpt-frontx-flow-ai-project-scaffolding-setup:p1
+// @cpt-algo:cpt-frontx-algo-ai-project-scaffolding-default-source-trigger:p1
+// @cpt-algo:cpt-frontx-algo-ai-project-scaffolding-present-registered-template:p1
+// @cpt-algo:cpt-frontx-algo-ai-project-scaffolding-remove-on-request:p1
+// @cpt-dod:cpt-frontx-dod-ai-project-scaffolding-setup-command-surface:p1
+// @cpt-dod:cpt-frontx-dod-ai-project-scaffolding-registered-entry-wording:p1
+// @cpt-dod:cpt-frontx-dod-ai-project-scaffolding-removal-explicit-only:p1
+// @cpt-dod:cpt-frontx-dod-ai-kit-packaging-default-source-resource:p1
+
+// Checks over the shipped setup and routing documents. A skill document is prose,
+// so the behaviour a numbered instruction specifies is realised by a statement in
+// it; each check below reads the document text and answers whether that statement
+// is there. Every check fails when its statement is removed. A result maps an
+// instruction slug to whether the document states it; `unmetStatements` lists the
+// slugs that fail.
+
+export type CheckResult = Record<string, boolean>;
+
+export function unmetStatements(result: CheckResult): string[] {
+  return Object.entries(result)
+    .filter(([, met]) => !met)
+    .map(([slug]) => slug);
+}
+
+const flat = (text: string): string => text.replace(/\s+/g, ' ');
+
+// The text of one heading's section, flattened, from the heading to the next
+// level-2 or level-3 heading; empty when the heading is absent.
+function sectionOf(document: string, heading: string): string {
+  const body = flat(document);
+  const start = body.indexOf(heading);
+  if (start < 0) return '';
+  const rest = body.slice(start + heading.length);
+  const next = rest.search(/ #{2,3} /);
+  return next < 0 ? rest : rest.slice(0, next);
+}
+
+const has = (text: string, ...needles: string[]): boolean => text !== '' && needles.every((n) => text.includes(n));
+
+const STEP_CLI = '## Step 1 - Check the CLI and learn its version';
+const STEP_LIST = '## Step 2 - Tell the person which templates are registered';
+const STEP_SOURCE = '## Step 3 - Register and refresh a source';
+const PROCEDURE = '## The default-source procedure';
+const WORDING = '### How a registered template is presented';
+const REMOVAL = '## Removal, only on explicit request';
+const FINISH = '## Finish';
+
+export function checkRoutingSetupRow(skillDocument: string): CheckResult {
+  const begin = skillDocument.indexOf('<!-- frontx:routing:begin -->');
+  const end = skillDocument.indexOf('<!-- frontx:routing:end -->');
+  const rows = (skillDocument.slice(begin, end).match(/^\|.*$/gm) ?? []).filter((line) => line.includes('`frontx_setup`'));
+  const cells = rows.length === 1 ? rows[0].split('|').slice(1, 3) : [];
+  const result: CheckResult = {};
+  // @cpt-begin:cpt-frontx-flow-ai-project-scaffolding-route-request:p1:inst-rr-if-setup
+  result['inst-rr-if-setup'] = cells.length === 2 && cells[0].includes('See which templates are registered, register or refresh a source of templates, or remove a template or a source');
+  // @cpt-end:cpt-frontx-flow-ai-project-scaffolding-route-request:p1:inst-rr-if-setup
+  // @cpt-begin:cpt-frontx-flow-ai-project-scaffolding-route-request:p1:inst-rr-return-setup
+  result['inst-rr-return-setup'] = cells.length === 2 && /^`frontx_setup` - /.test(cells[1].trim());
+  // @cpt-end:cpt-frontx-flow-ai-project-scaffolding-route-request:p1:inst-rr-return-setup
+  return result;
+}
+
+export function checkSetupFlow(document: string): CheckResult {
+  const frontmatter = document.match(/^---\r?\n([\s\S]*?)\r?\n---/)?.[1] ?? '';
+  const cli = sectionOf(document, STEP_CLI);
+  const list = sectionOf(document, STEP_LIST);
+  const source = sectionOf(document, STEP_SOURCE);
+  const removal = sectionOf(document, REMOVAL);
+  const result: CheckResult = {};
+  // @cpt-begin:cpt-frontx-flow-ai-project-scaffolding-setup:p1:inst-su-invoke
+  result['inst-su-invoke'] = has(
+    flat(frontmatter),
+    'Applies when a person wants to see which templates are registered on this machine, register a source of templates, bring a registered source up to date, or remove a template or a source',
+  );
+  // @cpt-end:cpt-frontx-flow-ai-project-scaffolding-setup:p1:inst-su-invoke
+  // @cpt-begin:cpt-frontx-flow-ai-project-scaffolding-setup:p1:inst-su-check-cli
+  result['inst-su-check-cli'] = has(cli, 'frontx version', 'Carry the version into what you tell the person');
+  // @cpt-end:cpt-frontx-flow-ai-project-scaffolding-setup:p1:inst-su-check-cli
+  // @cpt-begin:cpt-frontx-flow-ai-project-scaffolding-setup:p1:inst-su-if-no-cli
+  result['inst-su-if-no-cli'] = has(cli, 'When `frontx version` cannot be run');
+  // @cpt-end:cpt-frontx-flow-ai-project-scaffolding-setup:p1:inst-su-if-no-cli
+  // @cpt-begin:cpt-frontx-flow-ai-project-scaffolding-setup:p1:inst-su-return-no-cli
+  result['inst-su-return-no-cli'] = has(
+    cli,
+    'say in plain words that the `frontx` command-line tool is not available on this machine, and invoke no other `frontx` command',
+  );
+  // @cpt-end:cpt-frontx-flow-ai-project-scaffolding-setup:p1:inst-su-return-no-cli
+  // @cpt-begin:cpt-frontx-flow-ai-project-scaffolding-setup:p1:inst-su-list-templates
+  result['inst-su-list-templates'] =
+    has(list, 'frontx list --json', 'Obtain the registered templates only this way', 'presenting each as the next section states', 'When none is registered, say so') &&
+    flat(document).includes('do not read its inventory or source storage on disk');
+  // @cpt-end:cpt-frontx-flow-ai-project-scaffolding-setup:p1:inst-su-list-templates
+  // @cpt-begin:cpt-frontx-flow-ai-project-scaffolding-setup:p1:inst-su-if-register
+  result['inst-su-if-register'] = has(source, 'When the person asks to register a source of templates, or the default-source procedure below calls for it');
+  // @cpt-end:cpt-frontx-flow-ai-project-scaffolding-setup:p1:inst-su-if-register
+  // @cpt-begin:cpt-frontx-flow-ai-project-scaffolding-setup:p1:inst-su-add-and-refresh
+  result['inst-su-add-and-refresh'] = has(
+    source,
+    'frontx source add <address>',
+    'frontx source refresh <identity> --json',
+    'the address the person gave, or the address read from the default source data file',
+    'the address without its `@<ref>` segment',
+  );
+  // @cpt-end:cpt-frontx-flow-ai-project-scaffolding-setup:p1:inst-su-add-and-refresh
+  // @cpt-begin:cpt-frontx-flow-ai-project-scaffolding-setup:p1:inst-su-if-source-failed
+  result['inst-su-if-source-failed'] = has(source, 'When either command exits non-zero');
+  // @cpt-end:cpt-frontx-flow-ai-project-scaffolding-setup:p1:inst-su-if-source-failed
+  // @cpt-begin:cpt-frontx-flow-ai-project-scaffolding-setup:p1:inst-su-return-source-failed
+  result['inst-su-return-source-failed'] = has(
+    source,
+    'return the reason it reported, worded as it reported it, invoke no further command for that source, and do not retry',
+  );
+  // @cpt-end:cpt-frontx-flow-ai-project-scaffolding-setup:p1:inst-su-return-source-failed
+  // @cpt-begin:cpt-frontx-flow-ai-project-scaffolding-setup:p1:inst-su-foreach-skip
+  result['inst-su-foreach-skip'] = has(source, 'For each entry of `skipped` (each carries `name` and `reason`)');
+  // @cpt-end:cpt-frontx-flow-ai-project-scaffolding-setup:p1:inst-su-foreach-skip
+  // @cpt-begin:cpt-frontx-flow-ai-project-scaffolding-setup:p1:inst-su-relay-skip
+  result['inst-su-relay-skip'] = has(
+    source,
+    'tell the person in plain words which template was kept - the one already registered, by what its description says it is for - and which template was not added - the one the refresh skipped, by what its description says it is for',
+    'The first one registered wins and the refresh continues',
+  );
+  // @cpt-end:cpt-frontx-flow-ai-project-scaffolding-setup:p1:inst-su-relay-skip
+  // @cpt-begin:cpt-frontx-flow-ai-project-scaffolding-setup:p1:inst-su-report-registered
+  result['inst-su-report-registered'] = has(source, 'tell the person which templates the refresh registered, presented as above');
+  // @cpt-end:cpt-frontx-flow-ai-project-scaffolding-setup:p1:inst-su-report-registered
+  // @cpt-begin:cpt-frontx-flow-ai-project-scaffolding-setup:p1:inst-su-if-remove
+  result['inst-su-if-remove'] = has(removal, "Enter this section only when the person's own words ask to remove a template or a source");
+  // @cpt-end:cpt-frontx-flow-ai-project-scaffolding-setup:p1:inst-su-if-remove
+  // @cpt-begin:cpt-frontx-flow-ai-project-scaffolding-setup:p1:inst-su-remove
+  result['inst-su-remove'] = has(removal, 'frontx uninstall <identity>', 'frontx source remove <identity>', 'Ask one confirmation question, once');
+  // @cpt-end:cpt-frontx-flow-ai-project-scaffolding-setup:p1:inst-su-remove
+  // @cpt-begin:cpt-frontx-flow-ai-project-scaffolding-setup:p1:inst-su-return-done
+  result['inst-su-return-done'] = has(sectionOf(document, FINISH), 'Return what was done, in plain words');
+  // @cpt-end:cpt-frontx-flow-ai-project-scaffolding-setup:p1:inst-su-return-done
+  return result;
+}
+
+export function checkDefaultSourceProcedure(document: string): CheckResult {
+  const p = sectionOf(document, PROCEDURE);
+  const result: CheckResult = {};
+  // @cpt-begin:cpt-frontx-algo-ai-project-scaffolding-default-source-trigger:p1:inst-ds-read-address
+  result['inst-ds-read-address'] = has(
+    p,
+    'Read its address from the `address` key of `sources/default-source.json` under the installed kit root',
+    'That file is the only place the kit names a source',
+  );
+  // @cpt-end:cpt-frontx-algo-ai-project-scaffolding-default-source-trigger:p1:inst-ds-read-address
+  // @cpt-begin:cpt-frontx-algo-ai-project-scaffolding-default-source-trigger:p1:inst-ds-if-none-registered
+  result['inst-ds-if-none-registered'] = has(p, '**A project is requested and no templates are registered.**');
+  // @cpt-end:cpt-frontx-algo-ai-project-scaffolding-default-source-trigger:p1:inst-ds-if-none-registered
+  // @cpt-begin:cpt-frontx-algo-ai-project-scaffolding-default-source-trigger:p1:inst-ds-ask-add
+  result['inst-ds-ask-add'] = has(
+    p,
+    'Ask the person one plain-language question: whether to add the default source of templates, saying that templates will be fetched from it',
+  );
+  // @cpt-end:cpt-frontx-algo-ai-project-scaffolding-default-source-trigger:p1:inst-ds-ask-add
+  // @cpt-begin:cpt-frontx-algo-ai-project-scaffolding-default-source-trigger:p1:inst-ds-add-on-yes
+  result['inst-ds-add-on-yes'] = has(
+    p,
+    'Only when the person answers yes, run Step 3 with the address read from the data file',
+    'When the person answers no, add nothing, fetch nothing and run no source command',
+  );
+  // @cpt-end:cpt-frontx-algo-ai-project-scaffolding-default-source-trigger:p1:inst-ds-add-on-yes
+  // @cpt-begin:cpt-frontx-algo-ai-project-scaffolding-default-source-trigger:p1:inst-ds-if-none-match-unregistered
+  result['inst-ds-if-none-match-unregistered'] = has(
+    p,
+    '**Templates are registered, none matches the request, and the default source is not among the registered sources.**',
+  );
+  // @cpt-end:cpt-frontx-algo-ai-project-scaffolding-default-source-trigger:p1:inst-ds-if-none-match-unregistered
+  // @cpt-begin:cpt-frontx-algo-ai-project-scaffolding-default-source-trigger:p1:inst-ds-offer-add
+  result['inst-ds-offer-add'] = has(
+    p,
+    'Offer to add the default source in plain words, and add it, with its refresh, only when the person says yes. It is never added unasked',
+  );
+  // @cpt-end:cpt-frontx-algo-ai-project-scaffolding-default-source-trigger:p1:inst-ds-offer-add
+  // @cpt-begin:cpt-frontx-algo-ai-project-scaffolding-default-source-trigger:p1:inst-ds-if-none-match-registered
+  result['inst-ds-if-none-match-registered'] = has(p, '**Templates are registered, none matches the request, and the default source is registered.**');
+  // @cpt-end:cpt-frontx-algo-ai-project-scaffolding-default-source-trigger:p1:inst-ds-if-none-match-registered
+  // @cpt-begin:cpt-frontx-algo-ai-project-scaffolding-default-source-trigger:p1:inst-ds-offer-refresh
+  result['inst-ds-offer-refresh'] = has(
+    p,
+    'Offer a refresh of it in plain words, and run `frontx source refresh <identity>` only when the person says yes. A refresh is never run automatically',
+  );
+  // @cpt-end:cpt-frontx-algo-ai-project-scaffolding-default-source-trigger:p1:inst-ds-offer-refresh
+  // @cpt-begin:cpt-frontx-algo-ai-project-scaffolding-default-source-trigger:p1:inst-ds-return
+  result['inst-ds-return'] = has(p, 'the caller re-reads the registered templates', 'frontx source list --json');
+  // @cpt-end:cpt-frontx-algo-ai-project-scaffolding-default-source-trigger:p1:inst-ds-return
+  return result;
+}
+
+export function checkRegisteredTemplateWording(document: string): CheckResult {
+  const w = sectionOf(document, WORDING);
+  const result: CheckResult = {};
+  // @cpt-begin:cpt-frontx-algo-ai-project-scaffolding-present-registered-template:p1:inst-pt-lead-description
+  result['inst-pt-lead-description'] = has(w, "Lead with the record's `description`");
+  // @cpt-end:cpt-frontx-algo-ai-project-scaffolding-present-registered-template:p1:inst-pt-lead-description
+  // @cpt-begin:cpt-frontx-algo-ai-project-scaffolding-present-registered-template:p1:inst-pt-fetched
+  result['inst-pt-fetched'] = has(
+    w,
+    '`fetched on <date> from <source>`',
+    'the date is taken from `registeredAt` and the source from `registeringSource`',
+    'A directly installed record carries no `registeringSource`',
+    'its source is the address the record itself carries in `source`',
+  );
+  // @cpt-end:cpt-frontx-algo-ai-project-scaffolding-present-registered-template:p1:inst-pt-fetched
+  // @cpt-begin:cpt-frontx-algo-ai-project-scaffolding-present-registered-template:p1:inst-pt-revision
+  result['inst-pt-revision'] = has(
+    w,
+    "Always state a revision, labelled `revision`, taken from the record's `ref`",
+    'its first seven characters when `ref` is a full 40-character commit id, otherwise `ref` as it is',
+  );
+  // @cpt-end:cpt-frontx-algo-ai-project-scaffolding-present-registered-template:p1:inst-pt-revision
+  // @cpt-begin:cpt-frontx-algo-ai-project-scaffolding-present-registered-template:p1:inst-pt-return
+  result['inst-pt-return'] =
+    has(sectionOf(document, STEP_LIST), 'presenting each as the next section states') &&
+    has(sectionOf(document, STEP_SOURCE), 'presented as above');
+  // @cpt-end:cpt-frontx-algo-ai-project-scaffolding-present-registered-template:p1:inst-pt-return
+  return result;
+}
+
+export function checkRemoval(document: string): CheckResult {
+  const r = sectionOf(document, REMOVAL);
+  const outside = r === '' ? flat(document) : flat(document).replace(r, '');
+  const result: CheckResult = {};
+  // @cpt-begin:cpt-frontx-algo-ai-project-scaffolding-remove-on-request:p1:inst-rm-explicit-only
+  result['inst-rm-explicit-only'] =
+    has(r, 'Never propose, suggest or offer removal on your own') && !/offer[^.]*\bremov|propos[^.]*\bremov|suggest[^.]*\bremov/i.test(outside);
+  // @cpt-end:cpt-frontx-algo-ai-project-scaffolding-remove-on-request:p1:inst-rm-explicit-only
+  // @cpt-begin:cpt-frontx-algo-ai-project-scaffolding-remove-on-request:p1:inst-rm-name-by-description
+  result['inst-rm-name-by-description'] = has(
+    r,
+    'Name each template by what its description says it is for, never by identity or commit',
+    "say which of them stay and which go according to the person's request",
+  );
+  // @cpt-end:cpt-frontx-algo-ai-project-scaffolding-remove-on-request:p1:inst-rm-name-by-description
+  // @cpt-begin:cpt-frontx-algo-ai-project-scaffolding-remove-on-request:p1:inst-rm-state-unaffected
+  result['inst-rm-state-unaffected'] = has(r, 'State that projects already created from the templates are unaffected');
+  // @cpt-end:cpt-frontx-algo-ai-project-scaffolding-remove-on-request:p1:inst-rm-state-unaffected
+  // @cpt-begin:cpt-frontx-algo-ai-project-scaffolding-remove-on-request:p1:inst-rm-confirm-once
+  result['inst-rm-confirm-once'] = has(r, 'Ask one confirmation question, once');
+  // @cpt-end:cpt-frontx-algo-ai-project-scaffolding-remove-on-request:p1:inst-rm-confirm-once
+  // @cpt-begin:cpt-frontx-algo-ai-project-scaffolding-remove-on-request:p1:inst-rm-if-declined
+  result['inst-rm-if-declined'] = has(r, 'When the person declines');
+  // @cpt-end:cpt-frontx-algo-ai-project-scaffolding-remove-on-request:p1:inst-rm-if-declined
+  // @cpt-begin:cpt-frontx-algo-ai-project-scaffolding-remove-on-request:p1:inst-rm-return-declined
+  result['inst-rm-return-declined'] = has(r, 'remove nothing and invoke no command');
+  // @cpt-end:cpt-frontx-algo-ai-project-scaffolding-remove-on-request:p1:inst-rm-return-declined
+  // @cpt-begin:cpt-frontx-algo-ai-project-scaffolding-remove-on-request:p1:inst-rm-run
+  result['inst-rm-run'] = has(
+    r,
+    '`frontx uninstall <identity>` removes a template',
+    '`frontx source remove` removes a source and keeps the templates it registered',
+    'add `--with-templates` only when the person asked for those templates to go as well',
+  );
+  // @cpt-end:cpt-frontx-algo-ai-project-scaffolding-remove-on-request:p1:inst-rm-run
+  // @cpt-begin:cpt-frontx-algo-ai-project-scaffolding-remove-on-request:p1:inst-rm-if-refused
+  result['inst-rm-if-refused'] = has(r, 'When the command exits non-zero');
+  // @cpt-end:cpt-frontx-algo-ai-project-scaffolding-remove-on-request:p1:inst-rm-if-refused
+  // @cpt-begin:cpt-frontx-algo-ai-project-scaffolding-remove-on-request:p1:inst-rm-return-refused
+  result['inst-rm-return-refused'] = has(r, 'return the reason it reported, worded as it reported it, and do not retry');
+  // @cpt-end:cpt-frontx-algo-ai-project-scaffolding-remove-on-request:p1:inst-rm-return-refused
+  // @cpt-begin:cpt-frontx-algo-ai-project-scaffolding-remove-on-request:p1:inst-rm-return-done
+  result['inst-rm-return-done'] = has(r, 'tell the person in plain words what was removed');
+  // @cpt-end:cpt-frontx-algo-ai-project-scaffolding-remove-on-request:p1:inst-rm-return-done
+  return result;
+}
+
+// The command-surface definition of done: the setup document names exactly the
+// commands the feature lists, names the removal ones only in its removal section,
+// and states the no-package, no-storage boundary.
+export function checkSetupCommandSurface(document: string): CheckResult {
+  const doc = flat(document);
+  const removal = sectionOf(document, REMOVAL);
+  const outside = removal === '' ? doc : doc.replace(removal, '');
+  return {
+    'runs-every-command': [
+      'frontx version',
+      'frontx list --json',
+      'frontx source add',
+      'frontx source refresh',
+      'frontx source list --json',
+      'frontx uninstall',
+      'frontx source remove',
+    ].every((c) => doc.includes(c)),
+    'removal-commands-only-on-request': has(removal, 'frontx uninstall', 'frontx source remove') && !/frontx uninstall|frontx source remove/.test(outside),
+    'relays-each-skip': /For each entry of `skipped`[\s\S]*which template was kept[\s\S]*which template was not added/.test(sectionOf(document, STEP_SOURCE)),
+    'no-package-no-storage': has(doc, 'Do not import `@gears-frontx/cli`', 'do not read its inventory or source storage on disk') && !/from\s+['"]@gears-frontx\/cli|require\(['"]@gears-frontx\/cli/.test(document),
+  };
+}
+
+// The default source resource: the data file is one object with one key, `address`,
+// holding the declared address.
+export function checkDefaultSourceFile(dataFile: string, expectedAddress: string): CheckResult {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(dataFile);
+  } catch {
+    parsed = undefined;
+  }
+  const record = parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : {};
+  return {
+    'one-key-address': Object.keys(record).length === 1 && 'address' in record,
+    'address-equals-default': record.address === expectedAddress,
+  };
+}
