@@ -54,8 +54,8 @@ const ENTRY_BODY =
   'import { r } from "react";\nexport default { mount() { return r; }, unmount() {} };\n';
 const OWN_TEXT = `export const own = "${'x'.repeat(500)}";\n`;
 
-const diagnosticsOf = (warn: { mock: { calls: unknown[][] } }): string[] =>
-  warn.mock.calls
+const diagnosticsOf = (spy: { mock: { calls: unknown[][] } }): string[] =>
+  spy.mock.calls
     .map((args) => String(args[0]))
     .filter((message) => message.includes('shared-dependency diagnostics'));
 

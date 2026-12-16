@@ -24,7 +24,7 @@ The person says what to build. You do the rest. Do not ask the person to pick te
 
 ## Start a project
 
-Needs Node.js 24 or newer and npm 11 or newer. If they are older, upgrade them yourself; do not ask the person.
+Needs Node.js 24 or newer and npm 11 or newer. If they are older, say which versions are needed and ask before upgrading them: that changes the person's machine.
 
 ```bash
 npm install -g @gears-frontx/cli
