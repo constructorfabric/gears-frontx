@@ -18,6 +18,9 @@ import {
   checkSetupCommandSurface,
   checkSetupFlow,
   unmetStatements,
+  checkScaffoldingFlow,
+  checkScaffoldingDefinitions,
+  checkRoutingCarry,
 } from '../skill-document-checks.js';
 import type { KitManifest, KitResourceEntry, ResourceBodyReader } from '../types.js';
 
@@ -2415,6 +2418,8 @@ describe('kit self-validation — setup entry point and default source resource'
     ['registered template wording', () => read('skills/setup/SKILL.md'), checkRegisteredTemplateWording],
     ['removal', () => read('skills/setup/SKILL.md'), checkRemoval],
     ['setup command surface', () => read('skills/setup/SKILL.md'), checkSetupCommandSurface],
+    ['scaffolding flow', () => read('skills/project-scaffolding/SKILL.md'), checkScaffoldingFlow],
+    ['routing carry of the staged-step rule', () => read('SKILL.md'), checkRoutingCarry],
   ];
   describe.each(suites)('%s checks', (_name, document, check) => {
     it('every statement is met by the shipped document', () => {
@@ -2447,5 +2452,45 @@ describe('kit self-validation — setup entry point and default source resource'
     expect(unmetStatements(checkDefaultSourceProcedure(text.replace('A refresh is never run automatically', '')))).toEqual(['inst-ds-offer-refresh']);
     expect(unmetStatements(checkRemoval(text.replace('Ask one confirmation question, once', '')))).toContain('inst-rm-confirm-once');
     expect(unmetStatements(checkRemoval(text.split('and do not retry').join('')))).toContain('inst-rm-return-refused');
+  });
+
+  describe('scaffolding definitions of done and the staged-step guideline', () => {
+    const documents = () => [read('skills/project-scaffolding/SKILL.md'), read('SKILL.md'), read('guidelines/extension-steps.md')] as const;
+
+    it('every definition of done is met by the shipped documents', () => {
+      const [s, r, g] = documents();
+      expect(unmetStatements(checkScaffoldingDefinitions(s, r, g))).toEqual([]);
+    });
+
+    it('the staged-step rule is stated in the guideline, cited by both documents and restated in neither', () => {
+      const [s, r, g] = documents();
+      expect(g).toContain('"stage": "before-build"');
+      expect(unmetStatements(checkScaffoldingDefinitions(s, r.replace('`guidelines/extension-steps.md`', ''), g))).toEqual(['staged-step-guideline']);
+      expect(unmetStatements(checkScaffoldingDefinitions(s.replace(/`guidelines\/extension-steps\.md`/g, ''), r, g))).toContain('staged-step-guideline');
+      expect(unmetStatements(checkScaffoldingDefinitions(s, `${r}\n"stage": "before-build"`, g))).toEqual([]);
+      expect(unmetStatements(checkScaffoldingDefinitions(`${s}\n"stage": "before-build"`, r, g))).toEqual(['staged-step-guideline']);
+      expect(unmetStatements(checkScaffoldingDefinitions(s, r, g.replace('A step may end the turn', '')))).toEqual(['staged-step-guideline']);
+    });
+
+    it('the default-source and guided-modification definitions fail when their statements are removed', () => {
+      const [raw, r, g] = documents();
+      const s = raw.replace(/\s+/g, ' ');
+      expect(unmetStatements(checkScaffoldingDefinitions(s.replace('section "The default-source procedure"', ''), r, g))).toEqual(['default-source-trigger']);
+      expect(unmetStatements(checkScaffoldingDefinitions(s.replace('Code is modified here only as guided by an applied template', ''), r, g))).toEqual(['guided-modification-only']);
+    });
+
+    it('the guideline names no template and carries no template package string', () => {
+      const g = read('guidelines/extension-steps.md');
+      expect(findForbiddenSolutionName(g)).toBeUndefined();
+      expect(g.replace(/<template-[a-z-]+>/g, '')).not.toMatch(/template-[a-z]/i);
+      expect(g).not.toMatch(/catalog/i);
+    });
+
+    it('the scaffolding and routing documents keep no template package string or catalog wording', () => {
+      for (const doc of [read('skills/project-scaffolding/SKILL.md'), read('SKILL.md')]) {
+        expect(doc.replace(/<template-[a-z-]+>/g, '')).not.toMatch(/template-[a-z]/i);
+        expect(doc).not.toMatch(/catalog/i);
+      }
+    });
   });
 });

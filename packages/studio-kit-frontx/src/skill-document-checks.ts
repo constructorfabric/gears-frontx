@@ -1,3 +1,7 @@
+// @cpt-flow:cpt-frontx-flow-ai-project-scaffolding-scaffold-from-intent:p1
+// @cpt-dod:cpt-frontx-dod-ai-project-scaffolding-default-source-trigger:p1
+// @cpt-dod:cpt-frontx-dod-ai-project-scaffolding-guided-modification-only:p1
+// @cpt-dod:cpt-frontx-dod-ai-project-scaffolding-staged-step-guideline:p1
 // @cpt-flow:cpt-frontx-flow-ai-project-scaffolding-setup:p1
 // @cpt-algo:cpt-frontx-algo-ai-project-scaffolding-default-source-trigger:p1
 // @cpt-algo:cpt-frontx-algo-ai-project-scaffolding-present-registered-template:p1
@@ -303,4 +307,123 @@ export function checkDefaultSourceFile(dataFile: string, expectedAddress: string
     'one-key-address': Object.keys(record).length === 1 && 'address' in record,
     'address-equals-default': record.address === expectedAddress,
   };
+}
+
+const SCAF_STEP_LIST = '## Step 1 - Read the selectable set';
+const SCAF_HANDOVER = '### When selection finds nothing installed or nothing matched';
+const SCAF_PLAN = '## Step 4 - Present the plan before writing anything';
+const SCAF_APPLY = '## Step 5 - Apply, through the executable only';
+const SCAF_REALIZE = '## Step 7 - Realize the units the intent names';
+const SCAF_REPORT = '## Step 8 - Report';
+const SCAF_BOUNDARIES = '## Boundaries you must not cross';
+const GUIDELINE_CITE = '`guidelines/extension-steps.md`';
+
+// The scaffolding document: the steps of the scaffold-from-intent flow that read the
+// inventory, hand over on a refusal, present the plan, apply the staged steps before
+// building, and state the residual work.
+export function checkScaffoldingFlow(document: string): CheckResult {
+  const list = sectionOf(document, SCAF_STEP_LIST);
+  const handover = sectionOf(document, SCAF_HANDOVER);
+  const plan = sectionOf(document, SCAF_PLAN);
+  const realize = sectionOf(document, SCAF_REALIZE);
+  const report = sectionOf(document, SCAF_REPORT);
+  const result: CheckResult = {};
+  // @cpt-begin:cpt-frontx-flow-ai-project-scaffolding-scaffold-from-intent:p1:inst-sfi-read-inventory
+  result['inst-sfi-read-inventory'] = has(list, 'frontx list --json', 'manifestUnreadable', 'This command is the only source for the selectable set');
+  // @cpt-end:cpt-frontx-flow-ai-project-scaffolding-scaffold-from-intent:p1:inst-sfi-read-inventory
+  // @cpt-begin:cpt-frontx-flow-ai-project-scaffolding-scaffold-from-intent:p1:inst-sfi-default-source-on-refusal
+  result['inst-sfi-default-source-on-refusal'] = has(
+    handover,
+    'Two refusals hand over: nothing installed (item 1) and nothing matched (items 3 and 5)',
+    'Carry out the default-source procedure with the developer\'s answer',
+    'section "The default-source procedure"',
+    'this document does not restate its cases',
+    'read the registered templates again (Step 1) and select again',
+  );
+  // @cpt-end:cpt-frontx-flow-ai-project-scaffolding-scaffold-from-intent:p1:inst-sfi-default-source-on-refusal
+  // @cpt-begin:cpt-frontx-flow-ai-project-scaffolding-scaffold-from-intent:p1:inst-sfi-return-refused
+  result['inst-sfi-return-refused'] = has(
+    handover,
+    'return the refusal and its reason to the developer',
+    'with no command that writes files invoked other than the source commands the procedure ran on the developer\'s yes',
+    'Every other refusal',
+  );
+  // @cpt-end:cpt-frontx-flow-ai-project-scaffolding-scaffold-from-intent:p1:inst-sfi-return-refused
+  // @cpt-begin:cpt-frontx-flow-ai-project-scaffolding-scaffold-from-intent:p1:inst-sfi-present-plan
+  result['inst-sfi-present-plan'] = has(
+    plan,
+    'each further template to add, in order',
+    'each template dropped as already applied',
+    'the residual intent nothing covers',
+    'Say it in plain words',
+    'section "How a registered template is presented"',
+    'labelled seven-character revision',
+  );
+  // @cpt-end:cpt-frontx-flow-ai-project-scaffolding-scaffold-from-intent:p1:inst-sfi-present-plan
+  // @cpt-begin:cpt-frontx-flow-ai-project-scaffolding-scaffold-from-intent:p1:inst-sfi-apply-before-build
+  result['inst-sfi-apply-before-build'] = has(
+    realize,
+    'hand the build to every step an applied bundle declares for that point',
+    `The rule for those steps is stated once, in the staged-step guideline (${GUIDELINE_CITE}); follow it there`,
+    'This document holds no copy of it',
+  ) && !document.includes('before-build');
+  // @cpt-end:cpt-frontx-flow-ai-project-scaffolding-scaffold-from-intent:p1:inst-sfi-apply-before-build
+  // @cpt-begin:cpt-frontx-flow-ai-project-scaffolding-scaffold-from-intent:p1:inst-sfi-report-residual
+  result['inst-sfi-report-residual'] = has(
+    report,
+    'stated to the developer in plain language',
+    'each item naming what was not done and why',
+    'a next step offered for it',
+    'no applied template\'s content is modified to deliver it',
+  );
+  // @cpt-end:cpt-frontx-flow-ai-project-scaffolding-scaffold-from-intent:p1:inst-sfi-report-residual
+  return result;
+}
+
+// The definitions of done the scaffolding document and the guideline realise together.
+export function checkScaffoldingDefinitions(scaffolding: string, routing: string, guideline: string): CheckResult {
+  const boundaries = sectionOf(scaffolding, SCAF_BOUNDARIES);
+  const realize = sectionOf(scaffolding, SCAF_REALIZE);
+  const apply = sectionOf(scaffolding, SCAF_APPLY);
+  const handover = sectionOf(scaffolding, SCAF_HANDOVER);
+  const routingSection = routing.slice(routing.indexOf('<!-- frontx:routing:begin -->'), routing.indexOf('<!-- frontx:routing:end -->'));
+  const flatGuideline = flat(guideline);
+  return {
+    'default-source-trigger': has(handover, 'frontx_setup', 'section "The default-source procedure"') && !/Only when the person answers yes|never added unasked/.test(flat(scaffolding)) && !scaffolding.includes('sources/default-source.json'),
+    'guided-modification-only':
+      has(boundaries, '**Modify code only as guided by an applied template.**', 'Nothing is written free-form into the project') &&
+      has(realize, 'Code is modified here only as guided by an applied template', 'nothing is written free-form into the project') &&
+      has(apply, 'frontx seed <identity> <targetDir>', 'frontx add <identity> <targetDir>'),
+    'staged-step-guideline':
+      has(
+        flatGuideline,
+        '`"stage": "before-build"`',
+        'All declared steps finish before any unit is realized',
+        'UTF-16 code-unit order',
+        'A step may end the turn',
+        'The base keeps no progress record of its own',
+        'What enters the intent stated for a unit from a step is only the result the step explicitly returns',
+        'If the requested prerequisite remains unmet, explain the limitation and ask how to proceed without realizing the unit',
+      ) &&
+      !routingSection.includes('before-build') &&
+      !scaffolding.includes('before-build') &&
+      flat(routingSection).includes(GUIDELINE_CITE) &&
+      flat(scaffolding).includes(GUIDELINE_CITE),
+  };
+}
+
+export function checkRoutingCarry(skillDocument: string): CheckResult {
+  const begin = skillDocument.indexOf('<!-- frontx:routing:begin -->');
+  const end = skillDocument.indexOf('<!-- frontx:routing:end -->');
+  const routing = flat(skillDocument.slice(begin, end));
+  const result: CheckResult = {};
+  // @cpt-begin:cpt-frontx-flow-ai-project-scaffolding-route-request:p1:inst-rr-carry-before-build
+  result['inst-rr-carry-before-build'] =
+    begin >= 0 &&
+    routing.includes('it goes to `frontx_project_scaffolding` first') &&
+    routing.includes('does not replace that route or precede it') &&
+    routing.includes(`stated once, in ${GUIDELINE_CITE}`) &&
+    !routing.includes('before-build');
+  // @cpt-end:cpt-frontx-flow-ai-project-scaffolding-route-request:p1:inst-rr-carry-before-build
+  return result;
 }

@@ -24,6 +24,10 @@ document shipped becomes selectable immediately, with no change here.
   them, pre-empt them, or work around a refusal any of them issue.
 - **Write no project file yourself while applying.** Until the applications are
   finished, every file under the target directory is one the CLI wrote.
+- **Modify code only as guided by an applied template.** Every change to the
+  project is made by following the covering extension skill of ground an applied
+  template owns (Step 7). Nothing is written free-form into the project, and no
+  applied template's content is modified as part of applying it.
 - **No correction loop.** When a command exits non-zero, stop there. Relay the
   reason that command itself reported, unreinterpreted. Do not retry it, do not
   adjust the arguments and run it again, and do not run the next command.
@@ -41,8 +45,8 @@ One JSON line: `{ "ok": true, "templates": [ ... ] }`. Each record carries
 
 - `name` - the template's identity, and **the argument the apply commands take**;
 - `ref` - the reference the entry is pinned at, taken from the source-spec's
-  `@ref` segment. Report it in the plan so the developer sees which pinned
-  reference will be applied. It is **not** the manifest's `version` field: the
+  `@ref` segment. The plan shows it as the labelled revision, so the developer
+  sees which pinned reference will be applied. It is **not** the manifest's `version` field: the
   two need not agree in form or value, so do not present it as the version and
   do not derive one from the other;
 - `source` - the address it was resolved from;
@@ -59,6 +63,11 @@ One JSON line: `{ "ok": true, "templates": [ ... ] }`. Each record carries
 
 This command is the only source for the selectable set. Do not consult any
 remote registry, any list built into this document, or the CLI's storage.
+
+When you tell the developer about a registered template, present it as the setup
+document states it (`frontx_setup`, section "How a registered template is
+presented"): the description first, then where and when it was fetched, then the
+labelled revision.
 
 ## Step 2 - Read what the target directory already holds
 
@@ -98,8 +107,10 @@ its answer cannot disagree:
 Work from the intent, the records from step 1, and the identities from step 2.
 
 1. **Nothing installed.** If `templates` is empty, refuse: selection has nothing
-   to choose from. Tell the developer to install a template first (`frontx
-   install <source-spec>`) and stop. Run no command that writes files.
+   to choose from. Tell the developer so, naming `frontx install <source-spec>` as
+   the direct way to install a template, and hand over as the section "When
+   selection finds nothing installed or nothing matched" below states. Run no
+   command that writes files.
 2. **Partition by declared description.** Only records carrying a `description`
    are candidates. Set the rest aside, keeping the two causes apart - you will
    report them, and they call for different actions:
@@ -185,16 +196,38 @@ Work from the intent, the records from step 1, and the identities from step 2.
     Only what no template's description covers and no template's ground contains
     is residual.
 
+### When selection finds nothing installed or nothing matched
+
+Two refusals hand over: nothing installed (item 1) and nothing matched (items 3
+and 5). Carry out the default-source procedure with the developer's answer. It is
+stated once, in the setup document (`frontx_setup`, section "The default-source
+procedure"), and this document does not restate its cases.
+
+- When the procedure added or refreshed a source, read the registered templates
+  again (Step 1) and select again from what that left.
+- When it added nothing and refreshed nothing, return the refusal and its reason
+  to the developer, with no command that writes files invoked other than the
+  source commands the procedure ran on the developer's yes.
+
+Every other refusal - nothing establishes the project, a choice is required - is
+returned as it stands, with no handover.
+
 ## Step 4 - Present the plan before writing anything
 
 Show the developer, and do not proceed past a refusal:
 
-- the template to seed with, with its identity and its pinned `ref`;
-- each further template to add, in order, with identity and `ref`;
-- each identity dropped as already applied;
+- the template to seed with;
+- each further template to add, in order;
+- each template dropped as already applied;
 - the units to be realized inside the applied ground, and which template owns
   the ground each falls in;
 - the residual intent nothing covers.
+
+Say it in plain words. Present each registered template as the setup document
+states it (`frontx_setup`, section "How a registered template is presented"), so
+its pinned reference appears as the labelled seven-character revision. The
+identity is what the apply commands take; the revision is reported in the plan and
+never passed to a command as its argument.
 
 ## Step 5 - Apply, through the executable only
 
@@ -251,9 +284,9 @@ Do not wait for the framework's extension host to activate them. That activation
 pass runs on the framework's *next* invocation and makes the same capabilities
 available as activated resources from then on - it has not run in this session,
 and the flow does not need it to have run. What you need is on disk.
-The read applies the per-entry checks and the collision winner the Request
-Routing section of the kit's top-level document states; entries they exclude are
-not read.
+The read applies the per-entry checks and the collision winner the staged-step
+guideline states (`guidelines/extension-steps.md`); entries they exclude are not
+read.
 
 **Realize the units one after another, here.** Finish each unit before starting
 the next, and hand none of them to a background agent to work alongside the
@@ -279,30 +312,16 @@ defect, not a search strategy: a run that reached for `find / -iname` was huntin
 a type that sat in `node_modules/@gears-frontx/api/dist/` the whole time.
 
 **Before the first unit of this request is built, hand the build to every step an
-applied bundle declares for that point.** Apply the declared-step rule of the
-Request Routing section in the kit's top-level document: it says which entries
-count (a `skills` or `workflows` entry whose `extension.json` declaration carries
-`"stage": "before-build"`, judged by the per-entry checks and the collision rule
-that section states), the order the surviving steps run in, and that all declared
-steps finish before the first unit is realized. If a step ends its turn, end yours
-here with no unit built - the turn already holds the apply commands of Step 5, and
-what the templates wrote while being applied stays as applied - and resume from
-that waiting step when a reply continues the waiting work, every other request
-being routed independently; on that turn read the bundles and provenance again,
-hand control to each declared step in the same order as before, and let each
-step's own content answer from its own record whether it has already finished - a
-finished step returns control at once, with the result it returned before, without
-running again - and realize only when every declared step has returned control.
-What enters the stated intent for a unit from a step is only the result the step
-explicitly returns when it hands control back, subject to the person's request. A
-request for a prerequisite to realizing a unit follows that unit's route only
-within the scope of the person's request; delegate to declared steps within that
-scope, and do not realize the unit unless the person's request also calls for
-realization. If the requested prerequisite remains unmet, explain the limitation
-and ask how to proceed without realizing the unit. If no step is declared, build
-on, unless the request itself asked for a prerequisite that remains unmet, in
-which case the prerequisite rule applies and no unit is realized; the absence is
-not an error.
+applied bundle declares for that point.** The rule for those steps is stated once,
+in the staged-step guideline (`guidelines/extension-steps.md`); follow it there. It
+says which entries count, the order the surviving steps run in, that all declared
+steps finish before the first unit is realized, what happens when a step ends its
+turn, and what applies when a prerequisite remains unmet. This document holds no
+copy of it.
+
+Code is modified here only as guided by an applied template: every unit is
+realized by following the covering extension skill of ground an applied template
+owns, and nothing is written free-form into the project.
 
 For each unit from step 3.11, in plan order:
 
@@ -1177,8 +1196,11 @@ Report, in this order:
 - **the attempt record**: how many verification attempts this run made, and one
   line per attempt naming what failed and why. A single clean attempt is written
   as one line saying so;
-- the residual work - only the intent that no applied template's ground contains
-  and no activated skill covers.
+- the residual work, stated to the developer in plain language: only the intent
+  that no applied template's ground contains and no activated skill covers, each
+  item naming what was not done and why, followed by a next step offered for it.
+  This work is not written by this document's flow and no applied template's
+  content is modified to deliver it; the developer chooses the next step.
 
 **A FAIL on any CRITICAL item decides the verdict line, and no wording gets
 around it.** The report carries a verdict line, and where any CRITICAL item of
