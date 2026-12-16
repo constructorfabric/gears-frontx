@@ -9,8 +9,8 @@ import { fileURLToPath } from 'node:url';
 import { parse as parseToml } from 'smol-toml';
 import { FORBIDDEN_BODY_PATTERNS, findForbiddenSolutionName, validateKitManifest } from '../validate-manifest.js';
 import { createFsResourceBodyReader } from '../resource-body-reader.js';
+import { validateDefaultSourceResource } from '../validate-default-source.js';
 import {
-  checkDefaultSourceFile,
   checkDefaultSourceProcedure,
   checkRegisteredTemplateWording,
   checkRemoval,
@@ -26,7 +26,7 @@ import {
   checkScaffoldingVerification,
   checkVerificationDefinition,
   checkDeclaredSkillSurface,
-} from '../skill-document-checks.js';
+} from './helpers/skill-document-checks.js';
 import type { KitManifest, KitResourceEntry, ResourceBodyReader } from '../types.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -2339,9 +2339,10 @@ process.exit(0);
 
 // The setup entry point and the default source resource
 // (cpt-frontx-flow-ai-project-scaffolding-setup, cpt-frontx-dod-ai-kit-packaging-default-source-resource).
-// Both are shipped documents. The checks that realise each FEATURE instruction live in
-// ../skill-document-checks.ts, where the traceability markers are; these tests run them
-// over the real shipped files, and over degraded copies to prove each check can fail.
+// Both are shipped documents. The document checks in ./helpers/skill-document-checks.ts
+// read the shipped skill text, over the real files and over degraded copies to prove
+// each check can fail; the default source resource is validated by
+// validateDefaultSourceResource, against the shipped manifest and data file.
 describe('kit self-validation — setup entry point and default source resource', () => {
   const SETUP_ID = 'frontx_setup';
   const DEFAULT_SOURCE_ID = 'frontx_default_source';
@@ -2393,10 +2394,33 @@ describe('kit self-validation — setup entry point and default source resource'
     });
 
     it('the data file is one JSON object with one key, address, equal to the default source address', () => {
-      expect(unmetStatements(checkDefaultSourceFile(read('sources/default-source.json'), DEFAULT_ADDRESS))).toEqual([]);
-      expect(String(JSON.parse(read('sources/default-source.json')).address)).toMatch(/^[a-z]+:[^/\s]+\/[^/@\s]+(\/\/[^@\s]+)?@\S+$/);
-      expect(unmetStatements(checkDefaultSourceFile('{"address":"x","other":1}', DEFAULT_ADDRESS))).toEqual(['one-key-address', 'address-equals-default']);
-      expect(unmetStatements(checkDefaultSourceFile('not json', DEFAULT_ADDRESS))).toEqual(['one-key-address', 'address-equals-default']);
+      expect(JSON.parse(read('sources/default-source.json'))).toEqual({ address: DEFAULT_ADDRESS });
+    });
+
+    // The default source resource's validation, run over the shipped manifest and
+    // data file, and over degraded copies of each to prove every rule can fail.
+    it('validateDefaultSourceResource passes the shipped manifest and data file, and fails each rule broken alone', () => {
+      const manifest = loadShippedManifest();
+      const shippedFile = (source: string): string => read(source);
+      expect(validateDefaultSourceResource(manifest, shippedFile)).toEqual({ status: 'PASS', violations: [] });
+
+      const withEntry = (patch: (entry: KitResourceEntry) => KitResourceEntry): KitManifest => ({
+        ...manifest,
+        kits: manifest.kits.map((kit) => ({ ...kit, resources: kit.resources.map((r) => (r.id === DEFAULT_SOURCE_ID ? patch({ ...r }) : r)) })),
+      });
+      const codes = (m: KitManifest, file: (source: string) => string = shippedFile): string[] =>
+        validateDefaultSourceResource(m, file).violations.map((v) => v.code);
+
+      expect(codes(withEntry((e) => ({ ...e, kind: 'rule' })))).toEqual(['DEFAULT_SOURCE_KIND']);
+      expect(codes(withEntry((e) => ({ ...e, type: 'directory' })))).toEqual(['DEFAULT_SOURCE_TYPE']);
+      expect(codes(withEntry((e) => ({ ...e, user_modifiable: false })))).toEqual(['DEFAULT_SOURCE_NOT_MODIFIABLE']);
+      expect(codes(withEntry((e) => ({ ...e, public: false })))).toEqual(['DEFAULT_SOURCE_PUBLIC']);
+      expect(codes(withEntry((e) => ({ ...e, description: 'where sources come from' })))).toEqual(['DEFAULT_SOURCE_DESCRIPTION']);
+      expect(codes({ ...manifest, kits: manifest.kits.map((kit) => ({ ...kit, resources: kit.resources.filter((r) => r.id !== DEFAULT_SOURCE_ID) })) })).toEqual(['DEFAULT_SOURCE_COUNT']);
+      expect(codes(manifest, () => '{"address":"github:owner/repo@main","other":1}')).toEqual(['DEFAULT_SOURCE_SHAPE']);
+      expect(codes(manifest, () => 'not json')).toEqual(['DEFAULT_SOURCE_SHAPE']);
+      expect(codes(manifest, () => '{"address":"github:owner/repo//packages/x@main"}')).toEqual(['DEFAULT_SOURCE_ADDRESS']);
+      expect(codes(manifest, () => '{"address":"github:owner/frontx-template-widgetkit@main"}')).toEqual(['SOLUTION_SPECIFIC_CONTENT']);
     });
 
     it('the body scan runs over the shipped data file and finds nothing in it or any shipped document', () => {
@@ -2518,12 +2542,15 @@ describe('kit self-validation — setup entry point and default source resource'
     const cases = [
       "When `description` is absent, name the template by the record's `name`, or by its `address` when `name` is absent too, and say that it declares no description or could not be read.",
       'When `heldFrom` is present, the template identity is already installed from another address: say that the one already installed was kept,',
-      "When `heldFrom` is absent, there is no kept template, so claim none: relay the record's `reason` as the CLI worded it.",
+      "When `heldFrom` is absent, there is no kept template, so claim none: relay the record's `reason` as the CLI worded it, and assume nothing about why the template was not added.",
+      "and relay the remedy the record's `reason` gives, worded as the CLI worded it, suggesting no other.",
+      "Uninstall nothing on your own: the removal section below applies only when the person's own words then ask for it.",
     ];
     for (const sentence of cases) {
       expect(unmetStatements(checkSetupFlow(without(text, sentence))), sentence).toEqual(['inst-su-relay-skip']);
     }
     expect(unmetStatements(checkSetupCommandSurface(without(text, cases[2])))).toEqual(['relays-each-skip']);
+    expect(unmetStatements(checkSetupFlow(`${text}\nResolve it with frontx update-local.\n`))).toEqual(['inst-su-relay-skip']);
     const unconditional = text.replace(/which template was\s+not added and why:/, 'which template was not added and why, and which template was kept:');
     expect(unconditional).not.toEqual(text);
     expect(unmetStatements(checkSetupFlow(unconditional))).toEqual(['inst-su-relay-skip']);
@@ -2547,6 +2574,9 @@ describe('kit self-validation — setup entry point and default source resource'
     expect(unmetStatements(checkSetupFlow(merged))).toEqual(['inst-su-add-and-refresh', 'inst-su-remove']);
     expect(unmetStatements(checkRemoval(merged))).toEqual(['inst-rm-run']);
     expect(unmetStatements(checkDefaultSourceProcedure(merged))).toEqual(['inst-ds-offer-refresh']);
+    expect(unmetStatements(checkDefaultSourceProcedure(text.replace('`frontx source refresh <source identity> --json` only when', '`frontx source refresh <source identity>` only when')))).toEqual([
+      'inst-ds-offer-refresh',
+    ]);
     const comparison =
       "The default source is registered when a `frontx source list --json` record's `name` equals the source identity of the address in the data file and its `ref` equals that address's ref.";
     expect(unmetStatements(checkDefaultSourceProcedure(without(text, comparison)))).toEqual(['inst-ds-read-address']);
@@ -2567,19 +2597,24 @@ describe('kit self-validation — setup entry point and default source resource'
   // What a refresh left alone, what left the source, and a refresh that registered
   // nothing are each relayed, and each statement fails exactly its own instruction.
   it.each([
-    ['For each identity in `leftAlone`,', ['inst-su-foreach-left-alone']],
+    ["For each identity in a record's `leftAlone`,", ['inst-su-foreach-left-alone']],
     ['tell the person in plain words that this template was installed directly and was left as it is.', ['inst-su-relay-left-alone']],
-    ['For each identity in `leftSource`,', ['inst-su-foreach-left-source']],
+    ["For each identity in a record's `leftSource`,", ['inst-su-foreach-left-source']],
     ['tell the person that the source no longer publishes it and that it was kept.', ['inst-su-relay-left-source']],
     ['Present those templates as above, from their own `frontx list --json` records.', ['inst-su-relay-left-alone', 'inst-su-relay-left-source']],
     [
-      'When `registered` and `skipped` are both empty and `frontx list --json` shows no template registered after the refresh,',
+      "When a record's `registered` and `skipped` are both empty and `frontx list --json` shows no template registered after the refresh,",
       ['inst-su-if-nothing-registered'],
     ],
     [
-      "tell the person that the source published no templates at that ref; when `status` is `failed`, relay the record's `error` as the CLI worded it instead.",
+      'tell the person that the source published no templates at that ref.',
       ['inst-su-relay-nothing-registered'],
     ],
+    [
+      "For `frontx source refresh`, the reason is the `error` of each record of its `--json` output whose `status` is `failed`, or the message it reported when it printed no record; for `frontx source add`, it is the message the command reported.",
+      ['inst-su-return-source-failed'],
+    ],
+    ["Read the refresh's `--json` output: an array with one record per refreshed source,", ['inst-su-foreach-skip']],
   ])('the refresh relay fails exactly its own instruction without "%s"', (sentence, unmet) => {
     expect(unmetStatements(checkSetupFlow(without(read('skills/setup/SKILL.md'), sentence)))).toEqual(unmet);
   });

@@ -85,13 +85,17 @@ sources (`name`, `ref`, `lastResolvedCommit`); a record's `name` is its source
 identity.
 
 When either command exits non-zero, return the reason it reported, worded as it
-reported it, invoke no further command for that source, and do not retry.
+reported it, invoke no further command for that source, and do not retry. For
+`frontx source refresh`, the reason is the `error` of each record of its `--json`
+output whose `status` is `failed`, or the message it reported when it printed no
+record; for `frontx source add`, it is the message the command reported.
 
-Read the refresh's `--json` record: `status` (`refreshed`, `unchanged` or
-`failed`), `registered`, `skipped`, `leftAlone`, `leftSource` and `error`. For each
-entry of `skipped` (each carries `address` and `reason`, and may carry `name`,
-`description` and `heldFrom`), tell the person in plain words which template was
-not added and why:
+Read the refresh's `--json` output: an array with one record per refreshed source,
+each carrying `name`, `ref`, `status` (`refreshed`, `unchanged` or `failed`),
+`registered`, `skipped`, `leftAlone`, `leftSource` and, when it failed, `error`.
+For each entry of a record's `skipped` (each carries `address` and `reason`, and
+may carry `name`, `description` and `heldFrom`), tell the person in plain words
+which template was not added and why:
 
 - Say what the skipped template is for from the record's `description`. When
   `description` is absent, name the template by the record's `name`, or by its
@@ -100,19 +104,23 @@ not added and why:
 - When `heldFrom` is present, the template identity is already installed from
   another address: say that the one already installed was kept, describing it as
   above from its own `frontx list --json` record, the one whose `name` equals the
-  skipped record's `name`. The first one registered wins and the refresh continues.
+  skipped record's `name`, and relay the remedy the record's `reason` gives, worded
+  as the CLI worded it, suggesting no other. The first one registered wins and the
+  refresh continues. Uninstall nothing on your own: the removal section below
+  applies only when the person's own words then ask for it.
 - When `heldFrom` is absent, there is no kept template, so claim none: relay the
-  record's `reason` as the CLI worded it.
+  record's `reason` as the CLI worded it, and assume nothing about why the template
+  was not added.
 
-For each identity in `leftAlone`, tell the person in plain words that this template
-was installed directly and was left as it is. For each identity in `leftSource`,
-tell the person that the source no longer publishes it and that it was kept.
-Present those templates as above, from their own `frontx list --json` records.
+For each identity in a record's `leftAlone`, tell the person in plain words that
+this template was installed directly and was left as it is. For each identity in a
+record's `leftSource`, tell the person that the source no longer publishes it and
+that it was kept. Present those templates as above, from their own
+`frontx list --json` records.
 
-When `registered` and `skipped` are both empty and `frontx list --json` shows no
-template registered after the refresh, tell the person that the source published no
-templates at that ref; when `status` is `failed`, relay the record's `error` as the
-CLI worded it instead.
+When a record's `registered` and `skipped` are both empty and `frontx list --json`
+shows no template registered after the refresh, tell the person that the source
+published no templates at that ref.
 
 Then tell the person which templates the refresh registered, presented as above
 (read them again with `frontx list --json`).
@@ -143,8 +151,8 @@ inventory, and a skill that cites this document hands it the situation.
   never added unasked.
 - **Templates are registered, none matches the request, and the default source is
   registered.** Offer a refresh of it in plain words, and run
-  `frontx source refresh <source identity>` only when the person says yes. A refresh
-  is never run automatically.
+  `frontx source refresh <source identity> --json` only when the person says yes,
+  reading its output as Step 3 states. A refresh is never run automatically.
 
 The default source is registered when a `frontx source list --json` record's
 `name` equals the source identity of the address in the data file and its `ref`

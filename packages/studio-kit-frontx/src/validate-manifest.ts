@@ -325,16 +325,24 @@ function checkApplicabilityMetadata(
 }
 
 // @cpt-begin:cpt-frontx-algo-ai-kit-packaging-manifest-validation:p1:inst-scan-solution-content
+/**
+ * The solution or template concept word a manifest `id` or `description` carries,
+ * as a whole word and case-insensitively, or `undefined` when it carries none.
+ *
+ * @internal - exported for this package's own validation modules, not part of
+ * the kit's published surface; `src/index.ts` does not re-export it.
+ * @param text - a resource id, a description, or both joined by a space
+ */
+export function findSolutionTerm(text: string): string | undefined {
+  return SOLUTION_TERMS.find((term) => new RegExp(`(?<![a-z])${term}(?![a-z])`, 'i').test(text));
+}
+
 function checkSolutionContent(entry: unknown, prefix: string, violations: ValidationViolation[]): void {
   if (typeof entry !== 'object' || entry === null) return;
   const e = entry as Record<string, unknown>;
   const id = typeof e.id === 'string' ? e.id : '';
   const description = typeof e.description === 'string' ? e.description : '';
-  const combined = `${id} ${description}`.toLowerCase();
-  const found = SOLUTION_TERMS.find((term) => {
-    const re = new RegExp(`(?<![a-z])${term}(?![a-z])`, 'i');
-    return re.test(combined);
-  });
+  const found = findSolutionTerm(`${id} ${description}`.toLowerCase());
   // @cpt-begin:cpt-frontx-algo-ai-kit-packaging-manifest-validation:p1:inst-if-solution-content
   if (found) {
     // @cpt-begin:cpt-frontx-algo-ai-kit-packaging-manifest-validation:p1:inst-record-solution-violation
