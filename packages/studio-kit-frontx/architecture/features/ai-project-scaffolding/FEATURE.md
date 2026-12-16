@@ -175,9 +175,9 @@ User-facing interactions that start with an actor and describe the end-to-end fl
        1. [ ] - `p1` - Place the content the intent states for that unit into the unit just created, following the same extension skill's conventions, so the delivered unit carries what the developer asked it to carry rather than the scaffold's placeholder content. - `inst-sfi-place-unit-content`
        2. [ ] - `p1` - **IF** realizing the unit fails - `inst-sfi-if-unit-failed`
           1. [ ] - `p1` - **RETURN** the failure's own reported reason unreinterpreted, naming the applied templates and the units realized before it; no further unit is realized and no correction retry is attempted. - `inst-sfi-return-unit-failed`
-15. [ ] - `p1` - The entry point runs the verification each covering extension skill declares for the units it created, so what is handed back is a project that builds and runs rather than one that was merely written. Where a covering extension skill's declared check is performed in a browser, that check is conducted through the verification entry point's flow (`cpt-frontx-flow-ai-project-scaffolding-verify-interface`); the base kit assumes no user interface of an applied template, and a check no covering skill declares in a browser is not run in one. - `inst-sfi-verify-realized`
-16. [ ] - `p1` - **IF** a declared verification, including one conducted through the verification entry point's flow, reports failure - `inst-sfi-if-verify-failed`
-    1. [ ] - `p1` - **RETURN** the project as applied and realized but **not verified**, relaying that verification's own output unreinterpreted and naming the units it covered; scaffolding complete is not reported, and no correction retry is attempted. - `inst-sfi-return-verify-failed`
+15. [x] - `p1` - The entry point runs the verification each covering extension skill declares for the units it created, so what is handed back is a project that builds and runs rather than one that was merely written. Where a covering extension skill's declared check is performed in a browser, that check is conducted through the verification entry point's flow (`cpt-frontx-flow-ai-project-scaffolding-verify-interface`); the base kit assumes no user interface of an applied template, and a check no covering skill declares in a browser is not run in one. - `inst-sfi-verify-realized`
+16. [x] - `p1` - **IF** a declared verification, including one conducted through the verification entry point's flow, reports failure - `inst-sfi-if-verify-failed`
+    1. [x] - `p1` - **RETURN** the project as applied and realized but **not verified**, relaying that verification's own output unreinterpreted and naming the units it covered; scaffolding complete is not reported, and no correction retry is attempted. - `inst-sfi-return-verify-failed`
 17. [x] - `p1` - The entry point modifies code only as guided by an applied template: every change is made by following the covering extension skill of the ground an applied template owns (steps 12 to 14), and nothing is written free-form into the project. The work remaining - only the intent that no applied template's ground contains and no activated extension skill covers - is stated to the developer in plain language, each item naming what was not done and why, and a next step is offered for it; it is neither written by the entry point itself nor is any applied template's content modified as part of applying it, and a failed command is never retried in a correction loop. - `inst-sfi-report-residual`
 18. [ ] - `p1` - **RETURN** scaffolding complete - the applied set as read from provenance, the units realized inside the applied ground and verified, plus the residual work. - `inst-sfi-return-done`
 
@@ -207,8 +207,8 @@ User-facing interactions that start with an actor and describe the end-to-end fl
    1. [ ] - `p1` - **RETURN** the scaffolding entry point (`cpt-frontx-flow-ai-project-scaffolding-scaffold-from-intent`) as the capability that serves the request. Both requests go there for the same reason: whether a named unit has a template of its own is a fact of the installed inventory, and the scaffolding flow is what reads it - it already handles a target that is already a project by omitting the seed. Routing an add-a-unit request straight to an applied template's own skills would answer the inventory's question without asking it. - `inst-rr-return-scaffolding`
 5. [x] - `p1` - **IF** the request is to see which templates are registered, to register or refresh a source of templates, or to remove a template or a source - `inst-rr-if-setup`
    1. [x] - `p1` - **RETURN** the setup entry point (`cpt-frontx-flow-ai-project-scaffolding-setup`) as the capability that serves the request. - `inst-rr-return-setup`
-6. [ ] - `p1` - **IF** the request is to check a project's user interface - `inst-rr-if-verify`
-   1. [ ] - `p1` - **RETURN** the verification entry point (`cpt-frontx-flow-ai-project-scaffolding-verify-interface`) as the capability that serves the request. - `inst-rr-return-verify`
+6. [x] - `p1` - **IF** the request is to check a project's user interface - `inst-rr-if-verify`
+   1. [x] - `p1` - **RETURN** the verification entry point (`cpt-frontx-flow-ai-project-scaffolding-verify-interface`) as the capability that serves the request. - `inst-rr-return-verify`
 7. [ ] - `p1` - **IF** the request matches no capability the kit declares - `inst-rr-if-unmatched`
    1. [ ] - `p1` - **RETURN** that no declared capability serves the request, naming the capabilities the kit does declare. - `inst-rr-return-unmatched`
 8. [ ] - `p1` - **RETURN** the declared capability that serves the request. - `inst-rr-return-capability`
@@ -249,7 +249,7 @@ User-facing interactions that start with an actor and describe the end-to-end fl
 
 ### Verify a Project's Interface
 
-- [ ] `p1` - **ID**: `cpt-frontx-flow-ai-project-scaffolding-verify-interface`
+- [x] `p1` - **ID**: `cpt-frontx-flow-ai-project-scaffolding-verify-interface`
 
 **Actor**: `cpt-frontx-actor-project-developer`
 
@@ -260,12 +260,12 @@ User-facing interactions that start with an actor and describe the end-to-end fl
 - The walk or any checklist category reports a failure: the project is reported as not verified, the failure's own output is relayed unreinterpreted, and no correction retry is attempted.
 
 **Steps**:
-1. [ ] - `p1` - The person asks for a project's interface to be checked, or the scaffolding entry point reaches a covering skill's declared check performed in a browser, and the agent host invokes the verification entry point. - `inst-vi-invoke`
-2. [ ] - `p1` - The entry point reads the verification checklist (`frontx_verification_checklist`) shipped beside its document, and runs the walk driver shipped beside its document over the running project. - `inst-vi-walk`
-3. [ ] - `p1` - The entry point reports the result against the checklist, one category at a time, claiming a pass only for what the walk's own result establishes. - `inst-vi-report-checklist`
-4. [ ] - `p1` - **IF** the walk or a checklist category reports a failure - `inst-vi-if-failed`
-   1. [ ] - `p1` - **RETURN** the project as **not verified**, relaying the failure's own output unreinterpreted; no correction retry is attempted. - `inst-vi-return-failed`
-5. [ ] - `p1` - **RETURN** the project as verified, with the checklist report. - `inst-vi-return-verified`
+1. [x] - `p1` - The person asks for a project's interface to be checked, or the scaffolding entry point reaches a covering skill's declared check performed in a browser, and the agent host invokes the verification entry point. - `inst-vi-invoke`
+2. [x] - `p1` - The entry point reads the verification checklist (`frontx_verification_checklist`) shipped beside its document, and runs the walk driver shipped beside its document over the running project. - `inst-vi-walk`
+3. [x] - `p1` - The entry point reports the result against the checklist, one category at a time, claiming a pass only for what the walk's own result establishes. - `inst-vi-report-checklist`
+4. [x] - `p1` - **IF** the walk or a checklist category reports a failure - `inst-vi-if-failed`
+   1. [x] - `p1` - **RETURN** the project as **not verified**, relaying the failure's own output unreinterpreted; no correction retry is attempted. - `inst-vi-return-failed`
+5. [x] - `p1` - **RETURN** the project as verified, with the checklist report. - `inst-vi-return-verified`
 
 ## 3. Processes / Business Logic (CDSL)
 
@@ -394,14 +394,14 @@ Internal system functions and procedures called by actor flows above.
 9. [ ] - `p1` - **FROM** EXTENDED **TO** REFUSED **WHEN** the provenance record set is absent or unreadable after every apply command reported success; the applied set is reported as unconfirmed, the target directory is named, and no realization is attempted. - `inst-pl-extended-unconfirmed`
 10. [ ] - `p1` - **FROM** APPLIED_REPORTED **TO** REALIZED **WHEN** every unit the plan attributed to an applied template's ground has either been created through that template's activated extension skill and filled with the content the intent states for it, or been recorded as residual for want of a covering extension skill; the residual work is reported with the realized units. - `inst-pl-reported-realized`
 11. [ ] - `p1` - **FROM** APPLIED_REPORTED **TO** REFUSED **WHEN** realizing a unit fails; the units realized before the failure are named, no further unit is realized, and no correction retry is attempted. - `inst-pl-reported-refused`
-12. [ ] - `p1` - **FROM** REALIZED **TO** VERIFIED **WHEN** the verification each covering extension skill declares has passed over the units it created, a declared check performed in a browser having been conducted through the verification entry point; this is the terminal success state, and only from it is scaffolding reported complete. - `inst-pl-realized-verified`
-13. [ ] - `p1` - **FROM** REALIZED **TO** REFUSED **WHEN** a declared verification reports failure; the project is reported as applied and realized but not verified, that verification's own output is relayed unreinterpreted, and no correction retry is attempted. - `inst-pl-realized-refused`
+12. [x] - `p1` - **FROM** REALIZED **TO** VERIFIED **WHEN** the verification each covering extension skill declares has passed over the units it created, a declared check performed in a browser having been conducted through the verification entry point; this is the terminal success state, and only from it is scaffolding reported complete. - `inst-pl-realized-verified`
+13. [x] - `p1` - **FROM** REALIZED **TO** REFUSED **WHEN** a declared verification reports failure; the project is reported as applied and realized but not verified, that verification's own output is relayed unreinterpreted, and no correction retry is attempted. - `inst-pl-realized-refused`
 
 ## 5. Definitions of Done
 
 ### Declared Agent Entry Points
 
-- [ ] `p1` - **ID**: `cpt-frontx-dod-ai-project-scaffolding-declared-skill-surface`
+- [x] `p1` - **ID**: `cpt-frontx-dod-ai-project-scaffolding-declared-skill-surface`
 
 The system **MUST** expose the top-level routing entry point (`frontx_skill`), the setup entry point (`frontx_setup`), the scaffolding entry point (`frontx_project_scaffolding`) and the verification entry point (`frontx_ui_verification`) as kit-manifest resources of kind `skill` with `frontx_`-prefixed identifiers, frontmatter names `ecosystem`, `setup`, `project-scaffolding` and `ui-verification`, and non-empty applicability metadata in each resource document, extending the existing top-level resource with the routing responsibility rather than declaring a second resource under the same top-level name; **MUST** declare the default source as one non-public data resource (`frontx_default_source`, `sources/default-source.json`, `user_modifiable = true`) holding the one address the setup entry point reads; **MUST** ship the verification checklist and the walk driver with the verification entry point; and **MUST** keep every entry-point document, the guideline and the data resource free of any concrete template, solution, or framework name so the solution-agnostic admission check passes (`target`).
 
@@ -422,12 +422,12 @@ The system **MUST** expose the top-level routing entry point (`frontx_skill`), t
 - No API surface; no persistent database
 
 **Verifiable clauses**:
-- [ ] The four entry points appear in the shipped manifest as `kind = "skill"`, `public = true`, with the identifiers `frontx_skill`, `frontx_setup`, `frontx_project_scaffolding` and `frontx_ui_verification`, matching the `frontx_` prefix rule, and their documents carry the frontmatter names `ecosystem`, `setup`, `project-scaffolding` and `ui-verification`
-- [ ] Each entry point's document carries non-empty applicability metadata in its frontmatter
-- [ ] Each declared `source` exists on disk at a path Git does not ignore
-- [ ] `frontx_default_source` is declared with no `public` key and `user_modifiable = true`, its identifier contains none of the words template, solution or screenset, and its document is a JSON object with the single key `address`
-- [ ] The verification checklist and the walk driver ship in the directory of the verification entry point's document, and the scaffolding entry point's directory holds neither
-- [ ] No entry-point document, guideline, data resource or manifest entry names a concrete template, solution, or framework
+- [x] The four entry points appear in the shipped manifest as `kind = "skill"`, `public = true`, with the identifiers `frontx_skill`, `frontx_setup`, `frontx_project_scaffolding` and `frontx_ui_verification`, matching the `frontx_` prefix rule, and their documents carry the frontmatter names `ecosystem`, `setup`, `project-scaffolding` and `ui-verification`
+- [x] Each entry point's document carries non-empty applicability metadata in its frontmatter
+- [x] Each declared `source` exists on disk at a path Git does not ignore
+- [x] `frontx_default_source` is declared with no `public` key and `user_modifiable = true`, its identifier contains none of the words template, solution or screenset, and its document is a JSON object with the single key `address`
+- [x] The verification checklist and the walk driver ship in the directory of the verification entry point's document, and the scaffolding entry point's directory holds neither
+- [x] No entry-point document, guideline, data resource or manifest entry names a concrete template, solution, or framework
 
 ### Selection Is Description-Matched over the Local Inventory Only
 
@@ -671,7 +671,7 @@ The system **MUST** state the staged-step rule (the steps an applied bundle decl
 
 ### Verification Is Its Own Entry Point
 
-- [ ] `p1` - **ID**: `cpt-frontx-dod-ai-project-scaffolding-verification-entry-point`
+- [x] `p1` - **ID**: `cpt-frontx-dod-ai-project-scaffolding-verification-entry-point`
 
 The system **MUST** serve interface verification from its own entry point, which holds the verification checklist and the walk driver and reports against the checklist one category at a time; **MUST** verify what the covering skills of the applied templates declare, reached either from the scaffolding flow at a declared check performed in a browser or by routing a person's request to verify a project's interface; **MUST** have the scaffolding entry point conduct such a declared check through that entry point rather than carry the checklist or the driver; and **MUST** report a project as not verified, relaying the failure's own output, when it fails (`target`).
 
@@ -689,8 +689,8 @@ The system **MUST** serve interface verification from its own entry point, which
 - No API surface; no persistent database
 
 **Verifiable clauses**:
-- [ ] The verification document carries the checklist and driver references and the scaffolding document carries neither
-- [ ] The scaffolding document directs the agent to conduct a covering skill's declared browser check through the verification entry point, and runs no browser check no covering skill declares
+- [x] The verification document carries the checklist and driver references and the scaffolding document carries neither
+- [x] The scaffolding document directs the agent to conduct a covering skill's declared browser check through the verification entry point, and runs no browser check no covering skill declares
 
 ## 6. Acceptance Criteria
 

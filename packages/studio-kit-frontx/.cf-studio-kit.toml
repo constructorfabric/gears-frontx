@@ -50,6 +50,19 @@ type = "file"
 user_modifiable = false
 public = true
 
+# The verification entry point: the browser walk a covering extension skill's declared
+# browser check is conducted through, and the verification of a project's interface a
+# person asks for. Declared with no `description` key for the reason stated above the
+# scaffolding entry; its applicability metadata lives in the document's own frontmatter.
+[[kits.resources]]
+id = "frontx_ui_verification"
+kind = "skill"
+source = "skills/ui-verification/SKILL.md"
+install_path = "skills/ui-verification/SKILL.md"
+type = "file"
+user_modifiable = false
+public = true
+
 # The one default source address, as data. The setup skill reads it from here and
 # nowhere else, so an organisation replaces this one file and every entry point
 # follows. No `public` key (`public = true` is admitted only for the skill, agent
@@ -84,8 +97,8 @@ user_modifiable = true
 [[kits.resources]]
 id = "frontx_verification_checklist"
 kind = "checklist"
-source = "skills/project-scaffolding/verification-checklist.md"
-install_path = "skills/project-scaffolding/verification-checklist.md"
+source = "skills/ui-verification/verification-checklist.md"
+install_path = "skills/ui-verification/verification-checklist.md"
 type = "file"
 user_modifiable = false
 
@@ -106,8 +119,8 @@ user_modifiable = false
 [[kits.resources]]
 id = "frontx_verify_walk"
 kind = "script"
-source = "skills/project-scaffolding/scripts/verify-walk.mjs"
-install_path = "skills/project-scaffolding/scripts/verify-walk.mjs"
+source = "skills/ui-verification/scripts/verify-walk.mjs"
+install_path = "skills/ui-verification/scripts/verify-walk.mjs"
 type = "file"
 user_modifiable = false
 

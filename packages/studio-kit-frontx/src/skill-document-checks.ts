@@ -1,3 +1,7 @@
+// @cpt-flow:cpt-frontx-flow-ai-project-scaffolding-verify-interface:p1
+// @cpt-dod:cpt-frontx-dod-ai-project-scaffolding-declared-skill-surface:p1
+// @cpt-dod:cpt-frontx-dod-ai-project-scaffolding-verification-entry-point:p1
+// @cpt-state:cpt-frontx-state-ai-project-scaffolding-plan-lifecycle:p2
 // @cpt-flow:cpt-frontx-flow-ai-project-scaffolding-scaffold-from-intent:p1
 // @cpt-dod:cpt-frontx-dod-ai-project-scaffolding-default-source-trigger:p1
 // @cpt-dod:cpt-frontx-dod-ai-project-scaffolding-guided-modification-only:p1
@@ -426,4 +430,158 @@ export function checkRoutingCarry(skillDocument: string): CheckResult {
     !routing.includes('before-build');
   // @cpt-end:cpt-frontx-flow-ai-project-scaffolding-route-request:p1:inst-rr-carry-before-build
   return result;
+}
+
+const VERIFY_OUTCOME = '## Outcome';
+
+// The routing row that serves a request to check a project's interface.
+export function checkRoutingVerifyRow(skillDocument: string): CheckResult {
+  const begin = skillDocument.indexOf('<!-- frontx:routing:begin -->');
+  const end = skillDocument.indexOf('<!-- frontx:routing:end -->');
+  const rows = (skillDocument.slice(begin, end).match(/^\|.*$/gm) ?? []).filter((line) => line.includes('`frontx_ui_verification`'));
+  const cells = rows.length === 1 ? rows[0].split('|').slice(1, 3) : [];
+  const result: CheckResult = {};
+  // @cpt-begin:cpt-frontx-flow-ai-project-scaffolding-route-request:p1:inst-rr-if-verify
+  result['inst-rr-if-verify'] = cells.length === 2 && cells[0].includes('Verify the interface of a project in a browser');
+  // @cpt-end:cpt-frontx-flow-ai-project-scaffolding-route-request:p1:inst-rr-if-verify
+  // @cpt-begin:cpt-frontx-flow-ai-project-scaffolding-route-request:p1:inst-rr-return-verify
+  result['inst-rr-return-verify'] = cells.length === 2 && /^`frontx_ui_verification` - /.test(cells[1].trim());
+  // @cpt-end:cpt-frontx-flow-ai-project-scaffolding-route-request:p1:inst-rr-return-verify
+  return result;
+}
+
+// The verification document: how the entry point is reached, what it reads and runs,
+// and how it reports. The checklist text is read for its own reporting rule.
+export function checkVerificationFlow(document: string, checklist: string): CheckResult {
+  const body = flat(document);
+  const outcome = sectionOf(document, VERIFY_OUTCOME);
+  const frontmatter = /^---\nname: ui-verification\ndescription: "(.+)"\n---\n/.exec(document);
+  const result: CheckResult = {};
+  // @cpt-begin:cpt-frontx-flow-ai-project-scaffolding-verify-interface:p1:inst-vi-invoke
+  result['inst-vi-invoke'] =
+    frontmatter !== null &&
+    frontmatter[1].length > 0 &&
+    has(
+      body,
+      'reached in two ways',
+      'from the scaffolding flow, where a covering extension skill of an applied template declares a check that is performed in a browser',
+      "by a person's request to verify a project's interface",
+      'the base kit assumes no user interface of an applied template',
+    );
+  // @cpt-end:cpt-frontx-flow-ai-project-scaffolding-verify-interface:p1:inst-vi-invoke
+  // @cpt-begin:cpt-frontx-flow-ai-project-scaffolding-verify-interface:p1:inst-vi-walk
+  result['inst-vi-walk'] = has(
+    body,
+    '**Read it in full, once, before the browser walk begins.**',
+    'the `frontx_verification_checklist` resource',
+    '**The walk runs the shipped driver.**',
+    'the `frontx_verify_walk` resource',
+    'skills/ui-verification/scripts/verify-walk.mjs',
+  );
+  // @cpt-end:cpt-frontx-flow-ai-project-scaffolding-verify-interface:p1:inst-vi-walk
+  // @cpt-begin:cpt-frontx-flow-ai-project-scaffolding-verify-interface:p1:inst-vi-report-checklist
+  result['inst-vi-report-checklist'] =
+    has(outcome, 'reported against the checklist, one category at a time', "a pass is claimed only for what the walk's own result establishes") &&
+    has(body, '**A PASS line in the report may be written only against items this run actually read**') &&
+    has(flat(checklist), 'The report carries one status line per category');
+  // @cpt-end:cpt-frontx-flow-ai-project-scaffolding-verify-interface:p1:inst-vi-report-checklist
+  // @cpt-begin:cpt-frontx-flow-ai-project-scaffolding-verify-interface:p1:inst-vi-if-failed
+  result['inst-vi-if-failed'] = has(outcome, '**If the walk or a checklist category reports a failure**');
+  // @cpt-end:cpt-frontx-flow-ai-project-scaffolding-verify-interface:p1:inst-vi-if-failed
+  // @cpt-begin:cpt-frontx-flow-ai-project-scaffolding-verify-interface:p1:inst-vi-return-failed
+  result['inst-vi-return-failed'] = has(outcome, 'report the project as **not verified**', "relay the failure's own output unreinterpreted", 'attempt no correction retry');
+  // @cpt-end:cpt-frontx-flow-ai-project-scaffolding-verify-interface:p1:inst-vi-return-failed
+  // @cpt-begin:cpt-frontx-flow-ai-project-scaffolding-verify-interface:p1:inst-vi-return-verified
+  result['inst-vi-return-verified'] = has(outcome, 'Otherwise report the project as verified, with the checklist report');
+  // @cpt-end:cpt-frontx-flow-ai-project-scaffolding-verify-interface:p1:inst-vi-return-verified
+  return result;
+}
+
+// The scaffolding document's side of verification: a declared browser check is conducted
+// through the verification entry point, no browser walk happens without one, and a failed
+// declared verification ends the flow as not verified.
+export function checkScaffoldingVerification(document: string): CheckResult {
+  const body = flat(document);
+  const realize = sectionOf(document, SCAF_REALIZE);
+  const failureAt = realize.indexOf('**If a declared verification fails**');
+  const failure = failureAt < 0 ? '' : realize.slice(failureAt);
+  const cite = has(
+    realize,
+    '**When a declared check is performed in a browser, the browser walk is conducted through the verification entry point**',
+    '`frontx_ui_verification`',
+    'without such a declared check no browser walk happens',
+    'the base kit assumes no user interface of an applied template',
+  );
+  const result: CheckResult = {};
+  // @cpt-begin:cpt-frontx-flow-ai-project-scaffolding-scaffold-from-intent:p1:inst-sfi-verify-realized
+  result['inst-sfi-verify-realized'] =
+    cite &&
+    has(realize, 'Then run the verification the covering skills declare for what they created', 'must not substitute its own') &&
+    !body.includes('verification-checklist') &&
+    !body.includes('verify-walk');
+  // @cpt-end:cpt-frontx-flow-ai-project-scaffolding-scaffold-from-intent:p1:inst-sfi-verify-realized
+  // @cpt-begin:cpt-frontx-flow-ai-project-scaffolding-scaffold-from-intent:p1:inst-sfi-if-verify-failed
+  result['inst-sfi-if-verify-failed'] =
+    has(realize, 'a walk that fails is a declared verification that failed') && has(failure, '**If a declared verification fails**, stop there');
+  // @cpt-end:cpt-frontx-flow-ai-project-scaffolding-scaffold-from-intent:p1:inst-sfi-if-verify-failed
+  // @cpt-begin:cpt-frontx-flow-ai-project-scaffolding-scaffold-from-intent:p1:inst-sfi-return-verify-failed
+  result['inst-sfi-return-verify-failed'] = has(
+    failure,
+    'applied and realized but **not verified**',
+    "relay that verification's own output unreinterpreted",
+    'name the units it covered',
+    'Do not report scaffolding complete, and do not attempt a correction retry',
+  );
+  // @cpt-end:cpt-frontx-flow-ai-project-scaffolding-scaffold-from-intent:p1:inst-sfi-return-verify-failed
+  // @cpt-begin:cpt-frontx-state-ai-project-scaffolding-plan-lifecycle:p1:inst-pl-realized-verified
+  result['inst-pl-realized-verified'] =
+    cite && has(realize, 'Hand back a project that builds and runs, not one that was merely written') && has(realize, 'run here, before the next unit is started');
+  // @cpt-end:cpt-frontx-state-ai-project-scaffolding-plan-lifecycle:p1:inst-pl-realized-verified
+  // @cpt-begin:cpt-frontx-state-ai-project-scaffolding-plan-lifecycle:p1:inst-pl-realized-refused
+  result['inst-pl-realized-refused'] = has(failure, 'applied and realized but **not verified**', 'unreinterpreted', 'do not attempt a correction retry');
+  // @cpt-end:cpt-frontx-state-ai-project-scaffolding-plan-lifecycle:p1:inst-pl-realized-refused
+  return result;
+}
+
+// The definition of done for the verification entry point: the checklist and the driver
+// belong to its document and are carried by neither of the scaffolding documents.
+export function checkVerificationDefinition(verification: string, scaffolding: string): CheckResult {
+  const v = flat(verification);
+  const s = flat(scaffolding);
+  return {
+    'verification-entry-point':
+      has(v, 'verification-checklist.md', 'frontx_verification_checklist', 'frontx_verify_walk', 'verify-walk.mjs', '**not verified**') &&
+      !/verification-checklist|verify-walk|frontx_verify_walk|frontx_verification_checklist/.test(s) &&
+      has(s, 'conducted through the verification entry point', 'without such a declared check no browser walk happens'),
+  };
+}
+
+export interface SkillSurfaceResource {
+  readonly id: string;
+  readonly kind: string;
+  readonly source: string;
+  readonly public?: boolean;
+}
+
+const ENTRY_POINTS: readonly [string, string, string][] = [
+  ['frontx_skill', 'SKILL.md', 'ecosystem'],
+  ['frontx_setup', 'skills/setup/SKILL.md', 'setup'],
+  ['frontx_project_scaffolding', 'skills/project-scaffolding/SKILL.md', 'project-scaffolding'],
+  ['frontx_ui_verification', 'skills/ui-verification/SKILL.md', 'ui-verification'],
+];
+
+// The declared skill surface: four public skill resources whose documents carry the
+// declared frontmatter names and a non-empty description, and the checklist and driver
+// shipped in the verification entry point's directory.
+export function checkDeclaredSkillSurface(resources: readonly SkillSurfaceResource[], documents: Readonly<Record<string, string>>): CheckResult {
+  const entries = ENTRY_POINTS.map(([id, source, name]) => ({ resource: resources.find((r) => r.id === id), source, name }));
+  const frontmatter = (document: string | undefined): string => /^---\n([\s\S]*?)\n---\n/.exec(document ?? '')?.[1] ?? '';
+  return {
+    'entry-points-declared': entries.every((e) => e.resource?.kind === 'skill' && e.resource.public === true && e.resource.source === e.source),
+    'frontmatter-names': entries.every((e) => new RegExp(`^name: ${e.name}$`, 'm').test(frontmatter(documents[e.source]))),
+    'applicability-metadata': entries.every((e) => /^description: ".+"$/m.test(frontmatter(documents[e.source]))),
+    'verification-files-beside-entry-point':
+      resources.find((r) => r.id === 'frontx_verification_checklist')?.source === 'skills/ui-verification/verification-checklist.md' &&
+      resources.find((r) => r.id === 'frontx_verify_walk')?.source === 'skills/ui-verification/scripts/verify-walk.mjs',
+  };
 }
