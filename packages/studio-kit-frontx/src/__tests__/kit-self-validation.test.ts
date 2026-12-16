@@ -2419,7 +2419,12 @@ describe('kit self-validation — setup entry point and default source resource'
       expect(codes({ ...manifest, kits: manifest.kits.map((kit) => ({ ...kit, resources: kit.resources.filter((r) => r.id !== DEFAULT_SOURCE_ID) })) })).toEqual(['DEFAULT_SOURCE_COUNT']);
       expect(codes(manifest, () => '{"address":"github:owner/repo@main","other":1}')).toEqual(['DEFAULT_SOURCE_SHAPE']);
       expect(codes(manifest, () => 'not json')).toEqual(['DEFAULT_SOURCE_SHAPE']);
+      expect(codes(manifest, () => '{"address":"gitlab.example.com:owner/repo@main"}')).toEqual([]);
       expect(codes(manifest, () => '{"address":"github:owner/repo//packages/x@main"}')).toEqual(['DEFAULT_SOURCE_ADDRESS']);
+      expect(codes(manifest, () => '{"address":"gitlab.example.com:owner/repo//packages/x@main"}')).toEqual(['DEFAULT_SOURCE_ADDRESS']);
+      expect(codes(manifest, () => '{"address":"gitlab.example.com:owner/repo@"}')).toEqual(['DEFAULT_SOURCE_ADDRESS']);
+      expect(codes(manifest, () => '{"address":"github:owner/group/repo@main"}')).toEqual(['DEFAULT_SOURCE_ADDRESS']);
+      expect(codes(manifest, () => '{"address":":owner/repo@main"}')).toEqual(['DEFAULT_SOURCE_ADDRESS']);
       expect(codes(manifest, () => '{"address":"github:owner/frontx-template-widgetkit@main"}')).toEqual(['SOLUTION_SPECIFIC_CONTENT']);
     });
 
@@ -2543,7 +2548,7 @@ describe('kit self-validation — setup entry point and default source resource'
       "When `description` is absent, name the template by the record's `name`, or by its `address` when `name` is absent too, and say that it declares no description or could not be read.",
       'When `heldFrom` is present, the template identity is already installed from another address: say that the one already installed was kept,',
       "When `heldFrom` is absent, there is no kept template, so claim none: relay the record's `reason` as the CLI worded it, and assume nothing about why the template was not added.",
-      "and relay the remedy the record's `reason` gives, worded as the CLI worded it, suggesting no other.",
+      "and relay the remedy the record's `reason` states, worded as the CLI worded it, suggesting no other.",
       "Uninstall nothing on your own: the removal section below applies only when the person's own words then ask for it.",
     ];
     for (const sentence of cases) {
@@ -2551,6 +2556,9 @@ describe('kit self-validation — setup entry point and default source resource'
     }
     expect(unmetStatements(checkSetupCommandSurface(without(text, cases[2])))).toEqual(['relays-each-skip']);
     expect(unmetStatements(checkSetupFlow(`${text}\nResolve it with frontx update-local.\n`))).toEqual(['inst-su-relay-skip']);
+    const boundary =
+      "Relaying the remedy that a skipped record's `reason` states, worded as the CLI worded it, is not a proposal of removal by this document: it runs no removal command until the person's own words ask for it.";
+    expect(unmetStatements(checkRemoval(without(text, boundary)))).toEqual(['inst-rm-explicit-only']);
     const unconditional = text.replace(/which template was\s+not added and why:/, 'which template was not added and why, and which template was kept:');
     expect(unconditional).not.toEqual(text);
     expect(unmetStatements(checkSetupFlow(unconditional))).toEqual(['inst-su-relay-skip']);

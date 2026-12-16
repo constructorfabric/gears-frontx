@@ -104,7 +104,7 @@ export function checkSetupFlow(document: string): CheckResult {
       source,
       'When `heldFrom` is present, the template identity is already installed from another address: say that the one already installed was kept',
       "describing it as above from its own `frontx list --json` record, the one whose `name` equals the skipped record's `name`",
-      "and relay the remedy the record's `reason` gives, worded as the CLI worded it, suggesting no other",
+      "and relay the remedy the record's `reason` states, worded as the CLI worded it, suggesting no other",
       'The first one registered wins and the refresh continues',
       "Uninstall nothing on your own: the removal section below applies only when the person's own words then ask for it",
     ) &&
@@ -210,7 +210,11 @@ export function checkRemoval(document: string): CheckResult {
   const outside = r === '' ? flat(document) : flat(document).replace(r, '');
   const result: CheckResult = {};
   result['inst-rm-explicit-only'] =
-    has(r, 'Never propose, suggest or offer removal on your own') && !/offer[^.]*\bremov|propos[^.]*\bremov|suggest[^.]*\bremov/i.test(outside);
+    has(
+      r,
+      'Never propose, suggest or offer removal on your own',
+      "Relaying the remedy that a skipped record's `reason` states, worded as the CLI worded it, is not a proposal of removal by this document: it runs no removal command until the person's own words ask for it",
+    ) && !/offer[^.]*\bremov|propos[^.]*\bremov|suggest[^.]*\bremov/i.test(outside);
   result['inst-rm-name-by-description'] = has(
     r,
     'Name each template by what its description says it is for, never by identity or commit',
