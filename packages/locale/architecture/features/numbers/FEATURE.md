@@ -102,7 +102,7 @@ The developer calls the formatter with a locale, a number, bigint or decimal str
 **Error Scenarios**:
 - The text is blank: empty.
 - Two input locales read different values, such as `1.234` under German and US English: invalid.
-- A currency marker names a different currency than the field's: invalid.
+- A foreign currency marker outside the narrow-symbol exception: invalid.
 - The options request compact notation or a sign display of `never`: the call throws `RangeError`.
 
 The end user types an amount into a number field. The application passes the locale, text and field options to the parser, including any parsing mode and input locales (`cpt-frontx-locale-algo-numbers-parse`).
@@ -145,7 +145,7 @@ The end user types an amount into a number field. The application passes the loc
 6. [x] - `p1` - Resolve the input locales and obtain a number formatter for each with the same options - `inst-number-grammars`
 7. [x] - `p1` - Collect each input formatter's readings of the whole text into one set of distinct numeric strings and record any rejected fallback group (`cpt-frontx-locale-algo-numbers-lenient-reading`) - `inst-collect-number-readings`
 8. [x] - `p1` - **IF** exactly one distinct value is read and there are multiple input locales, check markers from successful currency readings under all input locales - `inst-if-foreign-marker`
-   1. [x] - `p1` - **RETURN** invalid if any locale identifies a marker as another currency's code, standard symbol or localized name, or as a symbol uniquely associated with another currency, even when that locale cannot read the amount - `inst-return-foreign-marker`
+   1. [x] - `p1` - **RETURN** invalid if any locale identifies a marker as a foreign ISO code. For other markers, skip the veto in a locale if `currencyDisplay` is `narrowSymbol` and that locale emits the marker as the field currency's narrow symbol. Otherwise return invalid if the locale identifies the marker as another currency's standard symbol or localized name, or a symbol uniquely associated with another currency, even if the locale cannot read the amount - `inst-return-foreign-marker`
 9. [x] - `p1` - **RETURN** valid with the value if the set holds exactly one value and no fallback group was rejected, or invalid otherwise - `inst-return-number-reading`
 
 ### Lenient Reading Under One Locale
@@ -160,7 +160,7 @@ The end user types an amount into a number field. The application passes the loc
 1. [x] - `p1` - Derive the number patterns from formatter parts and the affix data from the formatter's resolved options and parts. Ignore leading and trailing bidi controls when detecting accounting parentheses. Reuse the derived data where applicable - `inst-derive-number-grammar`
 2. [x] - `p1` - Discover the currency codes on the first request for them. Combine any codes from `Intl.supportedValuesOf('currency')` with the generated CLDR list, which also supplies codes when the method is absent - `inst-discover-currencies`
 3. [x] - `p1` - Probe localized currency names at representative values for the locale’s plural categories. Reuse the name probes and the lookup of name owners - `inst-discover-currency-names`
-4. [x] - `p1` - Accept the field currency's ISO code in any ASCII letter case or its standard symbol. Accept a formatter-derived name when its ownership is unknown or exclusive to the field currency. Accept alternate symbols, including narrow symbols, when they are unclaimed or belong only to the field currency - `inst-accept-currency-marker`
+4. [x] - `p1` - Accept the field currency's ISO code in any ASCII letter case or its standard symbol. Accept a formatter-derived name when its ownership is unknown or exclusive to the field currency. When `currencyDisplay` is `narrowSymbol`, accept the field currency's formatter-derived narrow symbol even if another currency uses it, except for a foreign ISO code. Apply the unclaimed or exclusive ownership check to other alternate symbols - `inst-accept-currency-marker`
 5. [x] - `p1` - Collect complete formatter-shaped readings first, including matching infinities. If any succeed with accepted markers, keep those readings - `inst-prefer-native-reading`
 6. [x] - `p1` - For unit style, also try the grammar with an explicit sign. Accept a leading hyphen-minus or Unicode minus with or without adjacent bidi controls and restore the formatter's negative prefix before matching - `inst-read-unit-sign`
 7. [x] - `p1` - For currency style, try the unmarked number grammar and retain competing readings under the currency grammar - `inst-read-plain-currency`
@@ -240,7 +240,7 @@ The system **MUST** scale byte counts by 1000 by default or 1024 on request thro
 
 - [x] `p1` - **ID**: `cpt-frontx-locale-dod-numbers-parse`
 
-The system **MUST** return empty for blank text, valid for one accepted reading, and invalid otherwise. A valid finite value **MUST** be a normalized ASCII decimal string that preserves the exact value without rounding, with finite percents returned as fractions. An accepted infinity **MUST** return `"Infinity"` or `"-Infinity"`. Lenient parsing **MUST** require agreement across input locales and apply currency marker ownership checks. Strict parsing **MUST** use the first resolved formatter’s grammar and try an unmarked localized number for currency and percent when there is no styled reading. The parser **MUST** throw `RangeError` for nonstandard notation or a sign display of `never`.
+The system **MUST** return empty for blank text, valid for one accepted reading, and invalid otherwise. A valid finite value **MUST** be a normalized ASCII decimal string that preserves the exact value without rounding, with finite percents returned as fractions. An accepted infinity **MUST** return `"Infinity"` or `"-Infinity"`. Lenient parsing **MUST** require agreement across input locales and apply currency marker ownership checks with the explicit narrow-symbol exception. Strict parsing **MUST** use the first resolved formatter’s grammar and try an unmarked localized number for currency and percent when there is no styled reading. The parser **MUST** throw `RangeError` for nonstandard notation or a sign display of `never`.
 
 **Implements**:
 - `cpt-frontx-locale-flow-numbers-parse`
@@ -271,7 +271,9 @@ The system **MUST** parse the number formatter's output back to the displayed va
 - [x] With `style: 'percent'` in `en-US`, `0.12` formats as `12%`, and both `12%` and unmarked `12` parse in strict mode to `"0.12"`.
 - [x] `999999` bytes with the default base and one maximum fraction digit formats as 1 MB; with the default fraction digits it formats as 999.999 kB. In `en`, `999.9999995` bytes at six maximum fraction digits formats as `1,000 byte`.
 - [x] `1.234` with input locales German and US English together is invalid.
-- [x] A USD field reads `$12` in `en-US` and an AUD field reads it in `en-AU`; in `es-MX`, where `$` is the peso's standard symbol, a USD field refuses `$12`.
+- [x] A USD field reads `$12` in `en-US` and an AUD field reads it in `en-AU`; in `es-MX`, where `$` is the peso's standard symbol, a USD field requires `currencyDisplay: 'narrowSymbol'` to read `$12`.
+- [x] An English CAD field reads `$1,234.50` as 1234.5 with narrow-symbol display and refuses `US$12` and `USD12`.
+- [x] Input locales that emit the same configured narrow symbol still require numeric agreement. Belarusian vetoes `$12,00` in an AUD field shared with Afrikaans because Belarusian emits `A$` for AUD and uses `$` for USD.
 - [x] In `en-DE`, `€1,234` reads as 1234 and `1,234 €` is invalid.
 - [x] In strict mode, an `en-US` USD field reads unmarked `1,234.50` as `1234.5` and refuses a conflicting currency interpretation. With the default input locales, lenient parsing of text that strict parsing reads returns that same value or invalid.
 - [x] Strict parsing preserves fractions longer than 100 digits and still rejects invalid grouping or affixes.

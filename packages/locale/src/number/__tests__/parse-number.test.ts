@@ -498,13 +498,38 @@ it('compares native currency readings across input locales', () => {
   );
 });
 
-it('refuses a narrow symbol that names a different local currency', () => {
-  const options = { style: 'currency', currency: 'USD', currencyDisplay: 'narrowSymbol' } as const;
-  expect(parseNumber('es-MX', '$12', { ...options, mode: 'strict' })).toEqual({
+it.each([
+  ['en', 'CAD', '$1,234.50', '1234.5'],
+  ['en', 'CAD', '$12', '12'],
+  ['es-MX', 'USD', '$12', '12'],
+])('accepts %s %s narrow output %s only with the opt-in', (locale, currency, text, value) => {
+  const options = { style: 'currency', currency } as const;
+  const narrow = { ...options, currencyDisplay: 'narrowSymbol' } as const;
+  expect(parseNumber(locale, text, options)).toEqual({ state: 'invalid' });
+  expect(parseNumber(locale, text, { ...narrow, mode: 'strict' })).toEqual({ state: 'valid', value });
+  expect(parseNumber(locale, text, narrow)).toEqual({ state: 'valid', value });
+});
+
+it.each(['US$12', 'USD12', '12 usd'])('rejects foreign marker %s in a narrow CAD field', (text) => {
+  const options = { style: 'currency', currency: 'CAD', currencyDisplay: 'narrowSymbol' } as const;
+  expect(parseNumber(['en', 'en-CA'], text, options)).toEqual({ state: 'invalid' });
+});
+
+it('accepts a configured narrow symbol across locales while still requiring numeric agreement', () => {
+  const options = { style: 'currency', currency: 'CAD', currencyDisplay: 'narrowSymbol' } as const;
+  expect(parseNumber(['en-US', 'en-AU'], '$12', options)).toEqual({ state: 'valid', value: '12' });
+  expect(parseNumber(['en-US', 'es-MX'], '$1,234.50', options)).toEqual({
     state: 'valid',
-    value: '12',
+    value: '1234.5',
   });
-  expect(parseNumber('es-MX', '$12', options)).toEqual({ state: 'invalid' });
+  expect(parseNumber(['en-US', 'de-DE'], '$1,234', options)).toEqual({ state: 'invalid' });
+});
+
+it('retains the veto in a locale that uses a different narrow symbol for the field currency', () => {
+  const options = { style: 'currency', currency: 'AUD', currencyDisplay: 'narrowSymbol' } as const;
+  // Afrikaans uses $ for narrow AUD, but Belarusian uses A$ and reserves $ for USD.
+  expect(parseNumber('af', '$12,00', options)).toEqual({ state: 'valid', value: '12' });
+  expect(parseNumber(['af', 'be'], '$12,00', options)).toEqual({ state: 'invalid' });
 });
 
 it.each(['SEK', 'NOK'])('rejects kr when it is a shared narrow symbol for %s', (currency) => {
