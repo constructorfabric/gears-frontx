@@ -68,6 +68,7 @@ The same posture governs how this package touches the rest of the ecosystem. It 
 - `cpt-frontx-adr-template-ai-extension-contract`
 - `cpt-frontx-adr-extension-discovery-activation`
 - `cpt-frontx-adr-solution-ai-content-placement`
+- `cpt-frontx-adr-template-acquisition-and-location`
 - `cpt-frontx-adr-ai-driven-upgrade-orchestration`
 - `cpt-frontx-adr-contract-schema-ownership`
 - `cpt-frontx-adr-ai-tooling-internal-decomposition`
