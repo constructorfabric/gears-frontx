@@ -1,3 +1,4 @@
+// @cpt-algo:cpt-frontx-algo-template-resolution-uninstall:p1
 // @cpt-algo:cpt-frontx-algo-template-resolution-resolve-to-inventory:p1
 // @cpt-algo:cpt-frontx-algo-template-resolution-bounded-update:p1
 import type { InventoryEntry, InventoryIndexPort } from './types';
@@ -28,6 +29,12 @@ export class InventoryIndex implements InventoryIndexPort {
     }
   }
   // @cpt-end:cpt-frontx-algo-template-resolution-bounded-update:p1:inst-bupd-index-update
+
+  // @cpt-begin:cpt-frontx-algo-template-resolution-uninstall:p1:inst-unin-index-remove
+  remove(name: string): void {
+    this.entries.delete(name);
+  }
+  // @cpt-end:cpt-frontx-algo-template-resolution-uninstall:p1:inst-unin-index-remove
 
   all(): InventoryEntry[] {
     return Array.from(this.entries.values());

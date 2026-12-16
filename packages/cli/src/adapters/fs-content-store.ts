@@ -1,3 +1,4 @@
+// @cpt-algo:cpt-frontx-algo-template-resolution-uninstall:p1
 // @cpt-algo:cpt-frontx-algo-template-resolution-resolve-to-inventory:p1
 // @cpt-algo:cpt-frontx-algo-template-resolution-bounded-update:p1
 import fs from 'node:fs';
@@ -51,6 +52,14 @@ export class FsContentStore implements ContentStorePort {
     writeBundle(this.root, installedPath, content);
   }
   // @cpt-end:cpt-frontx-algo-template-resolution-bounded-update:p1:inst-bupd-replace
+
+  // @cpt-begin:cpt-frontx-algo-template-resolution-uninstall:p1:inst-unin-content-remove
+  remove(name: string): void {
+    const installedPath = resolveInstalledContentPath(this.root, name);
+    assertWithinRoot(this.root, installedPath);
+    fs.rmSync(installedPath, { recursive: true, force: true });
+  }
+  // @cpt-end:cpt-frontx-algo-template-resolution-uninstall:p1:inst-unin-content-remove
 
   read(name: string): string | undefined {
     const installedPath = resolveInstalledContentPath(this.root, name);

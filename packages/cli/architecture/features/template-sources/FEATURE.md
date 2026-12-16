@@ -347,13 +347,13 @@ Internal system functions and procedures that do not interact with actors direct
 **Output**: The dispatch of the invocation to the behavior that owns the command, and usage output that names those commands.
 
 **Steps**:
-1. [ ] - `p1` - Dispatch `uninstall` to `cpt-frontx-flow-template-resolution-uninstall` - `inst-disp-uninstall`
+1. [x] - `p1` - Dispatch `uninstall` to `cpt-frontx-flow-template-resolution-uninstall` - `inst-disp-uninstall`
 2. [ ] - `p1` - Dispatch `source add` to `cpt-frontx-flow-template-sources-add` - `inst-disp-source-add`
 3. [ ] - `p1` - Dispatch `source list` to `cpt-frontx-flow-template-sources-list` - `inst-disp-source-list`
 4. [ ] - `p1` - Dispatch `source refresh` to `cpt-frontx-flow-template-sources-refresh` - `inst-disp-source-refresh`
 5. [ ] - `p1` - Dispatch `source remove` to `cpt-frontx-flow-template-sources-remove` - `inst-disp-source-remove`
 6. [ ] - `p1` - Dispatch `source remove` with `--with-templates` to `cpt-frontx-flow-template-sources-remove-with-templates` instead - `inst-disp-source-remove-with-templates`
-7. [ ] - `p1` - Name `uninstall` in the usage summary - `inst-disp-usage-uninstall`
+7. [x] - `p1` - Name `uninstall` in the usage summary - `inst-disp-usage-uninstall`
 8. [ ] - `p1` - Name `source add`, `source list`, `source refresh` and `source remove` in the usage summary - `inst-disp-usage-source`
 
 ## 4. States (CDSL)

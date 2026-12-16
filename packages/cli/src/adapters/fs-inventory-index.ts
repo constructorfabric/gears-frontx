@@ -1,3 +1,4 @@
+// @cpt-algo:cpt-frontx-algo-template-resolution-uninstall:p1
 // @cpt-algo:cpt-frontx-algo-template-resolution-resolve-to-inventory:p1
 // @cpt-algo:cpt-frontx-algo-template-resolution-bounded-update:p1
 // @cpt-state:cpt-frontx-state-template-resolution-inventory-lifecycle:p1
@@ -48,6 +49,15 @@ export class FsInventoryIndex implements InventoryIndexPort {
   }
   // @cpt-end:cpt-frontx-state-template-resolution-inventory-lifecycle:p1:inst-state-to-updated
   // @cpt-end:cpt-frontx-algo-template-resolution-bounded-update:p1:inst-bupd-index-update
+
+  // @cpt-begin:cpt-frontx-algo-template-resolution-uninstall:p1:inst-unin-index-remove
+  remove(name: string): void {
+    const entries = this.readAll();
+    if (!(name in entries)) return;
+    delete entries[name];
+    this.writeAll(entries);
+  }
+  // @cpt-end:cpt-frontx-algo-template-resolution-uninstall:p1:inst-unin-index-remove
 
   all(): InventoryEntry[] {
     return Object.values(this.readAll());

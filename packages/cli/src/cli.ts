@@ -28,6 +28,7 @@ import { installCommand } from './commands/install';
 import type { InstallCommandResult } from './commands/install';
 import { listCommand, listJsonEnvelope } from './commands/list';
 import { updateLocalCommand } from './commands/update-local';
+import { uninstallCommand } from './commands/uninstall';
 import { validateCommand } from './commands/validate';
 import { seedRepository } from './commands/seed-repository';
 import { addTemplate } from './commands/add-template';
@@ -90,7 +91,7 @@ export interface CommandOutcome {
 
 // --- argv parse (cpt-frontx-algo-cli-invocation-parse-dispatch) ---
 
-const KNOWN_COMMANDS = ['install', 'list', 'update-local', 'validate', 'seed', 'add', 'upgrade'] as const;
+const KNOWN_COMMANDS = ['install', 'list', 'update-local', 'validate', 'seed', 'add', 'upgrade', 'uninstall'] as const;
 export type KnownCommand = (typeof KNOWN_COMMANDS)[number];
 
 const HELP_TOKENS = new Set(['help', '-h', '--help']);
@@ -142,6 +143,9 @@ export function usageText(): string {
     '  install <spec>                          Install a template from a source-spec',
     '  list [--json]                           List installed templates (--json: one record per entry)',
     '  update-local <identity> <spec>          Update a locally installed template',
+    // @cpt-begin:cpt-frontx-algo-template-sources-dispatch-commands:p1:inst-disp-usage-uninstall
+    '  uninstall <identity>                    Remove an installed template from the local inventory',
+    // @cpt-end:cpt-frontx-algo-template-sources-dispatch-commands:p1:inst-disp-usage-uninstall
     '  validate <templateDir>                  Validate a template manifest for publication',
     '  seed <templateRef> <targetDir>          Seed a new repository from a template',
     '  add <templateRef> <targetDir>           Add a template into an existing repository',
@@ -377,6 +381,21 @@ export async function runCommand(command: KnownCommand, args: string[], deps: Cl
       if (!result.ok) return { exitCode: EXIT_USER_ERROR, stderr: result.message };
       return { exitCode: EXIT_SUCCESS, stdout: result.message };
     }
+
+    // dispatch -> cpt-frontx-flow-template-resolution-uninstall (uninstallCommand)
+    // @cpt-begin:cpt-frontx-algo-template-sources-dispatch-commands:p1:inst-disp-uninstall
+    case 'uninstall': {
+      const [identity, ...extra] = args;
+      if (!identity || extra.length > 0) {
+        return { exitCode: EXIT_USER_ERROR, stderr: 'Usage: frontx uninstall <identity>' };
+      }
+      // @cpt-begin:cpt-frontx-flow-template-resolution-uninstall:p1:inst-uninstall-invoke
+      const result = await uninstallCommand(identity, deps.inventory);
+      // @cpt-end:cpt-frontx-flow-template-resolution-uninstall:p1:inst-uninstall-invoke
+      if (!result.ok) return { exitCode: EXIT_USER_ERROR, stderr: result.message };
+      return { exitCode: EXIT_SUCCESS, stdout: result.message };
+    }
+    // @cpt-end:cpt-frontx-algo-template-sources-dispatch-commands:p1:inst-disp-uninstall
 
     // dispatch -> cpt-frontx-flow-template-manifest-validate-for-publication (validateCommand)
     case 'validate': {

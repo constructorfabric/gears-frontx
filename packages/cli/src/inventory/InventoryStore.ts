@@ -1,3 +1,4 @@
+// @cpt-algo:cpt-frontx-algo-template-resolution-uninstall:p1
 // @cpt-algo:cpt-frontx-algo-template-resolution-resolve-to-inventory:p1
 // @cpt-algo:cpt-frontx-algo-template-resolution-bounded-update:p1
 import type { ContentStorePort } from './types';
@@ -19,6 +20,12 @@ export class InventoryStore implements ContentStorePort {
     this.store.set(name, content);
   }
   // @cpt-end:cpt-frontx-algo-template-resolution-bounded-update:p1:inst-bupd-replace
+
+  // @cpt-begin:cpt-frontx-algo-template-resolution-uninstall:p1:inst-unin-content-remove
+  remove(name: string): void {
+    this.store.delete(name);
+  }
+  // @cpt-end:cpt-frontx-algo-template-resolution-uninstall:p1:inst-unin-content-remove
 
   read(name: string): string | undefined {
     return this.store.get(name);
