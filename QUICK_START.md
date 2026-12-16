@@ -29,7 +29,7 @@ Everything below is how you drive those capabilities. What each project
 npm install -g @gears-frontx/cli
 ```
 
-Requirements: Node.js 24+, npm 10+. Verify with `frontx help`.
+Requirements: Node.js 24+, npm 11+. Verify with `frontx help`.
 
 ## Using the CLI
 
@@ -163,11 +163,11 @@ app. Its guarantees:
 - **Host communication** — microfrontends communicate with the host and react to
   host state changes over a bridge.
 - **API layer** — typed API protocols and a service registry (`@gears-frontx/api`).
-- **UI-framework-agnostic** — the framework never constrains your UI choice; UI
-  libraries, styling, layout, and state management are the template's concern.
+- **UI-framework-agnostic runtime**: the runtime never constrains the UI choice.
+  The FrontX templates bring the host shell, layout and state; the ecosystem
+  brings `@gears-frontx/ui-kit`, the React component library they use.
 
-You consume these packages from within a template/application; the ecosystem
-ships no application, host, or UI of its own.
+You consume these packages from within a template or an application built from one.
 
 ## AI Tooling
 
