@@ -172,10 +172,13 @@ within a project. It bundles no templates of its own.
 | Command | Purpose |
 |---------|---------|
 | `frontx install <spec>` | Install a template from a source-spec (`host:owner/repo[//subtree]@ref`) into the local inventory, tracked under the identity its manifest declares |
-| `frontx list [--json]` | List installed templates; `--json` emits one machine-readable record per entry, carrying its identity, pinned reference, source address and the description its manifest declares |
+| `frontx list [--json]` | List installed templates; `--json` emits one machine-readable record per entry, carrying its identity, pinned reference, source address, the description its manifest declares, the source that registered it and the registration date |
 | `frontx seed <templateRef> <targetDir>` | Seed a **new** repository from a template; `templateRef` is the identity shown by `frontx list`, not the repository name |
 | `frontx add <templateRef> <targetDir>` | Add a template into an **existing** repository; writes only the ground the template declares and refuses, naming the paths, where that ground already holds content no applied template's provenance accounts for |
 | `frontx upgrade <projectRoot> <version>` | Upgrade an applied template (reviewable change set) |
+| `frontx uninstall <identity>` | Remove an installed template from the local inventory; projects it was applied to are unaffected |
+| `frontx source add <address>` / `list [--json]` / `refresh [name] [--json]` / `remove <name> [--with-templates]` | Register a source of templates (`host:owner/repo@ref`), list registered sources, fetch the templates a source publishes pinned to its resolved commit, or remove a source (its templates are kept unless `--with-templates`) |
+| `frontx version` | Print the installed CLI version |
 | `frontx validate <templateDir>` | Validate a template manifest for publication |
 | `frontx update-local <identity> <spec>` | Refresh a locally installed template from its source |
 
@@ -203,6 +206,8 @@ integrations, they are available to agents at session start — no training step
 As shipped today the kit provides four capabilities:
 
 - **Ecosystem fluency and request routing** — a top-level skill (`SKILL.md`), navigation rules (`AGENTS.md`), and boundary guidelines that let agents reason correctly about MFEs, extension domains, source-specs, and the ecosystem/template boundary. Its routing section states which capability serves each kind of FrontX request.
+- **Template and source setup** — a `setup` skill shows which templates are registered, registers and refreshes sources, removes a template or a source on explicit request, and offers the kit's default source when a project is requested and no template is registered.
+- **Interface verification** — a `ui-verification` skill verifies a rendered interface and reports its coverage.
 - **Intent-driven project scaffolding** — the developer says what they want built rather than naming a template; the kit matches that intent against the descriptions installed templates declare, applies the chosen set by running `frontx seed`/`frontx add`, and then realizes each unit the intent names through the applied templates' own activated skills. The direct CLI path stays available unchanged for a developer who already holds a reference.
 - **Template-extension discovery & activation** — a template can ship its own skills, workflows, guidelines, and reference artifacts; on `frontx install`, the kit discovers and activates them in the consuming project, with no manual wiring.
 - **AI-driven upgrade orchestration** — the kit drives template upgrades over the CLI's machine-readable command surface (`frontx upgrade --json`), layering review gates, migration analysis, and downstream impact assessment onto the direct CLI path.

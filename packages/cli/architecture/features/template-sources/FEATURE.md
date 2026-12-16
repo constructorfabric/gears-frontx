@@ -47,7 +47,7 @@ description: Specifies how the CLI registers template sources, refreshes each in
 
 ### 1.1 Overview
 
-The CLI (`@gears-frontx/cli`) lets a developer register a template source: a repository at a ref, written `host:owner/repo@ref` and identified by `host:owner/repo`. Registering a source only records it. Refreshing a source resolves its ref to a commit, treats every directory carrying `frontx-template.json` as a template of the source, and registers each template at that commit through the one shared resolver. Listing shows the registered sources, and removing a source keeps the templates it registered unless the developer asks for them to be uninstalled with it. Every operation is bounded to the local inventory and reads or writes no project or repository.
+The CLI (`@gears-frontx/cli`) lets a developer register a template source: a repository at a ref, written `host:owner/repo@ref` and identified by `host:owner/repo`. Registering a source only records it. Refreshing a source resolves its ref to a commit, treats every directory carrying `frontx-template.json`, other than those inside a `node_modules` or `.git` directory, as a template of the source, and registers each template at that commit through the one shared resolver. Listing shows the registered sources, and removing a source keeps the templates it registered unless the developer asks for them to be uninstalled with it. Every operation is bounded to the local inventory and reads or writes no project or repository.
 
 ### 1.2 Purpose
 
@@ -131,7 +131,7 @@ User-facing interactions that start with an actor (human or external system) and
 **Actor**: `cpt-frontx-actor-project-developer`
 
 **Success Scenarios**:
-- Developer refreshes with `--json`; the output is one record per refreshed source carrying `name`, `ref`, `commit`, `status` (refreshed, unchanged or failed), `registered`, `skipped` (each with the template identity and the refusal reason), `leftAlone` and `leftSource`
+- Developer refreshes with `--json`; the output is one record per refreshed source carrying `name`, `ref`, `commit`, `status` (refreshed, unchanged or failed), `registered`, `skipped` (each with the template identity and the refusal reason), `leftAlone` and `leftSource`; the record of a failed source carries `error`, the resolution error text, and carries no `commit`
 - Developer refreshes a named source; each template of the source is registered at the resolved commit, and the registered members, the skips and the members that left the source are reported
 - Developer refreshes with no name; every registered source is refreshed one after another and each is reported
 - The resolved commit equals the last resolved one; nothing changes and the output says so
@@ -158,7 +158,7 @@ User-facing interactions that start with an actor (human or external system) and
    6. [x] - `p1` - Keep and report each template the source registered earlier that is absent from the current members (`cpt-frontx-algo-template-sources-left-source`) - `inst-srefresh-left`
    7. [x] - `p1` - Record the commit as the source's last resolved commit - `inst-srefresh-record-commit`
    8. [x] - `p1` - Report the source: members registered, skips, members left alone, and members that left the source - `inst-srefresh-report`
-5. [x] - `p1` - **IF** `--json` was given, emit one record per refreshed source carrying `name`, `ref`, `commit`, `status` (refreshed, unchanged or failed), `registered`, `skipped` (each with the template identity and the refusal reason), `leftAlone` and `leftSource`; otherwise emit the human-readable report - `inst-srefresh-format`
+5. [x] - `p1` - **IF** `--json` was given, emit one record per refreshed source carrying `name`, `ref`, `commit`, `status` (refreshed, unchanged or failed), `registered`, `skipped` (each with the template identity and the refusal reason), `leftAlone` and `leftSource`; the record of a failed source carries `error`, the resolution error text, and carries no `commit`; otherwise emit the human-readable report - `inst-srefresh-format`
 6. [x] - `p1` - **RETURN** the report of each source to developer, with a non-zero exit when any source failed - `inst-srefresh-return`
 
 ### Remove a Template Source
@@ -230,11 +230,11 @@ Internal system functions and procedures that do not interact with actors direct
 
 **Input**: A source and the commit it resolved to
 
-**Output**: The members of the source: the directories of the repository at the commit that carry `frontx-template.json`
+**Output**: The members of the source: the directories of the repository at the commit that carry `frontx-template.json`, other than directories inside a `node_modules` or `.git` directory, which are not scanned
 
 **Steps**:
 1. [x] - `p1` - Fetch the source's repository at the commit through the shared resolver - `inst-scan-fetch`
-2. [x] - `p1` - **FOR EACH** directory of the fetched repository, including its root: - `inst-scan-each`
+2. [x] - `p1` - **FOR EACH** directory of the fetched repository, including its root and excluding directories inside a `node_modules` or `.git` directory: - `inst-scan-each`
    1. [x] - `p1` - **IF** the directory carries `frontx-template.json`, add it to the members - `inst-scan-member`
    2. [x] - `p1` - **ELSE** ignore the directory without error - `inst-scan-ignore`
 3. [x] - `p1` - **RETURN** the members - `inst-scan-return`
@@ -407,7 +407,7 @@ The system **MUST** record a source address `host:owner/repo@ref` under its iden
 
 - [x] `p1` - **ID**: `cpt-frontx-dod-template-sources-refresh`
 
-The system **MUST** resolve a registered source's ref to a commit and register each directory carrying `frontx-template.json` as a template at that commit through the shared resolver, ignoring a directory without one without error, doing nothing when the commit equals the last resolved one, and keeping and reporting a template that left the source. With no name every registered source **MUST** be refreshed one after another and each reported; with a name only that source. A source whose ref cannot be resolved **MUST** be reported with a resolution error and left unchanged, the remaining sources **MUST** still be refreshed, and the command **MUST** exit non-zero when any source failed. With `--json` the output **MUST** be one record per refreshed source carrying `name`, `ref`, `commit`, `status` (refreshed, unchanged or failed), `registered`, `skipped` (each with the template identity and the refusal reason), `leftAlone` and `leftSource`. A member whose identity is installed from a different address **MUST** be skipped with the existing refusal while the refresh continues, a directly installed template **MUST** be left alone and reported, every skip **MUST** appear in the output including its `--json` record, and a direct install over a source-registered template **MUST** make it directly installed. A refresh **MUST** read and write only the local inventory.
+The system **MUST** resolve a registered source's ref to a commit and register each directory carrying `frontx-template.json`, other than those inside a `node_modules` or `.git` directory, as a template at that commit through the shared resolver, ignoring a directory without one without error, doing nothing when the commit equals the last resolved one, and keeping and reporting a template that left the source. With no name every registered source **MUST** be refreshed one after another and each reported; with a name only that source. A source whose ref cannot be resolved **MUST** be reported with a resolution error and left unchanged, the remaining sources **MUST** still be refreshed, and the command **MUST** exit non-zero when any source failed. With `--json` the output **MUST** be one record per refreshed source carrying `name`, `ref`, `commit`, `status` (refreshed, unchanged or failed), `registered`, `skipped` (each with the template identity and the refusal reason), `leftAlone` and `leftSource`; the record of a failed source carries `error`, the resolution error text, and carries no `commit`. A member whose identity is installed from a different address **MUST** be skipped with the existing refusal while the refresh continues, a directly installed template **MUST** be left alone and reported, every skip **MUST** appear in the output including its `--json` record, and a direct install over a source-registered template **MUST** make it directly installed. A refresh **MUST** read and write only the local inventory.
 
 **Implements**:
 - `cpt-frontx-flow-template-sources-refresh`

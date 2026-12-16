@@ -135,6 +135,8 @@ __pycache__/
 .agents/skills/cf-explore/SKILL.md
 .agents/skills/cf-frontx-ecosystem/SKILL.md
 .agents/skills/cf-frontx-project-scaffolding/SKILL.md
+.agents/skills/cf-frontx-setup/SKILL.md
+.agents/skills/cf-frontx-ui-verification/SKILL.md
 .agents/skills/cf-generate/SKILL.md
 .agents/skills/cf-git-commit/SKILL.md
 .agents/skills/cf-help/SKILL.md
@@ -240,6 +242,8 @@ __pycache__/
 .claude/skills/cf-explore/SKILL.md
 .claude/skills/cf-frontx-ecosystem/SKILL.md
 .claude/skills/cf-frontx-project-scaffolding/SKILL.md
+.claude/skills/cf-frontx-setup/SKILL.md
+.claude/skills/cf-frontx-ui-verification/SKILL.md
 .claude/skills/cf-generate/SKILL.md
 .claude/skills/cf-git-commit/SKILL.md
 .claude/skills/cf-help/SKILL.md

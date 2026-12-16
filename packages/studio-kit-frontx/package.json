@@ -1,6 +1,6 @@
 {
   "name": "@gears-frontx/studio-kit-frontx",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "description": "FrontX AI Tooling Kit — ecosystem-level AI capabilities for AI agents working in FrontX projects",
   "private": true,
   "type": "module",
