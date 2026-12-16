@@ -105,6 +105,37 @@ it('distinguishes typed and formatter-shaped Hebrew signs in strict mode', () =>
 });
 
 it.each([
+  ['fa', '(€ ۵٫۰۰)'],
+  ['fa-AF', '(€ ۵٫۰۰)'],
+  ['en', '(€5.00)'],
+  ['fr', '(5,00 €)'],
+  ['ja', '(€5.00)'],
+  ['nl', '(€ 5,00)'],
+  ['ur', '(€5.00)'],
+  ['ar', '(5.00€)'],
+  ['ps', '(€۵٫۰۰)'],
+])('accepts typed accounting parentheses in %s', (locale, text) => {
+  const options = { style: 'currency', currency: 'EUR', currencySign: 'accounting' } as const;
+  expect(parseNumber(locale, text, options)).toEqual({ state: 'valid', value: '-5' });
+  const native = formatNumber(locale, -5, options);
+  expect(parseNumber(locale, native, options)).toEqual({ state: 'valid', value: '-5' });
+});
+
+it('requires the formatted accounting affixes in strict mode', () => {
+  const options = {
+    style: 'currency',
+    currency: 'EUR',
+    currencySign: 'accounting',
+    mode: 'strict',
+  } as const;
+  expect(parseNumber('fa', '(€ ۵٫۰۰)', options)).toEqual({ state: 'invalid' });
+  expect(parseNumber('fa', '\u200e(€ ۵٫۰۰)', options)).toEqual({ state: 'valid', value: '-5' });
+  expect(parseNumber('he', '(€ 5.00)', { ...options, mode: 'lenient' })).toEqual({
+    state: 'invalid',
+  });
+});
+
+it.each([
   {
     options: { style: 'currency', currency: 'USD', currencySign: 'accounting' },
     number: -1234.5,
