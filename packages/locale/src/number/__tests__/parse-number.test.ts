@@ -73,6 +73,38 @@ it('accepts native percent paste as a fraction', () => {
 });
 
 it.each([
+  ['he', '5 ק״מ'],
+  ['ar', '5 كم'],
+  ['fa', '۵ کیلومتر'],
+  ['ur', '5 کلو میٹر'],
+  ['ps', '۵ km'],
+  ['ckb', '٥ km'],
+  ['sd', '٥ ڪلوميٽر'],
+  ['en', '5 km'],
+])('accepts both typed minus signs for %s units', (locale, amount) => {
+  const options = { style: 'unit', unit: 'kilometer' } as const;
+  for (const sign of ['-', '−']) {
+    expect(parseNumber(locale, sign + amount, options), sign + amount).toEqual({
+      state: 'valid',
+      value: '-5',
+    });
+  }
+  const native = formatNumber(locale, -5, options);
+  expect(parseNumber(locale, native, { ...options, mode: 'strict' })).toEqual({
+    state: 'valid',
+    value: '-5',
+  });
+});
+
+it('distinguishes typed and formatter-shaped Hebrew signs in strict mode', () => {
+  const options = { style: 'unit', unit: 'kilometer' } as const;
+  expect(parseNumber('he', '-5')).toEqual({ state: 'valid', value: '-5' });
+  expect(parseNumber('he', '-5 ק״מ', { ...options, mode: 'strict' })).toEqual({
+    state: 'invalid',
+  });
+});
+
+it.each([
   {
     options: { style: 'currency', currency: 'USD', currencySign: 'accounting' },
     number: -1234.5,
