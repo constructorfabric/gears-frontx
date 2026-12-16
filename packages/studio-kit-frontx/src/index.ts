@@ -1,4 +1,5 @@
 export { validateKitManifest } from './validate-manifest.js';
+export { validateDefaultSourceResource, DEFAULT_SOURCE_RESOURCE_ID } from './validate-default-source.js';
 export { loadKitSession, KitLifecycleState } from './session.js';
 export { createFsResourceBodyReader } from './resource-body-reader.js';
 export type {
