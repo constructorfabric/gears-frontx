@@ -3,6 +3,7 @@
 // @cpt-dod:cpt-frontx-dod-template-resolution-list-inventory:p1
 // @cpt-dod:cpt-frontx-dod-template-resolution-bounded-local-update:p1
 // @cpt-algo:cpt-frontx-algo-template-sources-entry-registering-source:p1
+// @cpt-dod:cpt-frontx-dod-template-sources-entry-registering-source:p1
 
 // @cpt-begin:cpt-frontx-state-template-resolution-inventory-lifecycle:p1:inst-state-to-resolved
 export enum InventoryState {

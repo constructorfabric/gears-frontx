@@ -7,6 +7,7 @@
 // @cpt-dod:cpt-frontx-dod-template-resolution-install-by-spec:p1
 // @cpt-dod:cpt-frontx-dod-template-resolution-list-inventory:p1
 // @cpt-dod:cpt-frontx-dod-template-resolution-bounded-local-update:p1
+// @cpt-algo:cpt-frontx-algo-template-sources-overlap-install-over-source:p1
 import { pathsNest } from '../paths/relative-path';
 import { formatTemplateAddress, parseSourceSpec } from '../spec-parser/parse';
 import type { StructuredRef } from '../spec-parser/types';
@@ -17,6 +18,15 @@ import { InventoryIndex } from './InventoryIndex';
 import { InventoryStore } from './InventoryStore';
 import { InventoryState, withRegistration } from './types';
 import type { ContentStorePort, InventoryEntry, InventoryIndexPort, InventoryResult } from './types';
+
+/**
+ * Who registers the entry. A direct install passes nothing; a refresh passes
+ * the identity `host:owner/repo` of the source it registers the member for.
+ */
+export interface InstallRegistration {
+  registeringSource?: string;
+  now?: Date;
+}
 
 // The index/store are injected as ports (Dependency Inversion) rather than
 // hardcoded to the in-memory classes — the injection site this FEATURE's
@@ -35,6 +45,7 @@ export class TemplateInventory {
   async install(
     spec: string,
     fetchFn: FetchFn,
+    registration: InstallRegistration = {},
   ): Promise<InventoryResult<{ name: string; ref: string }>> {
     // @cpt-begin:cpt-frontx-flow-template-resolution-install:p1:inst-install-invoke
     // entry: install command invoked with spec
@@ -85,8 +96,12 @@ export class TemplateInventory {
     // two specs differing only in `@ref` name one template at two versions, and
     // refusing that would turn a version bump into a collision while leaving the
     // genuine clobber unguarded.
+    // @cpt-begin:cpt-frontx-algo-template-sources-overlap-install-over-source:p1:inst-ovl-over-check
+    // An occupant that records a registering source is not refused by the
+    // collision check when the install names its own address; it is replaced.
     const occupant = this.index.lookup(record.name);
     const sameTemplate = occupant !== undefined && addressesSameTemplate(occupant.source, parseResult.value);
+    // @cpt-end:cpt-frontx-algo-template-sources-overlap-install-over-source:p1:inst-ovl-over-check
     // An identity that nests with an installed one is refused even though the
     // two are different keys, because they are not different directories.
     const nesting = this.index
@@ -129,11 +144,13 @@ export class TemplateInventory {
     // Re-installing the same template — a newer ref at the same address — must
     // clear the content path first, or a file the new version dropped survives
     // on disk. Only a first install can write through.
+    // @cpt-begin:cpt-frontx-algo-template-sources-overlap-install-over-source:p1:inst-ovl-over-install
     if (sameTemplate) {
       this.store.replace(record.name, record.content);
     } else {
       this.store.write(record.name, record.content);
     }
+    // @cpt-end:cpt-frontx-algo-template-sources-overlap-install-over-source:p1:inst-ovl-over-install
     const entry: InventoryEntry = {
       name: record.name,
       source: record.source,
@@ -141,7 +158,11 @@ export class TemplateInventory {
       status: InventoryState.INSTALLED,
       content: record.content,
     };
-    this.index.record(withRegistration(entry));
+    // @cpt-begin:cpt-frontx-algo-template-sources-overlap-install-over-source:p1:inst-ovl-over-clear
+    // A direct install passes no registering source, so the entry it replaces
+    // stops recording one and later refreshes leave it alone.
+    this.index.record(withRegistration(entry, registration.registeringSource, registration.now));
+    // @cpt-end:cpt-frontx-algo-template-sources-overlap-install-over-source:p1:inst-ovl-over-clear
     // @cpt-end:cpt-frontx-state-template-resolution-inventory-lifecycle:p1:inst-state-to-installed
     // @cpt-end:cpt-frontx-flow-template-resolution-install:p1:inst-install-materialize
 

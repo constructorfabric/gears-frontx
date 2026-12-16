@@ -1,11 +1,26 @@
+// @cpt-dod:cpt-frontx-dod-template-sources-register-and-list:p1
+// @cpt-dod:cpt-frontx-dod-template-sources-refresh:p1
+// @cpt-dod:cpt-frontx-dod-template-sources-remove:p1
 // @cpt-flow:cpt-frontx-flow-template-sources-add:p1
 // @cpt-flow:cpt-frontx-flow-template-sources-list:p1
 // @cpt-flow:cpt-frontx-flow-template-sources-remove:p1
+// @cpt-flow:cpt-frontx-flow-template-sources-refresh:p1
+// @cpt-flow:cpt-frontx-flow-template-sources-remove-with-templates:p1
+// @cpt-algo:cpt-frontx-algo-template-sources-register-members:p1
+// @cpt-algo:cpt-frontx-algo-template-sources-unchanged-noop:p1
+// @cpt-algo:cpt-frontx-algo-template-sources-left-source:p1
+// @cpt-algo:cpt-frontx-algo-template-sources-overlap-different-address:p1
+// @cpt-algo:cpt-frontx-algo-template-sources-overlap-direct-left-alone:p1
 // @cpt-state:cpt-frontx-state-template-sources-registration:p1
-import { parseSourceSpec } from '../spec-parser/parse';
+import { formatTemplateAddress, parseSourceSpec } from '../spec-parser/parse';
 import { entriesRegisteredBy } from '../inventory/SourceRegistry';
 import type { SourceRegistryPort } from '../inventory/SourceRegistry';
 import type { TemplateInventory } from '../inventory/TemplateInventory';
+import { resolveRefToCommit } from '../resolver/commit';
+import { resolveToInventory } from '../resolver/resolve';
+import { fetchAndScanMembers } from '../resolver/scan-members';
+import type { FetchFn } from '../resolver/types';
+import type { StructuredRef } from '../spec-parser/types';
 
 export interface SourceCommandResult {
   ok: boolean;
@@ -43,6 +58,12 @@ export function sourceAddCommand(address: string, registry: SourceRegistryPort):
 
   // @cpt-begin:cpt-frontx-flow-template-sources-add:p1:inst-sadd-registered-check
   if (existing) {
+    if (existing.ref === ref) {
+      return {
+        ok: true,
+        message: `Source ${name} is already registered at ref ${ref}; nothing changed. ${REFRESH_HINT}`,
+      };
+    }
     // @cpt-begin:cpt-frontx-flow-template-sources-add:p1:inst-sadd-repin
     // @cpt-begin:cpt-frontx-state-template-sources-registration:p1:inst-state-repin-never
     // @cpt-begin:cpt-frontx-state-template-sources-registration:p1:inst-state-repin-refreshed
@@ -139,4 +160,371 @@ export async function sourceRemoveCommand(
   const keptNote = kept.length > 0 ? ` Kept the templates it registered: ${kept.join(', ')}.` : '';
   return { ok: true, message: `Removed source ${name}.${keptNote}` };
   // @cpt-end:cpt-frontx-flow-template-sources-remove:p1:inst-sremove-return
+}
+
+/** Removes a source registration and uninstalls the templates that source registered, and no other. */
+export async function sourceRemoveWithTemplatesCommand(
+  name: string,
+  registry: SourceRegistryPort,
+  inventory: TemplateInventory,
+): Promise<SourceCommandResult> {
+  // @cpt-begin:cpt-frontx-flow-template-sources-remove-with-templates:p1:inst-swt-lookup
+  const existing = registry.lookup(name);
+  // @cpt-end:cpt-frontx-flow-template-sources-remove-with-templates:p1:inst-swt-lookup
+  // @cpt-begin:cpt-frontx-flow-template-sources-remove-with-templates:p1:inst-swt-unknown-check
+  if (!existing) {
+    // @cpt-begin:cpt-frontx-flow-template-sources-remove-with-templates:p1:inst-swt-unknown
+    return { ok: false, message: `Unknown source "${name}". Run "frontx source list" to see the registered sources.` };
+    // @cpt-end:cpt-frontx-flow-template-sources-remove-with-templates:p1:inst-swt-unknown
+  }
+  // @cpt-end:cpt-frontx-flow-template-sources-remove-with-templates:p1:inst-swt-unknown-check
+
+  // @cpt-begin:cpt-frontx-flow-template-sources-remove-with-templates:p1:inst-swt-collect
+  const collected = entriesRegisteredBy(await inventory.list(), name).map((e) => e.name);
+  // @cpt-end:cpt-frontx-flow-template-sources-remove-with-templates:p1:inst-swt-collect
+
+  const referrers = new Set<string>();
+  // @cpt-begin:cpt-frontx-flow-template-sources-remove-with-templates:p1:inst-swt-each
+  for (const entryName of collected) {
+    // @cpt-begin:cpt-frontx-flow-template-sources-remove-with-templates:p1:inst-swt-uninstall
+    const uninstalled = await inventory.uninstall(entryName);
+    if (!uninstalled.ok) {
+      return { ok: false, message: `Could not uninstall "${entryName}": ${uninstalled.error.message} The source ${name} was not removed.` };
+    }
+    uninstalled.value.referencedBy.forEach((referrer) => referrers.add(referrer));
+    // @cpt-end:cpt-frontx-flow-template-sources-remove-with-templates:p1:inst-swt-uninstall
+  }
+  // @cpt-end:cpt-frontx-flow-template-sources-remove-with-templates:p1:inst-swt-each
+
+  // @cpt-begin:cpt-frontx-flow-template-sources-remove-with-templates:p1:inst-swt-deregister
+  registry.remove(name);
+  // @cpt-end:cpt-frontx-flow-template-sources-remove-with-templates:p1:inst-swt-deregister
+
+  // @cpt-begin:cpt-frontx-flow-template-sources-remove-with-templates:p1:inst-swt-return
+  // A referrer that was itself uninstalled by this removal is no longer installed.
+  const remaining = [...referrers].filter((referrer) => !collected.includes(referrer));
+  const uninstalledNote = collected.length > 0 ? ` Uninstalled the templates it registered: ${collected.join(', ')}.` : '';
+  const referrerNote =
+    remaining.length > 0
+      ? ` Installed templates that referenced them: ${remaining.join(', ')}. They were left in place.`
+      : '';
+  return { ok: true, message: `Removed source ${name}.${uninstalledNote}${referrerNote}` };
+  // @cpt-end:cpt-frontx-flow-template-sources-remove-with-templates:p1:inst-swt-return
+}
+
+// --- refresh ---
+
+/** The outcome of refreshing one source, as reported in the human output and in `--json`. */
+export interface SourceRefreshReport {
+  name: string;
+  ref: string;
+  /** Absent when the ref could not be resolved. */
+  commit?: string;
+  status: 'refreshed' | 'unchanged' | 'failed';
+  /** Members registered, with the address each was registered at. */
+  registered: { name: string; source: string }[];
+  skipped: { name: string; reason: string }[];
+  leftAlone: string[];
+  leftSource: string[];
+  /** The resolution (or fetch) error of a failed source. */
+  error?: string;
+}
+
+export interface SourceRefreshResult extends SourceCommandResult {
+  /** True when `message` is the per-source report (printed to stdout even when a source failed). */
+  reported?: boolean;
+}
+
+/** Memoizes the injected fetch so the scan and every member share one acquisition per address. */
+function memoizeFetch(fetchFn: FetchFn): FetchFn {
+  const cache = new Map<string, Promise<string>>();
+  return (url: string) => {
+    let hit = cache.get(url);
+    if (hit === undefined) {
+      hit = fetchFn(url);
+      cache.set(url, hit);
+    }
+    return hit;
+  };
+}
+
+interface RegisterMembersResult {
+  registered: { name: string; source: string }[];
+  skipped: { name: string; reason: string }[];
+  leftAlone: string[];
+  /** Every identity a current member declares, whatever its outcome. */
+  declared: Set<string>;
+}
+
+/**
+ * cpt-frontx-algo-template-sources-register-members — registers each member at
+ * the commit through the shared resolver and the install path, applying the
+ * two refresh overlap rules.
+ */
+async function registerMembers(
+  sourceName: string,
+  source: Pick<StructuredRef, 'host' | 'owner' | 'repo'>,
+  commit: string,
+  members: string[],
+  inventory: TemplateInventory,
+  fetchFn: FetchFn,
+  now: Date,
+): Promise<RegisterMembersResult> {
+  const result: RegisterMembersResult = { registered: [], skipped: [], leftAlone: [], declared: new Set() };
+  // @cpt-begin:cpt-frontx-algo-template-sources-register-members:p1:inst-reg-each
+  for (const subtree of members) {
+    // @cpt-begin:cpt-frontx-algo-template-sources-register-members:p1:inst-reg-address
+    const memberRef: StructuredRef = { ...source, ...(subtree === '' ? {} : { subtree }), ref: commit };
+    const address = formatTemplateAddress(memberRef);
+    const spec = `${address}@${commit}`;
+    // @cpt-end:cpt-frontx-algo-template-sources-register-members:p1:inst-reg-address
+
+    // @cpt-begin:cpt-frontx-algo-template-sources-register-members:p1:inst-reg-resolve
+    const resolved = await resolveToInventory(memberRef, fetchFn);
+    // @cpt-end:cpt-frontx-algo-template-sources-register-members:p1:inst-reg-resolve
+    if (!resolved.ok) {
+      result.skipped.push({ name: address, reason: resolved.error.message });
+      continue;
+    }
+    const identity = resolved.value.name;
+    result.declared.add(identity);
+
+    // @cpt-begin:cpt-frontx-algo-template-sources-register-members:p1:inst-reg-overlap
+    const occupant = inventory.lookup(identity);
+    const occupantAddress = occupant === undefined ? undefined : parseSourceSpec(occupant.source);
+    // @cpt-begin:cpt-frontx-algo-template-sources-overlap-direct-left-alone:p1:inst-ovl-direct-check
+    const directlyInstalled =
+      occupant !== undefined &&
+      occupant.registeringSource === undefined &&
+      occupantAddress?.ok === true &&
+      formatTemplateAddress(occupantAddress.value) === address;
+    // @cpt-end:cpt-frontx-algo-template-sources-overlap-direct-left-alone:p1:inst-ovl-direct-check
+    // @cpt-end:cpt-frontx-algo-template-sources-register-members:p1:inst-reg-overlap
+    // @cpt-begin:cpt-frontx-algo-template-sources-register-members:p1:inst-reg-skipped
+    if (directlyInstalled) {
+      // @cpt-begin:cpt-frontx-algo-template-sources-overlap-direct-left-alone:p1:inst-ovl-direct-leave
+      // @cpt-begin:cpt-frontx-algo-template-sources-overlap-direct-left-alone:p1:inst-ovl-direct-report
+      result.leftAlone.push(identity);
+      continue;
+      // @cpt-end:cpt-frontx-algo-template-sources-overlap-direct-left-alone:p1:inst-ovl-direct-report
+      // @cpt-end:cpt-frontx-algo-template-sources-overlap-direct-left-alone:p1:inst-ovl-direct-leave
+    }
+    // @cpt-end:cpt-frontx-algo-template-sources-register-members:p1:inst-reg-skipped
+
+    // @cpt-begin:cpt-frontx-algo-template-sources-register-members:p1:inst-reg-record
+    const installed = await inventory.install(spec, fetchFn, { registeringSource: sourceName, now });
+    // @cpt-end:cpt-frontx-algo-template-sources-register-members:p1:inst-reg-record
+    // @cpt-begin:cpt-frontx-algo-template-sources-overlap-different-address:p1:inst-ovl-addr-check
+    if (!installed.ok) {
+      // The install path's collision check refuses an identity tracked for a
+      // different template address (and a nesting identity); the refusal is
+      // the skip reason, so the template registered first wins.
+      // @cpt-begin:cpt-frontx-algo-template-sources-overlap-different-address:p1:inst-ovl-addr-skip
+      // @cpt-begin:cpt-frontx-algo-template-sources-overlap-different-address:p1:inst-ovl-addr-report
+      result.skipped.push({ name: identity, reason: installed.error.message });
+      continue;
+      // @cpt-end:cpt-frontx-algo-template-sources-overlap-different-address:p1:inst-ovl-addr-report
+      // @cpt-end:cpt-frontx-algo-template-sources-overlap-different-address:p1:inst-ovl-addr-skip
+    }
+    // @cpt-end:cpt-frontx-algo-template-sources-overlap-different-address:p1:inst-ovl-addr-check
+    result.registered.push({ name: identity, source: spec });
+  }
+  // @cpt-end:cpt-frontx-algo-template-sources-register-members:p1:inst-reg-each
+  // @cpt-begin:cpt-frontx-algo-template-sources-register-members:p1:inst-reg-return
+  return result;
+  // @cpt-end:cpt-frontx-algo-template-sources-register-members:p1:inst-reg-return
+}
+
+/** Refreshes one registered source; never throws, a failure is the report's `failed` status. */
+async function refreshSource(
+  name: string,
+  registry: SourceRegistryPort,
+  inventory: TemplateInventory,
+  fetchFn: FetchFn,
+  now: Date,
+): Promise<SourceRefreshReport> {
+  const registration = registry.lookup(name) as NonNullable<ReturnType<SourceRegistryPort['lookup']>>;
+  const base = { name, ref: registration.ref };
+  const failed = (error: string): SourceRefreshReport => ({
+    ...base,
+    status: 'failed',
+    registered: [],
+    skipped: [],
+    leftAlone: [],
+    leftSource: [],
+    error,
+  });
+
+  const parsed = parseSourceSpec(`${name}@${registration.ref}`);
+  if (!parsed.ok) return failed(parsed.error.message);
+  const source = { host: parsed.value.host, owner: parsed.value.owner, repo: parsed.value.repo };
+
+  // @cpt-begin:cpt-frontx-flow-template-sources-refresh:p1:inst-srefresh-resolve
+  const resolved = await resolveRefToCommit({ ...source, ref: registration.ref }, fetchFn);
+  // @cpt-end:cpt-frontx-flow-template-sources-refresh:p1:inst-srefresh-resolve
+  // @cpt-begin:cpt-frontx-flow-template-sources-refresh:p1:inst-srefresh-failed
+  if (!resolved.ok) {
+    // @cpt-begin:cpt-frontx-state-template-sources-registration:p1:inst-state-refresh-fail-never
+    // @cpt-begin:cpt-frontx-state-template-sources-registration:p1:inst-state-refresh-fail-refreshed
+    // The registration is left as it is.
+    return failed(resolved.message);
+    // @cpt-end:cpt-frontx-state-template-sources-registration:p1:inst-state-refresh-fail-refreshed
+    // @cpt-end:cpt-frontx-state-template-sources-registration:p1:inst-state-refresh-fail-never
+  }
+  // @cpt-end:cpt-frontx-flow-template-sources-refresh:p1:inst-srefresh-failed
+  const commit = resolved.commit;
+
+  // @cpt-begin:cpt-frontx-flow-template-sources-refresh:p1:inst-srefresh-unchanged
+  // @cpt-begin:cpt-frontx-algo-template-sources-unchanged-noop:p1:inst-noop-check
+  if (registration.lastResolvedCommit !== undefined && commit === registration.lastResolvedCommit) {
+    // @cpt-begin:cpt-frontx-algo-template-sources-unchanged-noop:p1:inst-noop-skip
+    // @cpt-begin:cpt-frontx-algo-template-sources-unchanged-noop:p1:inst-noop-return
+    // @cpt-begin:cpt-frontx-state-template-sources-registration:p1:inst-state-refresh-unchanged
+    // Nothing is fetched, registered or recorded: the report only says so.
+    return { ...base, commit, status: 'unchanged', registered: [], skipped: [], leftAlone: [], leftSource: [] };
+    // @cpt-end:cpt-frontx-state-template-sources-registration:p1:inst-state-refresh-unchanged
+    // @cpt-end:cpt-frontx-algo-template-sources-unchanged-noop:p1:inst-noop-return
+    // @cpt-end:cpt-frontx-algo-template-sources-unchanged-noop:p1:inst-noop-skip
+  }
+  // @cpt-end:cpt-frontx-algo-template-sources-unchanged-noop:p1:inst-noop-check
+  // @cpt-end:cpt-frontx-flow-template-sources-refresh:p1:inst-srefresh-unchanged
+
+  const shared = memoizeFetch(fetchFn);
+  // @cpt-begin:cpt-frontx-flow-template-sources-refresh:p1:inst-srefresh-scan
+  const scanned = await fetchAndScanMembers({ ...source, ref: commit }, shared);
+  if (!scanned.ok) return failed(scanned.message);
+  // @cpt-end:cpt-frontx-flow-template-sources-refresh:p1:inst-srefresh-scan
+
+  // @cpt-begin:cpt-frontx-flow-template-sources-refresh:p1:inst-srefresh-register
+  const outcome = await registerMembers(name, source, commit, scanned.members, inventory, shared, now);
+  // @cpt-end:cpt-frontx-flow-template-sources-refresh:p1:inst-srefresh-register
+
+  // @cpt-begin:cpt-frontx-flow-template-sources-refresh:p1:inst-srefresh-left
+  const leftSource = await collectLeftSource(name, outcome.declared, inventory);
+  // @cpt-end:cpt-frontx-flow-template-sources-refresh:p1:inst-srefresh-left
+
+  // @cpt-begin:cpt-frontx-flow-template-sources-refresh:p1:inst-srefresh-record-commit
+  // @cpt-begin:cpt-frontx-state-template-sources-registration:p1:inst-state-first-refresh
+  // @cpt-begin:cpt-frontx-state-template-sources-registration:p1:inst-state-refresh-changed
+  registry.record({ ...registration, lastResolvedCommit: commit });
+  // @cpt-end:cpt-frontx-state-template-sources-registration:p1:inst-state-refresh-changed
+  // @cpt-end:cpt-frontx-state-template-sources-registration:p1:inst-state-first-refresh
+  // @cpt-end:cpt-frontx-flow-template-sources-refresh:p1:inst-srefresh-record-commit
+
+  return {
+    ...base,
+    commit,
+    status: 'refreshed',
+    registered: outcome.registered,
+    skipped: outcome.skipped,
+    leftAlone: outcome.leftAlone,
+    leftSource,
+  };
+}
+
+/**
+ * cpt-frontx-algo-template-sources-left-source — the entries the source
+ * registered earlier whose identity no current member declares. They stay in
+ * the inventory unchanged; only their identities are reported.
+ */
+async function collectLeftSource(sourceName: string, declared: Set<string>, inventory: TemplateInventory): Promise<string[]> {
+  const left: string[] = [];
+  // @cpt-begin:cpt-frontx-algo-template-sources-left-source:p1:inst-left-collect
+  const registered = entriesRegisteredBy(await inventory.list(), sourceName);
+  // @cpt-end:cpt-frontx-algo-template-sources-left-source:p1:inst-left-collect
+  // @cpt-begin:cpt-frontx-algo-template-sources-left-source:p1:inst-left-each
+  for (const entry of registered) {
+    if (declared.has(entry.name)) continue;
+    // @cpt-begin:cpt-frontx-algo-template-sources-left-source:p1:inst-left-keep
+    // @cpt-begin:cpt-frontx-algo-template-sources-left-source:p1:inst-left-report
+    // The entry and its stored content are kept as they are; only its identity is reported.
+    left.push(entry.name);
+    // @cpt-end:cpt-frontx-algo-template-sources-left-source:p1:inst-left-report
+    // @cpt-end:cpt-frontx-algo-template-sources-left-source:p1:inst-left-keep
+  }
+  // @cpt-end:cpt-frontx-algo-template-sources-left-source:p1:inst-left-each
+  // @cpt-begin:cpt-frontx-algo-template-sources-left-source:p1:inst-left-return
+  return left;
+  // @cpt-end:cpt-frontx-algo-template-sources-left-source:p1:inst-left-return
+}
+
+function formatReport(report: SourceRefreshReport): string {
+  if (report.status === 'failed') return `Failed: ${report.name} (ref ${report.ref}): ${report.error}`;
+  if (report.status === 'unchanged') {
+    return `Unchanged: ${report.name} (ref ${report.ref}) is already at commit ${report.commit}; nothing changed.`;
+  }
+  const lines = [`Refreshed ${report.name} (ref ${report.ref}) at commit ${report.commit}.`];
+  report.registered.forEach((m) => lines.push(`  Registered ${m.name} from ${m.source}`));
+  report.skipped.forEach((m) => lines.push(`  Skipped ${m.name}: ${m.reason}`));
+  report.leftAlone.forEach((id) => lines.push(`  Left alone ${id}: installed directly`));
+  report.leftSource.forEach((id) =>
+    lines.push(`  Left the source ${id}: kept in the inventory; ${report.name} no longer publishes it`),
+  );
+  if (lines.length === 1) lines.push('  No templates were found in the repository.');
+  return lines.join('\n');
+}
+
+function jsonRecord(report: SourceRefreshReport): Record<string, unknown> {
+  return {
+    name: report.name,
+    ref: report.ref,
+    ...(report.commit !== undefined ? { commit: report.commit } : {}),
+    status: report.status,
+    registered: report.registered.map((m) => m.name),
+    skipped: report.skipped,
+    leftAlone: report.leftAlone,
+    leftSource: report.leftSource,
+    ...(report.error !== undefined ? { error: report.error } : {}),
+  };
+}
+
+/** Refreshes the named source, or every registered source in registration order. */
+export async function sourceRefreshCommand(
+  name: string | undefined,
+  json: boolean,
+  registry: SourceRegistryPort,
+  inventory: TemplateInventory,
+  fetchFn: FetchFn,
+  now: () => Date = () => new Date(),
+): Promise<SourceRefreshResult> {
+  let selected: string[];
+  // @cpt-begin:cpt-frontx-flow-template-sources-refresh:p1:inst-srefresh-name-check
+  if (name !== undefined) {
+    // @cpt-begin:cpt-frontx-flow-template-sources-refresh:p1:inst-srefresh-lookup
+    const existing = registry.lookup(name);
+    // @cpt-end:cpt-frontx-flow-template-sources-refresh:p1:inst-srefresh-lookup
+    if (!existing) {
+      // @cpt-begin:cpt-frontx-flow-template-sources-refresh:p1:inst-srefresh-unknown
+      return { ok: false, message: `Unknown source "${name}". Run "frontx source list" to see the registered sources.` };
+      // @cpt-end:cpt-frontx-flow-template-sources-refresh:p1:inst-srefresh-unknown
+    }
+    // @cpt-begin:cpt-frontx-flow-template-sources-refresh:p1:inst-srefresh-select-one
+    selected = [existing.name];
+    // @cpt-end:cpt-frontx-flow-template-sources-refresh:p1:inst-srefresh-select-one
+  } else {
+    // @cpt-begin:cpt-frontx-flow-template-sources-refresh:p1:inst-srefresh-select-all
+    selected = registry.all().map((r) => r.name);
+    // @cpt-end:cpt-frontx-flow-template-sources-refresh:p1:inst-srefresh-select-all
+  }
+  // @cpt-end:cpt-frontx-flow-template-sources-refresh:p1:inst-srefresh-name-check
+
+  const reports: SourceRefreshReport[] = [];
+  // @cpt-begin:cpt-frontx-flow-template-sources-refresh:p1:inst-srefresh-each
+  for (const sourceName of selected) {
+    // @cpt-begin:cpt-frontx-flow-template-sources-refresh:p1:inst-srefresh-report
+    reports.push(await refreshSource(sourceName, registry, inventory, fetchFn, now()));
+    // @cpt-end:cpt-frontx-flow-template-sources-refresh:p1:inst-srefresh-report
+  }
+  // @cpt-end:cpt-frontx-flow-template-sources-refresh:p1:inst-srefresh-each
+
+  // @cpt-begin:cpt-frontx-flow-template-sources-refresh:p1:inst-srefresh-format
+  const message = json
+    ? JSON.stringify(reports.map(jsonRecord), null, 2)
+    : reports.length === 0
+      ? 'No source is registered.'
+      : reports.map(formatReport).join('\n');
+  // @cpt-end:cpt-frontx-flow-template-sources-refresh:p1:inst-srefresh-format
+  // @cpt-begin:cpt-frontx-flow-template-sources-refresh:p1:inst-srefresh-return
+  return { ok: reports.every((r) => r.status !== 'failed'), message, reported: true };
+  // @cpt-end:cpt-frontx-flow-template-sources-refresh:p1:inst-srefresh-return
 }

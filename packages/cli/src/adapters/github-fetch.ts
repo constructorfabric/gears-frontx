@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { BUNDLE_MARKER } from '../bundle/envelope';
+import { isCommitUrl } from '../resolver/commit';
 import type { FetchFn } from '../resolver/types';
 
 // Real network `FetchFn` implementation — the source-registry actor
@@ -46,6 +47,18 @@ export function createGithubFetchFn(options: GithubFetchOptions = {}): FetchFn {
     };
     if (options.token) {
       headers['Authorization'] = `Bearer ${options.token}`;
+    }
+
+    // A commit-resolution address (`resolver/commit.ts`) is answered with the
+    // bare commit id the registry names for the ref, which GitHub returns as
+    // plain text for the `sha` media type. A branch, a tag and a full commit id
+    // are all accepted by that endpoint.
+    if (isCommitUrl(url)) {
+      const commitResponse = await fetchImpl(url, { headers: { ...headers, Accept: 'application/vnd.github.sha' } });
+      if (!commitResponse.ok) {
+        throw new Error(`GitHub fetch failed for "${url}": ${commitResponse.status} ${commitResponse.statusText}`);
+      }
+      return (await commitResponse.text()).trim();
     }
 
     // @cpt-begin:cpt-frontx-algo-template-resolution-resolve-to-inventory:p1:inst-resolve-fetch

@@ -11,12 +11,16 @@
 // (`packages/cli/src/adapters/fs-content-store.ts`) already materializes —
 // `{ "$frontxTemplateFiles": { <relative path>: <file text>, ... } }` — the
 // same envelope the real GitHub adapter (`github-fetch.ts`) produces. The
-// `url` argument the seam passes is ignored: the local adapter's whole point
-// is to serve fixed on-disk content regardless of the fetch address the
-// pure-logic resolver built from the parsed source-spec.
+// `url` argument the seam passes is ignored, except to recognize a
+// commit-resolution address (answered with a synthetic commit id of the
+// content): the local adapter's whole point is to serve fixed on-disk content
+// regardless of the fetch address the pure-logic resolver built from the
+// parsed source-spec.
 import fs from 'node:fs';
 import path from 'node:path';
+import crypto from 'node:crypto';
 import { BUNDLE_MARKER } from '../bundle/envelope';
+import { isCommitUrl } from '../resolver/commit';
 import type { FetchFn } from '../resolver/types';
 
 /** Directory names never included in the local bundle: build and dependency
@@ -55,7 +59,7 @@ export interface LocalFetchOptions {
 export function createLocalFetchFn(localDir: string, options: LocalFetchOptions = {}): FetchFn {
   const excludedDirs = options.excludedDirs ?? DEFAULT_EXCLUDED_DIRS;
 
-  return async function localFetch(_url: string): Promise<string> {
+  return async function localFetch(url: string): Promise<string> {
     if (!fs.existsSync(localDir) || !fs.statSync(localDir).isDirectory()) {
       throw new Error(`Local fetch source directory does not exist or is not a directory: "${localDir}"`);
     }
@@ -63,6 +67,12 @@ export function createLocalFetchFn(localDir: string, options: LocalFetchOptions 
     const bundle: Record<string, string> = {};
     for (const relativePath of files.sort()) {
       bundle[relativePath] = fs.readFileSync(path.join(localDir, relativePath), 'utf-8');
+    }
+    // A commit-resolution address (`resolver/commit.ts`) is answered with a
+    // synthetic commit id: the SHA-1 of the directory content, so it is stable
+    // while the content is unchanged and differs once it changes.
+    if (isCommitUrl(url)) {
+      return crypto.createHash('sha1').update(JSON.stringify(bundle)).digest('hex');
     }
     return JSON.stringify({ [BUNDLE_MARKER]: bundle });
   };

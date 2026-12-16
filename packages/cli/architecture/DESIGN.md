@@ -468,7 +468,7 @@ The record's concrete field names and shapes are owned by `cpt-frontx-feature-te
 
 #### Source commands
 
-- [ ] `p2` - **ID**: `cpt-frontx-cli-interface-source-commands`
+- [x] `p2` - **ID**: `cpt-frontx-cli-interface-source-commands`
 
 - **Contracts**: `cpt-frontx-interface-cli`, `cpt-frontx-contract-source-spec`
 - **Technology**: `frontx` command surface, dispatched to the template resolver
@@ -596,7 +596,7 @@ sequenceDiagram
 
 #### Source refresh
 
-- [ ] `p2` - **ID**: `cpt-frontx-cli-seq-source-refresh`
+- [x] `p2` - **ID**: `cpt-frontx-cli-seq-source-refresh`
 
 **Use cases**: `cpt-frontx-usecase-register-template-source`
 
