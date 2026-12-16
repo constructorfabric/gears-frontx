@@ -76,7 +76,7 @@ The process boundary is the same one `cpt-frontx-adr-ai-driven-upgrade-orchestra
 
 - **PRD**: [PRD.md](../../PRD.md)
 - **Design**: [DESIGN.md](../../DESIGN.md)
-- **ADR**: `cpt-frontx-adr-template-manifest-contract`, `cpt-frontx-adr-solution-ai-content-placement`, `cpt-frontx-adr-ai-driven-upgrade-orchestration`, `cpt-frontx-adr-ai-tooling-framework-packaging`
+- **ADR**: `cpt-frontx-adr-template-manifest-contract`, `cpt-frontx-adr-solution-ai-content-placement`, `cpt-frontx-adr-ai-driven-upgrade-orchestration`, `cpt-frontx-adr-ai-tooling-framework-packaging`, `cpt-frontx-adr-template-acquisition-and-location`
 - **Dependencies**:
   - `cpt-frontx-feature-ai-kit-packaging` (F15) - the base kit these entry points ship inside, and the manifest-declaration rules they are declared under
   - `cpt-frontx-feature-template-manifest` (F11) - owns the declared description this feature matches an intent against
@@ -84,6 +84,7 @@ The process boundary is the same one `cpt-frontx-adr-ai-driven-upgrade-orchestra
   - `cpt-frontx-feature-cli-scaffolding` (F12) - owns the seed and add behavior this feature invokes without reimplementing
   - `cpt-frontx-feature-composed-provenance` (F13) - writes the provenance record set this feature reports back
   - `cpt-frontx-feature-template-ai-extensions` (F16) - discovers and activates the applied templates' own extension skills, which this flow then drives once per unit to carry per-unit work inside an applied template's own ground
+  - `cpt-frontx-feature-template-sources` (F28) - owns the source registration, refresh and removal commands and the uninstall command the setup entry point runs
 
 ### 1.5 Agent Entry-Point Surface
 
@@ -104,7 +105,7 @@ This is the concrete declared shape of the four entry points, owned by this feat
 
 **Scaffolding entry point** - a `skill` resource whose own frontmatter states that it applies when a developer wants a FrontX project created from a stated intent, or a unit added to a project that already holds applied templates. Neither the resource identifier nor any manifest field names a solution, a framework, or a concrete template, because the manifest's identifier and description fields are scanned against the solution-term list; and no entry-point document names a concrete template, because resource bodies are scanned against the list of specific template names. The declared `source` must additionally be a path Git does not ignore, since a Git-source install receives the kit's directory as Git holds it, or the resource is declared, validated in the monorepo, and absent from every installed copy.
 
-**Verification entry point** - a `skill` resource whose own frontmatter states that it applies when a person wants a FrontX project's user interface checked. The verification checklist (`frontx_verification_checklist`, a declared non-public `checklist` resource) and the walk driver belong to this entry point: both ship in the directory of its document and are reached from it, and the scaffolding entry point holds neither.
+**Verification entry point** - a `skill` resource whose own frontmatter states that it applies when a person wants a FrontX project's user interface checked. The verification checklist (`frontx_verification_checklist`, a declared non-public `checklist` resource) and the walk driver belong to this entry point: both ship in the directory of its document and are reached from it, and the scaffolding entry point holds neither. The reporting rules the checklist's items depend on - the coverage file, the coverage table reproduced in the report, the address outcome, the per-category status walk and its verdict line, the attempt record, and the rules for published figures - are stated in this entry point's document; the scaffolding entry point's report cites them and does not restate them.
 
 **Staged-step guideline** - the rule that governs the steps an applied bundle declares to run before a unit is realized (collection, provenance order, waiting and resuming, what a step may return) is stated once, in a guideline shipped in the declared `frontx_guidelines` directory resource. The routing document and the scaffolding document each cite that guideline and neither restates the rule, and the routing section holds no copy of it.
 
@@ -154,7 +155,7 @@ User-facing interactions that start with an actor and describe the end-to-end fl
 6. [ ] - `p1` - **IF** selection returns a refusal - `inst-sfi-if-refused`
    1. [x] - `p1` - **IF** the refusal is nothing installed or nothing matched, carry out the default-source procedure (`cpt-frontx-algo-ai-project-scaffolding-default-source-trigger`) with the developer's answer; when it added or refreshed a source, continue from step 2 with the inventory it left. - `inst-sfi-default-source-on-refusal`
    2. [x] - `p1` - **RETURN** the refusal and its reason to the developer - nothing installed, nothing matched, nothing establishes the project, or a choice required - with no `frontx` command invoked that writes files other than the source commands the procedure ran on the developer's yes. - `inst-sfi-return-refused`
-7. [x] - `p1` - The entry point presents the application plan to the developer before executing it: the template to seed, each further template to add in order, each template dropped as already applied, and the residual intent no installed template's description covers. Each registered template is presented as the registered-template wording states it (`cpt-frontx-algo-ai-project-scaffolding-present-registered-template`), so its pinned reference appears as the labelled seven-character revision. - `inst-sfi-present-plan`
+7. [x] - `p1` - The entry point presents the application plan to the developer before executing it: the template to seed, each further template to add in order, each template dropped as already applied, and the residual intent no installed template's description covers. Each registered template is presented as the registered-template wording states it (`cpt-frontx-algo-ai-project-scaffolding-present-registered-template`), so its pinned reference appears as the labelled revision that wording states. - `inst-sfi-present-plan`
 8. [ ] - `p1` - **IF** the plan carries a seed selection - `inst-sfi-if-seed`
    1. [ ] - `p1` - The entry point invokes the CLI's seed command through the `frontx` executable with the selected template's **identity** - the name the inventory record carries, which is what the apply commands take - and the target directory (`cpt-frontx-feature-cli-scaffolding`), materializing no file itself. The pinned reference is reported in the plan and never passed as the command's argument. - `inst-sfi-invoke-seed`
    2. [ ] - `p1` - **IF** the seed command exits non-zero - `inst-sfi-if-seed-failed`
@@ -222,7 +223,7 @@ User-facing interactions that start with an actor and describe the end-to-end fl
 **Success Scenarios**:
 - A person asks which templates are available; the setup entry point checks that the `frontx` executable is present, reports its version, lists the registered templates in plain words, each presented as the registered-template wording states it, and says so plainly when none is registered.
 - A person asks to register a source of templates, or the default-source procedure asks for it on a yes; the entry point records the source, refreshes it, and tells the person what was registered.
-- A refresh skips a template whose identity is already registered from a different address; the refresh continues, and the entry point tells the person in plain words which template was kept and which was not added.
+- A refresh skips a template; the refresh continues, and the entry point tells the person in plain words which template was not added and why, and, only when its identity is already installed from a different address, which installed template was kept.
 - A person explicitly asks to remove a template or a source; the entry point names in plain words what will go, states that existing projects are unaffected, asks once, and on a yes runs the CLI command.
 
 **Error Scenarios**:
@@ -237,11 +238,11 @@ User-facing interactions that start with an actor and describe the end-to-end fl
    1. [x] - `p1` - **RETURN** in plain words that the `frontx` command-line tool is not available on this machine, invoking no other `frontx` command. - `inst-su-return-no-cli`
 4. [x] - `p1` - The entry point obtains the registered templates by running `frontx list --json`, never by reading the CLI's inventory storage, and tells the person which templates are registered in plain words, presenting each as the registered-template wording states it (`cpt-frontx-algo-ai-project-scaffolding-present-registered-template`); when none is registered it says so. - `inst-su-list-templates`
 5. [x] - `p1` - **IF** the person asks to register a source of templates, or the default-source procedure (`cpt-frontx-algo-ai-project-scaffolding-default-source-trigger`) calls for it - `inst-su-if-register`
-   1. [x] - `p1` - Run `frontx source add <address>` with the address the person gave, or with the address read from the default source resource when the default-source procedure is the caller, and then `frontx source refresh <identity>` for the source just recorded, where the identity is the address without its `@ref` segment. - `inst-su-add-and-refresh`
+   1. [x] - `p1` - Run `frontx source add <address>` with the address the person gave, or with the address read from the default source resource when the default-source procedure is the caller, and then `frontx source refresh <source identity>` for the source just recorded, where the source identity is the address without its `@ref` segment and is the `name` of the source's `frontx source list --json` record. - `inst-su-add-and-refresh`
    2. [x] - `p1` - **IF** either command exits non-zero - `inst-su-if-source-failed`
       1. [x] - `p1` - **RETURN** the CLI's reported reason as worded, invoking no further command for that source and no retry. - `inst-su-return-source-failed`
    3. [x] - `p1` - **FOR EACH** `skipped` record in the refresh's `--json` output - `inst-su-foreach-skip`
-      1. [x] - `p1` - Tell the person in plain words which template was kept (the one already registered, by what its description says it is for) and which template was not added (the one the refresh skipped, by what its description says it is for), because the first registered wins and the refresh continued. - `inst-su-relay-skip`
+      1. [x] - `p1` - Tell the person in plain words which template was not added and why: say what it is for from the record's `description`, or, when `description` is absent, name it by the record's `name`, or by its `address` when `name` is absent too, saying that it declares no description or could not be read; when the record carries `heldFrom`, the identity is already installed from another address, so say that the one already installed was kept, describing it from its own `frontx list --json` record, the one whose `name` equals the skipped record's `name`, because the first registered wins and the refresh continued; when the record carries no `heldFrom`, claim no kept template and relay the record's `reason` as the CLI worded it. - `inst-su-relay-skip`
    4. [x] - `p1` - Tell the person which templates the refresh registered, presenting each as the registered-template wording states it. - `inst-su-report-registered`
 6. [x] - `p1` - **IF** the person's own request asks to remove a template or a source - `inst-su-if-remove`
    1. [x] - `p1` - Carry out the removal algorithm (`cpt-frontx-algo-ai-project-scaffolding-remove-on-request`). - `inst-su-remove`
@@ -326,29 +327,31 @@ Internal system functions and procedures called by actor flows above.
 **Output**: The default source added and refreshed, or a refresh run, or nothing changed - in each case only on the person's yes.
 
 **Steps**:
-1. [x] - `p1` - Read the default source address from the default source resource's `address` key, the only place the kit names a source. - `inst-ds-read-address`
+1. [x] - `p1` - Read the default source address from the default source resource's `address` key, the only place the kit names a source; the default source is registered when a `frontx source list --json` record's `name` equals the source identity of that address, the address without its `@ref` segment. - `inst-ds-read-address`
 2. [x] - `p1` - **IF** a project is requested and no templates are registered - `inst-ds-if-none-registered`
    1. [x] - `p1` - Ask the person one plain-language question: whether to add the default source of templates, saying that templates will be fetched from it. - `inst-ds-ask-add`
-   2. [x] - `p1` - **IF** the person answers yes, carry out the setup flow's register-and-refresh step with the default address (`inst-su-add-and-refresh`); **ELSE** add nothing, fetch nothing and run no source command. - `inst-ds-add-on-yes`
+   2. [x] - `p1` - **IF** the person answers yes, carry out the setup flow's register-and-refresh step with the default address (`inst-su-add-and-refresh`), whether or not the default source is already registered: when it is, `frontx source add` reports it already registered and the refresh registers the templates it finds missing; **ELSE** add nothing, fetch nothing and run no source command. - `inst-ds-add-on-yes`
 3. [x] - `p1` - **IF** templates are registered but none matches the request and the default source is not among the registered sources - `inst-ds-if-none-match-unregistered`
    1. [x] - `p1` - Offer to add the default source in plain words and add it, with its refresh, only when the person says yes; it is never added unasked. - `inst-ds-offer-add`
 4. [x] - `p1` - **IF** templates are registered but none matches the request and the default source is registered - `inst-ds-if-none-match-registered`
-   1. [x] - `p1` - Offer a refresh of the default source in plain words and run `frontx source refresh <identity>` only when the person says yes; a refresh is never run automatically. - `inst-ds-offer-refresh`
+   1. [x] - `p1` - Offer a refresh of the default source in plain words and run `frontx source refresh <source identity>` only when the person says yes; a refresh is never run automatically. - `inst-ds-offer-refresh`
 5. [x] - `p1` - **RETURN** to the caller, which re-reads the registered templates when a source was added or refreshed. - `inst-ds-return`
 
 ### Present a Registered Entry in Plain Words
 
 - [x] `p1` - **ID**: `cpt-frontx-algo-ai-project-scaffolding-present-registered-template`
 
-**Input**: One record of `frontx list --json`: its description, `registeredAt`, `registeringSource` (absent for a directly installed template), and `ref`.
+**Input**: One record of `frontx list --json`: its `name`, its description (absent when the template declares none), `manifestUnreadable` (present only when its stored manifest cannot be read), `registeredAt`, `registeringSource` (absent for a directly installed template), and `ref`.
 
 **Output**: One plain-language presentation of the registered template.
 
 **Steps**:
 1. [x] - `p1` - Lead with the record's description. - `inst-pt-lead-description`
-2. [x] - `p1` - Follow it with `fetched on <date> from <source>`, the date taken from `registeredAt` and the source from `registeringSource`; for a directly installed record, which carries no `registeringSource`, the source is the address the record itself carries. - `inst-pt-fetched`
-3. [x] - `p1` - Always state a revision, labelled `revision`, taken from the record's `ref`: the first seven characters when `ref` is a full commit id, otherwise `ref` as it is. - `inst-pt-revision`
-4. [x] - `p1` - **RETURN** the presentation. - `inst-pt-return`
+2. [x] - `p1` - **IF** the record carries no description, present it by its `name` in place of the description, saying that it declares no description, so it cannot be chosen from a stated intent. - `inst-pt-no-description`
+3. [x] - `p1` - **IF** the record carries `manifestUnreadable`, present it by its `name` in place of the description, saying that its stored manifest cannot be read and that reinstalling it fixes that. - `inst-pt-unreadable`
+4. [x] - `p1` - Follow it with `fetched on <date> from <source>`, the date taken from `registeredAt` and the source from `registeringSource`; for a directly installed record, which carries no `registeringSource`, the source is the address the record itself carries. - `inst-pt-fetched`
+5. [x] - `p1` - Always state a revision, labelled `revision`, taken from the record's `ref`: the first seven characters when `ref` is a full commit id, otherwise `ref` as it is. - `inst-pt-revision`
+6. [x] - `p1` - **RETURN** the presentation. - `inst-pt-return`
 
 ### Remove on Explicit Request Only
 
@@ -361,14 +364,15 @@ Internal system functions and procedures called by actor flows above.
 **Steps**:
 1. [x] - `p1` - Enter this algorithm only when the person's own words ask to remove a template or a source; no flow, algorithm or state of this feature proposes, suggests or offers removal on its own. - `inst-rm-explicit-only`
 2. [x] - `p1` - Say in plain words what will go, naming each template by what its description says it is for and never by identity or commit; for a source, name the templates it registered the same way and say which of them stay and which go according to the person's request. - `inst-rm-name-by-description`
-3. [x] - `p1` - State that projects already created from the templates are unaffected. - `inst-rm-state-unaffected`
-4. [x] - `p1` - Ask one confirmation question, once. - `inst-rm-confirm-once`
-5. [x] - `p1` - **IF** the person declines - `inst-rm-if-declined`
+3. [x] - `p1` - **IF** a template has no readable description, name it by its template identity, saying that it has no description. - `inst-rm-name-no-description`
+4. [x] - `p1` - State that projects already created from the templates are unaffected. - `inst-rm-state-unaffected`
+5. [x] - `p1` - Ask one confirmation question, once. - `inst-rm-confirm-once`
+6. [x] - `p1` - **IF** the person declines - `inst-rm-if-declined`
    1. [x] - `p1` - **RETURN** with nothing removed and no command invoked. - `inst-rm-return-declined`
-6. [x] - `p1` - Run the CLI command that matches the request: `frontx uninstall <identity>` for a template, `frontx source remove <identity>` for a source, adding `--with-templates` only when the person asked for the templates the source registered to go as well. - `inst-rm-run`
-7. [x] - `p1` - **IF** the command exits non-zero - `inst-rm-if-refused`
+7. [x] - `p1` - Run the CLI command that matches the request: `frontx uninstall <template identity>` for a template, where the template identity is the `name` of its `frontx list --json` record, and `frontx source remove <source identity>` for a source, where the source identity is the `name` of its `frontx source list --json` record, adding `--with-templates` only when the person asked for the templates the source registered to go as well. - `inst-rm-run`
+8. [x] - `p1` - **IF** the command exits non-zero - `inst-rm-if-refused`
    1. [x] - `p1` - **RETURN** the CLI's reported reason as worded, without a retry. - `inst-rm-return-refused`
-8. [x] - `p1` - **RETURN** in plain words what was removed. - `inst-rm-return-done`
+9. [x] - `p1` - **RETURN** in plain words what was removed. - `inst-rm-return-done`
 
 ## 4. States (CDSL)
 
@@ -543,7 +547,7 @@ The system **MUST** leave the ecosystem in a state where the capability is reach
 
 - [x] `p1` - **ID**: `cpt-frontx-dod-ai-project-scaffolding-setup-command-surface`
 
-The system **MUST** have the setup entry point check that the `frontx` executable is present and its version through `frontx version`, list registered templates through `frontx list --json`, and register, refresh and remove sources and templates only through the `source add`, `source list`, `source refresh`, `source remove` (with `--with-templates`) and `uninstall` commands; **MUST NOT** import `@gears-frontx/cli` or read the CLI's inventory storage; **MUST** relay each skipped template of a refresh to the person in plain words stating which template was kept and which was not added; and **MUST** relay a failing command's reported reason as worded without a retry (`target`).
+The system **MUST** have the setup entry point check that the `frontx` executable is present and its version through `frontx version`, list registered templates through `frontx list --json`, and register, refresh and remove sources and templates only through the `source add`, `source list`, `source refresh`, `source remove` (with `--with-templates`) and `uninstall` commands; **MUST NOT** import `@gears-frontx/cli` or read the CLI's inventory storage; **MUST** relay each skipped template of a refresh to the person in plain words stating which template was not added and why - by its description, or by its name or address when it has none - and, only when its identity is already installed from a different address, which installed template was kept; and **MUST** relay a failing command's reported reason as worded without a retry (`target`).
 
 **Implements**:
 - `cpt-frontx-flow-ai-project-scaffolding-setup`
@@ -561,14 +565,14 @@ The system **MUST** have the setup entry point check that the `frontx` executabl
 
 **Verifiable clauses**:
 - [x] The setup document directs the agent to run `frontx version`, `frontx list --json`, `frontx source add`, `frontx source refresh` and, on explicit request only, `frontx uninstall` and `frontx source remove`
-- [x] The setup document directs the agent to tell the person, for each skipped template of a refresh, which template was kept and which was not added
+- [x] The setup document directs the agent to tell the person, for each skipped template of a refresh, which template was not added and why, naming it by its description, or by its name or address when it has none, and, only when the identity is held from another address, which installed template was kept
 - [x] The kit imports nothing from `@gears-frontx/cli` and reads none of its storage
 
 ### The Default Source Is Added Only When a Request Calls for It
 
 - [x] `p1` - **ID**: `cpt-frontx-dod-ai-project-scaffolding-default-source-trigger`
 
-The system **MUST** add the kit's default source when a project is requested and no templates are registered, after one plain-language yes and never before; **MUST** offer it, never adding it unasked, when templates are registered but none matches and the default source is not registered; **MUST** offer a refresh, never running one automatically, when the default source is registered and nothing matches; and **MUST** read the default source address from the default source resource and from nowhere else (`target`).
+The system **MUST** add and refresh the kit's default source when a project is requested and no templates are registered, after one plain-language yes and never before, whether or not the default source is already registered; **MUST** offer it, never adding it unasked, when templates are registered but none matches and the default source is not registered; **MUST** offer a refresh, never running one automatically, when the default source is registered and nothing matches; and **MUST** read the default source address from the default source resource and from nowhere else (`target`).
 
 **Implements**:
 - `cpt-frontx-algo-ai-project-scaffolding-default-source-trigger`
@@ -593,7 +597,7 @@ The system **MUST** add the kit's default source when a project is requested and
 
 - [x] `p1` - **ID**: `cpt-frontx-dod-ai-project-scaffolding-registered-entry-wording`
 
-The system **MUST** present each registered template leading with its description, followed by `fetched on <date> from <source>` where the date is the record's `registeredAt` and the source its `registeringSource`, and always with a revision labelled `revision` taken from the record's `ref` - its first seven characters when `ref` is a full commit id, otherwise `ref` as it is (`target`).
+The system **MUST** present each registered template leading with its description, followed by `fetched on <date> from <source>` where the date is the record's `registeredAt` and the source its `registeringSource`, and always with a revision labelled `revision` taken from the record's `ref` - its first seven characters when `ref` is a full commit id, otherwise `ref` as it is; and **MUST** present a record that declares no description by its `name`, saying that it declares no description and so cannot be chosen from a stated intent, and a record whose stored manifest cannot be read by its `name`, saying so and that reinstalling it fixes that (`target`).
 
 **Implements**:
 - `cpt-frontx-algo-ai-project-scaffolding-present-registered-template`
@@ -612,7 +616,7 @@ The system **MUST** present each registered template leading with its descriptio
 
 - [x] `p1` - **ID**: `cpt-frontx-dod-ai-project-scaffolding-removal-explicit-only`
 
-The system **MUST** remove a template or a source only when the person's own request asks for it and **MUST NOT** propose, suggest or offer removal on its own; **MUST** name what will go by what the templates' descriptions say they are for and never by identity or commit; **MUST** state that existing projects are unaffected; **MUST** ask one confirmation; and **MUST** relay a refusal from the CLI as worded without a retry (`target`).
+The system **MUST** remove a template or a source only when the person's own request asks for it and **MUST NOT** propose, suggest or offer removal on its own; **MUST** name what will go by what the templates' descriptions say they are for and never by identity or commit, except that a template with no readable description is named by its template identity, saying that it has no description; **MUST** state that existing projects are unaffected; **MUST** ask one confirmation; and **MUST** relay a refusal from the CLI as worded without a retry (`target`).
 
 **Implements**:
 - `cpt-frontx-algo-ai-project-scaffolding-remove-on-request`
@@ -673,7 +677,7 @@ The system **MUST** state the staged-step rule (the steps an applied bundle decl
 
 - [x] `p1` - **ID**: `cpt-frontx-dod-ai-project-scaffolding-verification-entry-point`
 
-The system **MUST** serve interface verification from its own entry point, which holds the verification checklist and the walk driver and reports against the checklist one category at a time; **MUST** verify what the covering skills of the applied templates declare, reached either from the scaffolding flow at a declared check performed in a browser or by routing a person's request to verify a project's interface; **MUST** have the scaffolding entry point conduct such a declared check through that entry point rather than carry the checklist or the driver; and **MUST** report a project as not verified, relaying the failure's own output, when it fails (`target`).
+The system **MUST** serve interface verification from its own entry point, which holds the verification checklist and the walk driver and reports against the checklist one category at a time; **MUST** verify what the covering skills of the applied templates declare, reached either from the scaffolding flow at a declared check performed in a browser or by routing a person's request to verify a project's interface; **MUST** have the scaffolding entry point conduct such a declared check through that entry point rather than carry the checklist or the driver; **MUST** state in that entry point's document the reporting rules the checklist's items depend on, which the scaffolding entry point's report cites and does not restate; and **MUST** report a project as not verified, relaying the failure's own output, when it fails (`target`).
 
 **Implements**:
 - `cpt-frontx-flow-ai-project-scaffolding-verify-interface`
@@ -691,6 +695,7 @@ The system **MUST** serve interface verification from its own entry point, which
 **Verifiable clauses**:
 - [x] The verification document carries the checklist and driver references and the scaffolding document carries neither
 - [x] The scaffolding document directs the agent to conduct a covering skill's declared browser check through the verification entry point, and runs no browser check no covering skill declares
+- [x] The verification document states the reporting rules the checklist's items depend on - the coverage file, the reproduced coverage table, the address outcome, the per-category status walk and verdict line, the attempt record and the rules for published figures - and the scaffolding document cites them without restating them
 
 ## 6. Acceptance Criteria
 
@@ -698,13 +703,13 @@ The system **MUST** serve interface verification from its own entry point, which
 - [ ] The kit declares a top-level routing entry point, a setup entry point, a scaffolding entry point and a verification entry point as `skill` resources with `frontx_`-prefixed identifiers, `public = true`, and non-empty applicability metadata in each document, and one non-public default source data resource; the kit's own validation suite asserts each declared `source` exists at a path Git does not ignore. (`target`)
 - [ ] No entry-point document, guideline, data resource or manifest entry names a concrete template, solution, or framework, and the solution-agnostic admission check passes over the shipped resource bodies. (`target`)
 - [ ] A request to see, register, refresh or remove templates or sources is routed to the setup entry point, and a request to check a project's interface to the verification entry point. (`target`)
-- [ ] With no template registered, a project request leads to one plain-language question and the default source is added and refreshed only on a yes; with templates registered and none matching, the default source is offered and never added unasked when it is not registered, and a refresh is offered and never run automatically when it is. (`target`)
-- [ ] The setup entry point tells the person, for each template a refresh skipped, which template was kept and which was not added. (`target`)
-- [ ] Registered templates are presented leading with the description, then `fetched on <date> from <source>`, and always a revision labelled `revision` - the first seven characters of a full commit `ref`, otherwise `ref` as it is. (`target`)
-- [ ] Removal is carried out only on the person's explicit request, naming what will go by what the descriptions say they are for, stating that existing projects are unaffected, asking one confirmation, and relaying a refusal as worded without a retry; it is never proposed. (`target`)
+- [ ] With no template registered, a project request leads to one plain-language question and the default source is added and refreshed only on a yes, whether or not it is already registered; with templates registered and none matching, the default source is offered and never added unasked when it is not registered, and a refresh is offered and never run automatically when it is. (`target`)
+- [ ] The setup entry point tells the person, for each template a refresh skipped, which template was not added and why, and, only when its identity is already installed from a different address, which installed template was kept. (`target`)
+- [ ] Registered templates are presented leading with the description, then `fetched on <date> from <source>`, and always a revision labelled `revision` - the first seven characters of a full commit `ref`, otherwise `ref` as it is; a template that declares no description, or whose stored manifest cannot be read, is presented by its name, saying which. (`target`)
+- [ ] Removal is carried out only on the person's explicit request, naming what will go by what the descriptions say they are for, or by the template identity for a template with no readable description, stating that existing projects are unaffected, asking one confirmation, and relaying a refusal as worded without a retry; it is never proposed. (`target`)
 - [ ] Code is modified only as guided by an applied template; remaining work is stated in plain language with a next step offered and is never written free-form. (`target`)
 - [ ] The staged-step rule is stated in one guideline that the routing and scaffolding documents cite, and the routing section holds no copy of it. (`target`)
-- [ ] Interface verification, its checklist and its driver belong to the verification entry point, and the scaffolding entry point conducts a covering skill's declared browser check through it. (`target`)
+- [ ] Interface verification, its checklist, its driver and the reporting rules the checklist's items depend on belong to the verification entry point, and the scaffolding entry point conducts a covering skill's declared browser check through it and cites those reporting rules. (`target`)
 - [ ] A request to add a unit to a project that already holds applied templates is routed to the scaffolding entry point rather than to an applied template's own skills, so the unit is offered to the installed inventory before any skill is driven. (`target`)
 - [ ] Before the first unit of a request is realized on any route, the route checks the applied bundles it reads for a `skills` or `workflows` entry whose `stage` names that point; the entries that survived the composition's collision rule and carry the stage are handed the build in provenance order, all of them finishing before any unit is realized; when a step ends the turn the turn ends with no unit built, the apply commands of the turn staying as applied; a reply that continues the waiting work returns to the waiting step, every other request is routed independently; the base keeps no progress record of its own, reads the applied bundles and provenance again on the resuming turn, hands control to each declared step in the same order, a step's own content answering from its own record whether it has already finished and a finished step returning control at once, with the result it returned before, without running again, realization following only when every declared step has returned control; and what enters the intent stated for a unit from a step is only the result the step explicitly returns to the base when it hands control back, subject to the person's request. With no declared step the units are realized as before, unless the request itself asked for a prerequisite that remains unmet, in which case the prerequisite rule applies and no unit is realized, and the absence is reported neither as a missing capability nor as an unmatched request. A request for a prerequisite to realizing a unit follows that unit's route only within the scope of the person's request; delegate to declared steps within that scope, and do not realize the unit unless the person's request also calls for realization. If the requested prerequisite remains unmet, explain the limitation and ask how to proceed without realizing the unit. (`target`)
 - [ ] Stating a project intent in a directory with templates installed yields an application plan naming the template to seed with its pinned reference and each further template to add, presented before any command that writes files is invoked. (`target`)

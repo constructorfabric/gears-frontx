@@ -108,7 +108,7 @@ Resolution of a versioned reference is performed by a single resolver shared acr
 * Bad, because a source tracking a branch moves between refreshes, so what a refresh registers depends on when it runs, until that repository publishes a release line the address can name.
 * Bad, because a template whose identity is already held from another address is not registered by a refresh, so a person uninstalls the template held from the other address and refreshes to hand it to the source.
 * Bad, because the inventory carries one more kind of state, the registered sources and each entry's registering source, beside the installed templates.
-* Good, because the repository layout now agrees with the layer partition the PRD and DESIGN state, so a reader is not told one thing by the artifacts and another by the directory listing.
+* Good, because the repository layout agrees with the layer partition the PRD and DESIGN state, so a reader is not told one thing by the artifacts and another by the directory listing.
 * Good, because the CLI is exercised the way a developer uses it: every template a test resolves is resolved through the source-spec path, from a fixture rather than from a neighbouring directory.
 * Good, because the ecosystem repository keeps one subject — its published packages, the CLI and the AI tooling kit — and carries no guard or pipeline step for content it does not hold.
 * Good, because templates release in their own review queue and on their own cadence, without waiting for an ecosystem release or dragging one along.

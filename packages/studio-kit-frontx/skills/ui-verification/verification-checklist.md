@@ -1,8 +1,8 @@
 # Scaffolding Verification Checklist
 
-**Artifact**: the verification a scaffolding run performs through the ui-verification skill and reports in Step 8
+**Artifact**: the verification a scaffolding run performs through the ui-verification skill and reports in that skill's Report section
 **Version**: 1.3
-**Purpose**: the accounting layer over the ui-verification skill's browser walk and Step 8's report - what must be true for a claim to stand
+**Purpose**: the accounting layer over the ui-verification skill's browser walk and its report - what must be true for a claim to stand
 
 This checklist states **what must hold**. The skill document beside it states **how**
 each check is driven, and stays the authority on mechanics: every item below traces

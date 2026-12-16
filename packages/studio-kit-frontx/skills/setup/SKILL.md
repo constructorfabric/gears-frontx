@@ -43,14 +43,22 @@ frontx list --json
 ```
 
 The output is one JSON line, `{ "ok": true, "templates": [ ... ] }`. Each record
-carries `name`, `ref`, `source`, `description` (may be absent), `registeringSource`
-(absent for a directly installed template) and `registeredAt`. Obtain the
-registered templates only this way. Tell the person in plain words, presenting each
-as the next section states. When none is registered, say so.
+carries `name`, `ref`, `source`, `description` (may be absent), `manifestUnreadable`
+(present only when the template's stored manifest cannot be read),
+`registeringSource` (absent for a directly installed template) and `registeredAt`.
+A record's `name` is its template identity. Obtain the registered templates only
+this way. Tell the person in plain words, presenting each as the next section
+states. When none is registered, say so.
 
 ### How a registered template is presented
 
 - Lead with the record's `description`.
+- A record with no `description` is presented by its `name` in place of the
+  description, saying that it declares no description, so it cannot be chosen from
+  a stated intent.
+- A record carrying `manifestUnreadable` is presented by its `name` in place of the
+  description, saying that its stored manifest cannot be read and that reinstalling
+  it fixes that.
 - Follow it with `fetched on <date> from <source>`: the date is taken from
   `registeredAt` and the source from `registeringSource`. A directly installed
   record carries no `registeringSource`; its source is the address the record itself
@@ -66,25 +74,38 @@ procedure below calls for it, run:
 
 ```bash
 frontx source add <address>
-frontx source refresh <identity> --json
+frontx source refresh <source identity> --json
 ```
 
 `<address>` is the address the person gave, or the address read from the default
-source data file when the default-source procedure is the caller. `<identity>` is
-the address without its `@<ref>` segment. `frontx source list --json` shows the
-registered sources (`name`, `ref`, `lastResolvedCommit`).
+source data file when the default-source procedure is the caller. `<source identity>`
+is the source identity: the address without its `@<ref>` segment, the argument
+`frontx source refresh` takes. `frontx source list --json` shows the registered
+sources (`name`, `ref`, `lastResolvedCommit`); a record's `name` is its source
+identity.
 
 When either command exits non-zero, return the reason it reported, worded as it
 reported it, invoke no further command for that source, and do not retry.
 
 Read the refresh's `--json` record: `status` (`refreshed`, `unchanged` or
 `failed`), `registered`, `skipped`, `leftAlone`, `leftSource` and `error`. For each
-entry of `skipped` (each carries `name` and `reason`), tell the person in plain
-words which template was kept - the one already registered, by what its description
-says it is for - and which template was not added - the one the refresh skipped, by
-what its description says it is for. The first one registered wins and the refresh
-continues. Then tell the person which templates the refresh registered, presented
-as above (read them again with `frontx list --json`).
+entry of `skipped` (each carries `address` and `reason`, and may carry `name`,
+`description` and `heldFrom`), tell the person in plain words which template was
+not added and why:
+
+- Say what the skipped template is for from the record's `description`. When
+  `description` is absent, name the template by the record's `name`, or by its
+  `address` when `name` is absent too, and say that it declares no description or
+  could not be read.
+- When `heldFrom` is present, the template identity is already installed from
+  another address: say that the one already installed was kept, describing it as
+  above from its own `frontx list --json` record, the one whose `name` equals the
+  skipped record's `name`. The first one registered wins and the refresh continues.
+- When `heldFrom` is absent, there is no kept template, so claim none: relay the
+  record's `reason` as the CLI worded it.
+
+Then tell the person which templates the refresh registered, presented as above
+(read them again with `frontx list --json`).
 
 ## The default-source procedure
 
@@ -101,19 +122,21 @@ inventory, and a skill that cites this document hands it the situation.
   plain-language question: whether to add the default source of templates, saying
   that templates will be fetched from it. Only when the person answers yes, run
   Step 3 with the address read from the data file. When the person answers no, add
-  nothing, fetch nothing and run no source command.
+  nothing, fetch nothing and run no source command. This holds whether or not the
+  default source is already registered: when it is, `frontx source add` reports it
+  already registered and the refresh registers the templates it finds missing.
 - **Templates are registered, none matches the request, and the default source is
   not among the registered sources.** Offer to add the default source in plain
   words, and add it, with its refresh, only when the person says yes. It is
   never added unasked.
 - **Templates are registered, none matches the request, and the default source is
   registered.** Offer a refresh of it in plain words, and run
-  `frontx source refresh <identity>` only when the person says yes. A refresh is
-  never run automatically.
+  `frontx source refresh <source identity>` only when the person says yes. A refresh
+  is never run automatically.
 
-Whether the default source is registered is read from `frontx source list --json`
-by comparing sources with the address's identity. When a source was added or
-refreshed, the caller re-reads the registered templates.
+The default source is registered when a `frontx source list --json` record's
+`name` equals the source identity of the address in the data file. When a source
+was added or refreshed, the caller re-reads the registered templates.
 
 ## Removal, only on explicit request
 
@@ -122,23 +145,27 @@ source. Never propose, suggest or offer removal on your own, in any step, after 
 failure or refusal, and in any other procedure of this document.
 
 1. Say in plain words what will go. Name each template by what its description says
-   it is for, never by identity or commit. For a source, name the templates it
-   registered the same way, and say which of them stay and which go according to
-   the person's request.
+   it is for, never by identity or commit. A template with no readable description
+   is named by its template identity, saying that it has no description. For a
+   source, name the templates it registered the same way, and say which of them
+   stay and which go according to the person's request.
 2. State that projects already created from the templates are unaffected.
 3. Ask one confirmation question, once. When the person declines, remove nothing
    and invoke no command.
 4. Run the command that matches the request:
 
 ```bash
-frontx uninstall <identity>
-frontx source remove <identity>
-frontx source remove <identity> --with-templates
+frontx uninstall <template identity>
+frontx source remove <source identity>
+frontx source remove <source identity> --with-templates
 ```
 
-   `frontx uninstall <identity>` removes a template. `frontx source remove`
+   `frontx uninstall <template identity>` removes a template. `frontx source remove`
    removes a source and keeps the templates it registered; add `--with-templates`
-   only when the person asked for those templates to go as well.
+   only when the person asked for those templates to go as well. The template
+   identity is the `name` of the template's `frontx list --json` record (Step 2); the
+   source identity is the `name` of the source's `frontx source list --json` record
+   (Step 3).
 5. When the command exits non-zero, return the reason it reported, worded as it
    reported it, and do not retry.
 6. Otherwise tell the person in plain words what was removed.

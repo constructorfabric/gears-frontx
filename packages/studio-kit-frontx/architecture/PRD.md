@@ -134,7 +134,7 @@ The framework is installed into a consuming project through the AI Tooling CLI. 
 
 - [x] `p1` - **ID**: `cpt-frontx-fr-ai-frontx-skills`
 
-The system **MUST** make this closed minimum baseline of FrontX-specific skills available to AI agents working in a FrontX-based project: scaffolding a new project from a developer's stated intent by choosing among the templates installed locally, creating new microfrontends, validating templates, generating type definitions, and orchestrating template upgrades.
+The system **MUST** make this closed minimum baseline of FrontX-specific skills available to AI agents working in a FrontX-based project: scaffolding a new project from a developer's stated intent by choosing among the templates installed locally, seeing which templates are registered, registering and refreshing a source of templates, removing a template or a source on the person's explicit request, verifying a project's user interface in a browser, creating new microfrontends, validating templates, generating type definitions, and orchestrating template upgrades.
 
 **Rationale**: Gives AI agents fluency in ecosystem operations from the start, so developers receive ecosystem-aware assistance from declared resources without configuring it for each project — including reaching a scaffolded project from what they want built rather than from a template reference they must already know.
 
@@ -360,7 +360,7 @@ The root PRD's §6.2 exclusions (safety, privacy, accessibility, internationaliz
 **Actor**: `cpt-frontx-actor-project-developer`
 
 **Preconditions**:
-- One or more templates are installed in the local template inventory (`cpt-frontx-fr-cli-template-install`).
+- The local template inventory holds the templates registered on this machine, which may be none (`cpt-frontx-fr-cli-template-install`).
 - A target directory is chosen.
 - The product is installed.
 
@@ -374,6 +374,7 @@ The root PRD's §6.2 exclusions (safety, privacy, accessibility, internationaliz
 - A repository on disk assembled from the templates the stated intent selected, with one provenance record per applied template, reported back to the developer.
 
 **Alternative Flows**:
+- **No template is registered**: the AI agent offers the kit's default source of templates; on the Project Developer's yes it registers and refreshes that source (`cpt-frontx-fr-cli-source-add`, `cpt-frontx-fr-cli-source-refresh`) and continues from reading the installed templates; on no it stops and writes nothing.
 - **Nothing matches the intent**: the AI agent reports which templates are installed and which declare no description to match against, and writes no files.
 - **Candidates match indistinguishably**: the AI agent asks the Project Developer to choose between the named candidates and their declared descriptions before anything is applied.
 - **A CLI command refuses**: the AI agent relays the CLI's reported reason, names the templates applied before the refusal, and stops rather than retrying.
@@ -384,7 +385,7 @@ The root PRD's §6.2 exclusions (safety, privacy, accessibility, internationaliz
 - [ ] Denied or untrusted template AI extensions do not activate, while allowed extensions activate without manual wiring — verifiable via `cpt-frontx-fr-ai-extension-discovery-activation`.
 - [ ] Discoverable template AI-extension resources match the installed template version — verifiable via `cpt-frontx-fr-ai-extension-version-currentness`.
 - [ ] An AI-driven upgrade runs analysis, prepares a reviewable change set, and gates application on developer approval — verifiable via `cpt-frontx-usecase-ai-driven-template-upgrade`.
-- [ ] FrontX-specific skills cover scaffolding a project from a stated intent, creating microfrontends, validating templates, generating type definitions, and orchestrating template upgrades — verifiable via `cpt-frontx-fr-ai-frontx-skills`.
+- [ ] FrontX-specific skills cover scaffolding a project from a stated intent, seeing which templates are registered, registering and refreshing a source of templates, removing a template or a source on explicit request, verifying a project's user interface in a browser, creating microfrontends, validating templates, generating type definitions, and orchestrating template upgrades — verifiable via `cpt-frontx-fr-ai-frontx-skills`.
 - [ ] Ecosystem-knowledge artifacts are available at session start with no training step — verifiable via `cpt-frontx-fr-ai-session-start-knowledge`.
 - [ ] Every agent-facing capability delivered into a project is declared with identity and applicability — verifiable via `cpt-frontx-fr-ai-agent-skill-resources`.
 - [ ] Host discovery or activation failure is surfaced with the affected resource and obligation, with no silent success claim — verifiable via `cpt-frontx-contract-kit-installation`.

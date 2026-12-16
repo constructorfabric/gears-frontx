@@ -502,14 +502,15 @@ describe('kit self-validation — routing and scaffolding entry points (cpt-fron
 
     // The wiring is what makes the checklist load-bearing rather than a file
     // nobody opens: the verification document names it as the browser walk's
-    // definition of done, and the scaffolding report requires the per-category
-    // status walk over it without naming the file.
-    it('is named by the verification document as the walk definition of done, and the scaffolding document carries the report status walk without naming it', () => {
+    // definition of done and its Report section requires the per-category status
+    // walk over it; the scaffolding report cites that section without naming the file.
+    it('is named by the verification document as the walk definition of done, whose report carries the status walk, and the scaffolding document cites that report without naming it', () => {
       const body = shippedBody(VERIFICATION_ID);
 
       expect(body).toContain('verification-checklist.md');
       expect(body).toContain(CHECKLIST_ID);
-      expect(shippedBody(SCAFFOLDING_ID)).toContain('per-category status walk');
+      expect(body).toContain('**the per-category status walk of the verification checklist**');
+      expect(shippedBody(SCAFFOLDING_ID)).toContain('(`frontx_ui_verification`, section "Report")');
       expect(shippedBody(SCAFFOLDING_ID)).not.toContain('verification-checklist');
       expect(shippedBody(SCAFFOLDING_ID)).not.toContain(CHECKLIST_ID);
     });
@@ -2413,8 +2414,26 @@ describe('kit self-validation — setup entry point and default source resource'
       }
     });
 
+    // Derived from the manifest, so a resource declared later is covered without
+    // a change here: every file resource, and every file under a directory resource.
     it('no shipped document carries an @cpt- marker', () => {
-      for (const relative of ['SKILL.md', 'skills/setup/SKILL.md', 'skills/ui-verification/SKILL.md', 'sources/default-source.json']) {
+      const shipped: string[] = ['.cf-studio-kit.toml'];
+      for (const resource of loadShippedManifest().kits.flatMap((kit) => kit.resources)) {
+        if (resource.type === 'file') {
+          shipped.push(resource.source);
+          continue;
+        }
+        const walk = (relative: string): void => {
+          for (const entry of fs.readdirSync(path.join(kitRoot, relative), { withFileTypes: true })) {
+            const child = path.posix.join(relative, entry.name);
+            if (entry.isDirectory()) walk(child);
+            else shipped.push(child);
+          }
+        };
+        walk(resource.source);
+      }
+      expect(shipped).toEqual(expect.arrayContaining(['skills/project-scaffolding/SKILL.md', 'AGENTS.md', 'guidelines/extension-steps.md', 'skills/ui-verification/verification-checklist.md']));
+      for (const relative of shipped) {
         expect(read(relative), relative).not.toContain('@cpt-');
       }
     });
@@ -2435,7 +2454,11 @@ describe('kit self-validation — setup entry point and default source resource'
     ['verification flow', () => read('skills/ui-verification/SKILL.md'), (text) => checkVerificationFlow(text, read('skills/ui-verification/verification-checklist.md'))],
     ['scaffolding side of verification', () => read('skills/project-scaffolding/SKILL.md'), checkScaffoldingVerification],
   ];
-  describe.each(suites)('%s checks', (_name, document, check) => {
+  // A check whose statement the document makes in more than one place survives the
+  // loss of any one line of it; each is named here with the test that removes every
+  // place it is made.
+  const repeatedStatements: Record<string, readonly string[]> = { 'setup command surface': ['runs-every-command'] };
+  describe.each(suites)('%s checks', (name, document, check) => {
     it('every statement is met by the shipped document', () => {
       const result = check(document());
       expect(Object.keys(result).length).toBeGreaterThan(0);
@@ -2447,16 +2470,22 @@ describe('kit self-validation — setup entry point and default source resource'
       expect(unmetStatements(result).sort()).toEqual(Object.keys(result).sort());
     });
 
-    it('removing any one statement from the document fails exactly the checks that cover it', () => {
-      const text = document();
-      const lines = text.split('\n');
-      let failedSomewhere = 0;
+    // A statement can span lines and lines can carry parts of several statements, so
+    // which checks a line covers is read off the checks themselves. What is asserted
+    // is that no check survives the loss of its statement: every check reports unmet
+    // over the document with some one line of it removed. The exact checks a given
+    // statement's removal fails are asserted sentence by sentence in the tests below.
+    it('every check reports unmet when a line of its statement is removed', () => {
+      const lines = document().split('\n');
+      const keys = Object.keys(check(document()));
+      const failed = new Set<string>();
       for (let i = 0; i < lines.length; i++) {
         if (lines[i].trim() === '') continue;
         const degraded = [...lines.slice(0, i), ...lines.slice(i + 1)].join('\n');
-        if (unmetStatements(check(degraded)).length > 0) failedSomewhere++;
+        for (const slug of unmetStatements(check(degraded))) failed.add(slug);
       }
-      expect(failedSomewhere).toBeGreaterThan(0);
+      const repeated = repeatedStatements[name] ?? [];
+      expect([...failed].sort()).toEqual(keys.filter((slug) => !repeated.includes(slug)).sort());
     });
   });
 
@@ -2466,6 +2495,70 @@ describe('kit self-validation — setup entry point and default source resource'
     expect(unmetStatements(checkDefaultSourceProcedure(text.replace('A refresh is never run automatically', '')))).toEqual(['inst-ds-offer-refresh']);
     expect(unmetStatements(checkRemoval(text.replace('Ask one confirmation question, once', '')))).toContain('inst-rm-confirm-once');
     expect(unmetStatements(checkRemoval(text.split('and do not retry').join('')))).toContain('inst-rm-return-refused');
+  });
+
+  // A sentence removed from the raw document wherever its words fall across lines,
+  // so the frontmatter and headings the checks read keep their line structure.
+  const without = (text: string, sentence: string): string => {
+    const pattern = new RegExp(sentence.split(/\s+/).map((word) => word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('\\s+'));
+    expect(pattern.test(text), sentence).toBe(true);
+    return text.replace(pattern, '');
+  };
+
+  it('the command surface fails exactly when every mention of one command is removed', () => {
+    const text = read('skills/setup/SKILL.md');
+    expect(unmetStatements(checkSetupCommandSurface(text.replaceAll('frontx version', 'the version command')))).toEqual(['runs-every-command']);
+    expect(unmetStatements(checkSetupCommandSurface(text.replaceAll('frontx source list --json', 'the source listing')))).toEqual(['runs-every-command']);
+  });
+
+  // The skip relay states three cases, and losing any one of them fails exactly the
+  // relay instruction, as does a kept template claimed for every skip.
+  it('the skip relay fails exactly when one of its three cases is removed or a kept template is claimed unconditionally', () => {
+    const text = read('skills/setup/SKILL.md');
+    const cases = [
+      "When `description` is absent, name the template by the record's `name`, or by its `address` when `name` is absent too, and say that it declares no description or could not be read.",
+      'When `heldFrom` is present, the template identity is already installed from another address: say that the one already installed was kept,',
+      "When `heldFrom` is absent, there is no kept template, so claim none: relay the record's `reason` as the CLI worded it.",
+    ];
+    for (const sentence of cases) {
+      expect(unmetStatements(checkSetupFlow(without(text, sentence))), sentence).toEqual(['inst-su-relay-skip']);
+    }
+    expect(unmetStatements(checkSetupCommandSurface(without(text, cases[2])))).toEqual(['relays-each-skip']);
+    const unconditional = text.replace(/which template was\s+not added and why:/, 'which template was not added and why, and which template was kept:');
+    expect(unconditional).not.toEqual(text);
+    expect(unmetStatements(checkSetupFlow(unconditional))).toEqual(['inst-su-relay-skip']);
+  });
+
+  it('a record without a description, or with an unreadable manifest, is presented and removed by its name, and each rule fails alone', () => {
+    const text = read('skills/setup/SKILL.md');
+    const noDescription =
+      'A record with no `description` is presented by its `name` in place of the description, saying that it declares no description, so it cannot be chosen from a stated intent.';
+    const unreadable =
+      'A record carrying `manifestUnreadable` is presented by its `name` in place of the description, saying that its stored manifest cannot be read and that reinstalling it fixes that.';
+    const removalException = 'A template with no readable description is named by its template identity, saying that it has no description.';
+    expect(unmetStatements(checkRegisteredTemplateWording(without(text, noDescription)))).toEqual(['inst-pt-no-description']);
+    expect(unmetStatements(checkRegisteredTemplateWording(without(text, unreadable)))).toEqual(['inst-pt-unreadable']);
+    expect(unmetStatements(checkRemoval(without(text, removalException)))).toEqual(['inst-rm-name-no-description']);
+  });
+
+  it('template identity and source identity stay distinct, and the default-source checks fail without the comparison or the already-registered case', () => {
+    const text = read('skills/setup/SKILL.md');
+    const merged = text.replaceAll('<template identity>', '<identity>').replaceAll('<source identity>', '<identity>');
+    expect(unmetStatements(checkSetupFlow(merged))).toEqual(['inst-su-add-and-refresh', 'inst-su-remove']);
+    expect(unmetStatements(checkRemoval(merged))).toEqual(['inst-rm-run']);
+    expect(unmetStatements(checkDefaultSourceProcedure(merged))).toEqual(['inst-ds-offer-refresh']);
+    const comparison = "The default source is registered when a `frontx source list --json` record's `name` equals the source identity of the address in the data file.";
+    expect(unmetStatements(checkDefaultSourceProcedure(without(text, comparison)))).toEqual(['inst-ds-read-address']);
+    const alreadyRegistered =
+      'This holds whether or not the default source is already registered: when it is, `frontx source add` reports it already registered and the refresh registers the templates it finds missing.';
+    expect(unmetStatements(checkDefaultSourceProcedure(without(text, alreadyRegistered)))).toEqual(['inst-ds-add-on-yes']);
+  });
+
+  it('the plan states the revision as the cited wording does and fails on a different revision rule', () => {
+    const text = read('skills/project-scaffolding/SKILL.md').replace(/\s+/g, ' ');
+    const stated = 'labelled revision that section states';
+    expect(text).toContain(stated);
+    expect(unmetStatements(checkScaffoldingFlow(text.replace(stated, 'labelled seven-character revision that section states')))).toEqual(['inst-sfi-present-plan']);
   });
 
   describe('scaffolding definitions of done and the staged-step guideline', () => {
@@ -2481,8 +2574,13 @@ describe('kit self-validation — setup entry point and default source resource'
       expect(g).toContain('"stage": "before-build"');
       expect(unmetStatements(checkScaffoldingDefinitions(s, r.replace('`guidelines/extension-steps.md`', ''), g))).toEqual(['staged-step-guideline']);
       expect(unmetStatements(checkScaffoldingDefinitions(s.replace(/`guidelines\/extension-steps\.md`/g, ''), r, g))).toContain('staged-step-guideline');
-      expect(unmetStatements(checkScaffoldingDefinitions(s, `${r}\n"stage": "before-build"`, g))).toEqual([]);
-      expect(unmetStatements(checkScaffoldingDefinitions(`${s}\n"stage": "before-build"`, r, g))).toEqual(['staged-step-guideline']);
+      const restatement = 'A step declares `"stage": "before-build"` and runs before any unit is realized.';
+      const routingEnd = '<!-- frontx:routing:end -->';
+      expect(r).toContain(routingEnd);
+      expect(unmetStatements(checkScaffoldingDefinitions(s, r.replace(routingEnd, `${restatement}\n\n${routingEnd}`), g))).toEqual(['staged-step-guideline']);
+      const realizeHeading = '## Step 7 - Realize the units the intent names\n';
+      expect(s).toContain(realizeHeading);
+      expect(unmetStatements(checkScaffoldingDefinitions(s.replace(realizeHeading, `${realizeHeading}\n${restatement}\n`), r, g))).toEqual(['staged-step-guideline']);
       expect(unmetStatements(checkScaffoldingDefinitions(s, r, g.replace('A step may end the turn', '')))).toEqual(['staged-step-guideline']);
     });
 
@@ -2501,6 +2599,18 @@ describe('kit self-validation — setup entry point and default source resource'
       expect(unmetStatements(checkVerificationDefinition(v, `${s}\nRun verify-walk.mjs.`))).toEqual(['verification-entry-point']);
       expect(unmetStatements(checkVerificationDefinition(v.split('verify-walk.mjs').join(''), s))).toEqual(['verification-entry-point']);
       expect(unmetStatements(checkVerificationDefinition(v, s.replace('without such a declared check no browser walk happens', '')))).toEqual(['verification-entry-point']);
+    });
+
+    // The rules the checklist's reporting items depend on are stated in the
+    // verification document, which a person's direct request loads, and the
+    // scaffolding report cites them rather than restating them.
+    it('the reporting rules live in the verification document and fail when moved back, dropped or no longer cited', () => {
+      const v = read('skills/ui-verification/SKILL.md');
+      const [s] = documents();
+      const rule = '**Publish only numbers a command printed.**';
+      expect(unmetStatements(checkVerificationDefinition(v.replace(rule, ''), s))).toEqual(['reporting-rules-in-verification']);
+      expect(unmetStatements(checkVerificationDefinition(v, s.replace('## Worked shape', `${rule}\n\n## Worked shape`)))).toEqual(['reporting-rules-in-verification']);
+      expect(unmetStatements(checkVerificationDefinition(v, s.replaceAll('(`frontx_ui_verification`, section "Report")', '')))).toEqual(['reporting-rules-in-verification']);
     });
 
     it('the declared skill surface is met by the shipped manifest and documents, and fails when an entry is dropped or misnamed', () => {

@@ -36,8 +36,8 @@ actually read**, so a checklist read partly is a checklist whose unread items
 cannot be passed. Read it once, before the walk, so the walk is driven toward what
 will be accounted for. The report is composed from the item ids the read covered,
 and an item is re-checked only where its status is in doubt; the file is not read
-end to end a second time. Step 8 of the scaffolding document carries its per-category status, and a category the
-report leaves out fails there.
+end to end a second time. The report carries its per-category status (section
+"Report" below), and a category the report leaves out fails there.
 
 **The walk runs the shipped driver.** The kit installs it as the
 `frontx_verify_walk` resource, beside this document at
@@ -180,9 +180,9 @@ owes every one of them itself:**
   silence does not mean, stays with the run.
 - **the dev-server rules above** - starting a server with its pid recorded,
   stopping it by that pid, and confirming the ports came back.
-- **Step 8's report obligations (in the scaffolding document).** The driver writes the coverage file; the
-  report, the per-category checklist walk, and every disclosure this document
-  requires are composed by the run from the driver's JSON result.
+- **the report obligations of the section "Report" below.** The driver writes the
+  coverage file; the report, the per-category checklist walk, and every disclosure
+  this document requires are composed by the run from the driver's JSON result.
 
 **Where the applied template brings a verification flow of its own, that flow
 leads the design review and this walk keeps the functional side.** A template may
@@ -800,9 +800,155 @@ Carry the run out in this order:
    captured under that value only, and every other row is filled from that value's
    own artifacts.
 
-   Step 8 of the scaffolding document carries this file's content verbatim. The file is the deliverable, not a
-   suggestion - a run that composed a report without writing it did not complete
-   the verification, whatever the report concluded.
+   The report carries this file's content verbatim (section "Report" below). The
+   file is the deliverable, not a suggestion - a run that composed a report
+   without writing it did not complete the verification, whatever the report
+   concluded.
+
+## Report
+
+**The completion test for the report is a file on disk.** Where the walk ran, the
+report is not complete until `<targetDir>/.frontx/verification-coverage.md`
+exists at that path and holds the coverage table. Check for it, by reading that
+path, before the report is composed. A table written into the report, a table shown in the conversation, or
+a table the driver printed and nobody kept is not that file and does not stand in
+for it: the developer keeps the project, not the transcript, and the coverage
+record has to still be there tomorrow. One run published a complete-looking
+coverage table and wrote nothing to disk, and its verification ended when the
+conversation scrolled. A report composed over an absent coverage file states that
+the file is absent and reports the verification as not complete.
+
+Report, in this order:
+
+- the coverage table the walk wrote in sub-step 8, **reproduced in full inside
+  the report**, row for row and column for column, followed by the path of the
+  file it was reproduced from. **Fenced or as rendered markdown, both
+  satisfy this**: what is required is the faithful reproduction of every row, not
+  the fencing around it. A link, a file name, a row count or a sentence
+  summarizing what the table says is still not acceptable in its place: the
+  reader is being told what was verified, and a pointer tells them where to go
+  look instead;
+- the outcome of sub-step 4's address exercise, one line per realized point: the
+  declared destination it was deep-linked at, what mounted there, and the
+  pathname read back after the click that reached the next one. A report silent
+  on addressing reads as a surface nobody exercised, because that is what it is -
+  and where the project declares no addresses, or no control to click between its
+  points, the line says so and names that declaration;
+- **the per-category status walk of the verification checklist**, written out
+  below, and the verdict line the walk decides;
+- **the attempt record**: how many verification attempts this run made, and one
+  line per attempt naming what failed and why. A single clean attempt is written
+  as one line saying so.
+
+**A FAIL on any CRITICAL item decides the verdict line, and no wording gets
+around it.** The report carries a verdict line, and where any CRITICAL item of
+the checklist is FAIL, that line says the verification did not pass. There is no
+form of words that converts it into something else. Restating it as "hygiene
+gaps", as "minor findings", as "notes for follow-up", or closing the report with
+"residual: none" over a standing CRITICAL FAIL is not a summary of the run - it
+is the report stating something the run established the opposite of, which is the
+one thing the checklist exists to stop. The checklist records that as a VER-NO
+violation in its own right, on top of whatever the original FAIL was. A run that
+walked the categories honestly and then softened the verdict has failed the
+verification twice.
+
+**Every attempt is disclosed, and a retry is only legal disclosed.** Verification
+attempts fail for reasons that have nothing to do with the project: a driver that
+could not reach the host, a browser that hung, a dev server that had not finished
+starting. Retrying those is right. What is not permitted is a report shaped like
+the last attempt was the only one. Name the attempt count, and for each failed
+attempt name what failed and the reason it reported, before the report shows what
+the successful attempt captured. **An undisclosed retry invalidates the whole
+report** under VER-REPORT, however sound the final attempt was, because a reader
+cannot tell a first-time pass from a fourth-time pass and the difference is
+exactly what tells them how much to trust the environment. A retry meant to make
+a *failing declared verification* pass is a different thing and is forbidden
+outright under the no-correction-retry rule of the Outcome section below;
+disclosure does not make that one legal.
+
+**Walk every category of the checklist, one line each.** The file beside this
+document partitions the browser walk into categories with stable ids, and the
+report states each one's outcome in the form that file's Reporting section fixes:
+
+```text
+<ID>: PASS | FAIL (<what the run did not establish>) | N/A (<why out of reach>)
+Verdict: the verification passed | the verification did not pass (<the CRITICAL items that failed>)
+```
+
+Take the categories in the order the checklist lists them and leave none out.
+The verdict line follows the walk and is decided by it, not written before it.
+**An unmentioned category is a failure of the report, not of the run** - the run
+may well have satisfied it, and a report that does not say so has not established
+that it did. A blanket sentence covering several categories at once is not a walk:
+each id gets its own line, and a PASS is claimed only where this report carries
+the evidence that category's items ask for. `N/A` is available only for the
+categories the checklist's own Applicability section admits it for, with the
+reason; a category the run skipped is a FAIL. **A PASS is also claimed only
+against items this run read**, under the full-read rule above: a category whose
+items were never read cannot have been checked, whatever the walk asserts about
+it.
+
+Prose alone did not carry this. Two runs re-derived facts that were sitting in
+this document, already read, because nothing made them account for each one by
+name. Walking a fixed list of ids is what makes an omission visible - to the run
+writing the report, and to the developer reading it.
+
+**Publish only numbers a command printed.** Test counts, lint counts, file
+counts: find the summary line the command printed, read the figure off that line,
+and name the command it came from. Do not recall a figure from earlier in the
+session, and do not carry one over from an earlier run. **Before any figure is
+written down, point at the captured output line that carries it verbatim** - a
+figure no captured line carries is not a figure this run measured.
+
+**When no command printed a grand total, the report carries no grand total.** An
+aggregate run that prints one summary line per workspace has printed
+per-workspace figures and nothing else. Publish those lines as they stand, every
+one of them, and publish no number standing for the repository as a whole. A
+per-unit run is the same: publish the two per-unit lines and stop there. The
+words `N tests total` may appear only beside the output line that itself contains
+`N`.
+
+**Adding the summary lines up yourself is the failure this rule exists to stop.**
+Two consecutive runs teed the aggregate run correctly, grepped every workspace
+summary line correctly, then summed those lines themselves and shipped a
+repository-wide total no command had printed - the second reported 693 tests
+total where the captured lines summed to 737. Arithmetic performed over captured
+lines yields a number the run never observed, and a total the report never read
+off a command's own output is a total the report invented.
+
+**Capture the aggregate run whole, so that rule has something to read.** The run
+whose figures the report quotes - the one covering every workspace at once - is
+captured without truncation that can hide a workspace's summary. Do not pipe it
+through `tail` or `head`: each cuts from one end, and the workspaces printed at
+the other end disappear with their summary lines, which is exactly how a run
+reported four of its nine figures off an earlier failed run and never observed a
+ninth workspace at all. When the output has to be reduced, filter **for** the
+summary lines instead of slicing the stream, and keep the whole log beside it:
+
+```bash
+<declared test command> 2>&1 | tee <targetDir>/.frontx/test-run.log \
+  | grep -E '<the per-workspace result line pattern>'
+```
+
+Then, reading figures off that capture:
+
+- **Take every total from the last fully green run and from no other.** A figure
+  read off a run that failed, or off a run that predates the fix, is not this
+  project's result, however unchanged that workspace looks. A green run replaces
+  the earlier output entirely; it does not top it up.
+- **Report no figure whose workspace summary was never observed in captured
+  output.** Do not infer it from the workspaces around it and do not drop the
+  workspace silently. Name it, say its result was not captured, and re-run to
+  capture it.
+
+**Every figure in the report postdates the last source edit.** A gate's numbers
+describe the tree as it stood when that gate ran, so a source file changed
+afterwards voids them - all of them, not only the ones covering the file that
+changed. When it happens, re-run the unit legs and then the aggregate gates, and
+report from that run alone. One run edited a unit's source after its final aggregate
+gates, re-ran only that one unit's own checks, and published root-level numbers
+that predated the source they were presented as measuring: the numbers were
+real, and they were not this project's.
 
 ## Outcome
 
