@@ -187,9 +187,9 @@ export function numberAffixes(formatter: Intl.NumberFormat) {
         for (const name of names) markers.add(name);
         // @cpt-end:cpt-frontx-locale-algo-numbers-lenient-reading:p1:inst-accept-currency-marker
         // @cpt-begin:cpt-frontx-locale-algo-numbers-lenient-reading:p1:inst-derive-number-grammar
-        const negative = getNumberFormat(locale, { ...options, currencySign: 'accounting' }).format(
-          -1,
-        );
+        const negative = getNumberFormat(locale, { ...options, currencySign: 'accounting' })
+          .format(-1)
+          .replace(/^\p{Bidi_Control}+|\p{Bidi_Control}+$/gu, '');
         accounting = negative.startsWith('(') && negative.endsWith(')');
       } else if (style === 'percent') {
         for (const part of formatter.formatToParts(1)) {

@@ -157,7 +157,7 @@ The end user types an amount into a number field. The application passes the loc
 **Output**: The ASCII decimal or infinity strings the text can mean under that locale
 
 **Steps**:
-1. [x] - `p1` - Derive the number patterns from formatter parts and the affix data from the formatter's resolved options and parts. Reuse the derived data where applicable - `inst-derive-number-grammar`
+1. [x] - `p1` - Derive the number patterns from formatter parts and the affix data from the formatter's resolved options and parts. Ignore leading and trailing bidi controls when detecting accounting parentheses. Reuse the derived data where applicable - `inst-derive-number-grammar`
 2. [x] - `p1` - Discover the currency codes on the first request for them. Combine any codes from `Intl.supportedValuesOf('currency')` with the generated CLDR list, which also supplies codes when the method is absent - `inst-discover-currencies`
 3. [x] - `p1` - Probe localized currency names at representative values for the locale’s plural categories. Reuse the name probes and the lookup of name owners - `inst-discover-currency-names`
 4. [x] - `p1` - Accept the field currency's ISO code in any ASCII letter case or its standard symbol. Accept a formatter-derived name when its ownership is unknown or exclusive to the field currency. Accept alternate symbols, including narrow symbols, when they are unclaimed or belong only to the field currency - `inst-accept-currency-marker`
