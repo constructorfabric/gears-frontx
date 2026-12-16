@@ -78,7 +78,7 @@ User-facing interactions that start with an actor (human or external system) and
 
 ### Register or Repin a Template Source
 
-- [ ] `p1` - **ID**: `cpt-frontx-flow-template-sources-add`
+- [x] `p1` - **ID**: `cpt-frontx-flow-template-sources-add`
 
 **Actor**: `cpt-frontx-actor-project-developer`
 
@@ -90,21 +90,21 @@ User-facing interactions that start with an actor (human or external system) and
 - The address is not a well-formed `host:owner/repo@ref` source address; the command is refused and nothing is recorded
 
 **Steps**:
-1. [ ] - `p1` - Developer invokes the CLI source add command with an address `host:owner/repo@ref` - `inst-sadd-invoke`
-2. [ ] - `p1` - CLI forwards the address to the source-spec parser (`cpt-frontx-algo-template-resolution-parse-spec`) - `inst-sadd-parse`
-3. [ ] - `p1` - **IF** the parser returns a parse error, or the address carries a subtree segment: - `inst-sadd-parse-check`
-   1. [ ] - `p1` - **RETURN** the error to developer; nothing is recorded - `inst-sadd-parse-reject`
-4. [ ] - `p1` - CLI derives the source identity `host:owner/repo` from the parsed address - `inst-sadd-identity`
-5. [ ] - `p1` - CLI looks up the identity among the source registrations in the local inventory - `inst-sadd-lookup`
-6. [ ] - `p1` - **IF** the identity is already registered: - `inst-sadd-registered-check`
-   1. [ ] - `p1` - CLI replaces the registered ref with the given ref, keeping one ref for the repository - `inst-sadd-repin`
-   2. [ ] - `p1` - **RETURN** to developer that the source's ref was updated, naming the previous and the new ref, with the instruction to run `frontx source refresh` - `inst-sadd-repin-return`
-7. [ ] - `p1` - CLI records a source registration for the identity with the given ref and no last resolved commit - `inst-sadd-record`
-8. [ ] - `p1` - **RETURN** to developer that the source is registered, with the instruction to run `frontx source refresh` - `inst-sadd-return`
+1. [x] - `p1` - Developer invokes the CLI source add command with an address `host:owner/repo@ref` - `inst-sadd-invoke`
+2. [x] - `p1` - CLI forwards the address to the source-spec parser (`cpt-frontx-algo-template-resolution-parse-spec`) - `inst-sadd-parse`
+3. [x] - `p1` - **IF** the parser returns a parse error, or the address carries a subtree segment: - `inst-sadd-parse-check`
+   1. [x] - `p1` - **RETURN** the error to developer; nothing is recorded - `inst-sadd-parse-reject`
+4. [x] - `p1` - CLI derives the source identity `host:owner/repo` from the parsed address - `inst-sadd-identity`
+5. [x] - `p1` - CLI looks up the identity among the source registrations in the local inventory - `inst-sadd-lookup`
+6. [x] - `p1` - **IF** the identity is already registered: - `inst-sadd-registered-check`
+   1. [x] - `p1` - CLI replaces the registered ref with the given ref, keeping one ref for the repository - `inst-sadd-repin`
+   2. [x] - `p1` - **RETURN** to developer that the source's ref was updated, naming the previous and the new ref, with the instruction to run `frontx source refresh` - `inst-sadd-repin-return`
+7. [x] - `p1` - CLI records a source registration for the identity with the given ref and no last resolved commit - `inst-sadd-record`
+8. [x] - `p1` - **RETURN** to developer that the source is registered, with the instruction to run `frontx source refresh` - `inst-sadd-return`
 
 ### List Registered Template Sources
 
-- [ ] `p1` - **ID**: `cpt-frontx-flow-template-sources-list`
+- [x] `p1` - **ID**: `cpt-frontx-flow-template-sources-list`
 
 **Actor**: `cpt-frontx-actor-project-developer`
 
@@ -116,13 +116,13 @@ User-facing interactions that start with an actor (human or external system) and
 - No source is registered; the command reports that none is registered, with no error, and in the machine-readable form returns an empty collection
 
 **Steps**:
-1. [ ] - `p1` - Developer or calling program invokes the CLI source list command, optionally with `--json` - `inst-slist-invoke`
-2. [ ] - `p1` - CLI reads the source registrations from the local inventory - `inst-slist-read`
-3. [ ] - `p1` - **IF** no source is registered: - `inst-slist-empty-check`
-   1. [ ] - `p1` - **RETURN** that no source is registered, or an empty collection when `--json` was given - `inst-slist-empty-return`
-4. [ ] - `p1` - CLI formats each source as its identity, its ref, and its last resolved commit, or a statement that it has never been refreshed when it has none - `inst-slist-format`
-5. [ ] - `p1` - **IF** `--json` was given, CLI instead emits one structured record per source carrying `name` (the identity `host:owner/repo`), `ref` and `lastResolvedCommit`, the key being absent for a source never refreshed - `inst-slist-format-machine`
-6. [ ] - `p1` - **RETURN** the formatted listing to the invoker - `inst-slist-return`
+1. [x] - `p1` - Developer or calling program invokes the CLI source list command, optionally with `--json` - `inst-slist-invoke`
+2. [x] - `p1` - CLI reads the source registrations from the local inventory - `inst-slist-read`
+3. [x] - `p1` - **IF** no source is registered: - `inst-slist-empty-check`
+   1. [x] - `p1` - **RETURN** that no source is registered, or an empty collection when `--json` was given - `inst-slist-empty-return`
+4. [x] - `p1` - CLI formats each source as its identity, its ref, and its last resolved commit, or a statement that it has never been refreshed when it has none - `inst-slist-format`
+5. [x] - `p1` - **IF** `--json` was given, CLI instead emits one structured record per source carrying `name` (the identity `host:owner/repo`), `ref` and `lastResolvedCommit`, the key being absent for a source never refreshed - `inst-slist-format-machine`
+6. [x] - `p1` - **RETURN** the formatted listing to the invoker - `inst-slist-return`
 
 ### Refresh Template Sources
 
@@ -163,7 +163,7 @@ User-facing interactions that start with an actor (human or external system) and
 
 ### Remove a Template Source
 
-- [ ] `p1` - **ID**: `cpt-frontx-flow-template-sources-remove`
+- [x] `p1` - **ID**: `cpt-frontx-flow-template-sources-remove`
 
 **Actor**: `cpt-frontx-actor-project-developer`
 
@@ -174,13 +174,13 @@ User-facing interactions that start with an actor (human or external system) and
 - The named identity is not a registered source; the command is refused and nothing is changed
 
 **Steps**:
-1. [ ] - `p1` - Developer invokes the CLI source remove command with a source identity `host:owner/repo` - `inst-sremove-invoke`
-2. [ ] - `p1` - CLI looks up the identity among the source registrations - `inst-sremove-lookup`
-3. [ ] - `p1` - **IF** the identity is not registered: - `inst-sremove-unknown-check`
-   1. [ ] - `p1` - **RETURN** an unknown-source error to developer; nothing is changed - `inst-sremove-unknown`
-4. [ ] - `p1` - CLI collects the inventory entries whose registering source is the identity - `inst-sremove-collect`
-5. [ ] - `p1` - CLI removes the source registration - `inst-sremove-deregister`
-6. [ ] - `p1` - **RETURN** to developer that the source was removed, listing the collected templates as kept - `inst-sremove-return`
+1. [x] - `p1` - Developer invokes the CLI source remove command with a source identity `host:owner/repo` - `inst-sremove-invoke`
+2. [x] - `p1` - CLI looks up the identity among the source registrations - `inst-sremove-lookup`
+3. [x] - `p1` - **IF** the identity is not registered: - `inst-sremove-unknown-check`
+   1. [x] - `p1` - **RETURN** an unknown-source error to developer; nothing is changed - `inst-sremove-unknown`
+4. [x] - `p1` - CLI collects the inventory entries whose registering source is the identity - `inst-sremove-collect`
+5. [x] - `p1` - CLI removes the source registration - `inst-sremove-deregister`
+6. [x] - `p1` - **RETURN** to developer that the source was removed, listing the collected templates as kept - `inst-sremove-return`
 
 ### Remove a Template Source With the Templates It Registered
 
@@ -325,18 +325,18 @@ Internal system functions and procedures that do not interact with actors direct
 
 ### Record the Registering Source on an Inventory Entry
 
-- [ ] `p2` - **ID**: `cpt-frontx-algo-template-sources-entry-registering-source`
+- [x] `p2` - **ID**: `cpt-frontx-algo-template-sources-entry-registering-source`
 
 **Input**: An inventory entry being registered, and the identity of the registering source when a refresh registers it
 
 **Output**: The entry carrying its registering source, or none, and its registration date, persisted in the inventory index
 
 **Steps**:
-1. [ ] - `p1` - **IF** a refresh registers the entry, set the entry's registering source to the source identity `host:owner/repo` - `inst-esrc-set`
-2. [ ] - `p1` - **ELSE** a direct install registers the entry; set the entry's registering source to none - `inst-esrc-none`
-3. [ ] - `p1` - Set the entry's registration date to the time of registration - `inst-esrc-date`
-4. [ ] - `p1` - Persist the registering source and the registration date with the entry in the inventory index - `inst-esrc-persist`
-5. [ ] - `p1` - **RETURN** the entry - `inst-esrc-return`
+1. [x] - `p1` - **IF** a refresh registers the entry, set the entry's registering source to the source identity `host:owner/repo` - `inst-esrc-set`
+2. [x] - `p1` - **ELSE** a direct install registers the entry; set the entry's registering source to none - `inst-esrc-none`
+3. [x] - `p1` - Set the entry's registration date to the time of registration - `inst-esrc-date`
+4. [x] - `p1` - Persist the registering source and the registration date with the entry in the inventory index - `inst-esrc-persist`
+5. [x] - `p1` - **RETURN** the entry - `inst-esrc-return`
 
 ### Dispatch Uninstall and Source Commands From the Entrypoint
 
@@ -348,13 +348,13 @@ Internal system functions and procedures that do not interact with actors direct
 
 **Steps**:
 1. [x] - `p1` - Dispatch `uninstall` to `cpt-frontx-flow-template-resolution-uninstall` - `inst-disp-uninstall`
-2. [ ] - `p1` - Dispatch `source add` to `cpt-frontx-flow-template-sources-add` - `inst-disp-source-add`
-3. [ ] - `p1` - Dispatch `source list` to `cpt-frontx-flow-template-sources-list` - `inst-disp-source-list`
+2. [x] - `p1` - Dispatch `source add` to `cpt-frontx-flow-template-sources-add` - `inst-disp-source-add`
+3. [x] - `p1` - Dispatch `source list` to `cpt-frontx-flow-template-sources-list` - `inst-disp-source-list`
 4. [ ] - `p1` - Dispatch `source refresh` to `cpt-frontx-flow-template-sources-refresh` - `inst-disp-source-refresh`
-5. [ ] - `p1` - Dispatch `source remove` to `cpt-frontx-flow-template-sources-remove` - `inst-disp-source-remove`
+5. [x] - `p1` - Dispatch `source remove` to `cpt-frontx-flow-template-sources-remove` - `inst-disp-source-remove`
 6. [ ] - `p1` - Dispatch `source remove` with `--with-templates` to `cpt-frontx-flow-template-sources-remove-with-templates` instead - `inst-disp-source-remove-with-templates`
 7. [x] - `p1` - Name `uninstall` in the usage summary - `inst-disp-usage-uninstall`
-8. [ ] - `p1` - Name `source add`, `source list`, `source refresh` and `source remove` in the usage summary - `inst-disp-usage-source`
+8. [x] - `p1` - Name `source add`, `source list`, `source refresh` and `source remove` in the usage summary - `inst-disp-usage-source`
 
 ## 4. States (CDSL)
 
@@ -371,16 +371,16 @@ Include when entities have explicit lifecycle states.
 A source in NEVER_REFRESHED is registered with no last resolved commit. A source in REFRESHED is registered with a last resolved commit.
 
 **Transitions**:
-1. [ ] - `p1` - **FROM** UNREGISTERED **TO** NEVER_REFRESHED **WHEN** a source add names a repository that is not registered - `inst-state-added`
-2. [ ] - `p1` - **FROM** NEVER_REFRESHED **TO** NEVER_REFRESHED **WHEN** a source add names the registered repository and its ref is updated - `inst-state-repin-never`
-3. [ ] - `p1` - **FROM** REFRESHED **TO** REFRESHED **WHEN** a source add names the registered repository and its ref is updated, the last resolved commit being kept - `inst-state-repin-refreshed`
+1. [x] - `p1` - **FROM** UNREGISTERED **TO** NEVER_REFRESHED **WHEN** a source add names a repository that is not registered - `inst-state-added`
+2. [x] - `p1` - **FROM** NEVER_REFRESHED **TO** NEVER_REFRESHED **WHEN** a source add names the registered repository and its ref is updated - `inst-state-repin-never`
+3. [x] - `p1` - **FROM** REFRESHED **TO** REFRESHED **WHEN** a source add names the registered repository and its ref is updated, the last resolved commit being kept - `inst-state-repin-refreshed`
 4. [ ] - `p1` - **FROM** NEVER_REFRESHED **TO** REFRESHED **WHEN** a refresh resolves the ref, registers the members and records the commit as last resolved - `inst-state-first-refresh`
 5. [ ] - `p1` - **FROM** REFRESHED **TO** REFRESHED **WHEN** a refresh resolves a commit that differs from the last resolved one, registers the members and records the new commit - `inst-state-refresh-changed`
 6. [ ] - `p1` - **FROM** REFRESHED **TO** REFRESHED **WHEN** a refresh resolves the last resolved commit and does nothing - `inst-state-refresh-unchanged`
 7. [ ] - `p1` - **FROM** NEVER_REFRESHED **TO** NEVER_REFRESHED **WHEN** a refresh fails to resolve the ref, and the registration is left unchanged - `inst-state-refresh-fail-never`
 8. [ ] - `p1` - **FROM** REFRESHED **TO** REFRESHED **WHEN** a refresh fails to resolve the ref, and the registration is left unchanged - `inst-state-refresh-fail-refreshed`
-9. [ ] - `p1` - **FROM** NEVER_REFRESHED **TO** UNREGISTERED **WHEN** a source remove names the source - `inst-state-removed-never`
-10. [ ] - `p1` - **FROM** REFRESHED **TO** UNREGISTERED **WHEN** a source remove names the source - `inst-state-removed-refreshed`
+9. [x] - `p1` - **FROM** NEVER_REFRESHED **TO** UNREGISTERED **WHEN** a source remove names the source - `inst-state-removed-never`
+10. [x] - `p1` - **FROM** REFRESHED **TO** UNREGISTERED **WHEN** a source remove names the source - `inst-state-removed-refreshed`
 
 ## 5. Definitions of Done
 

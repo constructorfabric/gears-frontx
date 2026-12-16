@@ -15,7 +15,7 @@ import type { FetchFn } from '../resolver/types';
 import { readManifestFromContent } from '../manifest/validate-contract';
 import { InventoryIndex } from './InventoryIndex';
 import { InventoryStore } from './InventoryStore';
-import { InventoryState } from './types';
+import { InventoryState, withRegistration } from './types';
 import type { ContentStorePort, InventoryEntry, InventoryIndexPort, InventoryResult } from './types';
 
 // The index/store are injected as ports (Dependency Inversion) rather than
@@ -141,7 +141,7 @@ export class TemplateInventory {
       status: InventoryState.INSTALLED,
       content: record.content,
     };
-    this.index.record(entry);
+    this.index.record(withRegistration(entry));
     // @cpt-end:cpt-frontx-state-template-resolution-inventory-lifecycle:p1:inst-state-to-installed
     // @cpt-end:cpt-frontx-flow-template-resolution-install:p1:inst-install-materialize
 

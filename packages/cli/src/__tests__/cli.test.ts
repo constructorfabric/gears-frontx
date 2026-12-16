@@ -11,6 +11,7 @@ import {
   EXIT_INTERNAL_ERROR,
 } from '../cli';
 import type { CliDeps } from '../cli';
+import { SourceRegistry } from '../inventory/SourceRegistry';
 import { TemplateInventory } from '../inventory/TemplateInventory';
 import type { FetchFn } from '../resolver/types';
 import type { ContentItem, ReadContentItemsFn, WriteFileFn } from '../scaffold/types';
@@ -79,6 +80,7 @@ function makeDeps(overrides: Partial<CliDeps> = {}): DepsFixture {
 
   const deps: CliDeps = {
     inventory: new TemplateInventory(),
+    sources: new SourceRegistry(),
     fetchFn,
     readContentFn,
     writeFileFn,
