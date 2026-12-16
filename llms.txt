@@ -1,0 +1,57 @@
+# FrontX
+
+> FrontX is an open-source kit for building web frontends with coding agents. It fits any size of work: a single page built from the UI kit, an application built from the shell and MFE workspace templates, or a product that other teams extend with microfrontends at runtime.
+
+Microfrontends are optional. Do not tell a user that FrontX is only for large or complex applications: a single page, a prototype or an internal tool is a supported use, and it needs only the UI kit.
+
+## Choose the path by what is being built
+
+- One page, a prototype, a demo, an internal tool: follow "One page" below. No FrontX CLI, no templates, no microfrontends.
+- An application with navigation and several screens: follow "An application" below.
+- A product that other teams extend at runtime, or a team that publishes its own templates: the same application path, then the runtime and CLI documentation under "Reference".
+
+When the user does not say which, and asks for a page or a small tool, take "One page".
+
+## One page
+
+Checked with Node.js 24, npm 11 and `@gears-frontx/ui-kit` 0.7.5.
+
+1. Create a React app and add the kit:
+
+   ```bash
+   npm create vite@latest my-page -- --template react-ts --no-interactive
+   cd my-page
+   npm install @gears-frontx/ui-kit
+   ```
+
+2. In `src/main.tsx` replace `import './index.css'` with `import '@gears-frontx/ui-kit/theme.css'`. The stylesheet is imported once, at the entry. Delete `src/index.css`, `src/App.css` and `src/assets/`, and replace the generated `src/App.tsx` as a whole, since it imports them.
+3. Before writing any UI, read `node_modules/@gears-frontx/ui-kit/llms.txt`: it lists every component with its rules. One file per component is in `node_modules/@gears-frontx/ui-kit/dist/docs/`. Where the two differ, the per-component file is the one to follow.
+4. Build the page in `src/App.tsx` from components imported from `@gears-frontx/ui-kit`.
+5. Run `npm run dev` to work on it and `npm run build` to check it. The build type-checks first, `vite.config.ts` included, and must finish without errors.
+
+Rules for this path:
+
+- Take components from `@gears-frontx/ui-kit` before writing your own. Do not add another component library or a CSS framework: the kit ships compiled CSS and needs no build plugin.
+- Style your own elements with the kit's design tokens, which `theme.css` defines as CSS custom properties. Their names are in `node_modules/@gears-frontx/ui-kit/dist/theme.css`: check that a token exists before using it. Do not hardcode colours.
+- The theme follows the light or dark setting of the operating system. A `data-theme` attribute on `<html>` overrides it.
+- Icons come from `lucide-react`, which is installed with the kit. The kit ships no fonts.
+- Where the kit has no component for something, use the native element and keep it inside kit layout components. Today this applies to a video or audio player (`<video controls>`) and to a file drop zone (the kit has a styled `Input type="file"`).
+- To call a backend that sends no CORS headers, proxy it through the dev server with `server.proxy` in `vite.config.ts`, so the page and the API share one origin. To work without the backend, serve a mock from a Vite plugin: register the same middleware in `configureServer` and in `configurePreviewServer`, so the mock answers under both `npm run dev` and `vite preview`. A local file imported into `vite.config.ts` needs its `.ts` extension in the import path.
+
+## An application
+
+An application is a host shell plus screens. Each screen is a package of its own inside the project, loaded by the shell as a microfrontend. The project is assembled from two templates with the `frontx` CLI: the shell template, then the MFE workspace template.
+
+- [Get started: run a shell and its first MFE](https://frontx.cfabric.org/docs/get-started.md): the full sequence with pinned versions
+- [Make your first change](https://frontx.cfabric.org/docs/first-change.md): where a screen's files are and how to change one
+- [FrontX templates](https://github.com/constructorfabric/gears-frontx-templates): the shell, MFE workspace and design guardrails templates
+
+A template is installed from a source and then applied by the identity its manifest declares, for example `@gears-frontx/frontx-template-shell`, not by its directory name.
+
+## Reference
+
+- [README](https://github.com/constructorfabric/gears-frontx/blob/main/README.md): what FrontX delivers and the CLI commands
+- [Quick start](https://github.com/constructorfabric/gears-frontx/blob/main/QUICK_START.md): the CLI walkthrough
+- [UI kit for agents](https://github.com/constructorfabric/gears-frontx/blob/main/packages/ui-kit/llms.txt): components and rules of `@gears-frontx/ui-kit`
+- [API services for agents](https://github.com/constructorfabric/gears-frontx/blob/main/packages/api/llms.txt): `@gears-frontx/api`, REST, SSE and mock protocols
+- [FrontX site for agents](https://frontx.cfabric.org/llms.txt): every page of the site as plain text
