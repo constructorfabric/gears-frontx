@@ -62,7 +62,14 @@ of its own, never does, so a sticky header would scroll away with the rows.
 To measure the wrapper or drive its scroll position (scroll a row into view,
 read its `clientWidth`), pass `containerRef`: a ref object or a callback ref
 to the wrapper `div`. `ref` itself still lands on the `<table>`, like every
-other prop that is not a wrapper one.
+other prop that is not a wrapper one. The wrapper takes no `dir` where
+`containerStyle` has a `direction`; else, where the table's `style` has a
+`direction`, its `ltr` or `rtl` and none for another value; else the `ltr`
+or `rtl` of the `dir` of `Table` (see the `dir` row under "Props" below). The wrapper's `dir`
+belongs to `Table`: set the wrapper's direction through `dir` or through
+`direction` in `containerStyle`, since React writes the wrapper's `dir`
+again whenever the `dir` `Table` renders on the wrapper changes. In a right-to-left wrapper
+`scrollLeft` is 0 at the start and negative toward the end.
 
 A focus stop should announce something: pass `label` to name the wrapper
 (`role="region"` + `aria-label` — a bare `div`'s `aria-label` is ignored
@@ -318,6 +325,7 @@ read the new width and set them again.
 | `containerClassName` | `string` - className for the scroll wrapper; give it a `max-height` to scroll the rows under a sticky header | - |
 | `containerStyle` | `CSSProperties` - inline style for the same wrapper, e.g. `{ maxHeight: 320 }` | - |
 | `containerRef` | `Ref<HTMLDivElement>` - ref to the scroll wrapper, not the `<table>` (`ref` still lands on the table) | - |
+| `dir` | `'ltr'` \| `'rtl'` \| `'auto'` - lands on the `<table>`; an `ltr` or `rtl` also lands on the scroll wrapper, unless `containerStyle` or `style` has a `direction` (see the scroll wrapper paragraph under resizing below) | - |
 | `stickyHeader` | `boolean` - pins the `TableHeader` cells (in the default variant; the collection variant pins every `TableHead`) to the top of the scroll wrapper on an opaque fill; needs a bounded wrapper height, and is independent of `variant` | `false` |
 
 `TableHead`:
@@ -351,6 +359,128 @@ as a 1 px `--border` hairline that thickens to 2 px `--primary` while
 hovered, focused or dragged. It is focusable, carries `role="separator"`,
 and its accessible name reports the column's current pixel width live;
 arrow keys move the boundary 12 px per press.
+
+The supported contract for direction is narrow. The table's direction is
+set by `dir` on `Table` or an ancestor, or by the props of `Table`: `dir`,
+`style.direction` and `containerStyle.direction`; the input is one pointer
+or the keyboard. Everything else this page says about direction (a
+direction from a class or a stylesheet rule, a change by script, a change
+during a drag, server markup before hydration, a heading's own CSS
+`direction`) describes what happens, with no guarantee.
+
+The trailing edge is the table's: the boundary a resize moves is the one
+with the next column, which the table's direction puts on the column's
+right in a left-to-right table and on its left in a right-to-left one, and
+the handle sits there whatever the `dir` of a heading, a row or a row group
+of its own. Direction is given with `dir`, on the table or an ancestor and
+on a row group, a row or a heading, for `Table` and for a `<table>` it did
+not render. In a table whose CSS direction agrees with its `dir` markup, a
+heading turned by a CSS `direction` of its own against its `dir` markup
+has its handle on its own computed inline end: the edge a resize does not
+move while that direction is against the table's, and the table's trailing
+edge while it is the table's; the arrow keys and the drag still follow the
+table's direction. In a table turned by a CSS `direction` against its own
+`dir` markup such a handle sits on the table's trailing edge when the
+heading's `dir` agrees with the table's `dir` markup, and on its own
+computed inline end, the edge a resize does not move, when the heading's
+`dir` is against it. The stylesheet places the handle from the `dir` markup
+through `:dir()`, so it follows a change of `dir` at once. The handle's
+insets and size belong to the kit; a consumer's rule on the handle is not
+supported. Where a CSS `direction` turns the table against
+its `dir` markup, its own or the surrounding one, a heading that takes its
+direction from the table keeps to the table's trailing edge from the
+stylesheet alone. For a heading with a `dir` of its own, on itself, its row
+or its row group, or a CSS `direction` of its own, the handle reads the
+table's computed direction after each of its renders, at a press, at each
+pointer move of a drag on it and at each arrow key, and only while the table's computed direction differs
+from its `dir` markup it carries `data-fx-table-direction-mismatch="true"`,
+so it keeps to the table's trailing edge there as well (except a heading
+whose `dir` is against the table's markup and which its own CSS
+`direction` turns back, as above), in `Table` and in a `<table>` it did not
+render alike. The stylesheet matches that one value,
+and the handle removes only the value it set, so a value other code writes
+there stays and changes nothing. In a browser without `:dir()` the handle
+matches no `:dir()` selector and sets no attribute: it takes its sign from
+the table's computed direction and sits on the heading's own inline end.
+Server markup carries no such attribute, so before hydration such a handle
+in a table whose CSS direction is against its `dir` markup shows the side
+the markup gives, and takes the table's trailing edge once its handle runs
+on the client. When a render of `Table` changes the table's direction
+(its `dir` or `style.direction`) and React reuses the header with no
+render of the handle, the handle keeps its side until its next render,
+press or key. In a
+right-to-left table ArrowLeft and a leftward drag widen the column and ArrowRight and a
+rightward drag narrow it; in a left-to-right table ArrowRight and a
+rightward drag widen it. Each arrow key and each pointer move of a drag
+reads the table's computed direction then, and a move puts the boundary
+where that direction takes the pointer's travel since the press. A change of the table's direction during an active drag moves the
+boundary to the position the new direction gives for the press: a drag
+from x 200 to x 240 in a left-to-right table of 200 px columns (240/160),
+the table turned right to left and a 1 px move to x 239 give 161/239. A drag ends on a pointerup or pointercancel the
+handle receives, which it holds the pointer's capture for.
+
+A table with a resizable heading whose `dir` markup is opposite to its
+container's (a native `<table>` with a `dir` of its own) takes an `auto`
+inline-end margin, mapped on its own direction, so once it is narrower
+than its container it sits at its own inline start and a resize of the
+last column moves that column's trailing edge (except while a wider
+table's wrapper is scrolled to its end, where the browser's scroll clamp
+moves the other columns). A native `<table>` shrinks to its content, so
+such a table usually sits at its own start from the first paint, before
+any resize; in a flex container the margin takes the free space on the
+table's end side. A table whose container has its `dir` takes no margin,
+and a native `<table>` turned by a CSS `direction` alone keeps the
+container's anchoring. The margin rule needs `:has()` and `:dir()`; an
+engine without them keeps the container's anchoring. The margin has no
+specificity: where the consumer gives the table a margin outside cascade
+layers, the consumer's margin applies, and the handle reads none of them.
+The margin rule lies outside cascade layers and sets only the table's
+inline-end margin: a declaration of the consumer's for that margin inside a
+cascade layer does not apply, whatever its specificity, while a margin the
+consumer gives the table's other side applies, inside a layer or not.
+
+The scroll wrapper gets its `dir` from the props alone: none where
+`containerStyle` has a `direction` (any value), which is the consumer's
+direction for the wrapper; else, where the table's `style` has a
+`direction`, its `ltr` or `rtl`, and none for another value; else the `ltr`
+or `rtl` of the `dir` of `Table`, in any case, and none for `dir="auto"`.
+An empty `direction`, which React does not write, counts as not given. It is
+a `dir` attribute, so a table with no `dir` of its own takes its `:dir()`
+from the wrapper, and an ancestor with `dir="auto"` does not read the
+wrapper's text when it resolves its own direction. A `dir="auto"` table
+that resolves against the direction around it and is wider than the
+wrapper is anchored and scrolled from the wrapper's side; give it `ltr` or
+`rtl` to turn both. A `direction` set on the wrapper by `containerStyle` or
+a class decides its scrolling but not its `:dir()`, so the wrapper's inline
+scroll fade and the margin above key on the `dir` around it. The wrapper's
+`dir` is part of the rendered markup, the server markup included, and the
+kit writes no other direction on the wrapper or the table. So a `Table`
+whose wrapper takes its `dir` (no `direction` in `containerStyle`) and
+which is wider than the wrapper overflows toward its own end and opens
+scrolled to its start; with a `direction` in `containerStyle` the wrapper
+scrolls in that direction, so a wider table opens at the wrapper's start; in a right-to-left
+wrapper `scrollLeft` is 0 at the start and negative toward the end, the
+vertical scrollbar may show on the left, and an inline scroll fade on the
+wrapper follows the wrapper's `dir`. A `Table` whose `dir` is against the
+`dir` around its wrapper takes the margin above, whatever `direction`
+`containerStyle` gives the wrapper; one whose `dir` matches that `dir`
+while `containerStyle` turns the wrapper the other way sits at the
+wrapper's start, its end.
+
+A `Table` whose direction comes from a class or a stylesheet rule, not from
+its props, keeps its scroll wrapper in the direction its props give, or the
+surrounding one, so a table wider than the wrapper is anchored and scrolled
+from the wrapper's side; give the table `dir` to turn both. Such a table
+sits at the wrapper's start, which is the table's end: a resize of its last
+column keeps the handle's edge in place and moves the other columns, and
+the kit's margin above does not apply. In a table whose CSS direction is
+against its `dir` markup (a class, or a `dir` against the `direction` in
+its `style`, where the wrapper follows the style and the table's `:dir()`
+its `dir`), in an engine with `:dir()` every handle sits on the table's
+trailing edge once it runs on the client, except that of a heading whose
+`dir` is against the table's `dir` markup and which a CSS `direction` of
+its own turns back, as the paragraph on resizing above says, and the arrow keys and
+the drag follow the table's computed direction.
 
 In the collection view a row carrying `data-pending` fills with `--muted`
 and shows a progress cursor, and a row the caller makes focusable (a
