@@ -50,7 +50,7 @@ Because independently authored templates share one repository, the CLI treats ev
 | `cpt-frontx-fr-cli-template-uninstall` | The template resolver removes an entry from the inventory index and its stored content through the delete capability of the two inventory ports, reads and writes no repository, errors on an unknown identity, and names installed templates that reference the removed one while proceeding (`cpt-frontx-cli-interface-inventory-commands`). |
 | `cpt-frontx-fr-cli-source-add` | The template resolver records a source registration keyed by `host:owner/repo`; registering an already-registered repository updates its ref and says so (`cpt-frontx-cli-interface-source-commands`). |
 | `cpt-frontx-fr-cli-source-list` | The template resolver reads the source registrations from the inventory and reports them in a human-readable and a machine-readable form (`cpt-frontx-cli-interface-source-commands`). |
-| `cpt-frontx-fr-cli-source-refresh` | The template resolver resolves the source's ref to a commit, registers each manifest-carrying directory at that commit through the one resolution path, skips and reports what it must not replace, and does nothing when the commit is unchanged (`cpt-frontx-cli-seq-source-refresh`). |
+| `cpt-frontx-fr-cli-source-refresh` | The template resolver resolves the source's ref to a commit, registers each manifest-carrying directory at that commit through the one resolution path, skips and reports what it must not replace, and does nothing when the commit is unchanged and every template found at it is in the inventory (`cpt-frontx-cli-seq-source-refresh`). |
 | `cpt-frontx-fr-cli-source-remove` | The template resolver de-registers the source, keeps and lists its templates, and uninstalls those the source registered and no other only when asked (`cpt-frontx-cli-interface-source-commands`). |
 | `cpt-frontx-fr-cli-template-update-local` | The template resolver re-fetches a named entry by its recorded source-spec and replaces its materialized content in the inventory store only, leaving every scaffolded project untouched. |
 | `cpt-frontx-fr-cli-template-validate-prepublish` | `cpt-frontx-component-cli-prepublish-validator` checks a candidate template's manifest and content against the manifest contract before publication, including that declared ownership boundaries are well-formed and self-contained. |
@@ -224,8 +224,8 @@ Uninstall and the `source` commands are inventory operations. Each constraint ho
 | TemplateManifest | The descriptor every publishable template exposes in a defined shape — its identity, version, declared ownership boundaries, and referenced templates — produced at pre-publish validation and consumed at install, apply, and assembly. | Manifest file (`frontx-template.json`) — role owned by this DESIGN, decision by [Template Manifest as the Published Conformance Contract](../../../architecture/ADR/0018-template-manifest-contract.md), concrete schema owned by [features/template-manifest/FEATURE.md](features/template-manifest/FEATURE.md) |
 | OwnershipBoundary | A template's declaration of the ground it owns: the exclusive subtrees it alone writes and, per shared file, the keys or regions it owns with a declared merge; compared across applied templates to detect a conflicting assembly. | Declared in the manifest — role owned by this DESIGN, decision by [How a Template Declares the Boundaries of What It Owns](ADR/0031-template-ownership-boundary-declaration.md), concrete schema owned by [features/template-manifest/FEATURE.md](features/template-manifest/FEATURE.md) |
 | Assembly | A repository composed from one or more independently-applied templates, including a preset's transitively-referenced templates, whose declared boundaries are checked for intersection before any files are written. | Materialized repository content; assembled per [Multi-Template Assembly and Preset Reference Resolution](../../../architecture/ADR/0020-composed-template-resolution.md) and [Detecting and Preventing Conflicting Assembly Before Any Files Are Written](../../../architecture/ADR/0032-assembly-conflict-prevention.md) |
-| TemplateSource | A repository at a ref, written `host:owner/repo@ref`, registered in the local inventory, with the last commit its ref resolved to. Identified by `host:owner/repo`; one ref at a time; a tag or a commit is a valid ref. | Source registration held in the local inventory beside installed entries — role owned by this DESIGN, decision by [Template Acquisition and Location](../../../architecture/ADR/0016-template-acquisition-and-location.md), reference form by [Source-Spec Syntax for Versioned Template References](../../../architecture/ADR/0017-source-spec-syntax.md), concrete schema owned by [features/template-resolution/FEATURE.md](features/template-resolution/FEATURE.md) |
-| InstalledEntry | A template held in the local inventory: its identity, the address and ref it was registered from, its stored content, the source that registered it (none for a direct install) and its registration date. | Inventory index entry plus stored content — role owned by this DESIGN, decision by [Template Acquisition and Location](../../../architecture/ADR/0016-template-acquisition-and-location.md), concrete schema owned by [features/template-resolution/FEATURE.md](features/template-resolution/FEATURE.md) |
+| TemplateSource | A repository at a ref, written `host:owner/repo@ref`, registered in the local inventory, with the last commit its ref resolved to and the identities of the members found at that commit. Identified by `host:owner/repo`; one ref at a time; a tag or a commit is a valid ref. | Source registration held in the local inventory beside installed entries — role owned by this DESIGN, decision by [Template Acquisition and Location](../../../architecture/ADR/0016-template-acquisition-and-location.md), reference form by [Source-Spec Syntax for Versioned Template References](../../../architecture/ADR/0017-source-spec-syntax.md), concrete schema owned by [features/template-sources/FEATURE.md](features/template-sources/FEATURE.md) |
+| InstalledEntry | A template held in the local inventory: its identity, the address and ref it was registered from, its stored content, the source that registered it (none for a direct install or a locally updated entry) and its registration date. | Inventory index entry plus stored content — role owned by this DESIGN, decision by [Template Acquisition and Location](../../../architecture/ADR/0016-template-acquisition-and-location.md), concrete schema owned by [features/template-resolution/FEATURE.md](features/template-resolution/FEATURE.md) |
 | ProjectProvenance | The set of records written into a repository — one per applied template — each capturing that template's identity, applied-from version, source-spec, and occupied boundary, so a later per-template upgrade can determine what to apply. | In-repository provenance records, one per applied template, at `.frontx/provenance.json` — role owned by this DESIGN, decision by [Per-Applied-Template Provenance for Independently Upgradeable Assembly](../../../architecture/ADR/0019-project-provenance-record.md), concrete schema owned by [features/composed-provenance/FEATURE.md](features/composed-provenance/FEATURE.md) |
 
 **Relationships**:
@@ -434,7 +434,7 @@ Upgrading an applied template to a newer version must be reviewable and safe rat
 
 ### 3.3 API Contracts
 
-- [ ] `p2` - **ID**: `cpt-frontx-cli-interface-package-entry`
+- [x] `p2` - **ID**: `cpt-frontx-cli-interface-package-entry`
 
 - **Contracts**: `cpt-frontx-interface-cli` (the executable command surface this package publishes), `cpt-frontx-contract-source-spec`, `cpt-frontx-contract-template-manifest`, `cpt-frontx-contract-project-provenance`, `cpt-frontx-contract-package-registry-distribution`
 - **Technology**: TypeScript library API with declarations, plus a declared `bin` executable entry point built to run standalone
@@ -452,19 +452,19 @@ Upgrading an applied template to a newer version must be reviewable and safe rat
 
 #### Inventory commands
 
-- [ ] `p2` - **ID**: `cpt-frontx-cli-interface-inventory-commands`
+- [x] `p2` - **ID**: `cpt-frontx-cli-interface-inventory-commands`
 
 - **Contracts**: `cpt-frontx-interface-cli`, `cpt-frontx-contract-source-spec`
 - **Technology**: `frontx` command surface, dispatched to the template resolver
 
 | Command | Behaviour |
 |---------|-----------|
-| `frontx list [--json]` | Lists the installed entries. Each machine-readable record gains two fields beyond its current fields: the registering source, absent for a template installed directly, and the registration date. |
+| `frontx list [--json]` | Lists the installed entries. Each machine-readable record carries, beside the entry's identity, ref, source and description, the registering source, absent for a template installed directly, and the registration date. |
 | `frontx uninstall <identity>` | Removes the entry and its stored content from the local inventory only; no project is read or written and applied projects are unaffected. An unknown identity is an error. The output names installed templates that reference the removed one, and the uninstall proceeds. |
 
-The record's concrete field names and shapes are owned by `cpt-frontx-feature-template-resolution`, per [Concrete Contract Schemas Left Unowned by Circular DESIGN-ADR Deferral](../../../architecture/ADR/0027-contract-schema-ownership.md). Both added fields are read across the command boundary by the AI Tooling Framework, which reaches the CLI only by running it.
+The record's concrete field names and shapes are owned by `cpt-frontx-feature-template-resolution`, per [Concrete Contract Schemas Left Unowned by Circular DESIGN-ADR Deferral](../../../architecture/ADR/0027-contract-schema-ownership.md). The registering source and the registration date are read across the command boundary by the AI Tooling Framework, which reaches the CLI only by running it.
 
-**Ports with a delete capability.** The two ports the inventory depends on each gain a delete operation: the content-store port removes a stored template's content, and the index port removes an entry. Uninstall and `source remove --with-templates` use them; no other component deletes inventory state.
+**Ports with a delete capability.** The two ports the inventory depends on each have a delete operation: the content-store port removes a stored template's content, and the index port removes an entry. Uninstall and `source remove --with-templates` use them; no other component deletes inventory state.
 
 #### Source commands
 
@@ -477,7 +477,7 @@ The record's concrete field names and shapes are owned by `cpt-frontx-feature-te
 |---------|-----------|
 | `frontx source add <address>` | Registers a source, `host:owner/repo@ref`. A source is identified by `host:owner/repo`; adding a repository that is already registered updates its ref and says so. A tag or commit ref is valid; one ref per repository. It only records the source: it fetches nothing, needs no network, and its output says to run `frontx source refresh`. |
 | `frontx source list [--json]` | Shows, for each source, its identity, its ref, and the commit it last resolved to (or that it has never been refreshed); `--json` carries the same three. |
-| `frontx source refresh [name] [--json]` | Refreshes a source as in `cpt-frontx-cli-seq-source-refresh`. With no name it refreshes every registered source, one after another, reporting each; with a name it refreshes that source only. A source whose ref cannot be resolved is reported and left unchanged, the remaining sources are still refreshed, and the command exits non-zero when any source failed. With `--json` the output is one record per refreshed source. `<name>` is the source identity `host:owner/repo`. |
+| `frontx source refresh [name] [--json]` | Refreshes a source as in `cpt-frontx-cli-seq-source-refresh`. With no name it refreshes every registered source, one after another, reporting each; with a name it refreshes that source only. A source whose ref cannot be resolved, or that cannot be fetched or scanned at the commit, is reported and left unchanged, the remaining sources are still refreshed, and the command exits non-zero when any source failed. With `--json` the output is one record per refreshed source. `<name>` is the source identity `host:owner/repo`. |
 | `frontx source remove <name>` | `<name>` is the source identity `host:owner/repo`. De-registers the source; its templates stay registered and are listed in the output. With `--with-templates` it also uninstalls the templates that source registered and no other. |
 
 No source is required, and `frontx install <spec>` registers a template directly. None of these commands touches a project or a repository.
@@ -609,12 +609,12 @@ sequenceDiagram
     participant Inv as Local Inventory
     participant GH as GitHub source registry
     Dev->>Res: source refresh [name]
-    Res->>Inv: read source registration (repository, ref, last resolved commit)
+    Res->>Inv: read source registration (repository, ref, last resolved commit, members found at it)
     Res->>GH: resolve ref to a commit
     GH-->>Res: commit
-    alt commit equals last resolved commit
+    alt commit equals last resolved commit and every member found at it is in the inventory
         Res-->>Dev: nothing to do
-    else commit changed
+    else commit changed, or a member found at it is missing from the inventory, or the members found at it are unknown
         Res->>GH: fetch source at the commit
         GH-->>Res: source content
         Res->>Res: members = every directory carrying frontx-template.json, except inside node_modules or .git; others ignored
@@ -627,16 +627,16 @@ sequenceDiagram
                 Res->>Inv: register member at the commit, recording the source
             end
         end
-        Res->>Inv: record the commit as last resolved
+        Res->>Inv: record the commit as last resolved, with the identities of the members found at it
         Res-->>Dev: registered members, skips, and members that left the source (kept, reported)
     end
 ```
 
-**Description**: With no name, the sequence below runs for every registered source one after another and each is reported; with a name, for that source only. A refresh resolves the source's ref to a commit first. When the commit equals the last resolved one it does nothing. Otherwise it fetches the source at that commit and treats every directory carrying `frontx-template.json`, other than those inside a `node_modules` or `.git` directory, as a template of the source; a directory without one is ignored without error. Each member is registered at the commit through the same resolution path as a direct install. An identity already installed from a different address is skipped with the existing refusal and the refresh continues, so the template registered first wins; a directly installed template is left alone and reported; every skip appears in the output and in its machine-readable form. A member that has left the source stays registered and is reported. The refresh reads and writes only the local inventory ([Template Acquisition and Location](../../../architecture/ADR/0016-template-acquisition-and-location.md)).
+**Description**: With no name, the sequence below runs for every registered source one after another and each is reported; with a name, for that source only. A refresh resolves the source's ref to a commit first. When the commit equals the last resolved one and every template the source's last scan found at that commit has an inventory entry, whoever registered it, it does nothing. Otherwise it fetches the source at that commit and treats every directory carrying `frontx-template.json`, other than those inside a `node_modules` or `.git` directory, as a template of the source; a directory without one is ignored without error. Each member is registered at the commit through the same resolution path as a direct install; a member this source already registered from the same address at that commit is left as it is, and a member whose manifest cannot be read or resolved is skipped and reported by its address. An identity already installed from a different address is skipped with the existing refusal and the refresh continues, so the template registered first wins; a directly installed template is left alone and reported; every skip appears in the output and in its machine-readable form. A member that has left the source stays registered and is reported. The refresh records the commit and the identities of the members found at it. The refresh reads and writes only the local inventory ([Template Acquisition and Location](../../../architecture/ADR/0016-template-acquisition-and-location.md)).
 
 ### 3.7 Database schemas & tables
 
-Not applicable. The package holds no database. Its persistence is entirely file-based: the tracked local template inventory the resolver materializes on disk — the index of installed entries (each recording its registering source and registration date), the stored content per entry, and the source registrations — and the per-applied-template provenance records at `.frontx/provenance.json` in a scaffolded repository — both documented as entities in §3.1 and given their concrete field-level schemas by the template-resolution and composed-provenance FEATUREs respectively.
+Not applicable. The package holds no database. Its persistence is entirely file-based: the tracked local template inventory the resolver materializes on disk — the index of installed entries (each recording its registering source and registration date), the stored content per entry, and the source registrations — and the per-applied-template provenance records at `.frontx/provenance.json` in a scaffolded repository — both documented as entities in §3.1. The installed entries take their concrete field-level schema from the template-resolution FEATURE, the source registrations from the template-sources FEATURE, and the provenance records from the composed-provenance FEATURE.
 
 ## 4. Additional context
 

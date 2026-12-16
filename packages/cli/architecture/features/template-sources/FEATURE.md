@@ -85,6 +85,7 @@ User-facing interactions that start with an actor (human or external system) and
 **Success Scenarios**:
 - Developer registers a repository at a ref; the source is recorded with no last resolved commit, nothing is fetched, no network is needed, and the output says to run `frontx source refresh`
 - Developer adds a repository that is already registered at another ref; the source's ref is updated and the output says so; a tag or a commit is a valid ref
+- Developer adds a repository at the ref it is already registered at; nothing changes and the output says so, with the instruction to run `frontx source refresh`
 
 **Error Scenarios**:
 - The address is not a well-formed `host:owner/repo@ref` source address; the command is refused and nothing is recorded
@@ -97,8 +98,9 @@ User-facing interactions that start with an actor (human or external system) and
 4. [x] - `p1` - CLI derives the source identity `host:owner/repo` from the parsed address - `inst-sadd-identity`
 5. [x] - `p1` - CLI looks up the identity among the source registrations in the local inventory - `inst-sadd-lookup`
 6. [x] - `p1` - **IF** the identity is already registered: - `inst-sadd-registered-check`
-   1. [x] - `p1` - CLI replaces the registered ref with the given ref, keeping one ref for the repository - `inst-sadd-repin`
-   2. [x] - `p1` - **RETURN** to developer that the source's ref was updated, naming the previous and the new ref, with the instruction to run `frontx source refresh` - `inst-sadd-repin-return`
+   1. [x] - `p1` - **IF** the given ref equals the registered ref, **RETURN** to developer that the source is already registered at that ref and nothing changed, with the instruction to run `frontx source refresh` - `inst-sadd-same-ref`
+   2. [x] - `p1` - CLI replaces the registered ref with the given ref, keeping one ref for the repository - `inst-sadd-repin`
+   3. [x] - `p1` - **RETURN** to developer that the source's ref was updated, naming the previous and the new ref, with the instruction to run `frontx source refresh` - `inst-sadd-repin-return`
 7. [x] - `p1` - CLI records a source registration for the identity with the given ref and no last resolved commit - `inst-sadd-record`
 8. [x] - `p1` - **RETURN** to developer that the source is registered, with the instruction to run `frontx source refresh` - `inst-sadd-return`
 
@@ -131,14 +133,16 @@ User-facing interactions that start with an actor (human or external system) and
 **Actor**: `cpt-frontx-actor-project-developer`
 
 **Success Scenarios**:
-- Developer refreshes with `--json`; the output is one record per refreshed source carrying `name`, `ref`, `commit`, `status` (refreshed, unchanged or failed), `registered`, `skipped` (each with the template identity and the refusal reason), `leftAlone` and `leftSource`; the record of a failed source carries `error`, the resolution error text, and carries no `commit`
+- Developer refreshes with `--json`; the output is one record per refreshed source carrying `name`, `ref`, `commit`, `status` (refreshed, unchanged or failed), `registered`, `skipped` (each with `address`, the member address, and `reason`, the refusal or resolution error, together with `name`, the template identity, when the member's manifest declares one, `description` when the member's manifest file can be read and declares one, and `heldFrom`, the source address of the entry already holding the identity, for a member skipped because its identity is held from a different address), `leftAlone` and `leftSource`; the record of a failed source carries `error`, the resolution, fetch or scan error text, and carries no `commit`
 - Developer refreshes a named source; each template of the source is registered at the resolved commit, and the registered members, the skips and the members that left the source are reported
 - Developer refreshes with no name; every registered source is refreshed one after another and each is reported
-- The resolved commit equals the last resolved one; nothing changes and the output says so
+- The resolved commit equals the last resolved one and every template found at that commit has an inventory entry, whoever registered it; nothing is fetched or changed and the output says so
+- The resolved commit equals the last resolved one and a template found at that commit has no inventory entry, or the templates found at that commit are not recorded; the source is fetched and scanned again, each template without an entry is registered, the templates already held are handled as in any refresh, and the status is refreshed
 
 **Error Scenarios**:
 - The named identity is not a registered source; the command is refused and nothing is changed
-- The source's ref cannot be resolved (registry unreachable, or the ref names no commit); a resolution error is reported for that source, its registration is left unchanged, the remaining sources are still refreshed, and the command exits non-zero
+- The source's ref cannot be resolved (registry unreachable, or the ref names no commit), or the source cannot be fetched or scanned at the resolved commit; the error is reported for that source with status failed, its registration is left unchanged, the remaining sources are still refreshed, and the command exits non-zero
+- A member's manifest cannot be read or resolved; the member is skipped and reported with its address and the reason, and a template the source registered earlier from that member's address is not reported as having left the source
 - A member's identity is already installed from a different address; that member is skipped with the existing refusal, the refresh continues, and the skip is in the output
 - A member's identity is installed directly; the member is left alone and reported
 
@@ -152,13 +156,14 @@ User-facing interactions that start with an actor (human or external system) and
 4. [x] - `p1` - **FOR EACH** source to refresh, one after another: - `inst-srefresh-each`
    1. [x] - `p1` - Resolve the source's ref to a commit (`cpt-frontx-algo-template-sources-resolve-ref`) - `inst-srefresh-resolve`
    2. [x] - `p1` - **IF** the resolution failed, record the resolution error as the source's report with status failed, leave the registration unchanged, and continue with the next source - `inst-srefresh-failed`
-   3. [x] - `p1` - **IF** the commit equals the source's last resolved commit, apply the unchanged-commit no-op (`cpt-frontx-algo-template-sources-unchanged-noop`) and continue with the next source - `inst-srefresh-unchanged`
+   3. [x] - `p1` - **IF** the commit equals the source's last resolved commit, the identities of the members found at that commit are recorded, and each of them has an inventory entry, apply the unchanged-commit no-op (`cpt-frontx-algo-template-sources-unchanged-noop`) and continue with the next source - `inst-srefresh-unchanged`
    4. [x] - `p1` - Fetch the source's repository at the commit and scan it for members (`cpt-frontx-algo-template-sources-scan-members`) - `inst-srefresh-scan`
-   5. [x] - `p1` - Register each member at the commit (`cpt-frontx-algo-template-sources-register-members`) - `inst-srefresh-register`
-   6. [x] - `p1` - Keep and report each template the source registered earlier that is absent from the current members (`cpt-frontx-algo-template-sources-left-source`) - `inst-srefresh-left`
-   7. [x] - `p1` - Record the commit as the source's last resolved commit - `inst-srefresh-record-commit`
-   8. [x] - `p1` - Report the source: members registered, skips, members left alone, and members that left the source - `inst-srefresh-report`
-5. [x] - `p1` - **IF** `--json` was given, emit one record per refreshed source carrying `name`, `ref`, `commit`, `status` (refreshed, unchanged or failed), `registered`, `skipped` (each with the template identity and the refusal reason), `leftAlone` and `leftSource`; the record of a failed source carries `error`, the resolution error text, and carries no `commit`; otherwise emit the human-readable report - `inst-srefresh-format`
+   5. [x] - `p1` - **IF** the fetch or the scan failed, record the error as the source's report with status failed, leave the registration unchanged, and continue with the next source - `inst-srefresh-scan-failed`
+   6. [x] - `p1` - Register each member at the commit (`cpt-frontx-algo-template-sources-register-members`) - `inst-srefresh-register`
+   7. [x] - `p1` - Keep and report each template the source registered earlier that is absent from the current members (`cpt-frontx-algo-template-sources-left-source`) - `inst-srefresh-left`
+   8. [x] - `p1` - Record the commit as the source's last resolved commit, and the identities the current members declare as the members found at that commit - `inst-srefresh-record-commit`
+   9. [x] - `p1` - Report the source: members registered, skips, members left alone, and members that left the source - `inst-srefresh-report`
+5. [x] - `p1` - **IF** `--json` was given, emit one record per refreshed source carrying `name`, `ref`, `commit`, `status` (refreshed, unchanged or failed), `registered`, `skipped` (each with `address`, the member address, and `reason`, the refusal or resolution error, together with `name`, the template identity, when the member's manifest declares one, `description` when the member's manifest file can be read and declares one, and `heldFrom`, the source address of the entry already holding the identity, for a member skipped because its identity is held from a different address), `leftAlone` and `leftSource`; the record of a failed source carries `error`, the resolution, fetch or scan error text, and carries no `commit`; otherwise emit the human-readable report, which names a skipped member by its identity when its manifest declares one and by its address otherwise - `inst-srefresh-format`
 6. [x] - `p1` - **RETURN** the report of each source to developer, with a non-zero exit when any source failed - `inst-srefresh-return`
 
 ### Remove a Template Source
@@ -245,41 +250,45 @@ Internal system functions and procedures that do not interact with actors direct
 
 **Input**: A source, the commit it resolved to, and its members
 
-**Output**: The members registered, the members skipped and the members left alone, each with its reason
+**Output**: The members registered, the members skipped and the members left alone, each with its reason; the identities the members declare; and the addresses of the members that could not be resolved
 
 **Steps**:
 1. [x] - `p1` - **FOR EACH** member: - `inst-reg-each`
    1. [x] - `p1` - Form the member's address: the source's repository narrowed to the member's directory, at the commit - `inst-reg-address`
-   2. [x] - `p1` - Apply the overlap rules to the member's identity (`cpt-frontx-algo-template-sources-overlap-different-address`, `cpt-frontx-algo-template-sources-overlap-direct-left-alone`) - `inst-reg-overlap`
-   3. [x] - `p1` - **IF** a rule skipped the member or left it alone, record that in the result and continue with the next member - `inst-reg-skipped`
-   4. [x] - `p1` - Register the member in the local inventory at the commit through the shared resolver (`cpt-frontx-algo-template-resolution-resolve-to-inventory`), the same resolution path as a direct install - `inst-reg-resolve`
-   5. [x] - `p1` - Record the source identity as the entry's registering source and the time of registration (`cpt-frontx-algo-template-sources-entry-registering-source`) - `inst-reg-record`
-2. [x] - `p1` - **RETURN** the members registered, skipped and left alone - `inst-reg-return`
+   2. [x] - `p1` - Resolve the member at the commit through the shared resolver (`cpt-frontx-algo-template-resolution-resolve-to-inventory`), the same resolution path as a direct install, to learn the identity its manifest declares - `inst-reg-resolve`
+   3. [x] - `p1` - **IF** the member cannot be resolved because its manifest cannot be read or resolved, record it as skipped with its address and the resolution error as the reason, adding the identity and the description its manifest file declares when the file can be read and declares them, record its address, the ref removed, as unresolved, and continue with the next member - `inst-reg-unresolved`
+   4. [x] - `p1` - Apply the direct-install overlap rule to the member's identity (`cpt-frontx-algo-template-sources-overlap-direct-left-alone`) - `inst-reg-overlap`
+   5. [x] - `p1` - **IF** the rule left the member alone, record that in the result and continue with the next member - `inst-reg-skipped`
+   6. [x] - `p1` - **IF** the inventory holds the member's identity, registered by this source from the member's address at the commit, leave the entry unchanged, report nothing for it, and continue with the next member - `inst-reg-current`
+   7. [x] - `p1` - Register the member in the local inventory at the commit through the install path, recording the source identity as the entry's registering source and the time of registration (`cpt-frontx-algo-template-sources-entry-registering-source`); the install path's collision check applies the different-address overlap rule (`cpt-frontx-algo-template-sources-overlap-different-address`), which records the member as skipped and continues with the next member - `inst-reg-record`
+2. [x] - `p1` - **RETURN** the members registered, skipped and left alone, the declared identities and the unresolved addresses - `inst-reg-return`
 
 ### Do Nothing When the Commit Is Unchanged
 
 - [x] `p2` - **ID**: `cpt-frontx-algo-template-sources-unchanged-noop`
 
-**Input**: A source and the commit its ref resolved to
+**Input**: A source registration, with its last resolved commit and the identities of the members found at that commit, and the commit its ref resolved to
 
 **Output**: A report that nothing was done
 
 **Steps**:
-1. [x] - `p1` - **IF** the source has a last resolved commit and the resolved commit equals it: - `inst-noop-check`
+1. [x] - `p1` - **IF** the source has a last resolved commit, the resolved commit equals it, the identities of the members found at that commit are recorded, and each of them has an entry in the inventory, whoever registered it: - `inst-noop-check`
    1. [x] - `p1` - Fetch nothing and register nothing; leave every entry and the source registration unchanged - `inst-noop-skip`
    2. [x] - `p1` - **RETURN** a report that the source is already at the commit - `inst-noop-return`
+
+When the commit is the last resolved one but the members found at it are not recorded, or one of them has no inventory entry, the refresh fetches and scans the source as for any refresh: a member already held is handled by the register-members algorithm and the overlap rules, a member without an entry is registered, and the source's report has status refreshed.
 
 ### Keep and Report a Member That Left the Source
 
 - [x] `p2` - **ID**: `cpt-frontx-algo-template-sources-left-source`
 
-**Input**: A source and its current members
+**Input**: A source, the identities its current members declare, and the addresses of its members that could not be resolved
 
 **Output**: The entries the source registered earlier whose identity is absent from the current members, reported as kept
 
 **Steps**:
 1. [x] - `p1` - Collect the inventory entries whose registering source is the source's identity - `inst-left-collect`
-2. [x] - `p1` - **FOR EACH** collected entry whose identity is not an identity declared by a current member: - `inst-left-each`
+2. [x] - `p1` - **FOR EACH** collected entry whose identity is not an identity declared by a current member, and whose address, the ref removed, is not the address of a member that could not be resolved: - `inst-left-each`
    1. [x] - `p1` - Keep the entry and its stored content in the inventory unchanged - `inst-left-keep`
    2. [x] - `p1` - Add the entry's identity to the report as having left the source - `inst-left-report`
 3. [x] - `p1` - **RETURN** the reported identities - `inst-left-return`
@@ -295,7 +304,7 @@ Internal system functions and procedures that do not interact with actors direct
 **Steps**:
 1. [x] - `p1` - **IF** the inventory already tracks the member's identity for a different template address, compared with the version selector removed (the collision `cpt-frontx-algo-template-resolution-resolve-to-inventory` refuses): - `inst-ovl-addr-check`
    1. [x] - `p1` - Skip the member with that refusal, so the template registered first wins, and continue the refresh - `inst-ovl-addr-skip`
-   2. [x] - `p1` - Add the skip, naming the identity and the address that holds it, to the refresh output and to the `skipped` field of its `--json` record, with the identity and the refusal reason - `inst-ovl-addr-report`
+   2. [x] - `p1` - Add the skip, naming the identity and the address that holds it, to the refresh output and to the `skipped` field of its `--json` record, carrying the identity as `name`, the member address as `address`, the description the member's manifest declares as `description` when it declares one, the source address of the entry holding the identity as `heldFrom`, and the refusal as `reason` - `inst-ovl-addr-report`
 
 ### Overlap Rule: Directly Installed Template Left Alone
 
@@ -309,6 +318,8 @@ Internal system functions and procedures that do not interact with actors direct
 1. [x] - `p1` - **IF** the inventory holds the member's identity from the same address and the entry records no registering source: - `inst-ovl-direct-check`
    1. [x] - `p1` - Leave the entry unchanged and continue the refresh - `inst-ovl-direct-leave`
    2. [x] - `p1` - Add the entry, as left alone, to the refresh output and to the `leftAlone` field of its `--json` record - `inst-ovl-direct-report`
+
+An entry records no registering source when a direct install registered it (`cpt-frontx-algo-template-sources-entry-registering-source`), when a direct install replaced a source-registered entry (`cpt-frontx-algo-template-sources-overlap-install-over-source`), and when a local update replaced its content (`cpt-frontx-algo-template-resolution-bounded-update`).
 
 ### Overlap Rule: Direct Install Over a Source-Registered Template
 
@@ -342,6 +353,8 @@ Internal system functions and procedures that do not interact with actors direct
 
 - [x] `p1` - **ID**: `cpt-frontx-algo-template-sources-dispatch-commands`
 
+`cpt-frontx-feature-cli-invocation` owns parsing an invocation and dispatching every `frontx` command (`cpt-frontx-algo-cli-invocation-parse-dispatch`); this algorithm states the command-to-behavior mapping for `uninstall` and the `source` subcommands, which that dispatch cites.
+
 **Input**: The `frontx` entrypoint's command token (the entrypoint is `cpt-frontx-flow-cli-invocation-run-command`) and its remaining arguments, where the token is `uninstall` or `source` followed by `add`, `list`, `refresh` or `remove`.
 
 **Output**: The dispatch of the invocation to the behavior that owns the command, and usage output that names those commands.
@@ -368,17 +381,17 @@ Include when entities have explicit lifecycle states.
 
 **Initial State**: UNREGISTERED
 
-A source in NEVER_REFRESHED is registered with no last resolved commit. A source in REFRESHED is registered with a last resolved commit.
+A source registration records the source identity `host:owner/repo`, its ref, its last resolved commit, and the identities of the members its last completed scan found at that commit. A source in NEVER_REFRESHED is registered with no last resolved commit. A source in REFRESHED is registered with a last resolved commit; the identities of the members found at it are unknown when the registration does not carry them.
 
 **Transitions**:
 1. [x] - `p1` - **FROM** UNREGISTERED **TO** NEVER_REFRESHED **WHEN** a source add names a repository that is not registered - `inst-state-added`
 2. [x] - `p1` - **FROM** NEVER_REFRESHED **TO** NEVER_REFRESHED **WHEN** a source add names the registered repository and its ref is updated - `inst-state-repin-never`
 3. [x] - `p1` - **FROM** REFRESHED **TO** REFRESHED **WHEN** a source add names the registered repository and its ref is updated, the last resolved commit being kept - `inst-state-repin-refreshed`
-4. [x] - `p1` - **FROM** NEVER_REFRESHED **TO** REFRESHED **WHEN** a refresh resolves the ref, registers the members and records the commit as last resolved - `inst-state-first-refresh`
-5. [x] - `p1` - **FROM** REFRESHED **TO** REFRESHED **WHEN** a refresh resolves a commit that differs from the last resolved one, registers the members and records the new commit - `inst-state-refresh-changed`
-6. [x] - `p1` - **FROM** REFRESHED **TO** REFRESHED **WHEN** a refresh resolves the last resolved commit and does nothing - `inst-state-refresh-unchanged`
-7. [x] - `p1` - **FROM** NEVER_REFRESHED **TO** NEVER_REFRESHED **WHEN** a refresh fails to resolve the ref, and the registration is left unchanged - `inst-state-refresh-fail-never`
-8. [x] - `p1` - **FROM** REFRESHED **TO** REFRESHED **WHEN** a refresh fails to resolve the ref, and the registration is left unchanged - `inst-state-refresh-fail-refreshed`
+4. [x] - `p1` - **FROM** NEVER_REFRESHED **TO** REFRESHED **WHEN** a refresh resolves the ref, registers the members and records the commit as last resolved together with the identities of the members found at it - `inst-state-first-refresh`
+5. [x] - `p1` - **FROM** REFRESHED **TO** REFRESHED **WHEN** a refresh resolves a commit that differs from the last resolved one, or resolves the last resolved one while the members found at it are unknown or one of them has no inventory entry, registers the members and records the commit and the identities of the members found at it - `inst-state-refresh-changed`
+6. [x] - `p1` - **FROM** REFRESHED **TO** REFRESHED **WHEN** a refresh resolves the last resolved commit, each member found at it has an inventory entry, and the refresh does nothing - `inst-state-refresh-unchanged`
+7. [x] - `p1` - **FROM** NEVER_REFRESHED **TO** NEVER_REFRESHED **WHEN** a refresh fails to resolve the ref, or to fetch or scan the source at the commit, and the registration is left unchanged - `inst-state-refresh-fail-never`
+8. [x] - `p1` - **FROM** REFRESHED **TO** REFRESHED **WHEN** a refresh fails to resolve the ref, or to fetch or scan the source at the commit, and the registration is left unchanged - `inst-state-refresh-fail-refreshed`
 9. [x] - `p1` - **FROM** NEVER_REFRESHED **TO** UNREGISTERED **WHEN** a source remove names the source - `inst-state-removed-never`
 10. [x] - `p1` - **FROM** REFRESHED **TO** UNREGISTERED **WHEN** a source remove names the source - `inst-state-removed-refreshed`
 
@@ -390,7 +403,7 @@ Specific implementation tasks derived from flows/algorithms above.
 
 - [x] `p1` - **ID**: `cpt-frontx-dod-template-sources-register-and-list`
 
-The system **MUST** record a source address `host:owner/repo@ref` under its identity `host:owner/repo` when the developer invokes source add, fetching nothing, needing no network, and saying in the output to run `frontx source refresh`. Adding an already registered repository **MUST** update its ref and say so, and a repository **MUST** carry one ref at a time, a tag or a commit being a valid ref. The source list command **MUST** show, for each source, its identity, its ref, and the commit it last resolved to or that it has never been refreshed, and **MUST** carry in its `--json` form, for each source, `name` (the identity), `ref` and `lastResolvedCommit`, the key being absent when the source has never been refreshed.
+The system **MUST** record a source address `host:owner/repo@ref` under its identity `host:owner/repo` when the developer invokes source add, fetching nothing, needing no network, and saying in the output to run `frontx source refresh`. Adding an already registered repository **MUST** update its ref and say so, adding it at the ref it is registered at **MUST** change nothing and say so, and a repository **MUST** carry one ref at a time, a tag or a commit being a valid ref. The source list command **MUST** show, for each source, its identity, its ref, and the commit it last resolved to or that it has never been refreshed, and **MUST** carry in its `--json` form, for each source, `name` (the identity), `ref` and `lastResolvedCommit`, the key being absent when the source has never been refreshed.
 
 **Implements**:
 - `cpt-frontx-flow-template-sources-add`
@@ -407,7 +420,7 @@ The system **MUST** record a source address `host:owner/repo@ref` under its iden
 
 - [x] `p1` - **ID**: `cpt-frontx-dod-template-sources-refresh`
 
-The system **MUST** resolve a registered source's ref to a commit and register each directory carrying `frontx-template.json`, other than those inside a `node_modules` or `.git` directory, as a template at that commit through the shared resolver, ignoring a directory without one without error, doing nothing when the commit equals the last resolved one, and keeping and reporting a template that left the source. With no name every registered source **MUST** be refreshed one after another and each reported; with a name only that source. A source whose ref cannot be resolved **MUST** be reported with a resolution error and left unchanged, the remaining sources **MUST** still be refreshed, and the command **MUST** exit non-zero when any source failed. With `--json` the output **MUST** be one record per refreshed source carrying `name`, `ref`, `commit`, `status` (refreshed, unchanged or failed), `registered`, `skipped` (each with the template identity and the refusal reason), `leftAlone` and `leftSource`; the record of a failed source carries `error`, the resolution error text, and carries no `commit`. A member whose identity is installed from a different address **MUST** be skipped with the existing refusal while the refresh continues, a directly installed template **MUST** be left alone and reported, every skip **MUST** appear in the output including its `--json` record, and a direct install over a source-registered template **MUST** make it directly installed. A refresh **MUST** read and write only the local inventory.
+The system **MUST** resolve a registered source's ref to a commit and register each directory carrying `frontx-template.json`, other than those inside a `node_modules` or `.git` directory, as a template at that commit through the shared resolver, ignoring a directory without one without error, and keeping and reporting a template that left the source. When the commit equals the last resolved one, the refresh **MUST** do nothing if every template found at that commit has an inventory entry, whoever registered it, and **MUST** otherwise fetch and scan the source again and register each template without an entry, with status refreshed; the source registration **MUST** record the identities of the members found at its last resolved commit, and a registration that does not carry them **MUST** load and be treated as having them unknown. With no name every registered source **MUST** be refreshed one after another and each reported; with a name only that source. A source whose ref cannot be resolved, or that cannot be fetched or scanned at the commit, **MUST** be reported with the error and left unchanged, the remaining sources **MUST** still be refreshed, and the command **MUST** exit non-zero when any source failed. With `--json` the output **MUST** be one record per refreshed source carrying `name`, `ref`, `commit`, `status` (refreshed, unchanged or failed), `registered`, `skipped` (each with `address`, the member address, and `reason`, the refusal or resolution error, together with `name`, the template identity, when the member's manifest declares one, `description` when the member's manifest file can be read and declares one, and `heldFrom`, the source address of the entry already holding the identity, for a member skipped because its identity is held from a different address), `leftAlone` and `leftSource`; the record of a failed source carries `error`, the resolution, fetch or scan error text, and carries no `commit`. A member whose manifest cannot be read or resolved **MUST** be skipped and reported with its address, and a template the source registered earlier from that member's address **MUST NOT** be reported as having left the source in the same refresh. A member whose identity is installed from a different address **MUST** be skipped with the existing refusal while the refresh continues, a directly installed template **MUST** be left alone and reported, every skip **MUST** appear in the output including its `--json` record, and a direct install over a source-registered template **MUST** make it directly installed. A refresh **MUST** read and write only the local inventory.
 
 **Implements**:
 - `cpt-frontx-flow-template-sources-refresh`
@@ -472,20 +485,21 @@ The system **MUST** dispatch `frontx uninstall` and `frontx source add|list|refr
 
 ## 6. Acceptance Criteria
 
-- [ ] Source add records `host:owner/repo@ref` under its identity without fetching or needing network, and its output says to run `frontx source refresh`
-- [ ] Source add on a registered repository updates its ref, says so, and leaves one ref for the repository; a tag and a commit are accepted as refs
-- [ ] Source list shows each source's identity, ref, and last resolved commit or that it was never refreshed, and `--json` records carry `name`, `ref` and `lastResolvedCommit`, the last absent when never refreshed
-- [ ] Source refresh with a name refreshes that source only; with no name it refreshes every registered source one after another and reports each
-- [ ] A refresh registers every directory carrying `frontx-template.json` at the resolved commit and ignores a directory without one without error
-- [ ] A source whose ref cannot be resolved is reported with a resolution error and left unchanged, the remaining sources are still refreshed, and the command exits non-zero
-- [ ] With `--json`, refresh emits one record per refreshed source carrying `name`, `ref`, `commit`, `status`, `registered`, `skipped` (identity and refusal reason), `leftAlone` and `leftSource`
-- [ ] A refresh whose resolved commit equals the last resolved one registers nothing and reports that
-- [ ] A template registered earlier that has left the source stays in the inventory and is reported
-- [ ] A member whose identity is installed from a different address is skipped with the existing refusal, the refresh continues, the first registered wins, and the skip appears in the output and in the `skipped` field of its `--json` record
-- [ ] A directly installed template is left unchanged by a refresh and reported; a direct install over a source-registered template makes it directly installed
-- [ ] Source remove keeps the templates the source registered and lists them
-- [ ] Source remove with `--with-templates` uninstalls the templates that source registered and no other, and leaves directly installed templates and templates of other sources in place
-- [ ] An identity that is not a registered source is an error for refresh and remove, and nothing is changed
-- [ ] Each inventory entry records its registering source, none for a direct install, with its registration date, persisted in the inventory index
-- [ ] The `frontx` entrypoint dispatches `uninstall` and each source command to its owning flow, `source remove --with-templates` to the cascade flow, and names them in the usage summary
-- [ ] No source command reads or writes a project or a repository
+- [x] Source add records `host:owner/repo@ref` under its identity without fetching or needing network, and its output says to run `frontx source refresh`
+- [x] Source add on a registered repository updates its ref, says so, and leaves one ref for the repository; a tag and a commit are accepted as refs; source add at the ref the repository is registered at changes nothing and says so
+- [x] Source list shows each source's identity, ref, and last resolved commit or that it was never refreshed, and `--json` records carry `name`, `ref` and `lastResolvedCommit`, the last absent when never refreshed
+- [x] Source refresh with a name refreshes that source only; with no name it refreshes every registered source one after another and reports each
+- [x] A refresh registers every directory carrying `frontx-template.json`, other than a directory inside a `node_modules` or `.git` directory, at the resolved commit and ignores a directory without one without error
+- [x] A source whose ref cannot be resolved, or that cannot be fetched or scanned at the commit, is reported with the error and left unchanged, the remaining sources are still refreshed, and the command exits non-zero
+- [x] With `--json`, refresh emits one record per refreshed source carrying `name`, `ref`, `commit`, `status`, `registered`, `skipped` (`address` and `reason`, with `name`, `description` and `heldFrom` when known), `leftAlone` and `leftSource`
+- [x] A refresh whose resolved commit equals the last resolved one, with every template found at that commit held in the inventory, fetches and registers nothing and reports that; when a template found at that commit has no inventory entry, or the templates found at it are not recorded, the refresh registers each template without an entry and reports status refreshed
+- [x] A template registered earlier that has left the source stays in the inventory and is reported
+- [x] A member whose manifest cannot be read or resolved is reported as skipped with its address, and a template the source registered from that address is not reported as having left the source
+- [x] A member whose identity is installed from a different address is skipped with the existing refusal, the refresh continues, the first registered wins, and the skip appears in the output and in the `skipped` field of its `--json` record
+- [x] A directly installed template is left unchanged by a refresh and reported; a direct install over a source-registered template makes it directly installed
+- [x] Source remove keeps the templates the source registered and lists them
+- [x] Source remove with `--with-templates` uninstalls the templates that source registered and no other, and leaves directly installed templates and templates of other sources in place
+- [x] An identity that is not a registered source is an error for refresh and remove, and nothing is changed
+- [x] Each inventory entry records its registering source, none for a direct install, with its registration date, persisted in the inventory index
+- [x] The `frontx` entrypoint dispatches `uninstall` and each source command to its owning flow, `source remove --with-templates` to the cascade flow, and names them in the usage summary
+- [x] No source command reads or writes a project or a repository

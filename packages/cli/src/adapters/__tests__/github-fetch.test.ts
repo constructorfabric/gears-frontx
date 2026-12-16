@@ -8,6 +8,7 @@ import { describe, it, expect, vi } from 'vitest';
 import { createGithubFetchFn, resolveInventoryRoot } from '../github-fetch';
 import { parseSourceSpec } from '../../spec-parser/parse';
 import { resolveToInventory } from '../../resolver/resolve';
+import { buildCommitUrl, isCommitUrl, resolveRefToCommit } from '../../resolver/commit';
 
 const TAR_BLOCK_SIZE = 512;
 
@@ -143,6 +144,48 @@ describe('createGithubFetchFn', () => {
       expect.any(String),
       expect.objectContaining({ headers: expect.objectContaining({ Authorization: 'Bearer abc123' }) }),
     );
+  });
+});
+
+describe('a repository named commits', () => {
+  const ref = { host: 'github', owner: 'acme', repo: 'commits', ref: 'main' };
+  const manifestJson = JSON.stringify({
+    name: 'acme-commits',
+    version: '1.0.0',
+    ownershipBoundaries: { exclusiveSubtrees: [], sharedFiles: [] },
+  });
+
+  it('recognizes only the commit lookup the resolver builds, never the tarball address', () => {
+    expect(isCommitUrl('https://api.github.com/repos/acme/commits/tarball/main')).toBe(false);
+    expect(isCommitUrl(buildCommitUrl(ref))).toBe(true);
+  });
+
+  it('fetches the tarball as a bundle, not as a commit id', async () => {
+    const accepts: string[] = [];
+    const fetchImpl = vi.fn(async (_url: string, init: { headers: Record<string, string> }) => {
+      accepts.push(init.headers.Accept);
+      return makeGithubTarballResponse({ 'frontx-template.json': manifestJson });
+    }) as unknown as typeof fetch;
+    const parsed = parseSourceSpec('github:acme/commits@main');
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    const resolved = await resolveToInventory(parsed.value, createGithubFetchFn({ fetchImpl }));
+    expect(resolved.ok).toBe(true);
+    if (resolved.ok) expect(resolved.value.name).toBe('acme-commits');
+    expect(accepts).toEqual(['application/vnd.github+json']);
+  });
+
+  it('resolves its ref through the commit lookup with the sha media type', async () => {
+    const sha = 'd'.repeat(40);
+    const calls: { url: string; accept: string }[] = [];
+    const fetchImpl = vi.fn(async (url: string, init: { headers: Record<string, string> }) => {
+      calls.push({ url, accept: init.headers.Accept });
+      return new Response(`${sha}\n`, { status: 200 });
+    }) as unknown as typeof fetch;
+    expect(await resolveRefToCommit(ref, createGithubFetchFn({ fetchImpl }))).toEqual({ ok: true, commit: sha });
+    expect(calls).toEqual([
+      { url: 'https://api.github.com/repos/acme/commits/commits/main', accept: 'application/vnd.github.sha' },
+    ]);
   });
 });
 

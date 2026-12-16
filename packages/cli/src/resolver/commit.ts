@@ -9,8 +9,14 @@ import type { FetchFn } from './types';
 // A fetch adapter recognizes that address with `isCommitUrl` and answers the
 // bare commit id instead of a bundle.
 
-// `/repos/<owner>/<repo>/commits/…` (GitHub API) or `/<owner>/<repo>/commits/…`.
-const COMMIT_PATH = /^\/(?:repos\/)?[^/]+\/[^/]+\/commits\//;
+// The path `buildCommitUrl` builds: `/repos/<owner>/<repo>/commits/<ref>` on
+// the GitHub API host, `/<owner>/<repo>/commits/<ref>` on any other host. Each
+// form is matched on its own host only, so the GitHub tarball address of a
+// repository named `commits` (`/repos/<owner>/commits/tarball/<ref>`) is not
+// taken for a commit lookup.
+const GITHUB_API_HOST = 'api.github.com';
+const GITHUB_COMMIT_PATH = /^\/repos\/[^/]+\/[^/]+\/commits\/[^/]/;
+const HOST_COMMIT_PATH = /^\/[^/@]+\/[^/@]+\/commits\/[^/]/;
 
 const COMMIT_ID = /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/;
 
@@ -24,11 +30,14 @@ export function buildCommitUrl(ref: Pick<StructuredRef, 'host' | 'owner' | 'repo
 
 /** Whether a fetch address is a commit-resolution address built by `buildCommitUrl`. */
 export function isCommitUrl(url: string): boolean {
+  let parsed: URL;
   try {
-    return COMMIT_PATH.test(new URL(url).pathname);
+    parsed = new URL(url);
   } catch {
     return false;
   }
+  const commitPath = parsed.hostname === GITHUB_API_HOST ? GITHUB_COMMIT_PATH : HOST_COMMIT_PATH;
+  return commitPath.test(parsed.pathname);
 }
 
 export type ResolveCommitResult = { ok: true; commit: string } | { ok: false; message: string };

@@ -18,8 +18,13 @@ import { scanMembers } from '../resolver/scan-members';
 import { createLocalFetchFn } from '../adapters/local-fetch';
 import { createGithubFetchFn } from '../adapters/github-fetch';
 
-const manifest = (name: string) =>
-  JSON.stringify({ name, version: '1.0.0', ownershipBoundaries: { exclusiveSubtrees: [], sharedFiles: [] } });
+const manifest = (name: string, description?: string) =>
+  JSON.stringify({
+    name,
+    version: '1.0.0',
+    ...(description !== undefined ? { description } : {}),
+    ownershipBoundaries: { exclusiveSubtrees: [], sharedFiles: [] },
+  });
 
 const SHA_1 = 'a'.repeat(40);
 const SHA_2 = 'b'.repeat(40);
@@ -199,7 +204,12 @@ describe('frontx source refresh', () => {
       ['@acme/ui', `${SRC}//ui@${SHA_1}`, SHA_1, SRC],
     ]);
     expect(entries[0].registeredAt).toMatch(ISO);
-    expect(sources.lookup(SRC)).toEqual({ name: SRC, ref: 'main', lastResolvedCommit: SHA_1 });
+    expect(sources.lookup(SRC)).toEqual({
+      name: SRC,
+      ref: 'main',
+      lastResolvedCommit: SHA_1,
+      lastMembers: ['@acme/shell', '@acme/ui'],
+    });
     expect(out.stdout).toBe(
       [
         `Refreshed ${SRC} (ref main) at commit ${SHA_1}.`,
@@ -228,19 +238,102 @@ describe('frontx source refresh', () => {
   });
 
   // inst-noop-check, inst-noop-skip, inst-noop-return, inst-srefresh-unchanged, inst-state-refresh-unchanged
-  it('does nothing when the resolved commit equals the last resolved one', async () => {
+  it('does nothing when the resolved commit equals the last resolved one and every member found at it is held', async () => {
     const { host, run, inventory, sources } = setup();
     host.publish(REPO, 'main', SHA_1, twoMembers);
     await run(['add', `${SRC}@main`]);
     await run(['refresh']);
     const before = JSON.stringify(await inventory.list());
+    const registrationBefore = sources.lookup(SRC);
     host.tarballCalls.length = 0;
     const out = await run(['refresh', SRC]);
     expect(out.exitCode).toBe(EXIT_SUCCESS);
     expect(out.stdout).toBe(`Unchanged: ${SRC} (ref main) is already at commit ${SHA_1}; nothing changed.`);
     expect(host.tarballCalls).toHaveLength(0);
     expect(JSON.stringify(await inventory.list())).toBe(before);
-    expect(sources.lookup(SRC)?.lastResolvedCommit).toBe(SHA_1);
+    expect(sources.lookup(SRC)).toEqual(registrationBefore);
+  });
+
+  it('counts a member held from another address as held, so an unchanged commit fetches nothing', async () => {
+    const { host, run, inventory } = setup();
+    host.publish('other/stuff', 'main', SHA_3, { 'frontx-template.json': manifest('@acme/shell') });
+    await inventory.install('github:other/stuff@main', host.fetchFn);
+    host.publish(REPO, 'main', SHA_1, twoMembers);
+    await run(['add', `${SRC}@main`]);
+    await run(['refresh']);
+    host.tarballCalls.length = 0;
+    const out = JSON.parse((await run(['refresh', '--json'])).stdout as string);
+    expect(out[0].status).toBe('unchanged');
+    expect(host.tarballCalls).toHaveLength(0);
+  });
+
+  // inst-noop-check, inst-reg-current, inst-state-refresh-changed: a member found at the commit has no entry
+  it('registers again a source-registered template uninstalled while the commit is unchanged', async () => {
+    const { host, run, inventory, sources } = setup();
+    host.publish(REPO, 'main', SHA_1, twoMembers);
+    await run(['add', `${SRC}@main`]);
+    await run(['refresh']);
+    const shellBefore = inventory.lookup('@acme/shell');
+    expect((await inventory.uninstall('@acme/ui')).ok).toBe(true);
+    const out = await run(['refresh', '--json']);
+    expect(out.exitCode).toBe(EXIT_SUCCESS);
+    expect(JSON.parse(out.stdout as string)).toEqual([
+      {
+        name: SRC,
+        ref: 'main',
+        commit: SHA_1,
+        status: 'refreshed',
+        registered: ['@acme/ui'],
+        skipped: [],
+        leftAlone: [],
+        leftSource: [],
+      },
+    ]);
+    const ui = inventory.lookup('@acme/ui');
+    expect(ui?.source).toBe(`${SRC}//ui@${SHA_1}`);
+    expect(ui?.registeringSource).toBe(SRC);
+    // the member still held at the commit is left as it is
+    expect(inventory.lookup('@acme/shell')).toEqual(shellBefore);
+    expect(sources.lookup(SRC)?.lastMembers).toEqual(['@acme/shell', '@acme/ui']);
+    host.tarballCalls.length = 0;
+    const again = JSON.parse((await run(['refresh', '--json'])).stdout as string);
+    expect(again[0].status).toBe('unchanged');
+    expect(host.tarballCalls).toHaveLength(0);
+  });
+
+  it('registers a template skipped for a different address once the occupant is uninstalled, at an unchanged commit', async () => {
+    const { host, run, inventory } = setup();
+    host.publish('other/stuff', 'main', SHA_3, { 'frontx-template.json': manifest('@acme/shell') });
+    await inventory.install('github:other/stuff@main', host.fetchFn);
+    host.publish(REPO, 'main', SHA_1, twoMembers);
+    await run(['add', `${SRC}@main`]);
+    const first = JSON.parse((await run(['refresh', '--json'])).stdout as string);
+    expect(first[0].skipped.map((s: { name: string }) => s.name)).toEqual(['@acme/shell']);
+    expect((await inventory.uninstall('@acme/shell')).ok).toBe(true);
+    const out = JSON.parse((await run(['refresh', '--json'])).stdout as string);
+    expect(out[0].status).toBe('refreshed');
+    expect(out[0].registered).toEqual(['@acme/shell']);
+    expect(inventory.lookup('@acme/shell')?.source).toBe(`${SRC}//shell@${SHA_1}`);
+    expect(inventory.lookup('@acme/shell')?.registeringSource).toBe(SRC);
+  });
+
+  it('fetches once for a registration recorded without its members, then records them', async () => {
+    const { host, run, inventory, sources } = setup();
+    host.publish(REPO, 'main', SHA_1, twoMembers);
+    await run(['add', `${SRC}@main`]);
+    await run(['refresh']);
+    const before = JSON.stringify(await inventory.list());
+    sources.record({ name: SRC, ref: 'main', lastResolvedCommit: SHA_1 });
+    host.tarballCalls.length = 0;
+    const out = await run(['refresh']);
+    expect(out.exitCode).toBe(EXIT_SUCCESS);
+    expect(out.stdout).toBe(`Refreshed ${SRC} (ref main) at commit ${SHA_1}.`);
+    expect(host.tarballCalls).toHaveLength(1);
+    expect(JSON.stringify(await inventory.list())).toBe(before);
+    expect(sources.lookup(SRC)?.lastMembers).toEqual(['@acme/shell', '@acme/ui']);
+    const again = await run(['refresh']);
+    expect(again.stdout).toBe(`Unchanged: ${SRC} (ref main) is already at commit ${SHA_1}; nothing changed.`);
+    expect(host.tarballCalls).toHaveLength(1);
   });
 
   // inst-state-refresh-changed, inst-srefresh-register: existing source-registered member updated
@@ -286,10 +379,70 @@ describe('frontx source refresh', () => {
     expect(out.exitCode).toBe(EXIT_SUCCESS);
     const [record] = JSON.parse(out.stdout as string);
     expect(record.registered).toEqual(['@acme/ui']);
-    expect(record.skipped).toHaveLength(1);
-    expect(record.skipped[0].name).toBe('@acme/shell');
-    expect(record.skipped[0].reason).toContain('already installed from "github:other/stuff@main"');
+    expect(record.skipped).toEqual([
+      {
+        name: '@acme/shell',
+        address: `${SRC}//shell@${SHA_1}`,
+        heldFrom: 'github:other/stuff@main',
+        reason: expect.stringContaining('already installed from "github:other/stuff@main"'),
+      },
+    ]);
     expect(inventory.lookup('@acme/shell')?.source).toBe('github:other/stuff@main');
+  });
+
+  it('carries the description the skipped member declares', async () => {
+    const { host, run, inventory } = setup();
+    host.publish('other/stuff', 'main', SHA_3, { 'frontx-template.json': manifest('@acme/shell') });
+    await inventory.install('github:other/stuff@main', host.fetchFn);
+    host.publish(REPO, 'main', SHA_1, { 'shell/frontx-template.json': manifest('@acme/shell', 'The application shell') });
+    await run(['add', `${SRC}@main`]);
+    const [record] = JSON.parse((await run(['refresh', '--json'])).stdout as string);
+    expect(record.skipped).toEqual([
+      {
+        name: '@acme/shell',
+        address: `${SRC}//shell@${SHA_1}`,
+        description: 'The application shell',
+        heldFrom: 'github:other/stuff@main',
+        reason: expect.stringContaining('already installed'),
+      },
+    ]);
+  });
+
+  // inst-reg-unresolved, inst-left-each
+  it('reports a member that fails to resolve as skipped only, never as having left the source', async () => {
+    const { host, run, inventory } = setup();
+    host.publish(REPO, 'main', SHA_1, twoMembers);
+    await run(['add', `${SRC}@main`]);
+    await run(['refresh']);
+    host.publish(REPO, 'main', SHA_2, {
+      ...twoMembers,
+      // declares an identity and a description but no version: the manifest contract refuses it
+      'ui/frontx-template.json': JSON.stringify({ name: '@acme/ui', description: 'UI kit' }),
+      'broken/frontx-template.json': '{ not json',
+    });
+    const out = await run(['refresh', '--json']);
+    const [record] = JSON.parse(out.stdout as string);
+    expect(record.registered).toEqual(['@acme/shell']);
+    expect(record.leftSource).toEqual([]);
+    expect(record.skipped).toEqual([
+      { address: `${SRC}//broken@${SHA_2}`, reason: expect.stringContaining('no readable manifest') },
+      {
+        name: '@acme/ui',
+        address: `${SRC}//ui@${SHA_2}`,
+        description: 'UI kit',
+        reason: expect.stringContaining('no readable manifest'),
+      },
+    ]);
+    expect(inventory.lookup('@acme/ui')?.ref).toBe(SHA_1);
+    host.publish(REPO, 'main', SHA_3, {
+      ...twoMembers,
+      'ui/frontx-template.json': JSON.stringify({ name: '@acme/ui' }),
+      'broken/frontx-template.json': '{ not json',
+    });
+    const human = (await run(['refresh'])).stdout as string;
+    expect(human).toContain(`  Skipped ${SRC}//broken@${SHA_3}: `);
+    expect(human).toContain('  Skipped @acme/ui: ');
+    expect(human).not.toContain('Left the source');
   });
 
   it('reports the skip in the human output', async () => {
@@ -339,6 +492,30 @@ describe('frontx source refresh', () => {
     const out = await run(['refresh', '--json']);
     expect(JSON.parse(out.stdout as string)[0].leftAlone).toEqual(['@acme/shell']);
     expect(inventory.lookup('@acme/shell')?.ref).toBe('v0');
+  });
+
+  // inst-bupd-clear-registering-source
+  it('update-local of a source-registered template makes it directly installed', async () => {
+    const { host, run, inventory, sources } = setup();
+    host.publish(REPO, 'main', SHA_1, twoMembers);
+    host.publish(REPO, 'v0', SHA_3, twoMembers);
+    await run(['add', `${SRC}@main`]);
+    await run(['refresh']);
+    const registeredAt = inventory.lookup('@acme/shell')?.registeredAt;
+    const updated = await inventory.updateLocal('@acme/shell', `${SRC}//shell@v0`, host.fetchFn);
+    expect(updated.ok).toBe(true);
+    const shell = inventory.lookup('@acme/shell');
+    expect('registeringSource' in (shell as object)).toBe(false);
+    expect(shell?.registeredAt).toBe(registeredAt);
+    host.publish(REPO, 'main', SHA_2, twoMembers);
+    const out = JSON.parse((await run(['refresh', '--json'])).stdout as string);
+    expect(out[0].leftAlone).toEqual(['@acme/shell']);
+    expect(out[0].registered).toEqual(['@acme/ui']);
+    expect(inventory.lookup('@acme/shell')?.ref).toBe('v0');
+    const removed = await run(['remove', SRC, '--with-templates']);
+    expect(removed.stdout).toBe(`Removed source ${SRC}. Uninstalled the templates it registered: @acme/ui.`);
+    expect((await inventory.list()).map((e) => e.name)).toEqual(['@acme/shell']);
+    expect(sources.lookup(SRC)).toBeUndefined();
   });
 
   // inst-srefresh-name-check, inst-srefresh-lookup, inst-srefresh-unknown, inst-srefresh-select-one
@@ -409,6 +586,7 @@ describe('frontx source refresh', () => {
     expect(sources.lookup(SRC)).toEqual({ name: SRC, ref: 'nope' });
   });
 
+  // inst-srefresh-scan-failed, inst-state-refresh-fail-never
   it('reports a failure to fetch the repository at the commit as failed and records no commit', async () => {
     const { host, run, sources } = setup();
     host.publish(REPO, 'main', SHA_1, twoMembers);
@@ -564,6 +742,7 @@ describe('frontx source remove --with-templates', () => {
 });
 
 describe('frontx source add of an already registered ref', () => {
+  // inst-sadd-same-ref
   it('says the source is already registered at that ref, nothing changed, and to run refresh', async () => {
     const { run, sources } = setup();
     sources.record({ name: SRC, ref: 'main', lastResolvedCommit: SHA_1 });
