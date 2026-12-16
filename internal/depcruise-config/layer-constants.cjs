@@ -161,10 +161,9 @@ const ALLOWED_ECOSYSTEM_EDGES = Object.freeze({
   // Standalone browser SDK: no `@gears-frontx` edge in either group. Asserted
   // rather than assumed — an empty entry here is what makes adding one fail.
   telemetry: Object.freeze({ runtime: Object.freeze([]), dev: Object.freeze([]) }),
-  // Standalone navigation library: no `@gears-frontx` edge in either group
-  // (`cpt-frontx-constraint-routing-no-intra-ecosystem-dependency`) — an empty
-  // entry here is what makes adding one fail.
   locale: Object.freeze({ runtime: Object.freeze([]), dev: Object.freeze([BUILD_TOOLS]) }),
+  // The navigation library has no runtime ecosystem dependency
+  // (`cpt-frontx-constraint-routing-no-intra-ecosystem-dependency`).
   routing: Object.freeze({ runtime: Object.freeze([]), dev: Object.freeze([BUILD_TOOLS]) }),
   // The engine-provider package's one deliberate intra-ecosystem edge: the
   // navigation substrate whose `NavigationHistory` contract it adapts and
