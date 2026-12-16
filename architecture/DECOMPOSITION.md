@@ -405,37 +405,11 @@ The installed SDLC kit currently defines feature-entry identifiers only in DECOM
 
 - [x] `p1` - **ID**: `cpt-frontx-feature-template-sources`
 
-**Status**: IMPLEMENTED
+**Owner**: Member-owned compatibility anchor only; behavior is defined in [FEATURE.md](../packages/cli/architecture/features/template-sources/FEATURE.md).
 
-**Owner**: Member-owned; behavior is defined in [FEATURE.md](../packages/cli/architecture/features/template-sources/FEATURE.md).
-
-**Depends On**: `cpt-frontx-feature-template-resolution`
-
-**Purpose**: Lets a developer register a repository at a ref as a template source and reach every template it publishes, each registered at a resolved commit.
-
-**Scope**:
-- Registering, repinning, listing, refreshing and removing template sources.
-- Registering each member of a source at the resolved commit, the unchanged-commit no-op, keeping and reporting a member that left the source, and the overlap rules.
-- Removing a source with or without the templates it registered.
-- The inventory-entry field that records the registering source.
-
-**Out of Scope**:
-- Installing, listing, updating and uninstalling a template directly, owned by `cpt-frontx-feature-template-resolution`.
-- Dispatching `frontx <command>`, owned by `cpt-frontx-feature-cli-invocation`.
-
-**Requirements Covered**:
-- `cpt-frontx-fr-cli-source-add`
-- `cpt-frontx-fr-cli-source-list`
-- `cpt-frontx-fr-cli-source-refresh`
-- `cpt-frontx-fr-cli-source-remove`
-
-**Design Components**:
-- `cpt-frontx-component-cli-template-resolver`
+**Installed-kit coverage references**:
 - `cpt-frontx-cli-interface-source-commands`
 - `cpt-frontx-cli-seq-source-refresh`
-- `cpt-frontx-constraint-cli-template-independence`
-- `cpt-frontx-constraint-cli-shared-resolver`
-- `cpt-frontx-principle-template-agnostic-tooling`
 
 ## 3. Feature Dependencies
 

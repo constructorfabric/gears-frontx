@@ -12,12 +12,15 @@
 // @cpt-algo:cpt-frontx-algo-template-sources-overlap-different-address:p1
 // @cpt-algo:cpt-frontx-algo-template-sources-overlap-direct-left-alone:p1
 // @cpt-state:cpt-frontx-state-template-sources-registration:p1
+import { readBundleFiles } from '../bundle/envelope';
+import { MANIFEST_FILENAME } from '../manifest/types';
+import { readManifestFromContent } from '../manifest/validate-contract';
 import { formatTemplateAddress, parseSourceSpec } from '../spec-parser/parse';
 import { entriesRegisteredBy } from '../inventory/SourceRegistry';
-import type { SourceRegistryPort } from '../inventory/SourceRegistry';
+import type { SourceRegistration, SourceRegistryPort } from '../inventory/SourceRegistry';
 import type { TemplateInventory } from '../inventory/TemplateInventory';
 import { resolveRefToCommit } from '../resolver/commit';
-import { resolveToInventory } from '../resolver/resolve';
+import { buildFetchUrl, resolveToInventory } from '../resolver/resolve';
 import { fetchAndScanMembers } from '../resolver/scan-members';
 import type { FetchFn } from '../resolver/types';
 import type { StructuredRef } from '../spec-parser/types';
@@ -58,12 +61,14 @@ export function sourceAddCommand(address: string, registry: SourceRegistryPort):
 
   // @cpt-begin:cpt-frontx-flow-template-sources-add:p1:inst-sadd-registered-check
   if (existing) {
+    // @cpt-begin:cpt-frontx-flow-template-sources-add:p1:inst-sadd-same-ref
     if (existing.ref === ref) {
       return {
         ok: true,
         message: `Source ${name} is already registered at ref ${ref}; nothing changed. ${REFRESH_HINT}`,
       };
     }
+    // @cpt-end:cpt-frontx-flow-template-sources-add:p1:inst-sadd-same-ref
     // @cpt-begin:cpt-frontx-flow-template-sources-add:p1:inst-sadd-repin
     // @cpt-begin:cpt-frontx-state-template-sources-registration:p1:inst-state-repin-never
     // @cpt-begin:cpt-frontx-state-template-sources-registration:p1:inst-state-repin-refreshed
@@ -214,19 +219,34 @@ export async function sourceRemoveWithTemplatesCommand(
 
 // --- refresh ---
 
+/** A member a refresh did not register, as reported in `skipped`. */
+export interface SkippedMember {
+  /** The template identity, when the member's manifest declares one. */
+  name?: string;
+  /** The member address `host:owner/repo[//<subtree>]@<commit>`. */
+  address: string;
+  /** The description the member's manifest declares, when the file could be read and declares one. */
+  description?: string;
+  /** The source address of the inventory entry already holding the identity, for a different-address skip. */
+  heldFrom?: string;
+  reason: string;
+}
+
 /** The outcome of refreshing one source, as reported in the human output and in `--json`. */
 export interface SourceRefreshReport {
   name: string;
   ref: string;
-  /** Absent when the ref could not be resolved. */
+  /** Absent when the source failed. */
   commit?: string;
   status: 'refreshed' | 'unchanged' | 'failed';
   /** Members registered, with the address each was registered at. */
   registered: { name: string; source: string }[];
-  skipped: { name: string; reason: string }[];
+  skipped: SkippedMember[];
   leftAlone: string[];
   leftSource: string[];
-  /** The resolution (or fetch) error of a failed source. */
+  /** How many members the scan found; zero when the source was not scanned. */
+  found: number;
+  /** The resolution, fetch or scan error of a failed source. */
   error?: string;
 }
 
@@ -250,16 +270,47 @@ function memoizeFetch(fetchFn: FetchFn): FetchFn {
 
 interface RegisterMembersResult {
   registered: { name: string; source: string }[];
-  skipped: { name: string; reason: string }[];
+  skipped: SkippedMember[];
   leftAlone: string[];
   /** Every identity a current member declares, whatever its outcome. */
   declared: Set<string>;
+  /** The addresses, without a ref, of the members that could not be resolved. */
+  unresolved: Set<string>;
 }
 
 /**
- * cpt-frontx-algo-template-sources-register-members — registers each member at
- * the commit through the shared resolver and the install path, applying the
- * two refresh overlap rules.
+ * What an unresolved member's manifest file declares, read as plain JSON from
+ * the acquired repository: the identity and the description, each when present.
+ */
+async function readDeclaration(memberRef: StructuredRef, fetchFn: FetchFn): Promise<Pick<SkippedMember, 'name' | 'description'>> {
+  try {
+    const files = readBundleFiles(await fetchFn(buildFetchUrl(memberRef)));
+    const manifestPath = memberRef.subtree === undefined ? MANIFEST_FILENAME : `${memberRef.subtree}/${MANIFEST_FILENAME}`;
+    const text = files?.[manifestPath];
+    if (typeof text !== 'string') return {};
+    const declared = JSON.parse(text) as { name?: unknown; description?: unknown };
+    if (typeof declared !== 'object' || declared === null) return {};
+    return {
+      ...(typeof declared.name === 'string' && declared.name !== '' ? { name: declared.name } : {}),
+      ...(typeof declared.description === 'string' ? { description: declared.description } : {}),
+    };
+  } catch {
+    return {};
+  }
+}
+
+/** The description a resolved member's manifest declares, when it declares one. */
+function declaredDescription(content: string): Pick<SkippedMember, 'description'> {
+  const manifest = readManifestFromContent(content);
+  return manifest.ok && typeof manifest.manifest.description === 'string'
+    ? { description: manifest.manifest.description }
+    : {};
+}
+
+/**
+ * cpt-frontx-algo-template-sources-register-members — resolves each member at
+ * the commit through the shared resolver, applies the refresh overlap rules,
+ * and registers it through the install path.
  */
 async function registerMembers(
   sourceName: string,
@@ -270,7 +321,13 @@ async function registerMembers(
   fetchFn: FetchFn,
   now: Date,
 ): Promise<RegisterMembersResult> {
-  const result: RegisterMembersResult = { registered: [], skipped: [], leftAlone: [], declared: new Set() };
+  const result: RegisterMembersResult = {
+    registered: [],
+    skipped: [],
+    leftAlone: [],
+    declared: new Set(),
+    unresolved: new Set(),
+  };
   // @cpt-begin:cpt-frontx-algo-template-sources-register-members:p1:inst-reg-each
   for (const subtree of members) {
     // @cpt-begin:cpt-frontx-algo-template-sources-register-members:p1:inst-reg-address
@@ -282,10 +339,15 @@ async function registerMembers(
     // @cpt-begin:cpt-frontx-algo-template-sources-register-members:p1:inst-reg-resolve
     const resolved = await resolveToInventory(memberRef, fetchFn);
     // @cpt-end:cpt-frontx-algo-template-sources-register-members:p1:inst-reg-resolve
+    // @cpt-begin:cpt-frontx-algo-template-sources-register-members:p1:inst-reg-unresolved
     if (!resolved.ok) {
-      result.skipped.push({ name: address, reason: resolved.error.message });
+      // Reported as skipped only: an entry this source registered from the
+      // same address is not reported as having left the source.
+      result.unresolved.add(address);
+      result.skipped.push({ ...(await readDeclaration(memberRef, fetchFn)), address: spec, reason: resolved.error.message });
       continue;
     }
+    // @cpt-end:cpt-frontx-algo-template-sources-register-members:p1:inst-reg-unresolved
     const identity = resolved.value.name;
     result.declared.add(identity);
 
@@ -311,6 +373,12 @@ async function registerMembers(
     }
     // @cpt-end:cpt-frontx-algo-template-sources-register-members:p1:inst-reg-skipped
 
+    // @cpt-begin:cpt-frontx-algo-template-sources-register-members:p1:inst-reg-current
+    // An entry this source registered from the member's address at this commit
+    // is already current: it is left as it is and reported nowhere.
+    if (occupant !== undefined && occupant.registeringSource === sourceName && occupant.source === spec) continue;
+    // @cpt-end:cpt-frontx-algo-template-sources-register-members:p1:inst-reg-current
+
     // @cpt-begin:cpt-frontx-algo-template-sources-register-members:p1:inst-reg-record
     const installed = await inventory.install(spec, fetchFn, { registeringSource: sourceName, now });
     // @cpt-end:cpt-frontx-algo-template-sources-register-members:p1:inst-reg-record
@@ -321,7 +389,13 @@ async function registerMembers(
       // the skip reason, so the template registered first wins.
       // @cpt-begin:cpt-frontx-algo-template-sources-overlap-different-address:p1:inst-ovl-addr-skip
       // @cpt-begin:cpt-frontx-algo-template-sources-overlap-different-address:p1:inst-ovl-addr-report
-      result.skipped.push({ name: identity, reason: installed.error.message });
+      result.skipped.push({
+        name: identity,
+        address: spec,
+        ...declaredDescription(resolved.value.content),
+        ...(occupant !== undefined ? { heldFrom: occupant.source } : {}),
+        reason: installed.error.message,
+      });
       continue;
       // @cpt-end:cpt-frontx-algo-template-sources-overlap-different-address:p1:inst-ovl-addr-report
       // @cpt-end:cpt-frontx-algo-template-sources-overlap-different-address:p1:inst-ovl-addr-skip
@@ -352,6 +426,7 @@ async function refreshSource(
     skipped: [],
     leftAlone: [],
     leftSource: [],
+    found: 0,
     error,
   });
 
@@ -376,12 +451,12 @@ async function refreshSource(
 
   // @cpt-begin:cpt-frontx-flow-template-sources-refresh:p1:inst-srefresh-unchanged
   // @cpt-begin:cpt-frontx-algo-template-sources-unchanged-noop:p1:inst-noop-check
-  if (registration.lastResolvedCommit !== undefined && commit === registration.lastResolvedCommit) {
+  if (commit === registration.lastResolvedCommit && everyMemberHeld(registration, inventory)) {
     // @cpt-begin:cpt-frontx-algo-template-sources-unchanged-noop:p1:inst-noop-skip
     // @cpt-begin:cpt-frontx-algo-template-sources-unchanged-noop:p1:inst-noop-return
     // @cpt-begin:cpt-frontx-state-template-sources-registration:p1:inst-state-refresh-unchanged
     // Nothing is fetched, registered or recorded: the report only says so.
-    return { ...base, commit, status: 'unchanged', registered: [], skipped: [], leftAlone: [], leftSource: [] };
+    return { ...base, commit, status: 'unchanged', registered: [], skipped: [], leftAlone: [], leftSource: [], found: 0 };
     // @cpt-end:cpt-frontx-state-template-sources-registration:p1:inst-state-refresh-unchanged
     // @cpt-end:cpt-frontx-algo-template-sources-unchanged-noop:p1:inst-noop-return
     // @cpt-end:cpt-frontx-algo-template-sources-unchanged-noop:p1:inst-noop-skip
@@ -392,21 +467,30 @@ async function refreshSource(
   const shared = memoizeFetch(fetchFn);
   // @cpt-begin:cpt-frontx-flow-template-sources-refresh:p1:inst-srefresh-scan
   const scanned = await fetchAndScanMembers({ ...source, ref: commit }, shared);
-  if (!scanned.ok) return failed(scanned.message);
   // @cpt-end:cpt-frontx-flow-template-sources-refresh:p1:inst-srefresh-scan
+  // @cpt-begin:cpt-frontx-flow-template-sources-refresh:p1:inst-srefresh-scan-failed
+  if (!scanned.ok) {
+    // @cpt-begin:cpt-frontx-state-template-sources-registration:p1:inst-state-refresh-fail-never
+    // @cpt-begin:cpt-frontx-state-template-sources-registration:p1:inst-state-refresh-fail-refreshed
+    // The registration is left as it is.
+    return failed(scanned.message);
+    // @cpt-end:cpt-frontx-state-template-sources-registration:p1:inst-state-refresh-fail-refreshed
+    // @cpt-end:cpt-frontx-state-template-sources-registration:p1:inst-state-refresh-fail-never
+  }
+  // @cpt-end:cpt-frontx-flow-template-sources-refresh:p1:inst-srefresh-scan-failed
 
   // @cpt-begin:cpt-frontx-flow-template-sources-refresh:p1:inst-srefresh-register
   const outcome = await registerMembers(name, source, commit, scanned.members, inventory, shared, now);
   // @cpt-end:cpt-frontx-flow-template-sources-refresh:p1:inst-srefresh-register
 
   // @cpt-begin:cpt-frontx-flow-template-sources-refresh:p1:inst-srefresh-left
-  const leftSource = await collectLeftSource(name, outcome.declared, inventory);
+  const leftSource = await collectLeftSource(name, outcome.declared, outcome.unresolved, inventory);
   // @cpt-end:cpt-frontx-flow-template-sources-refresh:p1:inst-srefresh-left
 
   // @cpt-begin:cpt-frontx-flow-template-sources-refresh:p1:inst-srefresh-record-commit
   // @cpt-begin:cpt-frontx-state-template-sources-registration:p1:inst-state-first-refresh
   // @cpt-begin:cpt-frontx-state-template-sources-registration:p1:inst-state-refresh-changed
-  registry.record({ ...registration, lastResolvedCommit: commit });
+  registry.record({ ...registration, lastResolvedCommit: commit, lastMembers: [...outcome.declared] });
   // @cpt-end:cpt-frontx-state-template-sources-registration:p1:inst-state-refresh-changed
   // @cpt-end:cpt-frontx-state-template-sources-registration:p1:inst-state-first-refresh
   // @cpt-end:cpt-frontx-flow-template-sources-refresh:p1:inst-srefresh-record-commit
@@ -419,15 +503,34 @@ async function refreshSource(
     skipped: outcome.skipped,
     leftAlone: outcome.leftAlone,
     leftSource,
+    found: scanned.members.length,
   };
 }
 
 /**
- * cpt-frontx-algo-template-sources-left-source — the entries the source
- * registered earlier whose identity no current member declares. They stay in
- * the inventory unchanged; only their identities are reported.
+ * Whether the members the source's last completed scan found at its last
+ * resolved commit are known, and each has an entry in the inventory, whoever
+ * registered it.
  */
-async function collectLeftSource(sourceName: string, declared: Set<string>, inventory: TemplateInventory): Promise<string[]> {
+function everyMemberHeld(registration: SourceRegistration, inventory: TemplateInventory): boolean {
+  return (
+    registration.lastMembers !== undefined &&
+    registration.lastMembers.every((identity) => inventory.lookup(identity) !== undefined)
+  );
+}
+
+/**
+ * cpt-frontx-algo-template-sources-left-source — the entries the source
+ * registered earlier whose identity no current member declares, other than an
+ * entry registered from the address of a member that could not be resolved.
+ * They stay in the inventory unchanged; only their identities are reported.
+ */
+async function collectLeftSource(
+  sourceName: string,
+  declared: Set<string>,
+  unresolved: Set<string>,
+  inventory: TemplateInventory,
+): Promise<string[]> {
   const left: string[] = [];
   // @cpt-begin:cpt-frontx-algo-template-sources-left-source:p1:inst-left-collect
   const registered = entriesRegisteredBy(await inventory.list(), sourceName);
@@ -435,6 +538,8 @@ async function collectLeftSource(sourceName: string, declared: Set<string>, inve
   // @cpt-begin:cpt-frontx-algo-template-sources-left-source:p1:inst-left-each
   for (const entry of registered) {
     if (declared.has(entry.name)) continue;
+    const entryAddress = parseSourceSpec(entry.source);
+    if (entryAddress.ok && unresolved.has(formatTemplateAddress(entryAddress.value))) continue;
     // @cpt-begin:cpt-frontx-algo-template-sources-left-source:p1:inst-left-keep
     // @cpt-begin:cpt-frontx-algo-template-sources-left-source:p1:inst-left-report
     // The entry and its stored content are kept as they are; only its identity is reported.
@@ -455,12 +560,12 @@ function formatReport(report: SourceRefreshReport): string {
   }
   const lines = [`Refreshed ${report.name} (ref ${report.ref}) at commit ${report.commit}.`];
   report.registered.forEach((m) => lines.push(`  Registered ${m.name} from ${m.source}`));
-  report.skipped.forEach((m) => lines.push(`  Skipped ${m.name}: ${m.reason}`));
+  report.skipped.forEach((m) => lines.push(`  Skipped ${m.name ?? m.address}: ${m.reason}`));
   report.leftAlone.forEach((id) => lines.push(`  Left alone ${id}: installed directly`));
   report.leftSource.forEach((id) =>
     lines.push(`  Left the source ${id}: kept in the inventory; ${report.name} no longer publishes it`),
   );
-  if (lines.length === 1) lines.push('  No templates were found in the repository.');
+  if (report.found === 0) lines.push('  No templates were found in the repository.');
   return lines.join('\n');
 }
 

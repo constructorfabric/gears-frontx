@@ -305,6 +305,17 @@ export class TemplateInventory {
     // @cpt-end:cpt-frontx-state-template-resolution-inventory-lifecycle:p1:inst-state-to-updated
     // @cpt-end:cpt-frontx-algo-template-resolution-bounded-update:p1:inst-bupd-index-update
 
+    // @cpt-begin:cpt-frontx-algo-template-resolution-bounded-update:p1:inst-bupd-clear-registering-source
+    // A local update makes the entry directly installed: its registering source
+    // is cleared, so later refreshes leave it alone and removing the source with
+    // its templates keeps it. The registration date is left as it is.
+    if (existing.registeringSource !== undefined) {
+      const direct: InventoryEntry = { ...(this.index.lookup(existing.name) as InventoryEntry) };
+      delete direct.registeringSource;
+      this.index.record(direct);
+    }
+    // @cpt-end:cpt-frontx-algo-template-resolution-bounded-update:p1:inst-bupd-clear-registering-source
+
     // @cpt-begin:cpt-frontx-algo-template-resolution-bounded-update:p1:inst-bupd-boundary-confirm
     // Boundary invariant: only paths within this.store and this.index were written.
     // No filesystem paths outside the in-memory inventory store are touched.

@@ -8,6 +8,12 @@ export interface SourceRegistration {
   ref: string;
   /** Commit the source last resolved to; absent while never refreshed. */
   lastResolvedCommit?: string;
+  /**
+   * Identities of the members the last completed scan found at
+   * `lastResolvedCommit`. Absent while never refreshed, and in a registration
+   * recorded without it, where the members are unknown.
+   */
+  lastMembers?: string[];
 }
 
 /** Storage seam for source registrations, kept in registration order. */

@@ -87,7 +87,7 @@ This feature owns the concrete shape of the listing command's machine-readable f
 - `source` - the full source-spec the entry was resolved from, re-resolvable as-is.
 - `description` - the description the entry's manifest declares. **The key is absent, never empty and never a placeholder, when the entry declares none** - a consumer selects templates by this value, and a substituted placeholder would be indistinguishable from a declaration the template never made.
 - `manifestUnreadable` - present, and only ever `true`, when the entry's stored manifest no longer satisfies the manifest contract, so no description could be read from it. Absent otherwise, matching `description`'s own convention. It exists because that case and "declares none" both leave `description` absent while calling for opposite responses: a template that declares none is working as intended and is simply not selectable from an intent, whereas an unreadable manifest is a broken installation to reinstall. Reporting the first for the second would be wrong at exactly the moment it matters, and a future tightening of the manifest contract would invalidate stored manifests wholesale and silently report an entire inventory as declaring nothing.
-- `registeringSource` - the identity `host:owner/repo` of the registered template source that registered the entry. **The key is absent, never empty and never a placeholder, for a template installed directly**, because a direct install has no registering source.
+- `registeringSource` - the identity `host:owner/repo` of the registered template source that registered the entry. **The key is absent, never empty and never a placeholder, for a template installed directly**, because a direct install has no registering source; an entry a local update replaced is directly installed (`cpt-frontx-algo-template-resolution-bounded-update`).
 - `registeredAt` - an ISO 8601 UTC date-time string of when the entry was registered or last updated by a refresh. A consumer reads it together with `registeringSource` to present when and from which source a template was fetched.
 
 The record carries the two fields through these instructions:
@@ -279,8 +279,9 @@ Internal system functions and procedures that do not interact with actors direct
    1. [x] - `p1` - **RETURN** update error naming both the entry's identity and the declared one; leave the existing inventory entry unchanged, since replacing it would substitute one template for another under the entry's identity - `inst-bupd-identity-mismatch-fail`
 6. [x] - `p1` - Replace the named template's materialized files in the inventory store with the newly fetched content at its installed content path - `inst-bupd-replace`
 7. [x] - `p1` - Update the inventory index to record the new pinned ref for the named entry - `inst-bupd-index-update`
-8. [x] - `p1` - Confirm that no paths outside the local inventory store were written during this operation - `inst-bupd-boundary-confirm`
-9. [x] - `p1` - **RETURN** updated inventory entry containing name and new pinned version - `inst-bupd-return`
+8. [x] - `p1` - **IF** the entry records a registering source, clear it, so that the entry is directly installed: later refreshes treat it as directly installed and removing that source with its templates keeps it; the entry's registration date is left as it is - `inst-bupd-clear-registering-source`
+9. [x] - `p1` - Confirm that no paths outside the local inventory store were written during this operation - `inst-bupd-boundary-confirm`
+10. [x] - `p1` - **RETURN** updated inventory entry containing name and new pinned version - `inst-bupd-return`
 
 ### Remove Template From Local Inventory
 
@@ -372,7 +373,7 @@ The system **MUST** enumerate all entries in the tracked local inventory and rep
 
 - [x] `p1` - **ID**: `cpt-frontx-dod-template-resolution-bounded-local-update`
 
-The system **MUST** replace a named inventory entry with the newly fetched content at the new pinned version, writing exclusively within the local inventory store and leaving every scaffolded project path unchanged.
+The system **MUST** replace a named inventory entry with the newly fetched content at the new pinned version, writing exclusively within the local inventory store and leaving every scaffolded project path unchanged. The updated entry **MUST** be directly installed: a registering source it recorded is cleared, and its registration date is kept.
 
 **Implements**:
 - `cpt-frontx-flow-template-resolution-update-local`
@@ -463,7 +464,8 @@ The system **MUST** take a template's identity from the identity its own manifes
 - [x] CLI uninstall command removes the named entry from the local inventory index and its stored content from the inventory store, and reads or writes no project or repository
 - [x] CLI uninstall command with an identity that is not installed fails with an error and a non-zero exit, and the inventory is unchanged
 - [x] CLI uninstall command names the installed templates that reference the removed one in its output, and the uninstall proceeds
-- [ ] CLI list command's machine-readable form carries `registeringSource`, absent for a directly installed template, and `registeredAt` on each record
+- [x] CLI list command's machine-readable form carries `registeringSource`, absent for a directly installed template, and `registeredAt` on each record
+- [x] CLI update-local command on an entry a source registered clears its registering source and keeps its registration date, so that later refreshes treat it as directly installed and removing the source with its templates keeps it
 - [ ] CLI update-local command replaces the named inventory entry with newly fetched content at the new pinned version, leaving every scaffolded project path unmodified
 - [ ] CLI update-local command reports a not-found error when the named template is absent from the local inventory
 - [ ] No template content is bundled in the CLI distribution (zero template assets or dependencies in the CLI package)

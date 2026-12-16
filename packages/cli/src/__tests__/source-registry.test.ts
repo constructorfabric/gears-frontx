@@ -58,6 +58,15 @@ describe('frontx source add', () => {
     expect(sources.all()).toEqual([{ name: 'github:acme/templates', ref: 'v2' }]);
   });
 
+  it('accepts a tag and a commit as the ref, keeping one ref for the repository', async () => {
+    const { run, sources } = setup();
+    await run(['add', 'github:acme/templates@v1.2.0']);
+    expect(sources.lookup('github:acme/templates')?.ref).toBe('v1.2.0');
+    const commit = 'a'.repeat(40);
+    expect((await run(['add', `github:acme/templates@${commit}`])).exitCode).toBe(EXIT_SUCCESS);
+    expect(sources.all()).toEqual([{ name: 'github:acme/templates', ref: commit }]);
+  });
+
   // inst-state-repin-refreshed
   it('keeps the last resolved commit when repinning', async () => {
     const { run, sources } = setup();
@@ -220,6 +229,18 @@ describe('FsSourceRegistry', () => {
 
   it('reads as empty when no file exists', () => {
     expect(new FsSourceRegistry(path.join(tmpRoot(), 'absent')).all()).toEqual([]);
+  });
+
+  it('round-trips the members found at the last resolved commit, and loads a record written without them', () => {
+    const root = tmpRoot();
+    fs.writeFileSync(
+      path.join(root, 'sources.json'),
+      JSON.stringify([{ name: 'github:acme/old', ref: 'main', lastResolvedCommit: 'abc1234def' }]),
+    );
+    const registry = new FsSourceRegistry(root);
+    expect(registry.lookup('github:acme/old')).toEqual({ name: 'github:acme/old', ref: 'main', lastResolvedCommit: 'abc1234def' });
+    registry.record({ name: 'github:acme/old', ref: 'main', lastResolvedCommit: 'abc1234def', lastMembers: ['@acme/a'] });
+    expect(new FsSourceRegistry(root).lookup('github:acme/old')?.lastMembers).toEqual(['@acme/a']);
   });
 });
 
