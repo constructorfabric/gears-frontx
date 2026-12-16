@@ -1,12 +1,14 @@
-# Scaffolding Verification Checklist
+# Verification Checklist
 
-**Artifact**: the verification a scaffolding run performs through the ui-verification skill and reports in that skill's Report section
+**Artifact**: the verification a run performs through the ui-verification skill and reports in that skill's Report section
 **Version**: 1.3
 **Purpose**: the accounting layer over the ui-verification skill's browser walk and its report - what must be true for a claim to stand
 
 This checklist states **what must hold**. The skill document beside it states **how**
 each check is driven, and stays the authority on mechanics: every item below traces
-to a rule already written there. When the two appear to disagree, the skill's own
+to a rule already written there, except the VER-REPORT-004 items that apply where the
+run was reached from the scaffolding flow, which trace to the rule the scaffolding
+document states in its Step 7. When the two appear to disagree, the skill's own
 rule is the wording that governs and this file is what is out of date.
 
 Nothing here adds a check to what a covering skill declares. Which checks exist is
@@ -390,11 +392,15 @@ not a property of every project this checklist accounts for.
 ### VER-REPORT-004: A Failed Verification Is Reported as One
 **Severity**: HIGH
 
-- [ ] A failing declared verification stopped the flow where it failed
-- [ ] The project is reported as applied and realized but not verified, with that
-      verification's own output relayed unreinterpreted
+- [ ] On a failing declared verification the project is reported as not verified,
+      with that verification's own output relayed unreinterpreted
 - [ ] No correction retry was attempted
-- [ ] Scaffolding is not reported as complete over a failing gate
+- [ ] Where the run was reached from the scaffolding flow, the flow stopped where the
+      verification failed and the project is reported as applied and realized but
+      not verified, as the scaffolding document's Step 7 states
+- [ ] Where the run was reached from the scaffolding flow, scaffolding is not
+      reported as complete over a failing gate, as the scaffolding document's Step 7
+      states
 
 ### VER-REPORT-005: This Checklist Was Read in Full Before the Walk
 **Severity**: CRITICAL

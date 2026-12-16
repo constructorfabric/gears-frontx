@@ -104,6 +104,16 @@ not added and why:
 - When `heldFrom` is absent, there is no kept template, so claim none: relay the
   record's `reason` as the CLI worded it.
 
+For each identity in `leftAlone`, tell the person in plain words that this template
+was installed directly and was left as it is. For each identity in `leftSource`,
+tell the person that the source no longer publishes it and that it was kept.
+Present those templates as above, from their own `frontx list --json` records.
+
+When `registered` and `skipped` are both empty and `frontx list --json` shows no
+template registered after the refresh, tell the person that the source published no
+templates at that ref; when `status` is `failed`, relay the record's `error` as the
+CLI worded it instead.
+
 Then tell the person which templates the refresh registered, presented as above
 (read them again with `frontx list --json`).
 
@@ -122,9 +132,11 @@ inventory, and a skill that cites this document hands it the situation.
   plain-language question: whether to add the default source of templates, saying
   that templates will be fetched from it. Only when the person answers yes, run
   Step 3 with the address read from the data file. When the person answers no, add
-  nothing, fetch nothing and run no source command. This holds whether or not the
-  default source is already registered: when it is, `frontx source add` reports it
-  already registered and the refresh registers the templates it finds missing.
+  nothing, fetch nothing and run no source command. This holds whether or not a
+  source with the default source's identity is already registered:
+  `frontx source add` then reports the source already registered at that ref, or
+  that its ref changed, and in either case the refresh that follows registers the
+  templates it finds missing.
 - **Templates are registered, none matches the request, and the default source is
   not among the registered sources.** Offer to add the default source in plain
   words, and add it, with its refresh, only when the person says yes. It is
@@ -135,8 +147,13 @@ inventory, and a skill that cites this document hands it the situation.
   is never run automatically.
 
 The default source is registered when a `frontx source list --json` record's
-`name` equals the source identity of the address in the data file. When a source
-was added or refreshed, the caller re-reads the registered templates.
+`name` equals the source identity of the address in the data file and its `ref`
+equals that address's ref. A record with that `name` and a different `ref` is not
+the default source as the data file states it: treat the default source as not
+registered, so the cases that offer to add it apply, and on the person's yes
+`frontx source add` with the data-file address repoints the registered source to
+that ref before the refresh. When a source was added or refreshed, the caller
+re-reads the registered templates.
 
 ## Removal, only on explicit request
 

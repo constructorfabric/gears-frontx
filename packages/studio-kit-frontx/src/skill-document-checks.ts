@@ -144,8 +144,36 @@ export function checkSetupFlow(document: string): CheckResult {
       'The first one registered wins and the refresh continues',
     ) &&
     has(source, "When `heldFrom` is absent, there is no kept template, so claim none: relay the record's `reason` as the CLI worded it") &&
-    (source.match(/was kept/g) ?? []).length === 1;
+    !/which template was kept/.test(source);
   // @cpt-end:cpt-frontx-flow-ai-project-scaffolding-setup:p1:inst-su-relay-skip
+  // @cpt-begin:cpt-frontx-flow-ai-project-scaffolding-setup:p1:inst-su-foreach-left-alone
+  result['inst-su-foreach-left-alone'] = has(source, 'For each identity in `leftAlone`');
+  // @cpt-end:cpt-frontx-flow-ai-project-scaffolding-setup:p1:inst-su-foreach-left-alone
+  // @cpt-begin:cpt-frontx-flow-ai-project-scaffolding-setup:p1:inst-su-relay-left-alone
+  result['inst-su-relay-left-alone'] =
+    has(source, 'tell the person in plain words that this template was installed directly and was left as it is') &&
+    has(source, 'Present those templates as above, from their own `frontx list --json` records');
+  // @cpt-end:cpt-frontx-flow-ai-project-scaffolding-setup:p1:inst-su-relay-left-alone
+  // @cpt-begin:cpt-frontx-flow-ai-project-scaffolding-setup:p1:inst-su-foreach-left-source
+  result['inst-su-foreach-left-source'] = has(source, 'For each identity in `leftSource`');
+  // @cpt-end:cpt-frontx-flow-ai-project-scaffolding-setup:p1:inst-su-foreach-left-source
+  // @cpt-begin:cpt-frontx-flow-ai-project-scaffolding-setup:p1:inst-su-relay-left-source
+  result['inst-su-relay-left-source'] =
+    has(source, 'tell the person that the source no longer publishes it and that it was kept') &&
+    has(source, 'Present those templates as above, from their own `frontx list --json` records');
+  // @cpt-end:cpt-frontx-flow-ai-project-scaffolding-setup:p1:inst-su-relay-left-source
+  // @cpt-begin:cpt-frontx-flow-ai-project-scaffolding-setup:p1:inst-su-if-nothing-registered
+  result['inst-su-if-nothing-registered'] = has(
+    source,
+    'When `registered` and `skipped` are both empty and `frontx list --json` shows no template registered after the refresh',
+  );
+  // @cpt-end:cpt-frontx-flow-ai-project-scaffolding-setup:p1:inst-su-if-nothing-registered
+  // @cpt-begin:cpt-frontx-flow-ai-project-scaffolding-setup:p1:inst-su-relay-nothing-registered
+  result['inst-su-relay-nothing-registered'] = has(
+    source,
+    'tell the person that the source published no templates at that ref; when `status` is `failed`, relay the record\'s `error` as the CLI worded it instead',
+  );
+  // @cpt-end:cpt-frontx-flow-ai-project-scaffolding-setup:p1:inst-su-relay-nothing-registered
   // @cpt-begin:cpt-frontx-flow-ai-project-scaffolding-setup:p1:inst-su-report-registered
   result['inst-su-report-registered'] = has(source, 'tell the person which templates the refresh registered, presented as above');
   // @cpt-end:cpt-frontx-flow-ai-project-scaffolding-setup:p1:inst-su-report-registered
@@ -169,7 +197,8 @@ export function checkDefaultSourceProcedure(document: string): CheckResult {
     p,
     'Read its address from the `address` key of `sources/default-source.json` under the installed kit root',
     'That file is the only place the kit names a source',
-    "The default source is registered when a `frontx source list --json` record's `name` equals the source identity of the address in the data file",
+    "The default source is registered when a `frontx source list --json` record's `name` equals the source identity of the address in the data file and its `ref` equals that address's ref",
+    "A record with that `name` and a different `ref` is not the default source as the data file states it: treat the default source as not registered, so the cases that offer to add it apply, and on the person's yes `frontx source add` with the data-file address repoints the registered source to that ref before the refresh",
   );
   // @cpt-end:cpt-frontx-algo-ai-project-scaffolding-default-source-trigger:p1:inst-ds-read-address
   // @cpt-begin:cpt-frontx-algo-ai-project-scaffolding-default-source-trigger:p1:inst-ds-if-none-registered
@@ -186,7 +215,7 @@ export function checkDefaultSourceProcedure(document: string): CheckResult {
     p,
     'Only when the person answers yes, run Step 3 with the address read from the data file',
     'When the person answers no, add nothing, fetch nothing and run no source command',
-    'This holds whether or not the default source is already registered: when it is, `frontx source add` reports it already registered and the refresh registers the templates it finds missing',
+    "This holds whether or not a source with the default source's identity is already registered: `frontx source add` then reports the source already registered at that ref, or that its ref changed, and in either case the refresh that follows registers the templates it finds missing",
   );
   // @cpt-end:cpt-frontx-algo-ai-project-scaffolding-default-source-trigger:p1:inst-ds-add-on-yes
   // @cpt-begin:cpt-frontx-algo-ai-project-scaffolding-default-source-trigger:p1:inst-ds-if-none-match-unregistered
@@ -604,11 +633,17 @@ const REPORTING_RULES: readonly string[] = [
 // The definition of done for the verification entry point: the checklist and the driver
 // belong to its document and are carried by neither of the scaffolding documents, and
 // the reporting rules the checklist's items depend on are stated in its Report section
-// and cited, not restated, by the scaffolding report.
-export function checkVerificationDefinition(verification: string, scaffolding: string): CheckResult {
+// and cited, not restated, by the scaffolding report. The checklist's claim that its
+// items trace to the verification document names the one exception: the items that
+// apply only to a run reached from the scaffolding flow, which cite that document's
+// Step 7, where their rule is stated.
+export function checkVerificationDefinition(verification: string, scaffolding: string, checklist: string): CheckResult {
   const v = flat(verification);
   const s = flat(scaffolding);
+  const c = flat(checklist);
   const report = sectionOf(verification, VERIFY_REPORT);
+  const failedItemAt = c.indexOf('### VER-REPORT-004:');
+  const failedItem = failedItemAt < 0 ? '' : c.slice(failedItemAt, c.indexOf('### ', failedItemAt + 4));
   return {
     'verification-entry-point':
       has(v, 'verification-checklist.md', 'frontx_verification_checklist', 'frontx_verify_walk', 'verify-walk.mjs', '**not verified**') &&
@@ -618,6 +653,18 @@ export function checkVerificationDefinition(verification: string, scaffolding: s
       has(report, ...REPORTING_RULES) &&
       REPORTING_RULES.every((rule) => !s.includes(rule)) &&
       has(sectionOf(scaffolding, SCAF_REPORT), VERIFY_REPORT_CITE),
+    'checklist-traces-qualified':
+      has(
+        c,
+        'every item below traces to a rule already written there, except the VER-REPORT-004 items that apply where the run was reached from the scaffolding flow, which trace to the rule the scaffolding document states in its Step 7',
+      ) &&
+      has(
+        failedItem,
+        'On a failing declared verification the project is reported as not verified, with that verification\'s own output relayed unreinterpreted',
+        'Where the run was reached from the scaffolding flow, the flow stopped where the verification failed and the project is reported as applied and realized but not verified, as the scaffolding document\'s Step 7 states',
+        'Where the run was reached from the scaffolding flow, scaffolding is not reported as complete over a failing gate, as the scaffolding document\'s Step 7 states',
+      ) &&
+      has(sectionOf(scaffolding, SCAF_REALIZE), '**If a declared verification fails**', 'applied and realized but **not verified**', 'Do not report scaffolding complete'),
   };
 }
 

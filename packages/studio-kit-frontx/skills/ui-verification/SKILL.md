@@ -21,7 +21,9 @@ definition of done.** This document is the mechanics: how the browser is driven,
 what each incident behind each rule cost the run that learned it. That file is the
 accounting layer over the same mechanics - the categories a claim has to satisfy,
 each with a stable id, and every item in it tracing back to a rule written out
-here. It adds no requirement this document does not already carry.
+here, except the VER-REPORT-004 items for a run reached from the scaffolding flow,
+which trace to the scaffolding document's Step 7. It adds no requirement that one
+of the two documents does not already carry.
 
 **Read it in full, once, before the browser walk begins.** It is installed beside
 this document, at `skills/ui-verification/verification-checklist.md` under the
