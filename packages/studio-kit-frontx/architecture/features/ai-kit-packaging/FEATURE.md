@@ -21,11 +21,12 @@ description: Specifies packaging of the AI tooling framework as a Constructor St
 - [5. Definitions of Done](#5-definitions-of-done)
   - [Kit Installs and Activates Base Capabilities](#kit-installs-and-activates-base-capabilities)
   - [Public Entry Points are Declared Skill/Rule Resources](#public-entry-points-are-declared-skillrule-resources)
+  - [Default Source is a Declared Non-Public Data Resource](#default-source-is-a-declared-non-public-data-resource)
 - [6. Acceptance Criteria](#6-acceptance-criteria)
 
 <!-- /toc -->
 
-- [x] `p1` - **ID**: `cpt-frontx-featstatus-ai-kit-packaging`
+- [ ] `p1` - **ID**: `cpt-frontx-featstatus-ai-kit-packaging`
 ## 1. Feature Context
 
 - [x] `p2` - `cpt-frontx-feature-ai-kit-packaging`
@@ -197,6 +198,29 @@ The system **MUST** declare every public agent-facing entry point in the kit man
 - [x] Supporting knowledge content (for example the guidelines directory) ships as declared non-public resources of the kind that fits it
 - [x] The kit's test suite asserts the three clauses above, per `cpt-frontx-adr-ai-tooling-framework-packaging` Confirmation
 
+### Default Source is a Declared Non-Public Data Resource
+
+- [ ] `p1` - **ID**: `cpt-frontx-dod-ai-kit-packaging-default-source-resource`
+
+The system **MUST** carry the one default template source address as a single declared data resource, `frontx_default_source`, that is non-public and `user_modifiable = true`, so an organisation can replace the address without changing any skill; the base kit carries no template name or spec, and the manifest admission check keeps rejecting template names in resource bodies.
+
+**Implements**:
+- `cpt-frontx-algo-ai-kit-packaging-manifest-validation`
+
+**Constraints**: `cpt-frontx-constraint-kit-prefixed-resource-ids`, `cpt-frontx-constraint-kit-zero-solution-content`
+
+**Touches**:
+- Entities: `Kit`
+- Resource shape: the manifest entry for `frontx_default_source` (`kind = "other"`, `source` and `install_path` both `sources/default-source.json`, `type = "file"`, `user_modifiable = true`, no `public` key and no `description` key); the data file at that path is a JSON object with one key, `"address"`, whose value is `github:constructorfabric/gears-frontx-templates@main`
+- No API surface; no persistent database
+
+**Verifiable clauses**:
+- [ ] The resource id begins with `frontx_` and contains none of the words `template`, `solution` or `screenset` (nor a framework name), because the manifest id and description scan rejects each of them as a whole word, case-insensitively
+- [ ] The entry declares no `public` key, since `public = true` is admitted only for the `skill`, `agent` and `rule` kinds, and declares no `description` key, since a description is scanned against the same word list
+- [ ] The entry declares `user_modifiable = true`, so the document can be replaced by an organisation and is not overwritten as kit-owned content
+- [ ] The document carries a source address only: the resource body scan rejects the structural shape of a template package name (the word `template` hyphen-joined to a flavor word, optionally prefixed `frontx-`, excluding `template-specific` and a leading `<` placeholder) and the framework names, and the default address does not match that shape
+- [ ] The kit's test suite asserts the first three clauses and runs the body scan over the shipped document
+
 ## 6. Acceptance Criteria
 
 - [x] `studio-kit-frontx` installs through the Constructor Studio CLI and the kit registration appears at `[kits.frontx]` in `core.toml` with `format`, `path`, `install_mode`, and `version` fields
@@ -208,3 +232,4 @@ The system **MUST** declare every public agent-facing entry point in the kit man
 - [x] When an installed resource file is missing, the agent session starts with partial capabilities and a diagnostic warning is surfaced listing unavailable resources
 - [x] The state machine covers all three lifecycle states (`PACKAGED` → `INSTALLED` → `SESSION_ACTIVE`) with defined FROM/TO/WHEN transitions
 - [x] Every manifest resource declared `public = true` has `kind` `skill` or `rule`, each such resource's document carries non-empty applicability metadata in its frontmatter or `description`, supporting knowledge content ships only as declared non-public resources, and the kit test suite asserts all three
+- [ ] The manifest declares exactly one default-source data resource, `frontx_default_source`, non-public and `user_modifiable = true`, whose id passes the id and description scan, and the manifest admission check still rejects a template name in any resource body

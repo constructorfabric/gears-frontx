@@ -91,6 +91,8 @@ graph TD
     Upgrade -- "orchestrates via frontx upgrade command surface" --> Engine["CLI change-set engine (@gears-frontx/cli)"]
     Base -- "reads installed template inventory (command output)" --> Surface["CLI command surface (@gears-frontx/cli)"]
     Base -- "drives seed/add assembly on the scaffolding path" --> Surface
+    Base -- "registers, refreshes, lists and removes template sources and removes installed templates (frontx commands)" --> Surface
+    Base -- "reads the default source address" --> DefaultSource["Default-source data resource (organisation-replaceable)"]
     Base -- "reads applied set" --> Prov
 ```
 
@@ -109,7 +111,7 @@ graph TD
 
 - [x] `p2` - **ID**: `cpt-frontx-studio-kit-frontx-principle-surface-only-integration`
 
-This package has no compile-time dependency on any other ecosystem package and calls no internal API of another component. It interacts with the rest of the ecosystem in two ways only: it runs public commands, and it reads files another component has already written. The CLI has a single change-set engine; this package reaches it only by running `frontx upgrade` (KIT-3) and does not import the engine's functions or types. Its own types for the change set and the provenance record are defined locally and mirror the command's JSON output — they are not imports of the CLI package. It reads template-bundled AI content from `.frontx/ai/` and applied-template provenance from `.frontx/provenance.json` after the CLI has written them — on the upgrade path to select the applied template to upgrade, and on the scaffolding path to establish which templates a target directory already holds before planning an application and to report the applied set back to the developer afterwards; the CLI never calls or notifies this package. Everything this package learns about the CLI's own state — the installed template inventory included — reaches it as the output of an invoked command, never as a read of CLI-internal storage.
+This package has no compile-time dependency on any other ecosystem package and calls no internal API of another component. It interacts with the rest of the ecosystem in two ways only: it runs public commands, and it reads files another component has already written. The CLI has a single change-set engine; this package reaches it only by running `frontx upgrade` (KIT-3) and does not import the engine's functions or types. Its own types for the change set and the provenance record are defined locally and mirror the command's JSON output — they are not imports of the CLI package. It reads template-bundled AI content from `.frontx/ai/` and applied-template provenance from `.frontx/provenance.json` after the CLI has written them — on the upgrade path to select the applied template to upgrade, and on the scaffolding path to establish which templates a target directory already holds before planning an application and to report the applied set back to the developer afterwards; the CLI never calls or notifies this package. Everything this package learns about the CLI's own state — the installed template inventory included — reaches it as the output of an invoked command, never as a read of CLI-internal storage. Template sources follow the same rule: the base kit registers, refreshes, lists and removes template sources, and removes installed templates, only by running `frontx source` and `frontx uninstall`; it never reads or writes the CLI's source or inventory storage.
 
 Two checks enforce this. The package manifest declares no runtime dependency on another ecosystem package, and a source-string guard plus a dependency-cruiser rule fail the build if any import names the CLI package. A component that needs this package's cooperation has two options: write to a file this package reads, or expose a command this package can run.
 
@@ -127,9 +129,9 @@ Every resource identifier in the AI Tooling kit (`studio-kit-frontx`) carries th
 
 - [x] `p2` - **ID**: `cpt-frontx-constraint-kit-zero-solution-content`
 
-The AI Tooling Framework (`studio-kit-frontx`) ships no solution-specific AI content of its own; its base kit carries only solution-agnostic ecosystem capabilities. Solution-specific skills, workflows, guidelines, and reference artifacts enter a project exclusively as extensions bundled with installed templates, discovered and activated by the extension host. CI-enforceable invariant: the packaged base kit contains no template- or solution-named resource, and every solution-specific capability present in a project traces to an installed-template bundle.
+The AI Tooling Framework (`studio-kit-frontx`) ships no solution-specific AI content of its own; its base kit carries only solution-agnostic ecosystem capabilities. The base kit carries no template name or spec; it may carry one default source address as organisation-replaceable data, in one declared non-public data resource that the organisation may modify. Solution-specific skills, workflows, guidelines, and reference artifacts enter a project exclusively as extensions bundled with installed templates, discovered and activated by the extension host. CI-enforceable invariant: the packaged base kit contains no template- or solution-named resource, and every solution-specific capability present in a project traces to an installed-template bundle.
 
-**ADRs**: [Placement of Solution-Specific AI Content](../../../architecture/ADR/0025-solution-ai-content-placement.md), [One Monolithic AI-Tooling Component Fuses Base Kit, Extension Host, and Upgrade Orchestration](../../../architecture/ADR/0029-ai-tooling-internal-decomposition.md)
+**ADRs**: [Placement of Solution-Specific AI Content](../../../architecture/ADR/0025-solution-ai-content-placement.md), [Template Acquisition and Location](../../../architecture/ADR/0016-template-acquisition-and-location.md), [One Monolithic AI-Tooling Component Fuses Base Kit, Extension Host, and Upgrade Orchestration](../../../architecture/ADR/0029-ai-tooling-internal-decomposition.md)
 
 #### KIT-3 — Orchestrates, does not reimplement, the CLI's engines
 
@@ -277,6 +279,9 @@ AI-driven upgrade workflows must add review gating, change-impact analysis, and 
 |----------------|---------|
 | `frontx_skill` (`SKILL.md`) | The declared `skill` resource — the ecosystem skill surface discoverable by an agent host at session start. |
 | `frontx_agents` (`AGENTS.md`) | The declared `rule` resource — always-loaded agent navigation and package-boundary rules. |
+| `frontx_setup` (`skills/setup/SKILL.md`) | The declared `skill` resource — the setup entry point: it obtains templates for a requested project, registers template sources and, only on explicit request, removes installed templates or sources, doing all of it by running `frontx` commands. |
+| `frontx_ui_verification` (`skills/ui-verification/SKILL.md`) | The declared `skill` resource — the verification entry point for checking a project's user interface. |
+| `frontx_default_source` | The declared non-public data resource, `user_modifiable = true`, carrying the one default source address; not surfaced as an entry point, and the only place the base kit names a source. |
 | `frontx_guidelines` (`guidelines/`) | A declared non-public `directory` resource carrying supporting ecosystem knowledge, installed and readable but not surfaced as its own entry point. |
 | `validateKitManifest`, `loadKitSession`, `createFsResourceBodyReader` | Manifest validation and the session-lifecycle resolver that exposes a project's installed kit resources to an agent session (KIT-4 self-validation). |
 | `scanAndComposeExtensions`, `discoverExtensionBundlesFromFs`, `discoverAndActivateFromScaffoldedProject`, `runExtensionLifecycle` | The extension host's discovery scan, precedence composition, and BUNDLED→DISCOVERED→VALIDATED→ACTIVATED/REJECTED lifecycle over an installed template's `.frontx/ai/<template-identity>/` bundle. |

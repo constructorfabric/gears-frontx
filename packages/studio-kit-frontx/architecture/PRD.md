@@ -116,7 +116,9 @@ The framework is installed into a consuming project through the AI Tooling CLI. 
 - Automatic discovery of installed-template AI extensions and activation of policy-allowed extensions in consuming projects.
 - AI-driven project-upgrade orchestration, including review gates, migration analyses, and downstream impact assessments.
 - Ecosystem-knowledge artifacts available to AI agents at session start.
+- A setup entry point that obtains templates for a requested project and manages registered template sources, and a verification entry point for checking a project's user interface.
 - The framework itself template-agnostic, shipping zero template-specific content.
+- One default source address, carried as organisation-replaceable data.
 
 ### 4.2 Out of Scope
 
@@ -292,7 +294,7 @@ The root PRD's §6.2 exclusions (safety, privacy, accessibility, internationaliz
 
 **Direction**: required from client
 
-**Description**: The AI Tooling Framework is installed into a consuming project through the AI-tooling CLI integration (`cpt-frontx-actor-ai-tooling-cli`). This is how AI agents come to have the framework's skills and activated template extensions available. Installation materializes the framework's declared agent resources into the project and surfaces its public entry points. An AI agent host (`cpt-frontx-actor-ai-agent-host`) honouring this contract can discover and invoke them without bespoke wiring. This discovery obligation is what `cpt-frontx-fr-ai-agent-skill-resources` relies on. A non-conforming host or failed resource discovery or activation **MUST** be surfaced with the affected resource and obligation. The framework **MUST NOT** silently claim successful activation.
+**Description**: The AI Tooling Framework is installed into a consuming project through the AI-tooling CLI integration (`cpt-frontx-actor-ai-tooling-cli`). This is how AI agents come to have the framework's skills and activated template extensions available. Installation materializes the framework's declared agent resources into the project and surfaces its public entry points, among them the setup and verification entry points; a declared non-public data resource carries the default template source address and may be replaced by an organisation. An AI agent host (`cpt-frontx-actor-ai-agent-host`) honouring this contract can discover and invoke them without bespoke wiring. This discovery obligation is what `cpt-frontx-fr-ai-agent-skill-resources` relies on. A non-conforming host or failed resource discovery or activation **MUST** be surfaced with the affected resource and obligation. The framework **MUST NOT** silently claim successful activation.
 
 **Compatibility**: The installation contract remains compatible across minor and patch versions; breaking changes follow `cpt-frontx-nfr-evolvability`.
 
