@@ -8,6 +8,53 @@
 
 **Templates** define what any given project *becomes*; the ecosystem provides the lifecycle and runtime mechanisms for assembling, extending, and evolving a project from them.
 
+## FrontX fits any size
+
+You do not need microfrontends, templates or a team to use FrontX. Take the part that matches what you are building. The next part is there when the project grows.
+
+| You are building | Take | What you get |
+|---|---|---|
+| One page, a prototype, an internal tool | [`@gears-frontx/ui-kit`](packages/ui-kit) in any React app | Ready components and one theme stylesheet. No CLI, no templates, no microfrontends. |
+| An application with navigation and several screens | The shell and MFE workspace templates, applied with the `frontx` CLI | A running host with routing and navigation, where each screen is a package of its own. |
+| A product that other teams extend | The same application, plus templates of your own | Screens built and released independently, loaded at runtime against typed contracts. |
+
+```mermaid
+flowchart LR
+    Q{What are you building?}
+    Q -->|one page, a prototype| A["UI kit<br/>in any React app"]
+    Q -->|an application| B["Shell + MFE workspace<br/>templates"]
+    Q -->|a product others extend| C["Your own templates<br/>and runtime extensions"]
+    A -. grows into .-> B
+    B -. grows into .-> C
+```
+
+The templates build their screens from the same UI kit, so a page that starts in the first row keeps its components when it moves into an application.
+
+### Start with one page
+
+No FrontX CLI and no template is involved. You need Node.js and npm; the commands below were checked with Node.js 24 and npm 11.
+
+```bash
+npm create vite@latest my-page -- --template react-ts --no-interactive
+cd my-page
+npm install @gears-frontx/ui-kit
+```
+
+In `src/main.tsx` replace `import './index.css'` with `import '@gears-frontx/ui-kit/theme.css'`, build the page from the kit's components, then run `npm run dev`.
+
+With a coding agent, give it the task and point it at [llms.txt](llms.txt), which states the same path for agents:
+
+```text
+Build <what you need> as a single page with FrontX.
+Read https://raw.githubusercontent.com/constructorfabric/gears-frontx/main/llms.txt first and follow its "One page" path.
+```
+
+The component reference travels with the package: after the install it is in `node_modules/@gears-frontx/ui-kit/llms.txt`, with one file per component under `node_modules/@gears-frontx/ui-kit/dist/docs/`. Live examples are in the [UI kit catalogue](https://frontx.cfabric.org/?screen=catalogue).
+
+### Start an application
+
+When one page is no longer enough, start from the shell and MFE workspace templates. The [get started guide](https://frontx.cfabric.org/?screen=docs;route=get-started) on the FrontX site walks through it with pinned versions. [Getting Started](#getting-started) below describes the CLI those steps use.
+
 ## Why FrontX?
 
 Teams increasingly rely on AI agents to build and maintain frontends. For an agent to do that reliably it needs a product surface that is **stable, narrow, and explicitly contracted** — not an open-ended codebase to guess at. FrontX provides exactly that, across three recurring needs:
@@ -106,6 +153,8 @@ by the ecosystem:
 - Build-tooling configuration, and application business logic of any kind
 
 FrontX-published libraries may provide locale-aware formatting and parsing.
+
+This repository also publishes `@gears-frontx/ui-kit`, the React component library the FrontX templates build their screens from. It is optional: the runtime, the CLI and the other libraries do not depend on it, and it works on its own in any React app (see [Start with one page](#start-with-one-page)).
 
 That boundary is what lets one runtime host any application shape while the CLI
 and AI Tooling Framework carry a project through its lifecycle.
