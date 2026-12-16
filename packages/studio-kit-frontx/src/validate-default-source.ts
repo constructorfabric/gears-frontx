@@ -7,9 +7,11 @@ import { findForbiddenSolutionName, findSolutionTerm } from './validate-manifest
 // hold for one named resource of this kit only.
 export const DEFAULT_SOURCE_RESOURCE_ID = 'frontx_default_source';
 
-// A source address: `host:owner/repo@ref`. The repository segment admits no
-// slash, so a subtree (`//path`) before the ref does not match.
-const SOURCE_ADDRESS = /^[a-z][a-z0-9-]*:[^/\s@]+\/[^/\s@]+@\S+$/;
+// A source address: `host:owner/repo@ref`, as the CLI's source-spec parser reads
+// it: a non-empty host up to the first colon (a dotted host included), exactly one
+// owner segment and one repository segment, and a non-empty ref. The repository
+// segment admits no slash, so a subtree (`//path`) before the ref does not match.
+const SOURCE_ADDRESS = /^[^:\s]+:[^/\s@]+\/[^/\s@]+@\S+$/;
 
 /**
  * Validates the default source resource of a kit manifest and its data file:

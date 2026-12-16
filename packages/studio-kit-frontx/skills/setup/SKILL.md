@@ -104,7 +104,7 @@ which template was not added and why:
 - When `heldFrom` is present, the template identity is already installed from
   another address: say that the one already installed was kept, describing it as
   above from its own `frontx list --json` record, the one whose `name` equals the
-  skipped record's `name`, and relay the remedy the record's `reason` gives, worded
+  skipped record's `name`, and relay the remedy the record's `reason` states, worded
   as the CLI worded it, suggesting no other. The first one registered wins and the
   refresh continues. Uninstall nothing on your own: the removal section below
   applies only when the person's own words then ask for it.
@@ -167,7 +167,10 @@ re-reads the registered templates.
 
 Enter this section only when the person's own words ask to remove a template or a
 source. Never propose, suggest or offer removal on your own, in any step, after any
-failure or refusal, and in any other procedure of this document.
+failure or refusal, and in any other procedure of this document. Relaying the remedy
+that a skipped record's `reason` states, worded as the CLI worded it, is not a
+proposal of removal by this document: it runs no removal command until the
+person's own words ask for it.
 
 1. Say in plain words what will go. Name each template by what its description says
    it is for, never by identity or commit. A template with no readable description
