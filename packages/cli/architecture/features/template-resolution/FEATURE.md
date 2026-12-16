@@ -38,10 +38,10 @@ description: Specifies how the CLI resolves templates from external sources by v
 
 <!-- /toc -->
 
-- [ ] `p1` - **ID**: `cpt-frontx-featstatus-template-resolution`
+- [x] `p1` - **ID**: `cpt-frontx-featstatus-template-resolution`
 ## 1. Feature Context
 
-- [ ] `p2` - `cpt-frontx-feature-template-resolution`
+- [x] `p2` - `cpt-frontx-feature-template-resolution`
 
 ### 1.1 Overview
 
@@ -92,8 +92,8 @@ This feature owns the concrete shape of the listing command's machine-readable f
 
 The record carries the two fields through these instructions:
 
-1. [ ] - `p1` - Each machine-readable record carries `registeringSource`, the identity of the source that registered the entry, and omits the key for a directly installed template - `inst-envelope-registering-source`
-2. [ ] - `p1` - Each machine-readable record carries `registeredAt`, an ISO 8601 UTC date-time string of when the entry was registered or last updated by a refresh - `inst-envelope-registration-date`
+1. [x] - `p1` - Each machine-readable record carries `registeringSource`, the identity of the source that registered the entry, and omits the key for a directly installed template - `inst-envelope-registering-source`
+2. [x] - `p1` - Each machine-readable record carries `registeredAt`, an ISO 8601 UTC date-time string of when the entry was registered or last updated by a refresh - `inst-envelope-registration-date`
 
 The key names are the contract; renaming one is a breaking change to the AI Tooling Framework's read path even though no compile-time edge would report it.
 
@@ -401,7 +401,7 @@ The system **MUST** remove an installed template's entry from the tracked local 
 
 ### CLI Lists Registering Source and Registration Date
 
-- [ ] `p1` - **ID**: `cpt-frontx-dod-template-resolution-list-registration-fields`
+- [x] `p1` - **ID**: `cpt-frontx-dod-template-resolution-list-registration-fields`
 
 The system **MUST** carry in each machine-readable listing record the `registeringSource` and `registeredAt` fields specified in the machine-readable listing envelope, omitting `registeringSource` for a template installed directly.
 

@@ -148,7 +148,7 @@ The system **MUST** allow a developer to install a template from the source regi
 
 #### List installed templates and their versions
 
-- [ ] `p1` - **ID**: `cpt-frontx-fr-cli-template-list`
+- [x] `p1` - **ID**: `cpt-frontx-fr-cli-template-list`
 
 The system **MUST** allow a developer to list the templates currently installed and their versions. The machine-readable listing **MUST** give each template's registering source, absent for a template installed directly, and its registration date.
 
@@ -264,7 +264,7 @@ After an approved upgrade is applied, the system **MUST** allow a developer to r
 
 #### Uninstall a template from the local inventory
 
-- [ ] `p1` - **ID**: `cpt-frontx-fr-cli-template-uninstall`
+- [x] `p1` - **ID**: `cpt-frontx-fr-cli-template-uninstall`
 
 The system **MUST** allow a developer to remove an installed template from the local inventory by its identity. Uninstall **MUST** be bounded to the local inventory: it **MUST NOT** alter any project or repository, and projects that applied the template remain unaffected. An identity that is not installed **MUST** be reported as an error. When other installed templates reference the removed template, the output **MUST** name them, and the uninstall **MUST** proceed.
 
@@ -274,7 +274,7 @@ The system **MUST** allow a developer to remove an installed template from the l
 
 #### Register a template source
 
-- [ ] `p1` - **ID**: `cpt-frontx-fr-cli-source-add`
+- [x] `p1` - **ID**: `cpt-frontx-fr-cli-source-add`
 
 The system **MUST** allow a developer to register a template source: a repository at a ref, written `host:owner/repo@ref`. A source is identified by `host:owner/repo`. Registering a repository that is already registered **MUST** update its ref and say so; a repository has one ref at a time, and a tag or a commit is a valid ref. Registering a source only records it: nothing is fetched, no network is needed, and the output says to refresh the source. No source is required: installing a template directly by versioned reference remains available.
 
@@ -284,7 +284,7 @@ The system **MUST** allow a developer to register a template source: a repositor
 
 #### List registered template sources
 
-- [ ] `p1` - **ID**: `cpt-frontx-fr-cli-source-list`
+- [x] `p1` - **ID**: `cpt-frontx-fr-cli-source-list`
 
 The system **MUST** allow a developer to list the registered template sources, in a human-readable form and in a machine-readable form. For each source the listing shows its identity, its ref, and the commit it last resolved to, or that it has never been refreshed; the machine-readable form carries the same three.
 
@@ -294,7 +294,7 @@ The system **MUST** allow a developer to list the registered template sources, i
 
 #### Refresh a template source
 
-- [ ] `p1` - **ID**: `cpt-frontx-fr-cli-source-refresh`
+- [x] `p1` - **ID**: `cpt-frontx-fr-cli-source-refresh`
 
 The system **MUST** allow a developer to refresh a registered template source, named by its identity `host:owner/repo`. With no name, every registered source is refreshed one after another and each is reported; with a name, only that source is refreshed. A source whose ref cannot be resolved is reported and left unchanged, the remaining sources are still refreshed, and the command exits non-zero when any source failed. A refresh **MUST** resolve the source's ref to a commit and register each of the source's templates at that commit, and **MUST** do nothing when the commit is unchanged. Every directory of the source that carries a template manifest is a template of the source; a directory without one **MUST** be ignored without error. A template that has left the source **MUST** be kept and reported.
 
@@ -308,7 +308,7 @@ A refresh is bounded to the local inventory and **MUST NOT** alter any project o
 
 #### Remove a template source
 
-- [ ] `p1` - **ID**: `cpt-frontx-fr-cli-source-remove`
+- [x] `p1` - **ID**: `cpt-frontx-fr-cli-source-remove`
 
 The system **MUST** allow a developer to remove a registered template source, named by its identity `host:owner/repo`. Removal **MUST** keep the templates and list them. When the developer asks for it, removal **MUST** also uninstall the templates that source registered and no other; a template installed directly is not touched. Removal is bounded to the local inventory and **MUST NOT** alter any project or repository.
 
@@ -509,7 +509,7 @@ This package owns repository-lifecycle contracts for templates. The contracts be
 
 #### Project Developer registers a template source and obtains its templates
 
-- [ ] `p2` - **ID**: `cpt-frontx-usecase-register-template-source`
+- [x] `p2` - **ID**: `cpt-frontx-usecase-register-template-source`
 
 **Actor**: `cpt-frontx-actor-project-developer`
 

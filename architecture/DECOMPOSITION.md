@@ -175,7 +175,7 @@ The installed SDLC kit currently defines feature-entry identifiers only in DECOM
 
 ### 2.11 [Template Externalization & Source-Spec Resolution](../packages/cli/architecture/features/template-resolution/) - HIGH
 
-- [ ] `p1` - **ID**: `cpt-frontx-feature-template-resolution`
+- [x] `p1` - **ID**: `cpt-frontx-feature-template-resolution`
 
 **Owner**: Member-owned compatibility anchor only; behavior is defined in [FEATURE.md](../packages/cli/architecture/features/template-resolution/FEATURE.md).
 
@@ -403,9 +403,9 @@ The installed SDLC kit currently defines feature-entry identifiers only in DECOM
 
 ### 2.28 [Registered Template Sources](../packages/cli/architecture/features/template-sources/) - HIGH
 
-- [ ] `p1` - **ID**: `cpt-frontx-feature-template-sources`
+- [x] `p1` - **ID**: `cpt-frontx-feature-template-sources`
 
-**Status**: NOT_STARTED
+**Status**: IMPLEMENTED
 
 **Owner**: Member-owned; behavior is defined in [FEATURE.md](../packages/cli/architecture/features/template-sources/FEATURE.md).
 

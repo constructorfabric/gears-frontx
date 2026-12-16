@@ -292,6 +292,7 @@ describe('dispatch: list (cpt-frontx-flow-template-resolution-list)', () => {
           ref: 'v1.0.0',
           source: 'github:acme/foo@v1.0.0',
           description: 'Establishes the thing and contributes the other thing.',
+          registeredAt: expect.stringMatching(/Z$/),
         },
       ],
     });
@@ -307,7 +308,10 @@ describe('dispatch: list (cpt-frontx-flow-template-resolution-list)', () => {
     const outcome = await run(['list', '--json'], deps);
 
     const parsed: unknown = JSON.parse(outcome.stdout ?? '');
-    expect(parsed).toEqual({ ok: true, templates: [{ name: 'foo', ref: 'v1.0.0', source: 'github:acme/foo@v1.0.0' }] });
+    expect(parsed).toEqual({
+      ok: true,
+      templates: [{ name: 'foo', ref: 'v1.0.0', source: 'github:acme/foo@v1.0.0', registeredAt: expect.stringMatching(/Z$/) }],
+    });
   });
 
   it('emits an empty collection rather than the empty-inventory message under --json', async () => {
@@ -344,7 +348,7 @@ describe('dispatch: list (cpt-frontx-flow-template-resolution-list)', () => {
 
     const record: unknown = templates[0];
     if (typeof record !== 'object' || record === null) throw new Error('expected a record object');
-    expect(Object.keys(record).sort()).toEqual(['description', 'name', 'ref', 'source']);
+    expect(Object.keys(record).sort()).toEqual(['description', 'name', 'ref', 'registeredAt', 'source']);
   });
 
   // inst-list-format-machine — `readManifestFromContent` rejects on ANY contract
@@ -368,7 +372,13 @@ describe('dispatch: list (cpt-frontx-flow-template-resolution-list)', () => {
     expect(JSON.parse(outcome.stdout ?? '')).toEqual({
       ok: true,
       templates: [
-        { name: 'foo', ref: 'v1.0.0', source: 'github:acme/foo@v1.0.0', manifestUnreadable: true },
+        {
+          name: 'foo',
+          ref: 'v1.0.0',
+          source: 'github:acme/foo@v1.0.0',
+          manifestUnreadable: true,
+          registeredAt: expect.stringMatching(/Z$/),
+        },
       ],
     });
   });
@@ -385,7 +395,7 @@ describe('dispatch: list (cpt-frontx-flow-template-resolution-list)', () => {
 
     expect(JSON.parse(outcome.stdout ?? '')).toEqual({
       ok: true,
-      templates: [{ name: 'foo', ref: 'v1.0.0', source: 'github:acme/foo@v1.0.0' }],
+      templates: [{ name: 'foo', ref: 'v1.0.0', source: 'github:acme/foo@v1.0.0', registeredAt: expect.stringMatching(/Z$/) }],
     });
   });
 

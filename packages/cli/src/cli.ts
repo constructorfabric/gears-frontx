@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// @cpt-dod:cpt-frontx-dod-template-sources-dispatch-commands:p1
 // @cpt-flow:cpt-frontx-flow-cli-invocation-run-command:p1
 // @cpt-flow:cpt-frontx-flow-cli-invocation-help:p1
 // @cpt-flow:cpt-frontx-flow-cli-invocation-version:p1
@@ -29,7 +30,13 @@ import type { InstallCommandResult } from './commands/install';
 import { listCommand, listJsonEnvelope } from './commands/list';
 import { updateLocalCommand } from './commands/update-local';
 import { uninstallCommand } from './commands/uninstall';
-import { sourceAddCommand, sourceListCommand, sourceRemoveCommand } from './commands/source';
+import {
+  sourceAddCommand,
+  sourceListCommand,
+  sourceRefreshCommand,
+  sourceRemoveCommand,
+  sourceRemoveWithTemplatesCommand,
+} from './commands/source';
 import { validateCommand } from './commands/validate';
 import { seedRepository } from './commands/seed-repository';
 import { addTemplate } from './commands/add-template';
@@ -152,7 +159,8 @@ export function usageText(): string {
     // @cpt-begin:cpt-frontx-algo-template-sources-dispatch-commands:p1:inst-disp-usage-source
     '  source add <address>                    Register a template source (host:owner/repo@ref)',
     '  source list [--json]                    List registered template sources',
-    '  source remove <name>                    Remove a registered template source (its templates are kept)',
+    '  source refresh [name] [--json]          Fetch the templates of every registered source, or of one (--json: one record per source)',
+    '  source remove <name> [--with-templates] Remove a registered template source (its templates are kept unless --with-templates)',
     // @cpt-end:cpt-frontx-algo-template-sources-dispatch-commands:p1:inst-disp-usage-source
     '  validate <templateDir>                  Validate a template manifest for publication',
     '  seed <templateRef> <targetDir>          Seed a new repository from a template',
@@ -407,10 +415,11 @@ export async function runCommand(command: KnownCommand, args: string[], deps: Cl
     }
     // @cpt-end:cpt-frontx-algo-template-sources-dispatch-commands:p1:inst-disp-uninstall
 
-    // dispatch -> cpt-frontx-flow-template-sources-{add,list,remove}
+    // dispatch -> cpt-frontx-flow-template-sources-{add,list,refresh,remove,remove-with-templates}
     case 'source': {
       const [sub, ...rest] = args;
-      const usage = 'Usage: frontx source add <address> | source list [--json] | source remove <name>';
+      const usage =
+        'Usage: frontx source add <address> | source list [--json] | source refresh [name] [--json] | source remove <name> [--with-templates]';
       switch (sub) {
         // @cpt-begin:cpt-frontx-algo-template-sources-dispatch-commands:p1:inst-disp-source-add
         case 'add': {
@@ -436,13 +445,48 @@ export async function runCommand(command: KnownCommand, args: string[], deps: Cl
           return { exitCode: EXIT_SUCCESS, stdout: result.message };
         }
         // @cpt-end:cpt-frontx-algo-template-sources-dispatch-commands:p1:inst-disp-source-list
+        // @cpt-begin:cpt-frontx-algo-template-sources-dispatch-commands:p1:inst-disp-source-refresh
+        case 'refresh': {
+          const refreshArgs = rest.filter((arg) => arg !== '--json');
+          if (refreshArgs.length > 1 || refreshArgs.some((arg) => arg.startsWith('-'))) {
+            return { exitCode: EXIT_USER_ERROR, stderr: 'Usage: frontx source refresh [name] [--json]' };
+          }
+          // @cpt-begin:cpt-frontx-flow-template-sources-refresh:p1:inst-srefresh-invoke
+          const result = await sourceRefreshCommand(
+            refreshArgs[0],
+            rest.includes('--json'),
+            deps.sources,
+            deps.inventory,
+            deps.fetchFn,
+          );
+          // @cpt-end:cpt-frontx-flow-template-sources-refresh:p1:inst-srefresh-invoke
+          if (result.reported) {
+            // The report always goes to stdout (a `--json` consumer parses it); a failed source makes the exit non-zero.
+            return result.ok
+              ? { exitCode: EXIT_SUCCESS, stdout: result.message }
+              : { exitCode: EXIT_USER_ERROR, stdout: result.message, stderr: 'One or more sources failed to refresh.' };
+          }
+          if (!result.ok) return { exitCode: EXIT_USER_ERROR, stderr: result.message };
+          return { exitCode: EXIT_SUCCESS, stdout: result.message };
+        }
+        // @cpt-end:cpt-frontx-algo-template-sources-dispatch-commands:p1:inst-disp-source-refresh
         // @cpt-begin:cpt-frontx-algo-template-sources-dispatch-commands:p1:inst-disp-source-remove
         case 'remove': {
-          if (rest.length !== 1 || rest[0].startsWith('-')) {
-            return { exitCode: EXIT_USER_ERROR, stderr: 'Usage: frontx source remove <name>' };
+          const removeArgs = rest.filter((arg) => arg !== '--with-templates');
+          if (removeArgs.length !== 1 || removeArgs[0].startsWith('-')) {
+            return { exitCode: EXIT_USER_ERROR, stderr: 'Usage: frontx source remove <name> [--with-templates]' };
+          }
+          if (rest.includes('--with-templates')) {
+            // @cpt-begin:cpt-frontx-algo-template-sources-dispatch-commands:p1:inst-disp-source-remove-with-templates
+            // @cpt-begin:cpt-frontx-flow-template-sources-remove-with-templates:p1:inst-swt-invoke
+            const cascade = await sourceRemoveWithTemplatesCommand(removeArgs[0], deps.sources, deps.inventory);
+            // @cpt-end:cpt-frontx-flow-template-sources-remove-with-templates:p1:inst-swt-invoke
+            // @cpt-end:cpt-frontx-algo-template-sources-dispatch-commands:p1:inst-disp-source-remove-with-templates
+            if (!cascade.ok) return { exitCode: EXIT_USER_ERROR, stderr: cascade.message };
+            return { exitCode: EXIT_SUCCESS, stdout: cascade.message };
           }
           // @cpt-begin:cpt-frontx-flow-template-sources-remove:p1:inst-sremove-invoke
-          const result = await sourceRemoveCommand(rest[0], deps.sources, deps.inventory);
+          const result = await sourceRemoveCommand(removeArgs[0], deps.sources, deps.inventory);
           // @cpt-end:cpt-frontx-flow-template-sources-remove:p1:inst-sremove-invoke
           if (!result.ok) return { exitCode: EXIT_USER_ERROR, stderr: result.message };
           return { exitCode: EXIT_SUCCESS, stdout: result.message };

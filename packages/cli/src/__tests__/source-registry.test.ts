@@ -170,13 +170,13 @@ describe('frontx source remove', () => {
     expect(sources.all()).toHaveLength(1);
   });
 
-  // inst-disp-source-remove: --with-templates is not dispatched
-  it('rejects --with-templates as an unknown option and changes nothing', async () => {
+  // inst-disp-source-remove: an unknown option is refused
+  it('rejects an unknown option and changes nothing', async () => {
     const { run, sources } = setup();
     sources.record({ name: 'github:acme/a', ref: 'main' });
-    const out = await run(['remove', 'github:acme/a', '--with-templates']);
+    const out = await run(['remove', 'github:acme/a', '--bogus']);
     expect(out.exitCode).toBe(EXIT_USER_ERROR);
-    expect(out.stderr).toBe('Usage: frontx source remove <name>');
+    expect(out.stderr).toBe('Usage: frontx source remove <name> [--with-templates]');
     expect(sources.all()).toHaveLength(1);
   });
 });
@@ -196,8 +196,7 @@ describe('source dispatch and usage', () => {
     expect(usage).toContain('source add <address>');
     expect(usage).toContain('source list [--json]');
     expect(usage).toContain('source remove <name>');
-    expect(usage).not.toContain('source refresh');
-    expect(usage).not.toContain('--with-templates');
+    expect(usage).toContain('source refresh [name] [--json]');
   });
 });
 

@@ -109,7 +109,7 @@ function buildSourceSpec(ref: StructuredRef): string {
   return `${formatTemplateAddress(ref)}@${ref.ref}`;
 }
 
-function buildFetchUrl(ref: StructuredRef): string {
+export function buildFetchUrl(ref: StructuredRef): string {
   // Build a canonical fetch URL from the structured reference. The subtree is
   // deliberately absent: acquisition stays whole-repository and the subtree is
   // a filter applied to the acquired content

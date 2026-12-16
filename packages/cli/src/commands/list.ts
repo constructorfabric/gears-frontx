@@ -1,5 +1,6 @@
 // @cpt-flow:cpt-frontx-flow-template-resolution-list:p1
 // @cpt-dod:cpt-frontx-dod-template-resolution-list-inventory:p1
+// @cpt-dod:cpt-frontx-dod-template-resolution-list-registration-fields:p1
 import { readManifestFromContent } from '../manifest/validate-contract';
 import { TemplateInventory } from '../inventory/TemplateInventory';
 
@@ -28,6 +29,13 @@ export interface ListEntry {
   // convention, so a conforming entry carries no key for a problem it does not
   // have.
   manifestUnreadable?: true;
+  // The identity `host:owner/repo` of the source that registered the entry;
+  // the key is absent for a directly installed template
+  // (cpt-frontx-dod-template-resolution-list-registration-fields).
+  registeringSource?: string;
+  // ISO 8601 UTC date-time of when the entry was registered or last updated by
+  // a refresh; absent only for an entry written before the field existed.
+  registeredAt?: string;
 }
 
 // The `--json` response envelope, owned by this feature's §1.5 because it is a
@@ -68,6 +76,12 @@ export async function listCommand(
     // Identity, pinned reference and source address are common to both output
     // forms (inst-list-format), so they sit outside the marked region below.
     const base: ListEntry = { name: e.name, ref: e.ref, source: e.source };
+    // @cpt-begin:cpt-frontx-featstatus-template-resolution:p1:inst-envelope-registering-source
+    if (e.registeringSource !== undefined) base.registeringSource = e.registeringSource;
+    // @cpt-end:cpt-frontx-featstatus-template-resolution:p1:inst-envelope-registering-source
+    // @cpt-begin:cpt-frontx-featstatus-template-resolution:p1:inst-envelope-registration-date
+    if (e.registeredAt !== undefined) base.registeredAt = e.registeredAt;
+    // @cpt-end:cpt-frontx-featstatus-template-resolution:p1:inst-envelope-registration-date
     if (!options.withDescriptions) return base;
 
     // @cpt-begin:cpt-frontx-flow-template-resolution-list:p1:inst-list-format-machine
