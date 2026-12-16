@@ -1,5 +1,5 @@
 ---
-description: Specifies how the CLI resolves templates from external sources by versioned source-spec into a tracked local inventory, with install, list, and local update operations.
+description: Specifies how the CLI resolves templates from external sources by versioned source-spec into a tracked local inventory, with install, list, local update, and uninstall operations.
 ---
 
 # Feature: Template Externalization & Source-Spec Resolution
@@ -17,16 +17,21 @@ description: Specifies how the CLI resolves templates from external sources by v
   - [Install Template by Versioned Source-Spec](#install-template-by-versioned-source-spec)
   - [List Local Template Inventory](#list-local-template-inventory)
   - [Update Installed Template in Local Inventory](#update-installed-template-in-local-inventory)
+  - [Uninstall Template From Local Inventory](#uninstall-template-from-local-inventory)
 - [3. Processes / Business Logic (CDSL)](#3-processes--business-logic-cdsl)
   - [Source-Spec Parse and Validate](#source-spec-parse-and-validate)
   - [Resolve Source-Spec to Tracked Local Inventory](#resolve-source-spec-to-tracked-local-inventory)
   - [Bounded Local Inventory Update](#bounded-local-inventory-update)
+  - [Remove Template From Local Inventory](#remove-template-from-local-inventory)
 - [4. States (CDSL)](#4-states-cdsl)
   - [Inventory Template State Machine](#inventory-template-state-machine)
+  - [Inventory Entry Removal State Machine](#inventory-entry-removal-state-machine)
 - [5. Definitions of Done](#5-definitions-of-done)
   - [CLI Installs Template by Versioned Source-Spec](#cli-installs-template-by-versioned-source-spec)
   - [CLI Lists Local Template Inventory](#cli-lists-local-template-inventory)
   - [CLI Updates Local Inventory Entry Without Touching Scaffolded Projects](#cli-updates-local-inventory-entry-without-touching-scaffolded-projects)
+  - [CLI Uninstalls Template From Local Inventory](#cli-uninstalls-template-from-local-inventory)
+  - [CLI Lists Registering Source and Registration Date](#cli-lists-registering-source-and-registration-date)
   - [Source-Spec Parser Rejects Invalid References](#source-spec-parser-rejects-invalid-references)
   - [Template Identity Comes From the Manifest and Collisions Are Rejected](#template-identity-comes-from-the-manifest-and-collisions-are-rejected)
 - [6. Acceptance Criteria](#6-acceptance-criteria)
@@ -40,13 +45,13 @@ description: Specifies how the CLI resolves templates from external sources by v
 
 ### 1.1 Overview
 
-The CLI (`@gears-frontx/cli`) bundles no template and resolves each template from an external source by versioned source-spec (`host:owner/repo[//subtree]@ref`) at runtime, materializing the template's actual files on disk in a tracked local inventory at an addressable installed content path — not a single manifest blob — so downstream apply and assembly read that content directly, and providing install, list, and bounded local update operations that never disturb already-scaffolded projects. The optional `//subtree` segment addresses a template occupying a subtree of a repository, so one repository can serve several templates; the acquired content is narrowed to that subtree and re-rooted, leaving a template unaware of where in a repository it lives. A template is tracked under the identity its own manifest declares, not under the name of the repository it came from, and an install whose declared identity is already occupied by a different source is rejected before any inventory write rather than merged into the occupant's content path.
+The CLI (`@gears-frontx/cli`) bundles no template and resolves each template from an external source by versioned source-spec (`host:owner/repo[//subtree]@ref`) at runtime, materializing the template's actual files on disk in a tracked local inventory at an addressable installed content path — not a single manifest blob — so downstream apply and assembly read that content directly, and providing install, list, bounded local update, and uninstall operations that never disturb already-scaffolded projects. The optional `//subtree` segment addresses a template occupying a subtree of a repository, so one repository can serve several templates; the acquired content is narrowed to that subtree and re-rooted, leaving a template unaware of where in a repository it lives. A template is tracked under the identity its own manifest declares, not under the name of the repository it came from, and an install whose declared identity is already occupied by a different source is rejected before any inventory write rather than merged into the occupant's content path.
 
 ### 1.2 Purpose
 
 This feature ensures the CLI command surface is fully decoupled from the content it scaffolds: templates are acquired by versioned reference at runtime, stored in a tracked local inventory, and updatable locally without affecting any scaffolded project. This realizes the CLI-1 design constraint and the template-agnostic-tooling principle.
 
-**Requirements**: `cpt-frontx-fr-cli-template-install`, `cpt-frontx-fr-cli-template-list`, `cpt-frontx-fr-cli-template-update-local`
+**Requirements**: `cpt-frontx-fr-cli-template-install`, `cpt-frontx-fr-cli-template-list`, `cpt-frontx-fr-cli-template-update-local`, `cpt-frontx-fr-cli-template-uninstall`
 
 **Principles**: `cpt-frontx-principle-template-agnostic-tooling`
 
@@ -54,7 +59,7 @@ This feature ensures the CLI command surface is fully decoupled from the content
 
 | Actor | Role in Feature |
 |-------|-----------------|
-| `cpt-frontx-actor-project-developer` | Installs, lists, and locally updates templates to maintain a reproducible local inventory for scaffolding |
+| `cpt-frontx-actor-project-developer` | Installs, lists, locally updates, and uninstalls templates to maintain a reproducible local inventory for scaffolding |
 | `cpt-frontx-actor-github` | Hosts versioned template repositories fetched by the CLI at install and update time via source-spec |
 
 ### 1.4 References
@@ -72,7 +77,7 @@ This feature owns the concrete shape of the listing command's machine-readable f
 **Response**: exactly one line of JSON on standard output, matching the one-line result convention the upgrade command's machine-readable handshake already established on this command surface:
 
 ```json
-{"ok": true, "templates": [{"name": "...", "ref": "...", "source": "...", "description": "..."}]}
+{"ok": true, "templates": [{"name": "...", "ref": "...", "source": "...", "description": "...", "registeringSource": "...", "registeredAt": "..."}]}
 ```
 
 - `ok` - always `true` for a successful enumeration; present so a consumer distinguishes a result line from any other output on the stream, and so a future failure form can be added without changing the success shape.
@@ -82,6 +87,13 @@ This feature owns the concrete shape of the listing command's machine-readable f
 - `source` - the full source-spec the entry was resolved from, re-resolvable as-is.
 - `description` - the description the entry's manifest declares. **The key is absent, never empty and never a placeholder, when the entry declares none** - a consumer selects templates by this value, and a substituted placeholder would be indistinguishable from a declaration the template never made.
 - `manifestUnreadable` - present, and only ever `true`, when the entry's stored manifest no longer satisfies the manifest contract, so no description could be read from it. Absent otherwise, matching `description`'s own convention. It exists because that case and "declares none" both leave `description` absent while calling for opposite responses: a template that declares none is working as intended and is simply not selectable from an intent, whereas an unreadable manifest is a broken installation to reinstall. Reporting the first for the second would be wrong at exactly the moment it matters, and a future tightening of the manifest contract would invalidate stored manifests wholesale and silently report an entire inventory as declaring nothing.
+- `registeringSource` - the identity `host:owner/repo` of the registered template source that registered the entry. **The key is absent, never empty and never a placeholder, for a template installed directly**, because a direct install has no registering source.
+- `registeredAt` - an ISO 8601 UTC date-time string of when the entry was registered or last updated by a refresh. A consumer reads it together with `registeringSource` to present when and from which source a template was fetched.
+
+The record carries the two fields through these instructions:
+
+1. [ ] - `p1` - Each machine-readable record carries `registeringSource`, the identity of the source that registered the entry, and omits the key for a directly installed template - `inst-envelope-registering-source`
+2. [ ] - `p1` - Each machine-readable record carries `registeredAt`, an ISO 8601 UTC date-time string of when the entry was registered or last updated by a refresh - `inst-envelope-registration-date`
 
 The key names are the contract; renaming one is a breaking change to the AI Tooling Framework's read path even though no compile-time edge would report it.
 
@@ -173,6 +185,29 @@ User-facing interactions that start with an actor (human or external system) and
 8. [x] - `p1` - CLI replaces the inventory store entry for the named template with the fetched content at the new pinned version - `inst-update-write`
 9. [x] - `p1` - **RETURN** update success with the template name and new pinned version to developer - `inst-update-success`
 
+### Uninstall Template From Local Inventory
+
+- [ ] `p1` - **ID**: `cpt-frontx-flow-template-resolution-uninstall`
+
+**Actor**: `cpt-frontx-actor-project-developer`
+
+**Success Scenarios**:
+- Developer uninstalls an installed template by its identity; its entry and stored content are removed from the local inventory and no project or repository is read or written
+- Other installed templates reference the removed one, as a preset references the templates it applies together (`cpt-frontx-fr-cli-composed-template-resolution`); the output names them and the uninstall proceeds
+
+**Error Scenarios**:
+- The identity is not installed in the local inventory; the command exits non-zero and nothing is changed
+
+**Steps**:
+1. [ ] - `p1` - Developer invokes the CLI uninstall command with the template identity - `inst-uninstall-invoke`
+2. [ ] - `p1` - CLI looks up the identity in the tracked local inventory index - `inst-uninstall-lookup`
+3. [ ] - `p1` - **IF** the identity is absent from the local inventory: - `inst-uninstall-unknown-check`
+   1. [ ] - `p1` - **RETURN** an unknown-identity error to developer with a non-zero exit; nothing in the inventory is changed - `inst-uninstall-unknown-fail`
+4. [ ] - `p1` - CLI removes the entry and its stored content through the uninstall algorithm, working on the local inventory only - `inst-uninstall-remove`
+5. [ ] - `p1` - **IF** installed templates reference the removed template: - `inst-uninstall-referrers-check`
+   1. [ ] - `p1` - Name those templates in the output; the uninstall has proceeded - `inst-uninstall-referrers-name`
+6. [ ] - `p1` - **RETURN** uninstall success naming the removed identity to developer - `inst-uninstall-success`
+
 ## 3. Processes / Business Logic (CDSL)
 
 Internal system functions and procedures that do not interact with actors directly. These are reusable building blocks called by Actor Flows or other processes.
@@ -247,6 +282,23 @@ Internal system functions and procedures that do not interact with actors direct
 8. [x] - `p1` - Confirm that no paths outside the local inventory store were written during this operation - `inst-bupd-boundary-confirm`
 9. [x] - `p1` - **RETURN** updated inventory entry containing name and new pinned version - `inst-bupd-return`
 
+### Remove Template From Local Inventory
+
+- [ ] `p1` - **ID**: `cpt-frontx-algo-template-resolution-uninstall`
+
+**Input**: A template identity
+
+**Output**: The inventory without that entry and its stored content, together with the installed templates that referenced the removed one, or an unknown-identity error; no project or repository is read or written
+
+**Steps**:
+1. [ ] - `p1` - Look up the identity in the inventory index - `inst-unin-lookup`
+2. [ ] - `p1` - **IF** the identity is absent: - `inst-unin-absent-check`
+   1. [ ] - `p1` - **RETURN** unknown-identity error; abort with no inventory change - `inst-unin-absent-fail`
+3. [ ] - `p1` - Collect the identities of the other installed templates that reference the identity being removed, in the sense of a preset's referenced templates (`cpt-frontx-fr-cli-composed-template-resolution`) - `inst-unin-collect-referrers`
+4. [ ] - `p1` - Remove the entry from the inventory index through the index port - `inst-unin-index-remove`
+5. [ ] - `p1` - Remove the template's stored content from the inventory store through the content-store port - `inst-unin-content-remove`
+6. [ ] - `p1` - **RETURN** the removed identity together with the collected referencing identities - `inst-unin-return`
+
 ## 4. States (CDSL)
 
 Include when entities have explicit lifecycle states.
@@ -266,6 +318,20 @@ Include when entities have explicit lifecycle states.
 4. [x] - `p1` - **FROM** UNRESOLVED **TO** UNRESOLVED **WHEN** source-spec parse validation fails (missing `host:` prefix, missing `@ref` selector, or a malformed repository path or subtree segment) and the inventory is not written - `inst-state-parse-fail-loop`
 5. [x] - `p1` - **FROM** RESOLVED **TO** UNRESOLVED **WHEN** the source registry fetch fails after a successful parse and the inventory is not written - `inst-state-fetch-fail-loop`
 6. [x] - `p1` - **FROM** RESOLVED **TO** UNRESOLVED **WHEN** the referenced subtree holds no content, the acquired content declares no usable identity, or the declared identity is already tracked for a different source-spec, and the inventory is not written - `inst-state-reject-loop`
+
+### Inventory Entry Removal State Machine
+
+- [ ] `p2` - **ID**: `cpt-frontx-state-template-resolution-uninstall-lifecycle`
+
+**States**: INSTALLED, UNINSTALLED
+
+**Initial State**: INSTALLED
+
+An entry in the INSTALLED state is an entry the local inventory tracks, whether or not it has been locally updated.
+
+**Transitions**:
+1. [ ] - `p1` - **FROM** INSTALLED **TO** UNINSTALLED **WHEN** an uninstall names the entry's identity and removes the entry from the inventory index and its stored content from the inventory store without touching any project or repository - `inst-state-to-uninstalled`
+2. [ ] - `p1` - **FROM** INSTALLED **TO** INSTALLED **WHEN** an uninstall names an identity other than the entry's, or fails because the identity is not tracked, and the inventory is not changed - `inst-state-uninstall-unchanged-loop`
 
 ## 5. Definitions of Done
 
@@ -317,6 +383,37 @@ The system **MUST** replace a named inventory entry with the newly fetched conte
 **Touches**:
 - Entities: `Template`
 
+### CLI Uninstalls Template From Local Inventory
+
+- [ ] `p1` - **ID**: `cpt-frontx-dod-template-resolution-uninstall-from-inventory`
+
+The system **MUST** remove an installed template's entry from the tracked local inventory index and its stored content from the inventory store when the developer invokes the uninstall command with its identity, operating on the local inventory only: no project or repository is read or written and projects that applied the template remain unaffected. The system **MUST** report an identity that is not installed as an error with a non-zero exit and change nothing. When other installed templates reference the removed one, the system **MUST** name them in the output and the uninstall **MUST** proceed.
+
+**Implements**:
+- `cpt-frontx-flow-template-resolution-uninstall`
+- `cpt-frontx-algo-template-resolution-uninstall`
+
+**Constraints**: `cpt-frontx-constraint-cli-template-independence`
+
+**Touches**:
+- CLI: uninstall command
+- Entities: `Template`
+
+### CLI Lists Registering Source and Registration Date
+
+- [ ] `p1` - **ID**: `cpt-frontx-dod-template-resolution-list-registration-fields`
+
+The system **MUST** carry in each machine-readable listing record the `registeringSource` and `registeredAt` fields specified in the machine-readable listing envelope, omitting `registeringSource` for a template installed directly.
+
+**Implements**:
+- `cpt-frontx-flow-template-resolution-list`
+
+**Constraints**: `cpt-frontx-constraint-cli-template-independence`
+
+**Touches**:
+- CLI: list command, machine-readable output form
+- Entities: `Template`
+
 ### Source-Spec Parser Rejects Invalid References
 
 - [x] `p1` - **ID**: `cpt-frontx-dod-template-resolution-spec-parser-rejection`
@@ -363,7 +460,12 @@ The system **MUST** take a template's identity from the identity its own manifes
 - [x] CLI list command offers a machine-readable form carrying each installed template's identity, pinned reference, source address, and manifest-declared description, emitting an empty collection for an empty inventory and no description for an entry whose manifest declares none (`target`)
 - [x] CLI list command refuses an unrecognized argument with a usage line naming it, emitting neither listing form, while a repeated recognized flag is accepted (`target`)
 - [x] An entry whose stored manifest no longer satisfies the manifest contract is listed with no description and marked unreadable, distinguishably from an entry that conforms and declares none (`target`)
+- [ ] CLI uninstall command removes the named entry from the local inventory index and its stored content from the inventory store, and reads or writes no project or repository
+- [ ] CLI uninstall command with an identity that is not installed fails with an error and a non-zero exit, and the inventory is unchanged
+- [ ] CLI uninstall command names the installed templates that reference the removed one in its output, and the uninstall proceeds
+- [ ] CLI list command's machine-readable form carries `registeringSource`, absent for a directly installed template, and `registeredAt` on each record
 - [ ] CLI update-local command replaces the named inventory entry with newly fetched content at the new pinned version, leaving every scaffolded project path unmodified
 - [ ] CLI update-local command reports a not-found error when the named template is absent from the local inventory
 - [ ] No template content is bundled in the CLI distribution (zero template assets or dependencies in the CLI package)
+- [ ] Inventory entry removal state machine moves an entry from INSTALLED to UNINSTALLED under a successful uninstall and leaves every entry INSTALLED when the uninstall names an unknown identity
 - [ ] Inventory template state machine cycles UNRESOLVED → RESOLVED → INSTALLED → UPDATED under successful install and update flows
