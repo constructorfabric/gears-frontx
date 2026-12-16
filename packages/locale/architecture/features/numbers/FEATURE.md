@@ -162,7 +162,7 @@ The end user types an amount into a number field. The application passes the loc
 3. [x] - `p1` - Probe localized currency names at representative values for the locale’s plural categories. Reuse the name probes and the lookup of name owners - `inst-discover-currency-names`
 4. [x] - `p1` - Accept the field currency's ISO code in any ASCII letter case or its standard symbol. Accept a formatter-derived name when its ownership is unknown or exclusive to the field currency. Accept alternate symbols, including narrow symbols, when they are unclaimed or belong only to the field currency - `inst-accept-currency-marker`
 5. [x] - `p1` - Collect complete formatter-shaped readings first, including matching infinities. If any succeed with accepted markers, keep those readings - `inst-prefer-native-reading`
-6. [x] - `p1` - For unit style, also try the grammar with an explicit sign, accepting hyphen-minus or Unicode minus in place of its minus sign - `inst-read-unit-sign`
+6. [x] - `p1` - For unit style, also try the grammar with an explicit sign. Accept a leading hyphen-minus or Unicode minus with or without adjacent bidi controls and restore the formatter's negative prefix before matching - `inst-read-unit-sign`
 7. [x] - `p1` - For currency style, try the unmarked number grammar and retain competing readings under the currency grammar - `inst-read-plain-currency`
 8. [x] - `p1` - For percent style, try the unmarked number grammar and return a unique reading if found - `inst-read-plain-percent`
 9. [x] - `p1` - Try the number body with an optional currency or percent marker before or after it, with or without a separating space. Accept a sign before the body or directly after a leading marker - `inst-accept-marker-position`
