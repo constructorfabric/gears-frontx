@@ -102,13 +102,24 @@ export class TemplateInventory {
     const occupant = this.index.lookup(record.name);
     const sameTemplate = occupant !== undefined && addressesSameTemplate(occupant.source, parseResult.value);
     // @cpt-end:cpt-frontx-algo-template-sources-overlap-install-over-source:p1:inst-ovl-over-check
+    // @cpt-begin:cpt-frontx-algo-template-sources-overlap-different-address:p1:inst-ovl-addr-moved
+    // A refresh registering an identity that the same source registered from
+    // another member address: the template moved within the source, so the
+    // entry is replaced from the member's address rather than refused.
+    const movedWithinSource =
+      occupant !== undefined &&
+      !sameTemplate &&
+      registration.registeringSource !== undefined &&
+      occupant.registeringSource === registration.registeringSource;
+    const replacesOccupant = sameTemplate || movedWithinSource;
+    // @cpt-end:cpt-frontx-algo-template-sources-overlap-different-address:p1:inst-ovl-addr-moved
     // An identity that nests with an installed one is refused even though the
     // two are different keys, because they are not different directories.
     const nesting = this.index
       .all()
       .find((entry) => entry.name !== record.name && pathsNest(entry.name, record.name));
 
-    if (occupant !== undefined && !sameTemplate) {
+    if (occupant !== undefined && !replacesOccupant) {
       // @cpt-begin:cpt-frontx-algo-template-resolution-resolve-to-inventory:p1:inst-resolve-collision-fail
       // @cpt-begin:cpt-frontx-state-template-resolution-inventory-lifecycle:p1:inst-state-reject-loop
       return {
@@ -145,7 +156,7 @@ export class TemplateInventory {
     // clear the content path first, or a file the new version dropped survives
     // on disk. Only a first install can write through.
     // @cpt-begin:cpt-frontx-algo-template-sources-overlap-install-over-source:p1:inst-ovl-over-install
-    if (sameTemplate) {
+    if (replacesOccupant) {
       this.store.replace(record.name, record.content);
     } else {
       this.store.write(record.name, record.content);

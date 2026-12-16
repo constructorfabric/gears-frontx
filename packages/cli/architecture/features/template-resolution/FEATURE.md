@@ -246,19 +246,20 @@ Internal system functions and procedures that do not interact with actors direct
 **Steps**:
 1. [x] - `p1` - Construct the fetch address for the source registry (`cpt-frontx-actor-github`) from the structured reference, and the re-resolvable source-spec string that reproduces it — including its subtree when the reference carries one, so a later re-resolution addresses the same template rather than the repository root - `inst-resolve-addr`
 2. [x] - `p1` - Fetch the template content from the source registry at the given ref - `inst-resolve-fetch`
-3. [x] - `p1` - **IF** the fetch fails: - `inst-resolve-fetch-fail-check`
+3. [x] - `p1` - Send a configured GitHub token as a bearer credential only on a request whose address, parsed, uses `https` and the host `api.github.com` exactly; a request to any other host, including a host that only contains or extends that name and an address naming it only in its path, carries no credential. The rule holds for every request of the fetch adapter, the commit lookup of `cpt-frontx-algo-template-sources-resolve-ref` included - `inst-resolve-fetch-credential`
+4. [x] - `p1` - **IF** the fetch fails: - `inst-resolve-fetch-fail-check`
    1. [x] - `p1` - **RETURN** resolution error; do not write to local inventory - `inst-resolve-fetch-fail`
-4. [x] - `p1` - **IF** the reference carries a subtree, narrow the acquired content to that subtree and re-root every retained path so it is relative to the subtree rather than to the repository - `inst-resolve-subtree`
-5. [x] - `p1` - **IF** the acquired content is not a multi-file bundle, the referenced subtree holds no content at the referenced version, or narrowing would re-root a retained path outside the subtree: - `inst-resolve-subtree-empty`
+5. [x] - `p1` - **IF** the reference carries a subtree, narrow the acquired content to that subtree and re-root every retained path so it is relative to the subtree rather than to the repository - `inst-resolve-subtree`
+6. [x] - `p1` - **IF** the acquired content is not a multi-file bundle, the referenced subtree holds no content at the referenced version, or narrowing would re-root a retained path outside the subtree: - `inst-resolve-subtree-empty`
    1. [x] - `p1` - **RETURN** resolution error naming the subtree and, where a path is at fault, that path; do not write to local inventory - `inst-resolve-subtree-empty-fail`
-6. [x] - `p1` - Read the template's manifest from the acquired content and take the identity it declares as the template's identity - `inst-resolve-name`
-7. [x] - `p1` - **IF** the manifest is absent, unreadable, or declares an identity that is empty or not usable as an installed content path — an identity must be relative and free of empty, `.` and `..` segments, while a scoped identity carrying a `/` remains admissible - `inst-resolve-identity-missing`
+7. [x] - `p1` - Read the template's manifest from the acquired content and take the identity it declares as the template's identity - `inst-resolve-name`
+8. [x] - `p1` - **IF** the manifest is absent, unreadable, or declares an identity that is empty or not usable as an installed content path — an identity must be relative and free of empty, `.` and `..` segments, while a scoped identity carrying a `/` remains admissible - `inst-resolve-identity-missing`
    1. [x] - `p1` - **RETURN** resolution error; do not write to local inventory - `inst-resolve-identity-missing-fail`
-8. [x] - `p1` - **IF** the local inventory already tracks that identity for a different template address — the reference with its version selector removed, so that a reference differing only in version names the same template rather than a colliding one — **OR** the declared identity nests with an identity the inventory already tracks, one being a leading path segment sequence of the other, because two nesting identities are two inventory keys but not two directories and a bounded update of the outer one clears the inner one from disk while leaving it indexed: - `inst-resolve-collision-check`
+9. [x] - `p1` - **IF** the local inventory already tracks that identity for a different template address — the reference with its version selector removed, so that a reference differing only in version names the same template rather than a colliding one — other than an entry that a refresh of the same source registered, which that refresh replaces because the template moved within its source (`cpt-frontx-algo-template-sources-overlap-different-address`), **OR** the declared identity nests with an identity the inventory already tracks, one being a leading path segment sequence of the other, because two nesting identities are two inventory keys but not two directories and a bounded update of the outer one clears the inner one from disk while leaving it indexed: - `inst-resolve-collision-check`
    1. [x] - `p1` - **RETURN** resolution error naming the occupying identity together with the requested one, and for an address collision both sources; do not write to local inventory and do not merge into or nest beneath the occupant's content path - `inst-resolve-collision-fail`
-9. [x] - `p1` - Materialize the acquired template content — the template's actual files together with its manifest — on disk in the local inventory store under the declared identity, addressable at an installed content path - `inst-resolve-write`
-10. [x] - `p1` - Record the installed identity and pinned ref in the inventory index - `inst-resolve-index`
-11. [x] - `p1` - **RETURN** inventory entry containing identity, installed content path, and pinned version - `inst-resolve-return`
+10. [x] - `p1` - Materialize the acquired template content — the template's actual files together with its manifest — on disk in the local inventory store under the declared identity, addressable at an installed content path - `inst-resolve-write`
+11. [x] - `p1` - Record the installed identity and pinned ref in the inventory index - `inst-resolve-index`
+12. [x] - `p1` - **RETURN** inventory entry containing identity, installed content path, and pinned version - `inst-resolve-return`
 
 ### Bounded Local Inventory Update
 
@@ -468,6 +469,7 @@ The system **MUST** take a template's identity from the identity its own manifes
 - [x] CLI update-local command on an entry a source registered clears its registering source and keeps its registration date, so that later refreshes treat it as directly installed and removing the source with its templates keeps it
 - [ ] CLI update-local command replaces the named inventory entry with newly fetched content at the new pinned version, leaving every scaffolded project path unmodified
 - [ ] CLI update-local command reports a not-found error when the named template is absent from the local inventory
+- [x] A configured GitHub token is sent only on requests to `https://api.github.com`, for content fetches and commit lookups alike; a request to another host, a look-alike host or an address naming that host only in its path carries no credential
 - [ ] No template content is bundled in the CLI distribution (zero template assets or dependencies in the CLI package)
 - [x] Inventory entry removal state machine moves an entry from INSTALLED to UNINSTALLED under a successful uninstall and leaves every entry INSTALLED when the uninstall names an unknown identity
 - [ ] Inventory template state machine cycles UNRESOLVED → RESOLVED → INSTALLED → UPDATED under successful install and update flows

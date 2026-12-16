@@ -189,6 +189,50 @@ describe('a repository named commits', () => {
   });
 });
 
+describe('the GitHub token is sent only to the GitHub API over https', () => {
+  const sha = 'e'.repeat(40);
+  const manifestJson = JSON.stringify({
+    name: 'acme-widgets',
+    version: '1.0.0',
+    ownershipBoundaries: { exclusiveSubtrees: [], sharedFiles: [] },
+  });
+
+  function recording() {
+    const authorizations: (string | undefined)[] = [];
+    const fetchImpl = vi.fn(async (url: string, init: { headers: Record<string, string> }) => {
+      authorizations.push(init.headers.Authorization);
+      return isCommitUrl(url)
+        ? new Response(sha, { status: 200 })
+        : makeGithubTarballResponse({ 'frontx-template.json': manifestJson });
+    }) as unknown as typeof fetch;
+    return { authorizations, fetchFn: createGithubFetchFn({ token: 'secret', fetchImpl }) };
+  }
+
+  it('attaches the token to an api.github.com commit lookup and tarball fetch', async () => {
+    const { authorizations, fetchFn } = recording();
+    await fetchFn(buildCommitUrl({ host: 'github', owner: 'acme', repo: 'templates', ref: 'main' }));
+    await fetchFn('https://api.github.com/repos/acme/templates/tarball/main');
+    expect(authorizations).toEqual(['Bearer secret', 'Bearer secret']);
+  });
+
+  it('attaches no token to a commit lookup or tarball fetch on another host', async () => {
+    const { authorizations, fetchFn } = recording();
+    await fetchFn(buildCommitUrl({ host: 'other.host', owner: 'a', repo: 'b', ref: 'main' }));
+    await fetchFn('https://other.host/a/b@main');
+    expect(authorizations).toEqual([undefined, undefined]);
+  });
+
+  it('attaches no token to a look-alike host, a path naming the API host, or plain http', async () => {
+    const { authorizations, fetchFn } = recording();
+    await fetchFn('https://api.github.com.evil.example/repos/acme/templates/commits/main');
+    await fetchFn('https://api.github.com.evil.example/repos/acme/templates/tarball/main');
+    await fetchFn('https://evil.example/api.github.com/repos/acme/templates/tarball/main');
+    await fetchFn('https://api.github.com@evil.example/repos/acme/templates/tarball/main');
+    await fetchFn('http://api.github.com/repos/acme/templates/tarball/main');
+    expect(authorizations).toEqual([undefined, undefined, undefined, undefined, undefined]);
+  });
+});
+
 describe('resolveInventoryRoot', () => {
   // Inventory-root path resolution — homedir default vs cwd-relative override.
   it('(a) defaults to ~/.frontx/inventory under the user home directory', () => {

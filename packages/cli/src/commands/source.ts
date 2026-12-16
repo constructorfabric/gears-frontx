@@ -328,6 +328,8 @@ async function registerMembers(
     declared: new Set(),
     unresolved: new Set(),
   };
+  // The member address (with the commit) that first declared each identity in this refresh.
+  const declaredBy = new Map<string, string>();
   // @cpt-begin:cpt-frontx-algo-template-sources-register-members:p1:inst-reg-each
   for (const subtree of members) {
     // @cpt-begin:cpt-frontx-algo-template-sources-register-members:p1:inst-reg-address
@@ -349,18 +351,40 @@ async function registerMembers(
     }
     // @cpt-end:cpt-frontx-algo-template-sources-register-members:p1:inst-reg-unresolved
     const identity = resolved.value.name;
+
+    // @cpt-begin:cpt-frontx-algo-template-sources-register-members:p1:inst-reg-duplicate
+    // Two members of one repository declaring one identity: the first in scan
+    // order is the one registered, so a refresh never moves the template
+    // between them.
+    const firstDeclarer = declaredBy.get(identity);
+    if (firstDeclarer !== undefined) {
+      result.skipped.push({
+        name: identity,
+        address: spec,
+        ...declaredDescription(resolved.value.content),
+        reason:
+          `Template identity "${identity}" is already declared by ${firstDeclarer} in this refresh of ${sourceName}, ` +
+          `so ${spec} was not registered: the first member in scan order is registered.`,
+      });
+      continue;
+    }
+    declaredBy.set(identity, spec);
     result.declared.add(identity);
+    // @cpt-end:cpt-frontx-algo-template-sources-register-members:p1:inst-reg-duplicate
 
     // @cpt-begin:cpt-frontx-algo-template-sources-register-members:p1:inst-reg-overlap
     const occupant = inventory.lookup(identity);
     const occupantAddress = occupant === undefined ? undefined : parseSourceSpec(occupant.source);
+    const sameAddress = occupantAddress?.ok === true && formatTemplateAddress(occupantAddress.value) === address;
     // @cpt-begin:cpt-frontx-algo-template-sources-overlap-direct-left-alone:p1:inst-ovl-direct-check
-    const directlyInstalled =
-      occupant !== undefined &&
-      occupant.registeringSource === undefined &&
-      occupantAddress?.ok === true &&
-      formatTemplateAddress(occupantAddress.value) === address;
+    const directlyInstalled = occupant !== undefined && occupant.registeringSource === undefined && sameAddress;
     // @cpt-end:cpt-frontx-algo-template-sources-overlap-direct-left-alone:p1:inst-ovl-direct-check
+    // @cpt-begin:cpt-frontx-algo-template-sources-overlap-different-address:p1:inst-ovl-addr-check
+    // Held from a different address by anything other than this source. An
+    // entry this source registered from another member address is a template
+    // that moved within the source, and the install path re-registers it.
+    const heldElsewhere = occupant !== undefined && !sameAddress && occupant.registeringSource !== sourceName;
+    // @cpt-end:cpt-frontx-algo-template-sources-overlap-different-address:p1:inst-ovl-addr-check
     // @cpt-end:cpt-frontx-algo-template-sources-register-members:p1:inst-reg-overlap
     // @cpt-begin:cpt-frontx-algo-template-sources-register-members:p1:inst-reg-skipped
     if (directlyInstalled) {
@@ -370,6 +394,24 @@ async function registerMembers(
       continue;
       // @cpt-end:cpt-frontx-algo-template-sources-overlap-direct-left-alone:p1:inst-ovl-direct-report
       // @cpt-end:cpt-frontx-algo-template-sources-overlap-direct-left-alone:p1:inst-ovl-direct-leave
+    }
+    if (heldElsewhere) {
+      // @cpt-begin:cpt-frontx-algo-template-sources-overlap-different-address:p1:inst-ovl-addr-skip
+      // @cpt-begin:cpt-frontx-algo-template-sources-overlap-different-address:p1:inst-ovl-addr-report
+      // The template registered first wins; the reason names the remedy that
+      // hands the identity to this source.
+      result.skipped.push({
+        name: identity,
+        address: spec,
+        ...declaredDescription(resolved.value.content),
+        heldFrom: occupant.source,
+        reason:
+          `Template identity "${identity}" is already installed from "${occupant.source}", so ${spec} was not registered. ` +
+          `To register it from ${sourceName}, uninstall it with "frontx uninstall ${identity}" and refresh the source.`,
+      });
+      continue;
+      // @cpt-end:cpt-frontx-algo-template-sources-overlap-different-address:p1:inst-ovl-addr-report
+      // @cpt-end:cpt-frontx-algo-template-sources-overlap-different-address:p1:inst-ovl-addr-skip
     }
     // @cpt-end:cpt-frontx-algo-template-sources-register-members:p1:inst-reg-skipped
 
@@ -381,26 +423,18 @@ async function registerMembers(
 
     // @cpt-begin:cpt-frontx-algo-template-sources-register-members:p1:inst-reg-record
     const installed = await inventory.install(spec, fetchFn, { registeringSource: sourceName, now });
-    // @cpt-end:cpt-frontx-algo-template-sources-register-members:p1:inst-reg-record
-    // @cpt-begin:cpt-frontx-algo-template-sources-overlap-different-address:p1:inst-ovl-addr-check
     if (!installed.ok) {
-      // The install path's collision check refuses an identity tracked for a
-      // different template address (and a nesting identity); the refusal is
-      // the skip reason, so the template registered first wins.
-      // @cpt-begin:cpt-frontx-algo-template-sources-overlap-different-address:p1:inst-ovl-addr-skip
-      // @cpt-begin:cpt-frontx-algo-template-sources-overlap-different-address:p1:inst-ovl-addr-report
+      // The install path still refuses an identity that nests with an
+      // installed one; that refusal is the skip reason.
       result.skipped.push({
         name: identity,
         address: spec,
         ...declaredDescription(resolved.value.content),
-        ...(occupant !== undefined ? { heldFrom: occupant.source } : {}),
         reason: installed.error.message,
       });
       continue;
-      // @cpt-end:cpt-frontx-algo-template-sources-overlap-different-address:p1:inst-ovl-addr-report
-      // @cpt-end:cpt-frontx-algo-template-sources-overlap-different-address:p1:inst-ovl-addr-skip
     }
-    // @cpt-end:cpt-frontx-algo-template-sources-overlap-different-address:p1:inst-ovl-addr-check
+    // @cpt-end:cpt-frontx-algo-template-sources-register-members:p1:inst-reg-record
     result.registered.push({ name: identity, source: spec });
   }
   // @cpt-end:cpt-frontx-algo-template-sources-register-members:p1:inst-reg-each

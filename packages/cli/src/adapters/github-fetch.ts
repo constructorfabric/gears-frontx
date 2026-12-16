@@ -45,9 +45,11 @@ export function createGithubFetchFn(options: GithubFetchOptions = {}): FetchFn {
       Accept: 'application/vnd.github+json',
       ...options.headers,
     };
-    if (options.token) {
+    // @cpt-begin:cpt-frontx-algo-template-resolution-resolve-to-inventory:p1:inst-resolve-fetch-credential
+    if (options.token && isGithubApiUrl(url)) {
       headers['Authorization'] = `Bearer ${options.token}`;
     }
+    // @cpt-end:cpt-frontx-algo-template-resolution-resolve-to-inventory:p1:inst-resolve-fetch-credential
 
     // A commit-resolution address (`resolver/commit.ts`) is answered with the
     // bare commit id the registry names for the ref, which GitHub returns as
@@ -75,6 +77,18 @@ export function createGithubFetchFn(options: GithubFetchOptions = {}): FetchFn {
     // @cpt-end:cpt-frontx-algo-template-resolution-bounded-update:p1:inst-bupd-fetch
     // @cpt-end:cpt-frontx-algo-template-resolution-resolve-to-inventory:p1:inst-resolve-fetch
   };
+}
+
+// The token is a GitHub credential: it is sent only to the GitHub API over
+// https, decided on the parsed address so that a look-alike host or an
+// address naming the API host only in its path never receives it.
+function isGithubApiUrl(url: string): boolean {
+  try {
+    const parsed = new URL(url);
+    return parsed.protocol === 'https:' && parsed.hostname === 'api.github.com' && parsed.port === '';
+  } catch {
+    return false;
+  }
 }
 
 const TAR_BLOCK_SIZE = 512;
