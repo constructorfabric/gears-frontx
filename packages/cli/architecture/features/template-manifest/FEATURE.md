@@ -134,30 +134,36 @@ Internal system functions and procedures that do not interact with actors direct
    1. [x] - `p1` - Add violation: version field is required and must conform to the versioned shape - `inst-add-version-violation`
 8. [x] - `p1` - Verify that the manifest declares the ownership-boundaries category: the exclusive subtrees the template alone writes and, per shared file, the regions it owns with a declared merge - `inst-check-boundaries`
 9. [x] - `p1` - **FOR EACH** declared exclusive subtree - `inst-for-each-subtree`
-   1. [x] - `p1` - **IF** the subtree is not a well-formed repository-relative path - `inst-if-subtree-invalid`
+   1. [x] - `p1` - **IF** the subtree is not a well-formed repository-relative path — it must be a safe relative path (no surrounding whitespace, no leading `/`, no backslash, no `:` or control character, and no empty, `.` or `..` segment), optionally written with one trailing `/` to spell it as a directory; a looser spelling such as `src//` or `./src` names no location a file can be inside, so it would read as coverage while covering nothing - `inst-if-subtree-invalid`
       1. [x] - `p1` - Add violation: exclusive subtree must be a well-formed repository-relative path - `inst-add-subtree-violation`
    2. [x] - `p1` - **IF** the subtree falls in a reserved namespace — the CLI-owned `.frontx/` namespace (`.frontx/provenance.json`, or any `.frontx/` path that is not this manifest's own `.frontx/ai/<template-identity>/` bundle subtree), or an environment-owned name (`.git`, `.DS_Store`, `Thumbs.db`) at any depth - `inst-if-subtree-reserved`
       1. [x] - `p1` - Add violation: the reserved namespace is not template-declarable (only `.frontx/ai/<template-identity>/` may be claimed under `.frontx/`, and no environment-owned name may be claimed at all) - `inst-add-subtree-reserved-violation`
-10. [x] - `p1` - **FOR EACH** declared shared-file entry - `inst-for-each-shared-file`
+10. [x] - `p1` - **IF** two of the manifest's own exclusive subtrees overlap — the same subtree, the same directory written with and without a trailing slash, or one nested inside the other, compared by whole path segments. The conflict check compares the claims of two different templates only, so a manifest that claims the same ground twice is refused here instead - `inst-if-subtree-self-overlap`
+    1. [x] - `p1` - Add violation: an exclusive subtree overlaps another subtree in the same manifest, naming both - `inst-add-subtree-self-overlap-violation`
+11. [x] - `p1` - **FOR EACH** declared shared-file entry - `inst-for-each-shared-file`
     1. [x] - `p1` - **IF** the entry omits its file path or its declared merge strategy - `inst-if-shared-file-invalid`
        1. [x] - `p1` - Add violation: a shared-file entry must declare a path and a merge strategy - `inst-add-shared-file-violation`
-    2. [x] - `p1` - **IF** the declared merge strategy is not one of the closed set (`exclusive`, `region-union`) - `inst-if-merge-strategy-invalid`
+    2. [x] - `p1` - **IF** the entry's file path is not a safe relative path (the subtree rule above, with no trailing `/`, since a shared file is one file) - `inst-if-shared-file-path-malformed`
+       1. [x] - `p1` - Add violation: a shared-file path must be a well-formed repository-relative file path - `inst-add-shared-file-path-violation`
+    3. [x] - `p1` - **IF** an earlier entry in the same manifest already declares the same file path — composition reads only the first entry for a path, so a second one would read as declared while doing nothing - `inst-if-shared-file-duplicate`
+       1. [x] - `p1` - Add violation: the shared-file path is already declared, naming the earlier entry - `inst-add-shared-file-duplicate-violation`
+    4. [x] - `p1` - **IF** the declared merge strategy is not one of the closed set (`exclusive`, `region-union`) - `inst-if-merge-strategy-invalid`
        1. [x] - `p1` - Add violation: merge strategy must be one of the closed set `exclusive` or `region-union` - `inst-add-merge-strategy-violation`
-    3. [x] - `p1` - **IF** the merge strategy is `region-union` and the entry declares no owned region keys - `inst-if-region-keys-missing`
+    5. [x] - `p1` - **IF** the merge strategy is `region-union` and the entry declares no owned region keys - `inst-if-region-keys-missing`
        1. [x] - `p1` - Add violation: a `region-union` shared-file entry must declare at least one owned region key - `inst-add-region-keys-violation`
-    4. [x] - `p1` - **IF** the entry's file path falls in a reserved namespace — the CLI-owned `.frontx/` namespace (`.frontx/provenance.json`, or any `.frontx/` path outside this manifest's own `.frontx/ai/<template-identity>/` bundle subtree), or an environment-owned name (`.git`, `.DS_Store`, `Thumbs.db`) at any depth - `inst-if-shared-file-reserved`
+    6. [x] - `p1` - **IF** the entry's file path falls in a reserved namespace — the CLI-owned `.frontx/` namespace (`.frontx/provenance.json`, or any `.frontx/` path outside this manifest's own `.frontx/ai/<template-identity>/` bundle subtree), or an environment-owned name (`.git`, `.DS_Store`, `Thumbs.db`) at any depth - `inst-if-shared-file-reserved`
        1. [x] - `p1` - Add violation: the reserved namespace is not template-declarable - `inst-add-shared-file-reserved-violation`
-11. [x] - `p1` - Verify the referenced-templates category (the templates a preset applies together) - `inst-check-referenced`
-12. [x] - `p1` - **FOR EACH** referenced-template entry - `inst-for-each-referenced`
+12. [x] - `p1` - Verify the referenced-templates category (the templates a preset applies together) - `inst-check-referenced`
+13. [x] - `p1` - **FOR EACH** referenced-template entry - `inst-for-each-referenced`
     1. [x] - `p1` - Verify the entry carries a well-formed template reference - `inst-check-referenced-entry`
     2. [x] - `p1` - **IF** the reference is malformed - `inst-if-referenced-invalid`
        1. [x] - `p1` - Add violation: a referenced-template entry must declare a well-formed template reference - `inst-add-referenced-violation`
-13. [x] - `p1` - Verify the description category: the template's own prose statement of what it establishes and contributes, which selection matches a stated intent against - `inst-check-description`
-14. [x] - `p1` - **IF** the manifest declares a description that is not a non-empty string - `inst-if-description-invalid`
+14. [x] - `p1` - Verify the description category: the template's own prose statement of what it establishes and contributes, which selection matches a stated intent against - `inst-check-description`
+15. [x] - `p1` - **IF** the manifest declares a description that is not a non-empty string - `inst-if-description-invalid`
     1. [x] - `p1` - Add violation: a declared description must be a non-empty string - a description declared empty states nothing, whereas omitting it is permitted and only costs the template its selectability from an intent - `inst-add-description-violation`
-15. [x] - `p1` - **IF** any violations were accumulated - `inst-if-violations`
+16. [x] - `p1` - **IF** any violations were accumulated - `inst-if-violations`
     1. [x] - `p1` - **RETURN** REJECTED with the accumulated violations list - `inst-return-rejected`
-16. [x] - `p1` - **RETURN** VALIDATED with no violations - `inst-return-validated`
+17. [x] - `p1` - **RETURN** VALIDATED with no violations - `inst-return-validated`
 
 ### Validate Content Self-Containment
 
