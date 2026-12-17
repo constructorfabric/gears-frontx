@@ -138,7 +138,11 @@ disabled side computes the pressed border colour and paints at the
 neighbour's reduced opacity, paler than the segment's other edges.
 
 Every `spacing={0}` group reaches that look, vertical ones on the block
-axis instead of the inline one. Upstream reaches it
+axis instead of the inline one. Items take the group's direction: in a
+horizontal group each joined edge and corner resolves in the item's own
+direction, so an item given a `dir` of its own against the group's breaks
+the strip's shared inline edges and corners; a vertical group's joins do
+not depend on direction. Upstream reaches it
 through arbitrary sibling selectors with no direct CSS Modules equivalent;
 this port reaches the same geometry through plain structural selectors keyed
 on `data-spacing`, the same idiom `ButtonGroup` already uses for its own

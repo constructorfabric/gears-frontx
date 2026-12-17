@@ -94,8 +94,9 @@ interface SidebarContextValue {
    * The id of the one panel element the provider's single registered Sidebar
    * renders, while the element that carries it is mounted; `undefined` while
    * the provider holds no Sidebar or more than one, and while the panel
-   * element is not mounted (a closed mobile sheet mounts no popup, and
-   * a sheet whose portal has no target mounts none either). The desktop panel
+   * element is not mounted (a closed mobile sheet mounts no popup once its
+   * exit transition has ended, and a sheet whose portal has no target mounts
+   * none either). The desktop panel
    * and the mobile sheet's popup carry the id while they are mounted.
    */
   panelId: string | undefined;
@@ -110,10 +111,11 @@ const SidebarContext = createContext<SidebarContextValue | null>(null);
  * panel element -- a consumer's own `id`, or that Sidebar's own generated id
  * -- and `canCollapse` says whether the panel takes part in the open state
  * (`collapsible="none"` cannot collapse). `panelInDocument` says whether the
- * element that carries the panel id is in the document right now: the desktop
+ * element that carries the panel id is mounted: the desktop
  * panel and the `collapsible="none"` panel are, for as long as their Sidebar is
- * mounted, and the mobile sheet's popup is only while it is mounted, so
- * a closed mobile sheet and a sheet whose portal has no target report false.
+ * mounted, and the mobile sheet's popup is only while it is mounted, through
+ * the exit transition that follows a close, so a closed sheet whose exit
+ * transition has ended and a sheet whose portal has no target report false.
  */
 interface SidebarPanelRegistration {
   key: string;
@@ -346,15 +348,16 @@ export function SidebarProvider({
   /*
    * The panels' registrations: one per mounted Sidebar, held for as long as it
    * is mounted, each carrying the panel id that Sidebar renders, whether the
-   * panel can collapse, and whether the element that carries the id is in the
-   * document right now (see `PanelRegistrationContext`). `panel` -- the single
+   * panel can collapse, and whether the element that carries the id is
+   * mounted (see `PanelRegistrationContext`). `panel` -- the single
    * registered panel while exactly one Sidebar is registered, `undefined`
    * while none or more than one is -- is what the published `panelId` is
-   * derived from: that panel's id while its element is in the document and
-   * `undefined` otherwise, with none registered (markup produced without
-   * running effects, a server render included, a closed mobile sheet, a sheet
-   * whose portal has no target) or more than one Sidebar (no single panel is
-   * the one to name). The trigger reads every registration from the same
+   * derived from: that panel's id while its element is mounted and
+   * `undefined` otherwise: with none registered (markup produced without
+   * running effects, a server render included), with the one registration
+   * staying in place with its presence false (a closed mobile sheet once its
+   * exit transition has ended, a sheet whose portal has no target), or with
+   * more than one Sidebar (no single panel is the one to name). The trigger reads every registration from the same
    * channel, so its mobile `aria-expanded` reads the popup presence of all the
    * collapsible registrations while more than one Sidebar is registered.
    */
@@ -474,14 +477,15 @@ export function Sidebar({
    * the provider mounting or unmounting. The same id names the element that
    * carries the panel in the mode in use: the desktop panel in every
    * collapsible mode (`collapsible="none"` included), or the mobile sheet's
-   * popup while it is mounted -- a closed mobile sheet mounts no popup, so
-   * the id has no element in the document then.
+   * popup while it is mounted -- a closed mobile sheet mounts no popup once
+   * its exit transition has ended, so the id has no element in the document
+   * then.
    */
   const panelId = id ?? ownGeneratedId;
   const canCollapse = collapsible !== 'none';
 
-  // Whether the element that carries the panel id is in the document right
-  // now. The ref callback fires when the element mounts -- the mobile sheet's
+  // Whether the element that carries the panel id is mounted. The ref
+  // callback fires when the element mounts -- the mobile sheet's
   // popup only when it is open and its portal has a target to mount into --
   // and with null when it unmounts; the registration effect below reads it.
   const [panelInDocument, setPanelInDocument] = useState(false);
@@ -492,7 +496,7 @@ export function Sidebar({
   // One ref for every branch the panel element renders in: the registration's
   // presence term and the consumer's own `ref` both reach the same element, so
   // a consumer ref never takes the panel out of the registration (a replaced
-  // internal ref would leave the provider reading no panel in the document,
+  // internal ref would leave the provider reading no mounted panel,
   // and a lone desktop panel without its `aria-controls` reference with it).
   // A consumer callback ref that returns a cleanup gets it run: the merged ref
   // returns a cleanup of its own, which React runs in place of a call with
@@ -520,8 +524,8 @@ export function Sidebar({
 
   // One registration for as long as this Sidebar is mounted, keyed on its own
   // generated id: it re-runs when the id, the collapse capability or the
-  // panel's presence in the document changes, so the registration always says
-  // what the provider should read now, and registering the same value again
+  // panel's mount state changes, so the registration always says what the
+  // provider should read, and registering the same value again
   // changes nothing. The cleanup removes exactly this Sidebar's entry.
   useLayoutEffect(() => {
     setPanelRegistration?.(ownGeneratedId, {
@@ -608,7 +612,7 @@ export function SidebarTrigger({ className, onClick, label = 'Toggle Sidebar', .
   // collapse capability the omission of `aria-expanded` reads, and the
   // condition `aria-controls`' own gate (the published `panelId`) applies.
   const singlePanel = panels.length === 1 ? panels[0] : undefined;
-  // Every collapsible registration whose panel element is in the document. On
+  // Every collapsible registration whose panel element is mounted. On
   // a mobile viewport such an element is the Sidebar's sheet popup -- a
   // collapsible Sidebar mounts nothing else there -- so this is the popup
   // presence across all the Sidebars of the provider, one of them included.
@@ -627,7 +631,7 @@ export function SidebarTrigger({ className, onClick, label = 'Toggle Sidebar', .
        * and both generated attributes come from the provider's panel
        * registrations. `aria-controls` names the published `panelId`, which is
        * set only while exactly one Sidebar is registered and the element that
-       * carries its panel id is in the document, so the reference points at an
+       * carries its panel id is mounted, so the reference points at an
        * element that exists whenever the attribute is there: the desktop panel
        * in every collapsible mode, `collapsible="none"` included, or the mobile
        * sheet's popup while it is mounted. `aria-expanded` is present unless
