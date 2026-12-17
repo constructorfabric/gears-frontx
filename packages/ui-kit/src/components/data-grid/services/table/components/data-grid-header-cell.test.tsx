@@ -214,6 +214,22 @@ describe('DataGridHeaderCell — overflow', () => {
     expect(emailHeader!.title).toBe('');
   });
 
+  it('calls no label function for a column with a custom headerComponent', async () => {
+    // A custom header component does not render the column's label, so its label function, which
+    // may read data that is not ready, is not called to render the header; the header itself
+    // renders.
+    const selectLabel = vi.fn(() => 'Select');
+    const columns: DataGridTableColumn<TestItem>[] = [
+      { id: 'select', label: selectLabel, headerComponent: SelectAllHeader },
+      { id: 'description', label: 'Description' },
+    ];
+    await renderGridWithColumns(columns, 'label_function_custom_header_grid', 'fixed');
+
+    const table = await screen.findByRole('table');
+    expect(within(table).getByRole('checkbox', { name: 'Select all' })).toBeInTheDocument();
+    expect(selectLabel).not.toHaveBeenCalled();
+  });
+
   it('wraps a plain string label in an element so the ellipsis rule can apply', async () => {
     const columns: DataGridTableColumn<TestItem>[] = [
       { id: 'name', label: 'Name', width: 100 },
@@ -517,6 +533,28 @@ describe('DataGridHeaderCell — min-content sizing measurement', () => {
 
     fireResizeOn(contentRow, 65);
     expect(statusHeader.style.width).toBe('65px');
+  });
+
+  it('re-measures a min-content column whose label change changes its width', async () => {
+    // The column's wrapper is unclamped and observed, so a label that lays out wider resizes it,
+    // and the observer's report after the change applies the new width.
+    const columns = (label: string): DataGridTableColumn<TestItem>[] => [
+      { id: 'name', label: 'Name' },
+      { id: 'status', label, width: 'min-content' },
+    ];
+    const name = 'min_content_label_change_grid';
+    const { rerender } = await renderGridWithColumns(columns('Status'), name, 'auto');
+
+    const table = await screen.findByRole('table');
+    fireResizeOn(getContentRow(findHeader(table, 'Status')!), 40);
+    expect(findHeader(table, 'Status')!.style.width).toBe('40px');
+
+    rerender(
+      <DataGrid name={name} load={loadData} columns={columns('Current status')} tableLayout="auto" />,
+    );
+    const header = findHeader(table, 'Current status')!;
+    fireResizeOn(getContentRow(header), 96);
+    expect(header.style.width).toBe('96px');
   });
 
   it('applies the measured content width as the column\'s fixed track under tableLayout="fixed"', async () => {

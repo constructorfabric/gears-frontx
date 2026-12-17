@@ -212,7 +212,8 @@ function pxLength(value: number | string | undefined): number | null {
  * the measurement it may carry in the store. A custom header, or a header that wraps, lays
  * its content out inside the width the column already has, so its read follows that width and
  * would feed the floor the column's own current width back.
- */export function measuresHeaderLabel<TItem extends DataGridItem>(
+ */
+export function measuresHeaderLabel<TItem extends DataGridItem>(
   column: DataGridTableColumn<TItem>,
 ): boolean {
   return (
@@ -275,9 +276,10 @@ export function columnFloorPx<TItem extends DataGridItem>(
  * label, and its floor is written under a scale as well. The caller writes nothing then, and
  * the engine's own sizing stands, which
  * is never narrower than the sum: a floor written below it would lower the table's minimum instead
- * of raising it. The value is never written for a percent column: its pixel size is the
- * container's to decide, and a floor that guessed it could overshoot the container in both
- * directions -- a documented limit. A column group's header label is one the engine's own floor
+ * of raising it. Covered columns whose widths add up past the finite range make the floor null
+ * as well, and the engine's own sizing stands there too. The value is never written for a percent
+ * column: its pixel size is the container's to decide, and a floor that guessed it could
+ * overshoot the container in both directions -- a documented limit. A column group's header label is one the engine's own floor
  * counts (a group label can be wider than the tracks of its child columns) and the sum, which
  * reads the leaf columns alone, does not, so any group leaves the grid uncovered too.
  * The renderer guard runs before the sum: `measuresRegisteredLabel` says whether the grid's
@@ -315,5 +317,7 @@ export function computeTableMinInlineSize<TItem extends DataGridItem = DataGridI
     inlineSize += px;
   }
 
-  return inlineSize;
+  // Finite tracks can still add up past the finite range, and no engine lays a table out at
+  // `Infinity`.
+  return Number.isFinite(inlineSize) ? inlineSize : null;
 }

@@ -68,8 +68,9 @@ export function DataGridHeaderCell<TItem extends DataGridItem>({
   );
   // The label's text, not its prop identity: a changed label lays out differently, and the clamped
   // wrapper the observer watches may keep its old size, so the label itself re-runs the
-  // measurement.
-  const labelText = resolveLabel(column.label);
+  // measurement. Only a flexible column's measure box reads it, so another header, a custom
+  // header component's included, calls no label function for it.
+  const labelText = isFlexibleColumn ? resolveLabel(column.label) : undefined;
   // The visible label stays the content span's own inline content, so the span's `text-overflow`
   // ellipsis keeps cutting it when the column is narrower than the label, exactly as it cuts any
   // inline text -- wrapping it in an atomic inline box would take the whole label out of the flow
