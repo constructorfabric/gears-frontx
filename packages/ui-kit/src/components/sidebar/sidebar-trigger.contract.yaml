@@ -72,9 +72,10 @@ invariants:
       included), and while the provider holds more than one Sidebar, whose
       panels can all be mounted while the trigger names none of them. A
       consumer's own `id` on
-      the Sidebar is that panel's id, and the trigger names it. An explicit
-      `aria-expanded`, `aria-controls` or `id`
-      prop wins over the generated values.
+      the Sidebar is that panel's id, and the trigger names it. The trigger
+      generates no `id`, so a consumer's `id` lands on the button as is; an
+      explicit `aria-expanded`, `aria-controls` or `aria-label` prop wins
+      over the value the trigger sets.
 
 anti_patterns:
   - dont: Restyle SidebarTrigger into a different control

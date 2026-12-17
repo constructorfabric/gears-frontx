@@ -118,8 +118,9 @@ invariants:
       popup presence of every collapsible registration, so it holds with
       several Sidebars under one provider. A consumer's own `id` on the
       Sidebar is that panel's id, and the trigger names the element the
-      consumer rendered. A consumer's own `id` on the trigger wins over the
-      generated one.
+      consumer rendered. The trigger generates no `id`; an `aria-expanded`,
+      `aria-controls` or `aria-label` the consumer passes to the trigger
+      wins over the one it sets.
 
 anti_patterns:
   - dont: Pass `open` with no `onOpenChange`
