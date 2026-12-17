@@ -77,12 +77,17 @@ invariants:
       brings the control inside while the card still covers the whole
       snapport, a position the mandatory snap keeps, as far as the row can
       scroll; a control wider than the snapport, such as the trigger that
-      covers the whole card, puts the card's inline start on the snapport's. A scroll padding the
+      covers the whole card, puts the card's start, counted in the row's
+      direction, on the snapport's, also for a card with a dir of its own. A
+      scroll padding the
       computed style gives in px or as a percentage of the scrollport's
       width is used; a computed value that is neither, such as a calc()
       mixing a percentage with a length, which stays unresolved, counts as
       0.
-      Pointer-initiated focus scrolls nothing. The scroll goes through
+      The row scrolls on a focus the browser shows as :focus-visible: an
+      ordinary pointer focus is not one and scrolls nothing, and a browser
+      set to show a focus ring on every focus scrolls the row on a pointer
+      focus too. The scroll goes through
       scrollTo with behavior instant under prefers-reduced-motion: reduce,
       even when the group declares scroll-behavior: smooth, and behavior
       auto otherwise, which follows the group's own computed
