@@ -1443,8 +1443,8 @@ describe('SidebarTrigger state', () => {
   /*
    * The consumer's ref must reach the panel element beside the internal one
    * the registration reads, in every branch the panel renders in: a replaced
-   * internal ref would leave the provider reading no panel in the document
-   * (no reference on a lone panel), and a missing consumer ref would leave the
+   * internal ref would leave the provider reading no mounted panel (no
+   * reference on a lone panel), and a missing consumer ref would leave the
    * consumer without the element the trigger names. One Sidebar per row, so
    * the reference is generated and must resolve to the consumer's element.
    */

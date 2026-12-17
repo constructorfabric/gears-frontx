@@ -407,8 +407,11 @@ in a table whose CSS direction is against its `dir` markup shows the side
 the markup gives, and takes the table's trailing edge once its handle runs
 on the client. When a render of `Table` changes the table's direction
 (its `dir` or `style.direction`) and React reuses the header with no
-render of the handle, the handle keeps its side until its next render,
-press or key. In a
+render of the handle, the handle's side is not refreshed until its next
+render, press or key: while one of the side rules still matches the handle,
+it keeps its old side, and where none does, the base rule puts it on the
+heading's own inline end, so it can sit on the edge a resize does not move.
+In a
 right-to-left table ArrowLeft and a leftward drag widen the column and ArrowRight and a
 rightward drag narrow it; in a left-to-right table ArrowRight and a
 rightward drag widen it. Each arrow key and each pointer move of a drag

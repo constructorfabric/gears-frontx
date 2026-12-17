@@ -103,8 +103,11 @@ invariants:
       handle in a table whose CSS direction is against its `dir` markup
       shows the side the markup gives. When a render of Table changes
       the table's direction (its `dir` or `style.direction`) and React
-      reuses the header with no render of the handle, the handle keeps
-      its side until its next render, press or key. In a table whose CSS direction agrees with its `dir`
+      reuses the header with no render of the handle, the handle's side
+      is not refreshed until its next render, press or key: while one of
+      the side rules still matches the handle, it keeps its old side, and
+      where none does, the base rule puts it on the heading's own inline
+      end, so it can sit on the edge a resize does not move. In a table whose CSS direction agrees with its `dir`
       markup, a heading turned by a CSS `direction` of its own against
       its `dir` markup has its handle on its own computed inline end:
       the edge a resize does not move while that direction is against

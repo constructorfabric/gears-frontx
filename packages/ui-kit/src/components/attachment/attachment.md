@@ -297,8 +297,8 @@ real `<button>` (or your element via `render`).
   inside while the card still covers the whole snapport, a position the
   mandatory snap keeps, as far as the row can scroll; a control wider than
   the snapport, such as the trigger that covers the whole card, puts the
-  card's inline start on the snapport's. A
-  scroll padding the computed style gives in px or as a percentage of the
+  card's start, counted in the row's direction, on the snapport's, also for
+  a card with a `dir` of its own. A scroll padding the computed style gives in px or as a percentage of the
   scrollport's width is used; a computed value that is neither, such as a
   `calc()` mixing a percentage with a length, which stays unresolved, counts
   as 0.
@@ -308,8 +308,10 @@ real `<button>` (or your element via `render`).
   scale the row's two sizes yield, and an unscaled row reads a factor of 1.
   When either size reads zero (a row with nothing rendered, or one under a
   `scaleX(0)` ancestor, which keeps its layout scrollport) the coordinate
-  conversion is unavailable, and the row scrolls nothing. Pointer focus
-  never scrolls the row. The jump is instant under
+  conversion is unavailable, and the row scrolls nothing. The row scrolls on
+  a focus the browser shows as `:focus-visible`: an ordinary pointer focus
+  is not one and scrolls nothing, and a browser set to show a focus ring on
+  every focus scrolls the row on a pointer focus too. The jump is instant under
   `prefers-reduced-motion: reduce`, even when the group declares
   `scroll-behavior: smooth`; without that preference it follows the
   group's own computed scroll-behavior. Overflow is re-measured as the row

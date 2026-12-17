@@ -280,10 +280,11 @@ function useHorizontalOverflow(ref: RefObject<HTMLDivElement | null>): boolean {
  * declare. So on keyboard focus the row scrolls the card onto its own
  * snap position inside a frame, where mandatory snapping holds it.
  *
- * The scroll is keyboard-only: it reads the target's :focus-visible after
- * the frame, the same signal every kit focus ring keys on
- * (attachment.module.css, button.module.css), so a pointer-initiated
- * focus scrolls nothing. A target that lost focus before the frame (fast
+ * The scroll follows the target's :focus-visible, read after the frame,
+ * the same signal every kit focus ring keys on (attachment.module.css,
+ * button.module.css): an ordinary pointer focus does not match it and
+ * scrolls nothing, and a browser set to show a focus ring on every focus
+ * scrolls the row on a pointer focus too, as it draws the ring. A target that lost focus before the frame (fast
  * tabbing) matches nothing and scrolls nothing.
  *
  * A card already whole inside the snapport (the scrollport reduced by the
@@ -303,8 +304,9 @@ function useHorizontalOverflow(ref: RefObject<HTMLDivElement | null>): boolean {
  * narrower than the snapport and inside the card fits the snapport
  * somewhere in that range. The row moves as far as it can scroll.
  * For a control wider than the snapport, such as the trigger that covers
- * the whole card, the card's own inline start goes onto the snapport's
- * inline start, as a fitting card's does. The width comparison allows one
+ * the whole card, the card's start, counted in the row's direction (also
+ * for a card with a `dir` of its own), goes onto the snapport's inline
+ * start, as a fitting card's does. The width comparison allows one
  * pixel: the snapport comes from the row's integer client width and the
  * scale from its integer layout width, each rounded by up to half a pixel,
  * and a card whose fractional width fits the row's fractional snapport is a

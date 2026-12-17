@@ -43,7 +43,7 @@ invariants:
       The trigger carries `aria-expanded` with the mode's own value - the
       desktop panel's expanded/collapsed state on a desktop viewport, and on
       mobile `true` only while the sheet is open and a collapsible Sidebar's
-      popup is in the document, `false` otherwise (a closed sheet, an open
+      popup is mounted, `false` otherwise (a closed sheet, an open
       sheet whose portal has no target, and the frames in which a closing
       popup is still mounted all report `false`; the mobile value reads the
       popup presence of every registration, so it holds with several Sidebars
@@ -98,7 +98,7 @@ attestations:
       aria-controls, that a none Sidebar beside a collapsible one reports the
       provider's open state with no aria-controls on both viewports, and false
       on a mobile one while the collapsible one's open sheet waits for a
-      portal target with only the fixed panel in the document, that a
+      portal target with only the fixed panel mounted, that a
       provider with no Sidebar reports the open state on a desktop viewport
       and false on a mobile one, that a consumer ref object on a lone Sidebar
       receives the element aria-controls names on the desktop panel, the
