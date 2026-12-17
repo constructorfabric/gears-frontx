@@ -173,9 +173,7 @@ export function numberAffixes(formatter: Intl.NumberFormat) {
         const narrow = getNumberFormat(locale, { ...options, currencyDisplay: 'narrowSymbol' });
         const narrowSymbols = currencyParts(narrow, 1);
         acceptsNarrowSymbol = (marker) =>
-          currencyDisplay === 'narrowSymbol' &&
-          narrowSymbols.includes(marker) &&
-          (marker === currency || !getCurrencyCodes().has(marker));
+          currencyDisplay === 'narrowSymbol' && narrowSymbols.includes(marker);
         const names = currencyNames(locale, currency, numberingSystem);
         acceptsMarker = (token) => {
           const marker = pasteSpaces(token);

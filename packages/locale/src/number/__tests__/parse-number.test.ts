@@ -545,9 +545,27 @@ it.each([
   expect(parseNumber(locale, text, narrow)).toEqual({ state: 'valid', value });
 });
 
-it.each(['US$12', 'USD12', '12 usd'])('rejects foreign marker %s in a narrow CAD field', (text) => {
-  const options = { style: 'currency', currency: 'CAD', currencyDisplay: 'narrowSymbol' } as const;
+it.each(['US$12', 'USD12', '12 usd'])('rejects foreign marker %s in a CAD field', (text) => {
+  const options = { style: 'currency', currency: 'CAD' } as const;
   expect(parseNumber(['en', 'en-CA'], text, options)).toEqual({ state: 'invalid' });
+  expect(
+    parseNumber(['en', 'en-CA'], text, { ...options, currencyDisplay: 'narrowSymbol' }),
+  ).toEqual({ state: 'invalid' });
+});
+
+// ICU 78 uses ANG for XCG in Albanian. Earlier data uses Cg.
+const albanianXcg = { style: 'currency', currency: 'XCG', currencyDisplay: 'narrowSymbol' } as const;
+const usesAng = new Intl.NumberFormat('sq', albanianXcg)
+  .formatToParts(12)
+  .some(({ type, value }) => type === 'currency' && value === 'ANG');
+
+it.runIf(usesAng)("vetoes a narrow symbol that is another currency's ISO code", () => {
+  const options = albanianXcg;
+  expect(parseNumber('sq', '12,00 ANG', { ...options, mode: 'strict' })).toEqual({
+    state: 'valid',
+    value: '12',
+  });
+  expect(parseNumber(['sq', 'sq-MK'], '12,00 ANG', options)).toEqual({ state: 'invalid' });
 });
 
 it('accepts a configured narrow symbol across locales while still requiring numeric agreement', () => {
