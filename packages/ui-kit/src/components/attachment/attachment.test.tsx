@@ -921,4 +921,230 @@ describe('AttachmentGroup keyboard focus snapping', () => {
     act(() => screen.getByTestId('trigger-2').focus());
     await waitFor(() => expect(calls).toEqual([{ left: 392, top: 0, behavior: 'instant' }]));
   });
+
+  /*
+   * Cards with a trailing action each, for the rows below. `placeAt` stubs a
+   * box as offsets from the row's start edge (ROW.left).
+   */
+  function renderActionCards(count: number) {
+    render(
+      <AttachmentGroup data-testid="group" label="Files">
+        {Array.from({ length: count }, (_unused, index) => (
+          <Attachment key={index}>
+            <AttachmentContent>
+              <AttachmentTitle>file-{index}.pdf</AttachmentTitle>
+            </AttachmentContent>
+            <AttachmentActions>
+              <AttachmentAction aria-label={`Remove file ${index}`} data-testid={`action-${index}`}>
+                x
+              </AttachmentAction>
+            </AttachmentActions>
+            <AttachmentTrigger aria-label={`Open file ${index}`} data-testid={`trigger-${index}`} />
+          </Attachment>
+        ))}
+      </AttachmentGroup>,
+    );
+    const group = screen.getByTestId('group');
+    return {
+      group,
+      cards: Array.from(group.children) as HTMLElement[],
+      action: (index: number) => screen.getByTestId(`action-${index}`),
+      trigger: (index: number) => screen.getByTestId(`trigger-${index}`),
+    };
+  }
+
+  const placeAt = (element: Element, [start, end]: readonly [number, number]) =>
+    vi.spyOn(element, 'getBoundingClientRect').mockReturnValue(rect(ROW.left + start, ROW.left + end));
+
+  /*
+   * A 150 px row, narrower than a horizontal card's 10rem minimum, holding
+   * two 160 px cards 12 px apart: the snapport is [4, 146], 142 px, the
+   * content is 332 px wide and the row scrolls at most 182 px. At scroll
+   * position s the second card's box is [172 - s, 332 - s] in LTR and, at
+   * s from 0 down to -182, [-182 - s, -22 - s] in RTL. Its action ends 8 px
+   * before the card's inline end.
+   */
+  function stubNarrowRow(direction: 'ltr' | 'rtl', scrollLeft: number) {
+    const { group, cards, action, trigger } = renderActionCards(2);
+    const calls = stubRow(group, direction, { borderBox: 150, startScrollLeft: scrollLeft });
+    Object.defineProperty(group, 'scrollWidth', { value: 332, configurable: true });
+    const second: readonly [number, number] =
+      direction === 'ltr' ? [172 - scrollLeft, 332 - scrollLeft] : [-182 - scrollLeft, -22 - scrollLeft];
+    placeAt(cards[1], second);
+    return { calls, card: second, action: action(1), trigger: trigger(1) };
+  }
+
+  it.each([
+    // At 182, the scroll limit, the card is [-10, 150] and its action
+    // [118, 142] lies inside the snapport; aligning the card's start would
+    // move the row to 168 and push the action to [132, 156].
+    ['ltr', 182, [118, 142]],
+    // Mirrored at -182: the card is [0, 160], the action at its inline end
+    // [8, 32].
+    ['rtl', -182, [8, 32]],
+  ] as const)(
+    'in a %s row narrower than the card, a focused action already inside the snapport keeps the row still',
+    async (direction, scrollLeft, actionBox) => {
+      const { calls, action } = stubNarrowRow(direction, scrollLeft);
+      placeAt(action, actionBox);
+      act(() => action.focus());
+      await nextFrame();
+      expect(calls).toEqual([]);
+    },
+  );
+
+  it.each([
+    // At 176 the card is [-4, 156] and its action [124, 148] overflows the
+    // snapport end (146) by 2: the row moves to 178, where aligning the
+    // card's start would move it to 168 and leave the action at [132, 156].
+    ['ltr', 176, [124, 148], 178],
+    // Mirrored at -176: the card is [-6, 154] and its action [2, 26]
+    // overflows the snapport start (4) by 2: the row moves to -178, where
+    // aligning the card's inline start would move it to -168.
+    ['rtl', -176, [2, 26], -178],
+  ] as const)(
+    'in a %s row narrower than the card, a focused action partly outside the snapport scrolls by the least distance that brings it inside',
+    async (direction, scrollLeft, actionBox, left) => {
+      const { calls, action } = stubNarrowRow(direction, scrollLeft);
+      placeAt(action, actionBox);
+      act(() => action.focus());
+      await waitFor(() => expect(calls).toEqual([{ left, top: 0, behavior: 'auto' }]));
+    },
+  );
+
+  it.each([
+    // A 96 px card before a 160 px card, 12 px apart, in the 150 px row: at
+    // 0 the second card is [108, 268] and its action [130, 162] overflows
+    // the snapport end (146) by 16. At 16 the card would not cover the
+    // snapport, which is no snap position, so the row moves to 104, the
+    // least distance at which the card covers the snapport: the card is then
+    // [4, 164] and the action [26, 58], whole inside.
+    ['ltr', [0, 96], [108, 268], [130, 162], 104],
+    // Mirrored: the second card [-118, 42], its action [-12, 20].
+    ['rtl', [54, 150], [-118, 42], [-12, 20], -104],
+  ] as const)(
+    'in a %s row narrower than the card, the focused action comes inside while the card still covers the snapport',
+    async (direction, firstBox, secondBox, actionBox, left) => {
+      const { group, cards, action } = renderActionCards(2);
+      const calls = stubRow(group, direction, { borderBox: 150 });
+      Object.defineProperty(group, 'scrollWidth', { value: 268, configurable: true });
+      placeAt(cards[0], firstBox);
+      placeAt(cards[1], secondBox);
+      placeAt(action(1), actionBox);
+      act(() => action(1).focus());
+      await waitFor(() => expect(calls).toEqual([{ left, top: 0, behavior: 'auto' }]));
+    },
+  );
+
+  it.each([
+    // At 176 the card is [-4, 156]; the trigger, inside the card's 1 px
+    // border, is [-3, 155]. The card's outer start goes onto the snapport
+    // start (4): the row moves to 168.
+    ['ltr', 176, [-3, 155], 168],
+    // Mirrored at -176: the card is [-6, 154] and the trigger [-5, 153]; the
+    // card's outer right edge goes onto the snapport end (146): -168.
+    ['rtl', -176, [-5, 153], -168],
+  ] as const)(
+    "in a %s row narrower than the card, the whole-card trigger puts the card's outer inline start on the snapport's",
+    async (direction, scrollLeft, triggerBox, left) => {
+      const { calls, trigger } = stubNarrowRow(direction, scrollLeft);
+      placeAt(trigger, triggerBox);
+      act(() => trigger.focus());
+      await waitFor(() => expect(calls).toEqual([{ left, top: 0, behavior: 'auto' }]));
+    },
+  );
+
+  it.each([
+    // A 168.375 px row lays out as a 168 px client box, so the snapport
+    // reads [4, 164], 160 px, while the 160.375 px card fits the row's own
+    // 160.375 px snapport. Two such cards 12 px apart scroll at most 165
+    // px. At 162.375 the second card starts 10 px in (9.978 layout px under
+    // the 168.375 / 168 scale): it is a fitting card partly outside, so its
+    // start goes onto the snapport start, about 5.978 px on, even with its
+    // action inside the snapport.
+    ['ltr', 162.375, [10, 170.375], [130, 154], 168.353],
+    ['rtl', -162.375, [-2, 158.375], [6, 30], -168.353],
+  ] as const)(
+    'in a %s row of fractional width, a card that fits the snapport goes to its snap position',
+    async (direction, scrollLeft, cardBox, actionBox, left) => {
+      const { group, cards, action } = renderActionCards(2);
+      const calls = stubRow(group, direction, { borderBox: 168, startScrollLeft: scrollLeft });
+      vi.spyOn(group, 'getBoundingClientRect').mockReturnValue(rect(ROW.left, ROW.left + 168.375));
+      Object.defineProperty(group, 'scrollWidth', { value: 333, configurable: true });
+      placeAt(cards[1], cardBox);
+      placeAt(action(1), actionBox);
+      act(() => action(1).focus());
+      await waitFor(() => expect(calls).toHaveLength(1));
+      expect(calls[0].left).toBeCloseTo(left, 2);
+    },
+  );
+
+  it.each([
+    // A 168.4375 px scrollport inside a 0.125 px border on each side: the
+    // border box is 168.6875 px, laid out as 169 px (offsetWidth), and the
+    // client box as 168 px, so the snapport reads [4, 164], 160 px, and the
+    // 168.6875 / 169 scale reads the 160.4375 px card as about 160.73 px,
+    // while the card fits the row's own 160.4375 px snapport exactly. Two
+    // such cards 12 px apart; at 162.4375 the second starts 10 px in (its
+    // right edge 10 px from the row's right edge in RTL). It is a fitting
+    // card partly outside, so its inline start goes onto the snapport's,
+    // even with its action inside the snapport.
+    ['ltr', 162.4375, [10, 170.4375], [130, 154], 168.456],
+    ['rtl', -162.4375, [-1.75, 158.6875], [14.6875, 38.6875], -167.456],
+  ] as const)(
+    'in a %s row whose integer sizes round both ways, a card that fits the snapport goes to its snap position',
+    async (direction, scrollLeft, cardBox, actionBox, left) => {
+      const { group, cards, action } = renderActionCards(2);
+      const calls = stubRow(group, direction, { borderBox: 169, scrollbar: 1, startScrollLeft: scrollLeft });
+      vi.spyOn(group, 'getBoundingClientRect').mockReturnValue(rect(ROW.left, ROW.left + 168.6875));
+      Object.defineProperty(group, 'scrollWidth', { value: 333, configurable: true });
+      placeAt(cards[1], cardBox);
+      placeAt(action(1), actionBox);
+      act(() => action(1).focus());
+      await waitFor(() => expect(calls).toHaveLength(1));
+      expect(calls[0].left).toBeCloseTo(left, 2);
+    },
+  );
+
+  it('in an ordinary row, a card partly outside goes to its snap position wherever its focused action sits', async () => {
+    // Card 3 [396, 582] ends past the snapport end (556) and fits the 552 px
+    // snapport, so its start goes onto the snapport start (4), even with the
+    // focused action itself inside the snapport.
+    const { group, action } = renderActionCards(10);
+    const calls = stubRow(group, 'ltr');
+    placeAt(action(2), [500, 524]);
+    act(() => action(2).focus());
+    await waitFor(() => expect(calls).toEqual([{ left: 392, top: 0, behavior: 'auto' }]));
+  });
+
+  /*
+   * The 560 px row with a scroll padding of 10 % on each side: the snapport
+   * is [56, 504], the same as with 56 px. Card 3, [396, 582] (mirrored,
+   * [-22, 164]), goes onto the snapport's inline start. Read as 10 px, the
+   * padding would put the snapport at [10, 550] and the row 46 px further.
+   */
+  it.each([
+    ['10%', 'ltr', 340],
+    ['56px', 'ltr', 340],
+    ['10%', 'rtl', -340],
+    ['56px', 'rtl', -340],
+  ] as const)('reads a scroll padding of %s in a %s row as the same snapport', async (padding, direction, left) => {
+    const { group, trigger } = renderActionCards(10);
+    const calls = stubRow(group, direction, { paddingStart: padding, paddingEnd: padding });
+    act(() => trigger(2).focus());
+    await waitFor(() => expect(calls).toEqual([{ left, top: 0, behavior: 'auto' }]));
+  });
+
+  it('reads a computed scroll padding that is neither px nor a percentage as 0', async () => {
+    // A calc() mixing a percentage with a length stays unresolved in the
+    // computed style. Read as 0, the snapport is the whole scrollport, so
+    // card 3's start (396) goes onto the row's start edge.
+    const { group, trigger } = renderActionCards(10);
+    const calls = stubRow(group, 'ltr', {
+      paddingStart: 'calc(10% + 4px)',
+      paddingEnd: 'calc(10% + 4px)',
+    });
+    act(() => trigger(2).focus());
+    await waitFor(() => expect(calls).toEqual([{ left: 396, top: 0, behavior: 'auto' }]));
+  });
 });

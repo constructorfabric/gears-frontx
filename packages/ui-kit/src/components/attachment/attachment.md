@@ -289,8 +289,20 @@ real `<button>` (or your element via `render`).
   ring included, inside the scrollport reduced by the scroll padding) does
   not move the row, so tabbing across cards that are already in view does
   not drag their neighbours away. The last cards, whose snap position lies
-  past the row's end, stop at the row's end and stay whole. The check and
-  the scroll distance are read in layout pixels, the unit the scroll offset
+  past the row's end, stop at the row's end and stay whole. A card wider
+  than the snapport (such as a horizontal card, at least `10rem` wide, in a
+  narrower row) cannot sit whole, so the row follows the focused control
+  instead: a control already inside the snapport does not move the row, and
+  one partly outside moves it by the least distance that brings the control
+  inside while the card still covers the whole snapport, a position the
+  mandatory snap keeps, as far as the row can scroll; a control wider than
+  the snapport, such as the trigger that covers the whole card, puts the
+  card's inline start on the snapport's. A
+  scroll padding the computed style gives in px or as a percentage of the
+  scrollport's width is used; a computed value that is neither, such as a
+  `calc()` mixing a percentage with a length, which stays unresolved, counts
+  as 0.
+  The check and the scroll distance are read in layout pixels, the unit the scroll offset
   itself counts: a transformed ancestor paints scaled rectangles, so the
   card's box is read as an offset from the row's own and divided by the
   scale the row's two sizes yield, and an unscaled row reads a factor of 1.
