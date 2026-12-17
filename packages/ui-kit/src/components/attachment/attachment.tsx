@@ -293,6 +293,28 @@ function useHorizontalOverflow(ref: RefObject<HTMLDivElement | null>): boolean {
  * neighbouring card out of view for no visibility gain. Only a card the
  * focus scroll left partly outside is taken to its snap position.
  *
+ * A card wider than the snapport (a row narrower than the card's minimum
+ * width) cannot sit whole anywhere, so the row keeps the focused control
+ * inside the snapport instead: a control already inside does not move the
+ * row, and one partly outside moves it by the least distance that brings
+ * the control inside while the card still covers the whole snapport, a
+ * position the mandatory snap keeps (CSS Scroll Snap 1, 6.2): the shift is
+ * limited to the range in which the card covers the snapport, and a control
+ * narrower than the snapport and inside the card fits the snapport
+ * somewhere in that range. The row moves as far as it can scroll.
+ * For a control wider than the snapport, such as the trigger that covers
+ * the whole card, the card's own inline start goes onto the snapport's
+ * inline start, as a fitting card's does. The width comparison allows one
+ * pixel: the snapport comes from the row's integer client width and the
+ * scale from its integer layout width, each rounded by up to half a pixel,
+ * and a card whose fractional width fits the row's fractional snapport is a
+ * fitting card.
+ *
+ * The scroll padding is read as the computed value gives it: a length in
+ * px, or a percentage of the scrollport's width. Any other computed value,
+ * such as a `calc()` that mixes a percentage with a length and so stays
+ * unresolved, reads as 0.
+ *
  * The destination is computed from the live boxes, never from a scrollLeft
  * sign convention, which engines disagree on in right-to-left rows: the
  * card's inline start (its right edge in RTL) is put onto the scrollport's
@@ -312,6 +334,13 @@ function useHorizontalOverflow(ref: RefObject<HTMLDivElement | null>): boolean {
  * jump instant against a group that declares smooth scrolling, which a
  * scrollLeft assignment cannot override.
  */
+function scrollPaddingPx(value: string, scrollportWidth: number): number {
+  const amount = Number.parseFloat(value);
+  if (!Number.isFinite(amount)) return 0;
+  if (value.endsWith('%')) return (amount * scrollportWidth) / 100;
+  return value.endsWith('px') ? amount : 0;
+}
+
 function scrollFocusedCardToSnapPosition(group: HTMLDivElement, target: EventTarget): void {
   requestAnimationFrame(() => {
     if (!(target instanceof Element) || !target.matches(':focus-visible')) return;
@@ -347,18 +376,35 @@ function scrollFocusedCardToSnapPosition(group: HTMLDivElement, target: EventTar
     const scrollportStart = group.clientLeft;
     const scrollportEnd = scrollportStart + group.clientWidth;
     const rtl = computed.direction === 'rtl';
-    const paddingStart = Number.parseFloat(computed.scrollPaddingInlineStart) || 0;
-    const paddingEnd = Number.parseFloat(computed.scrollPaddingInlineEnd) || 0;
+    const paddingStart = scrollPaddingPx(computed.scrollPaddingInlineStart, group.clientWidth);
+    const paddingEnd = scrollPaddingPx(computed.scrollPaddingInlineEnd, group.clientWidth);
     const snapportStart = rtl ? scrollportStart + paddingEnd : scrollportStart + paddingStart;
     const snapportEnd = rtl ? scrollportEnd - paddingStart : scrollportEnd - paddingEnd;
     // The card's edges in layout pixels, as distances from the group's own
     // border-box start.
     const cardStart = (cardRect.left - groupRect.left) / scale;
     const cardEnd = (cardRect.right - groupRect.left) / scale;
-    // A card already whole inside the snapport does not move the row.
-    if (cardStart >= snapportStart && cardEnd <= snapportEnd) return;
-    const inlineStart = rtl ? scrollportEnd - paddingStart : scrollportStart + paddingStart;
-    const delta = rtl ? cardEnd - inlineStart : cardStart - inlineStart;
+    const snapportWidth = snapportEnd - snapportStart;
+    // A box's start, or its end in RTL, onto the snapport's inline start.
+    const toInlineStart = (start: number, end: number) =>
+      rtl ? end - snapportEnd : start - snapportStart;
+    let delta: number;
+    if (cardEnd - cardStart <= snapportWidth + 1) {
+      // A card already whole inside the snapport does not move the row.
+      if (cardStart >= snapportStart && cardEnd <= snapportEnd) return;
+      delta = toInlineStart(cardStart, cardEnd);
+    } else {
+      // A card that cannot sit whole: the focused control stays inside the
+      // snapport, read in the same layout pixels as the card.
+      const targetRect = target.getBoundingClientRect();
+      const targetStart = (targetRect.left - groupRect.left) / scale;
+      const targetEnd = (targetRect.right - groupRect.left) / scale;
+      if (targetStart >= snapportStart && targetEnd <= snapportEnd) return;
+      if (targetEnd - targetStart > snapportWidth) delta = toInlineStart(cardStart, cardEnd);
+      else delta = targetStart < snapportStart ? targetStart - snapportStart : targetEnd - snapportEnd;
+      // The card keeps covering the snapport, so the mandatory snap keeps the position.
+      delta = Math.max(cardStart - snapportStart, Math.min(cardEnd - snapportEnd, delta));
+    }
     // The reachable scroll positions lie at most the scrollable overflow
     // away from the current one, whichever sign scrollLeft follows.
     const overflow = group.scrollWidth - group.clientWidth;
