@@ -192,9 +192,9 @@ single registered panel cannot collapse: a `collapsible="none"` panel takes no
 part in the open state (the click moves nothing there), so the attribute says
 nothing rather than describing a state the click can never make true. Its value
 is the mode's own: on a desktop viewport the provider's open state, on mobile
-`true` only while the sheet is open and a collapsible Sidebar's popup is in the
-document, `false`
-otherwise -- a closed sheet, an open sheet waiting for a portal target, and the
+`true` only while the sheet is open and a collapsible Sidebar's popup is
+mounted, `false` otherwise -- a closed sheet, an open sheet waiting for a
+portal target, and the
 frames in which a closing popup is still mounted all report `false`. The mobile
 value reads the popup presence of every registration, so it holds with several
 Sidebars under the provider too: one closed sheet beside an open one does not
@@ -214,7 +214,7 @@ and the supplied `id` stays the same; a changed `id` is a changed panel id, on
 the panel and in the trigger's reference alike. Every mounted Sidebar
 registers with the provider for as long as it is mounted -- the registration
 carries the panel id, whether the panel can collapse, and whether the element
-that carries the id is in the document right now -- and it is keyed on the
+that carries the id is mounted -- and it is keyed on the
 Sidebar's own generated id, so mounting or unmounting one Sidebar moves
 neither another Sidebar's entry nor its id. The trigger's `aria-controls`
 names a panel only while exactly one is registered and that panel's element is
@@ -278,8 +278,9 @@ const { state, open, setOpen, openMobile, setOpenMobile, isMobile, toggleSidebar
 `string | undefined`: the id of the panel element the provider's single
 registered Sidebar renders, while that element is mounted, and `undefined`
 while the provider holds no Sidebar or more than one, and while the panel
-element is not mounted (a closed mobile sheet mounts no popup, and a sheet
-whose portal has no target mounts none either). The id is
+element is not mounted (a closed mobile sheet mounts no popup once its exit
+transition has ended, and a sheet whose portal has no target mounts none
+either). The id is
 the id of the element that carries that Sidebar's panel in the mode in use:
 the desktop panel (a `collapsible="none"` panel included), or the mobile
 sheet's popup while it is mounted. A consumer's own `id` on the `Sidebar` is
@@ -287,8 +288,8 @@ that Sidebar's panel id, so a trigger or a custom control that reads
 `panelId` points at the element the consumer rendered; a custom control that
 uses the value must hold the "exactly one Sidebar" case itself, the same
 rule `SidebarTrigger` applies to `aria-controls`. The rest of the
-registration - whether the panel can collapse, and whether its element is in
-the document - stays internal to the kit, and `useSidebar()` does not publish
+registration - whether the panel can collapse, and whether its element is
+mounted - stays internal to the kit, and `useSidebar()` does not publish
 it: `state`, `openMobile` and `isMobile` alone are not the trigger's report.
 A custom trigger that must match the built-in one attribute for attribute
 reads the collapse mode from the `Sidebar` it controls (a `collapsible="none"`
@@ -404,7 +405,11 @@ body role is 14/20, which happens to coincide with upstream's `text-sm`.
   to the physical edge `side` names, and the reserved spacer moves
   with it: the root's flex order keys on `:dir(rtl)` and puts the spacer on
   the panel's own edge, so the panel never covers SidebarInset and no
-  strip on the far side is left empty. The order reorders visually only -
+  strip on the far side is left empty. The order follows the `dir`
+  attribute through `:dir()`, not the CSS `direction` property, so set the
+  direction with `dir`: a CSS `direction` that differs from the direction
+  the `dir` attribute gives leaves the spacer off the panel's edge, and one
+  that agrees with it changes nothing. The order reorders visually only -
   DOM sibling selectors (the inset card's `~` rules) and the tab order read
   the DOM, so they are untouched; LTR rows never match and keep the
   documented DOM order. The tab order that does not move is readable in
