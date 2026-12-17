@@ -108,6 +108,7 @@ const DIR_SELECTOR_SUPPORTED =
  * `:dir()` selector is matched there. The kit's Table and a native
  * `<table>` take the same path. The kit writes one value on the attribute
  * and removes only that value, so a value other code writes there stays.
+ * It also syncs that attribute, which is why the layout effect and a press drop its result.
  */
 function growthSignOf(handle: Element): 1 | -1 {
   const table = handle.closest('table');

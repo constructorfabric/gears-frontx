@@ -216,8 +216,10 @@ the grid uncovered:
 - any column group, whose header label the engine's own floor counts and the
   sum, reading the leaf columns alone, does not.
 
-No floor is written then, and the engine's own sizing stands, which is never
-narrower than the sum. A sum of the columns' widths past the finite range leaves
+No floor is written then, and the engine's own sizing stands: a sum that misses
+a column can be narrower than that sizing, and a floor written below it would
+lower the table's minimum. A sum that covers every column is never narrower
+than the engine's own floor, so writing it only raises the minimum. A sum of the columns' widths past the finite range leaves
 the floor unwritten as well, and the engine's own sizing stands there too. A widthless column whose header renders inside a scaled
 ancestor (`transform: scale()`, `scale`, `zoom`) is one of those cases because
 its label and end slot are measured in rendered pixels. Each measurement reads

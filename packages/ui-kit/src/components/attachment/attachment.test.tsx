@@ -821,6 +821,22 @@ describe('AttachmentGroup keyboard focus snapping', () => {
     await waitFor(() => expect(calls).toEqual([{ left: 194, top: 0, behavior: 'auto' }]));
   });
 
+  it('puts the snapport sides where the scroll padding sides put them in a right-to-left row', async () => {
+    const group = renderRow(10);
+    const calls = stubRow(group, 'rtl', { paddingStart: '4px', paddingEnd: '12px' });
+    // Mirrored: the inline start is the right side and the inline end the
+    // left, so the snapport runs from 32 + 12 = 44 to 592 - 4 = 588. The card
+    // starts at 38, past the snapport's left side the 12 px inline-end
+    // padding draws but inside the 4 px a padding on the wrong side would
+    // draw (36), so only the padding read on its own side moves the row.
+    vi.spyOn(screen.getByTestId('trigger-0').closest(`.${styles.attachment}`) as HTMLElement, 'getBoundingClientRect')
+      .mockReturnValue(rect(38, 394));
+    act(() => screen.getByTestId('trigger-0').focus());
+    // The card's inline start (its right edge, 394) goes onto the snapport's
+    // inline start (588): 394 - 588 = -194.
+    await waitFor(() => expect(calls).toEqual([{ left: -194, top: 0, behavior: 'auto' }]));
+  });
+
   it('reads the whole-card check and the delta in layout pixels under a scaled ancestor', async () => {
     // A `scale(.5)` on an ancestor halves what the row's and the cards'
     // rectangles report while the row's client size and the scroll paddings

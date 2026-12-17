@@ -139,8 +139,9 @@ unexposed_parts:
     reason: >-
       Table renders a div around its <table> with overflow auto and
       tabIndex 0; it is not exported, and `label`, `containerClassName`,
-      `containerStyle`, `containerRef` and `dir` are the only props that
-      reach it.
+      `containerStyle`, `containerRef`, the `direction` in `style` and
+      `dir` are the only props that reach it; the last two reach it only as
+      its `dir`, and a `direction` in `style` outranks `dir`.
 
 examples:
   good:

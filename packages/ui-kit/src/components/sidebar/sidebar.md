@@ -285,9 +285,11 @@ the id of the element that carries that Sidebar's panel in the mode in use:
 the desktop panel (a `collapsible="none"` panel included), or the mobile
 sheet's popup while it is mounted. A consumer's own `id` on the `Sidebar` is
 that Sidebar's panel id, so a trigger or a custom control that reads
-`panelId` points at the element the consumer rendered; a custom control that
-uses the value must hold the "exactly one Sidebar" case itself, the same
-rule `SidebarTrigger` applies to `aria-controls`. The rest of the
+`panelId` points at the element the consumer rendered. `panelId` is
+`undefined` unless exactly one Sidebar is registered and its element is
+mounted, so a custom control that uses it reads `undefined` as no reference,
+the same rule `SidebarTrigger` applies to `aria-controls`, and handles
+nothing more. The rest of the
 registration - whether the panel can collapse, and whether its element is
 mounted - stays internal to the kit, and `useSidebar()` does not publish
 it: `state`, `openMobile` and `isMobile` alone are not the trigger's report.

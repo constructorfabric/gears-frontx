@@ -38,8 +38,9 @@ export function DataGridTable<TItem extends DataGridItem>() {
    * column has a definite pixel track. Anything else -- a percent or negative or non-px track, a
    * custom header component, a wrapping label, a widthless extra column, a measurement that has
    * not landed, any column group -- leaves the variable unwritten and the engine's own floor
-   * standing, which is never narrower than the sum, so the measured floor only ever raises the
-   * table's minimum.
+   * standing. Where the variable is written, the engine's own floor is never wider than the sum
+   * (an engine that counts the labels reaches it, one that does not stays below it), so the
+   * measured floor only ever raises the table's minimum.
    */
   const measuredFloorStyle: CSSProperties | undefined =
     measuredFloor !== null && measuredFloor > 0
