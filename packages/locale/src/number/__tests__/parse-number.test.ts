@@ -1,4 +1,5 @@
 import { expect, it } from 'vitest';
+import { localeIndices } from '../../name/person-name-data.js';
 import { stubCurrencyNames } from './currency-name-fixture.js';
 import { formatNumber, parseNumber, toAsciiDigits } from '../index.js';
 
@@ -94,6 +95,40 @@ it.each([
     state: 'valid',
     value: '-5',
   });
+});
+
+for (const [locale, unit, input] of [
+  ['eu', 'percent', '-% 5'],
+  ['tr', 'percent', '−%5'],
+  ['ku', 'percent', '−%5'],
+  ['tok', 'percent', '−%5'],
+  ['ha', 'kilometer', '−5 km'],
+] as const) {
+  const options = { style: 'unit', unit } as const;
+  // ICU 78 changed the unit position for Hausa and Toki Pona.
+  const native = new Intl.NumberFormat(locale, options).format(-5);
+  it.runIf(native.replace('−', '-').replaceAll('\u00a0', ' ') === input.replace('−', '-'))(
+    `reads a typed minus in ${locale} input ${input}`,
+    () => {
+      expect(parseNumber(locale, input, options)).toEqual({ state: 'valid', value: '-5' });
+    },
+  );
+}
+
+it('reads both leading minus signs across supported unit locales', () => {
+  for (const locale of Intl.NumberFormat.supportedLocalesOf(Object.keys(localeIndices))) {
+    for (const unit of ['kilometer', 'percent']) {
+      const options = { style: 'unit', unit } as const;
+      const native = new Intl.NumberFormat(locale, options).format(-5);
+      for (const sign of ['-', '−']) {
+        const input = native.replace(/^\p{Bidi_Control}*[−-]\p{Bidi_Control}*/u, sign);
+        expect(parseNumber(locale, input, options), locale + ' ' + input).toEqual({
+          state: 'valid',
+          value: '-5',
+        });
+      }
+    }
+  }
 });
 
 it('distinguishes typed and formatter-shaped Hebrew signs in strict mode', () => {

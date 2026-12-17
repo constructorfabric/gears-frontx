@@ -636,15 +636,14 @@ function readGrammar(
       signDisplay: 'always',
     });
     const parts = signed.formatToParts(-1);
-    const minus = parts.find(({ type }) => type === 'minusSign')?.value;
-    const prefix = parts
-      .slice(0, parts.findIndex(({ type }) => type === 'integer'))
-      .map(({ value }) => value)
-      .join('');
-    const localized =
-      minus && prefix.replace(/\p{Bidi_Control}/gu, '') === minus
-        ? input.replace(/^\p{Bidi_Control}*[−-]\p{Bidi_Control}*/u, () => prefix)
-        : input;
+    const index = parts.findIndex(({ type }) => type === 'minusSign');
+    const minus = parts[index]?.value;
+    // Keep only the controls touching the sign. The input supplies any unit and spacing.
+    const before = parts[index - 1]?.value.match(/\p{Bidi_Control}+$/u)?.[0] ?? '';
+    const after = parts[index + 1]?.value.match(/^\p{Bidi_Control}+/u)?.[0] ?? '';
+    const localized = minus
+      ? input.replace(/^\p{Bidi_Control}*[−-]\p{Bidi_Control}*/u, () => before + minus + after)
+      : input;
     // @cpt-begin:cpt-frontx-locale-algo-numbers-lenient-reading:p1:inst-return-lenient-readings
     for (const value of collectReadings(signed, localized, decode).keys()) readings.add(value);
     // @cpt-end:cpt-frontx-locale-algo-numbers-lenient-reading:p1:inst-return-lenient-readings
