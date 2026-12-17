@@ -217,7 +217,8 @@ the grid uncovered:
   sum, reading the leaf columns alone, does not.
 
 No floor is written then, and the engine's own sizing stands, which is never
-narrower than the sum. A widthless column whose header renders inside a scaled
+narrower than the sum. A sum of the columns' widths past the finite range leaves
+the floor unwritten as well, and the engine's own sizing stands there too. A widthless column whose header renders inside a scaled
 ancestor (`transform: scale()`, `scale`, `zoom`) is one of those cases because
 its label and end slot are measured in rendered pixels. Each measurement reads
 the scale off the two boxes it measures, the label's hidden measure box and the
@@ -316,8 +317,8 @@ column unconstrained to absorb the slack (a development-only warning says so).
    `header-cell-label` renderer is not one the kit ships; a
    widthless column whose label measurement has not landed; a plugin extra column
    whose width is not a plain px length; a widthless column whose header renders
-   inside a scaled ancestor; any column group. Any one of them leaves the whole floor
-   unwritten, the engine's own sizing standing in its place. If you want
+   inside a scaled ancestor; any column group. Any one of them, or a sum of the
+   widths past the finite range, leaves the whole floor unwritten, the engine's own sizing standing in its place. If you want
    a wider floor than the labels need, raise the table's floor with
    `--data-grid-table-min-inline-size` and leave the columns alone.
 6. Bodies default to `'wrap'` and headers to `'nowrap'`. Do not truncate
@@ -1490,7 +1491,7 @@ Set these on the grid or any ancestor:
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `--data-grid-table-min-inline-size` | `max-content`, replaced under the fixed layout by the pixel tracks plus the widthless columns' measured header-label widths with the cell padding while that sum accounts for every visible column; the columns that leave a grid uncovered are a closed list (see `tableLayout`): a percent or negative or non-px track on a column or on its lone `minWidth`/`maxWidth` alias, a `min-content` or widthless column whose label is not measured and that has no pixel alias, a widthless column with a custom header component or a `wrap` label, a grid whose registered `header-cell-label` renderer is not one the kit ships, a plugin extra column without a plain px width, a widthless column whose header renders inside a scaled ancestor, and any column group. An uncovered grid keeps `max-content` (`min-content` for a fixed table in an engine that cannot size its natural width, where the measured floor is not read, see `tableLayout`) | Floor for the table's width. The widthless columns share the measured floor equally, so one of them keeps its label whatever the container's width and a label longer than the equal share clips with an ellipsis, in the engines that read the floor; the engine the workaround block serves (see `tableLayout`) does not read the measured floor and keeps the `min-content` floor there, where the variable applies in its place. Raise it for a wider floor than the labels need, or set it to `0` for a grid that must fit its wrapper. |
+| `--data-grid-table-min-inline-size` | `max-content`, replaced under the fixed layout by the pixel tracks plus the widthless columns' measured header-label widths with the cell padding while that sum accounts for every visible column; the columns that leave a grid uncovered are a closed list (see `tableLayout`): a percent or negative or non-px track on a column or on its lone `minWidth`/`maxWidth` alias, a `min-content` or widthless column whose label is not measured and that has no pixel alias, a widthless column with a custom header component or a `wrap` label, a grid whose registered `header-cell-label` renderer is not one the kit ships, a plugin extra column without a plain px width, a widthless column whose header renders inside a scaled ancestor, and any column group; a sum of the columns' widths past the finite range leaves the floor unwritten as well. An uncovered grid keeps `max-content` (`min-content` for a fixed table in an engine that cannot size its natural width, where the measured floor is not read, see `tableLayout`) | Floor for the table's width. The widthless columns share the measured floor equally, so one of them keeps its label whatever the container's width and a label longer than the equal share clips with an ellipsis, in the engines that read the floor; the engine the workaround block serves (see `tableLayout`) does not read the measured floor and keeps the `min-content` floor there, where the variable applies in its place. Raise it for a wider floor than the labels need, or set it to `0` for a grid that must fit its wrapper. |
 | `--data-grid-header-background` | `var(--card)` | Fill of the header cells while `stickyHeader` is on |
 | `--data-grid-text-search-inline-size` | `initial` | Width of the search box; a fixed value stops it shifting as the clear button appears |
 | `--data-grid-table-configuration-min-inline-size` | `304px` | Minimum width of the table configuration panel. The panel renders in a portal: set it on `:root`, `body` or the grid's `portalContainer` (`:host` when that is a shadow root) |

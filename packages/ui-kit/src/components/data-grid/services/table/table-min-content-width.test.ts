@@ -561,6 +561,33 @@ describe('computeTableMinInlineSize', () => {
     ).toBe(Number('9'.repeat(308)));
   });
 
+  it('leaves the floor unwritten when finite pixel widths add up past the finite range', () => {
+    // Each track passes the finite check on its own, and their sum does not: no engine lays a
+    // table out at `Infinity`, so the grid is uncovered instead of flooring the table at
+    // Infinitypx. A finite pair still sums.
+    const nearMax = '9'.repeat(308);
+    expect(
+      computeTableMinInlineSize(
+        [
+          { id: 'name', label: 'Name', width: nearMax },
+          { id: 'status', label: 'Status', width: `${nearMax}px` },
+        ],
+        [],
+        new Map(),
+      ),
+    ).toBeNull();
+    expect(
+      computeTableMinInlineSize(
+        [
+          { id: 'name', label: 'Name', width: 200 },
+          { id: 'status', label: 'Status', width: '74px' },
+        ],
+        [],
+        new Map(),
+      ),
+    ).toBe(274);
+  });
+
   it('leaves the floor unwritten for a grid with a column group, though every leaf column is covered', () => {
     // The group's own header label is part of the engine's floor and not of the sum, which reads
     // the leaf columns alone: a group label wider than its child columns' tracks would make the
