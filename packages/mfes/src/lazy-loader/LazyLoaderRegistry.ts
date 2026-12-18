@@ -1,5 +1,5 @@
 /**
- * Host-side registry for per-load lazy-import ABI resolvers (ADR-0022).
+ * Host-side registry for per-load lazy-import ABI resolvers (ADR-0012).
  *
  * Each MFE load mints a distinct per-load `__frontx_lazy` resolver and
  * registers it here under a load ID. Loader-stub blob modules call the
@@ -37,7 +37,7 @@ export const LAZY_LOADER_KEY_NAME = `@gears-frontx/mfes:lazy-loader:${Math.rando
  * routes per-load lazy-chunk resolution calls to the correct resolver.
  *
  * IDs are minted by {@link LazyLoaderRegistry.register}. Lifetimes follow the
- * parent load (page lifetime per ADR-0004's never-revoke invariant).
+ * parent load (page lifetime per ADR-0011's never-revoke invariant).
  */
 export class LazyLoaderRegistry {
   private static instance: LazyLoaderRegistry | undefined;

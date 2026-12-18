@@ -8,7 +8,7 @@
  * whose argument names the calling unit and the requested path, so the
  * per-load resolver resolves the path against the calling unit's URL
  * and finds the target's fetch list
- * at run time (ADR-0022). A literal passes its specifier; a pattern
+ * at run time (ADR-0012). A literal passes its specifier; a pattern
  * passes its runtime-computed path. The unit's fetched and cached bytes
  * are never touched. A fully opaque `import(expr)` — neither a literal
  * nor a bounded pattern — is left exactly as emitted, native and outside
@@ -35,7 +35,7 @@ import type { DynamicImportCall } from '../../unit-format/dynamic-import-scan';
 import { SourceSplice, type SourceEdit } from './SourceSplice';
 
 export class UnitDynamicImportRewriter {
-  /** The loader stub's exported lazy-import binding (ADR-0022). */
+  /** The loader stub's exported lazy-import binding (ADR-0012). */
   private static readonly ABI_NAME = '__frontx_lazy';
 
   protected constructor() {}

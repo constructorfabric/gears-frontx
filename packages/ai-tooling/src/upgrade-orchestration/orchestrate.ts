@@ -9,7 +9,7 @@
 // `applyChangeSet` exports. It drives the SINGLE engine strictly through the
 // injected `invokeUpgradeCommand` — the `frontx upgrade` COMMAND/INVOCATION
 // SURFACE (`InvokeUpgradeCommandFn`) — never a compile-time package
-// dependency (DESIGN §3.4; ADR-0016 `cpt-frontx-ai-tooling-adr-ai-driven-upgrade-orchestration`).
+// dependency (DESIGN §3.4; ADR-0005 `cpt-frontx-ai-tooling-adr-ai-driven-upgrade-orchestration`).
 import { enrichUpgradeChangeSet } from './enrich.js';
 import { OrchestrationLifecycleState, type OrchestrationLifecycleStateValue } from './state.js';
 import { selectProvenanceRecord } from './types.js';

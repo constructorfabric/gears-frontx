@@ -16,7 +16,7 @@ export type {
   ResourceBodyReader,
 } from './types.js';
 
-// F16 Template AI-Extension Contract & Discovery/Activation
+// Template AI-Extension Contract & Discovery/Activation
 export { EXTENSION_CATEGORIES, EXTENSION_STAGES, AiExtensionLifecycleState } from './extensions/types.js';
 export type {
   ExtensionCategory,

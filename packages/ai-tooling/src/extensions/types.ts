@@ -1,5 +1,5 @@
 /**
- * F16 — Template AI-Extension Contract & Discovery/Activation.
+ * Template AI-Extension Contract & Discovery/Activation.
  *
  * Closed-set extension-bundle contract (cpt-frontx-ai-tooling-adr-template-ai-extension-contract):
  * a template's AI bundle conforms to a fixed set of named, typed slots. The

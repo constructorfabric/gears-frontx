@@ -1,6 +1,6 @@
 /**
  * Linkage-first layout of an emitted ESM module, applied to the preserved-module
- * output of the shareable ecosystem packages (ADR 0034, Barrels).
+ * output of the shareable ecosystem packages (ADR 0018, Barrels).
  *
  * A build moves a named import off a package's barrel
  * to the module that defines the binding. It does so by reading module
