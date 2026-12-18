@@ -33,7 +33,7 @@
   "invariants": [
     {
       "id": "one-snapping-row",
-      "text": "The group is a flex row that scrolls horizontally with mandatory snapping and spaces its children var(--space-3) apart; each direct Attachment child keeps its own width and snaps to its start edge."
+      "text": "The group is a flex row that scrolls horizontally with mandatory snapping and spaces its children var(--space-3) apart; each direct Attachment child keeps its own width and snaps to its start edge. Cards must be direct DOM children of the group to receive its `flex: none`, `scroll-snap-align: start` and keyboard focus scrolling; an unstyled intervening wrapper can shrink and make its card narrower, the wrapped card receives no snap alignment from the group, and focusing it triggers no kit scroll, although the browser's own focus scrolling can still move the row."
     },
     {
       "id": "fade-and-hidden-scrollbar-need-utilities",

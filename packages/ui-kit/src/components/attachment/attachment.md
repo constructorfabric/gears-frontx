@@ -323,6 +323,7 @@ real `<button>` (or your element via `render`).
   edge fade eats its inline edges, and a focused edge card lies under the
   faded band, so the row drops its fade while anything inside has keyboard
   focus and the card's inset ring shows whole at the row's edges.
+  Cards must be direct DOM children of the group to receive its `flex: none`, `scroll-snap-align: start` and keyboard focus scrolling; an unstyled intervening wrapper can shrink and make its card narrower, the wrapped card receives no snap alignment from the group, and focusing it triggers no kit scroll, although the browser's own focus scrolling can still move the row.
 - **Meaning beyond color.** The `error` state uses a destructive color —
   keep the failure reason in `AttachmentDescription` so the state is not
   conveyed by color alone.
