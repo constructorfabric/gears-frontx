@@ -2,7 +2,7 @@
 // @cpt-algo:cpt-frontx-algo-template-ai-extensions-contract-scan-activate:p1
 //
 // Live production entry point for the install-discover-activate leg
-// (Kit-reads-project direction only, DESIGN §3.4 — never a CLI call): binds
+// (Package-reads-project direction only, DESIGN §3.4 — never a CLI call): binds
 // the EXISTING pure `discoverAndActivateFromInstalledTemplateFs` algorithm to
 // a real filesystem `BundleFsReader` (`createFsBundleReader()`), so the AI
 // Tooling Framework can scan a scaffolded project's real `.frontx/ai/`

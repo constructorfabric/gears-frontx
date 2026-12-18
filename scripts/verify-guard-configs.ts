@@ -1119,7 +1119,7 @@ interface ChildSystem {
  * The same deliberately narrow reader philosophy as `ignorePatterns`: it needs
  * the child tables and three keys, and a parser that silently understood less
  * than the file says would make the registration check pass by finding nothing.
- * An unspecified `required` is `true` — that is the kit's own default (the root
+ * An unspecified `required` is `true` — that is the default (the root
  * system's PRD/DESIGN/DECOMPOSITION carry no flag and are required).
  */
 function childSystems(tomlPath: string): ChildSystem[] {

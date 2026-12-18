@@ -262,7 +262,7 @@ module.exports = {
         'cpt-frontx-ai-tooling-adr-ai-tooling-framework-packaging: @gears-frontx/cli holds no intra-ecosystem package dependency other than the build-time edge to @gears-frontx/ai-tooling.',
     },
     {
-      name: 'frontx-single-intra-ecosystem-edge-kit-standalone',
+      name: 'frontx-single-intra-ecosystem-edge-ai-tooling-standalone',
       severity: 'error',
       from: { path: '^packages/ai-tooling/src/' },
       to: { path: pkgTargets('mfes', 'gts-plugin', 'api', 'cli', 'telemetry', 'routing', 'routing-tanstack', 'locale') },

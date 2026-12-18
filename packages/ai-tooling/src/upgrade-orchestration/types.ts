@@ -8,7 +8,7 @@
 // "The AI Tooling Framework coordinates with the CLI by orchestrating its
 // public command surface, not by linking its engine") and ADR-0016 ("reaches
 // the engine only through the CLI's invocation surface ... not a dependent
-// of the CLI's command surface"), this kit reaches the single F14 engine
+// of the CLI's command surface"), this package reaches the single F14 engine
 // (`cpt-frontx-feature-upgrade-changeset`) ONLY through the `frontx upgrade`
 // COMMAND/INVOCATION SURFACE — never by importing the engine's exported
 // functions or types. The shapes below are therefore LOCALLY defined,
@@ -126,7 +126,7 @@ export function selectProvenanceRecord(
 // @cpt-begin:cpt-frontx-dod-ai-upgrade-orchestration-single-engine:p1:inst-command-surface-types
 // The `frontx upgrade` command/invocation surface's JSON result, mirrored
 // locally (from `packages/cli/src/commands/upgrade.ts`'s `UpgradeCommandResult`)
-// so this kit never imports the CLI package.
+// so this package never imports the CLI package.
 export interface UpgradeCommandJsonResult {
   ok: boolean;
   status: 'applied' | 'declined' | 'resolution-failed' | 'apply-failed';

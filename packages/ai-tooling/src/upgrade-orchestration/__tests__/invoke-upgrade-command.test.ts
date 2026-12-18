@@ -5,7 +5,7 @@
 // `createInvokeUpgradeCommand` spawns the built `frontx upgrade --json`
 // command surface (never importing `@gears-frontx/cli`), gates the engine's
 // apply step on the developer's review decision, and parses the process's
-// final JSON line into the kit-local `UpgradeCommandJsonResult`. When the
+// final JSON line into the package-local `UpgradeCommandJsonResult`. When the
 // review fails, it tells the process the upgrade is declined and fails with
 // the review's error. This test injects a fake spawned process
 // (EventEmitter + PassThrough streams) — no real process is launched.
@@ -79,7 +79,7 @@ describe('createInvokeUpgradeCommand (cpt-frontx-dod-ai-upgrade-orchestration-si
     expect(result).toEqual({ ok: true, status: 'applied' });
   });
 
-  it('parses the final JSON result into the kit-local UpgradeCommandJsonResult shape', async () => {
+  it('parses the final JSON result into the package-local UpgradeCommandJsonResult shape', async () => {
     const fakeChild = makeFakeChild();
     const invoke = createInvokeUpgradeCommand({ spawnFn: () => fakeChild as never });
 
@@ -113,7 +113,7 @@ describe('createInvokeUpgradeCommand (cpt-frontx-dod-ai-upgrade-orchestration-si
     await expect(resultPromise).rejects.toThrow(/Failed to spawn/);
   });
 
-  it('never imports @gears-frontx/cli — command-surface-only coupling (no kit->cli package edge)', () => {
+  it('never imports @gears-frontx/cli — command-surface-only coupling (no ai-tooling->cli package edge)', () => {
     // Static assertion, exercised at module-scan time by the source-string
     // guard test (`no-cli-import.test.ts`); this test documents the intent
     // alongside the adapter's own behavioral coverage.

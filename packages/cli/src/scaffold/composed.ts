@@ -248,7 +248,7 @@ export async function scaffoldComposedProject(
   // @cpt-begin:cpt-frontx-flow-composed-provenance-scaffold-composed-project:p1:inst-return-success
   // The AI Tooling Framework discovers and activates each applied template's
   // `.frontx/ai/<template-identity>/` bundle on its own next invocation by
-  // scanning the repository — no CLI-to-Kit signal is sent here.
+  // scanning the repository — no CLI-to-package signal is sent here.
   return {
     ok: true,
     message: `Scaffold complete — composed project written to "${targetDir}".`,

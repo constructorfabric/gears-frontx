@@ -162,7 +162,7 @@ The two properties combine differently across the current members. The `mfes` ru
 ```mermaid
 graph TD
     subgraph Orch[Projects orchestration layer]
-        KIT["AI Tooling Framework (ai-tooling)"]
+        AIT["AI Tooling Framework (ai-tooling)"]
         CLI["CLI (@gears-frontx/cli)"]
     end
     subgraph Libs[Published libraries layer]
@@ -177,8 +177,8 @@ graph TD
     subgraph Tmpl[Templates layer]
         T["externally hosted templates (resolved by source-spec)"]
     end
-    KIT -- "orchestrates command surface" --> CLI
-    CLI -- "bundles content and imports manifest library at build time" --> KIT
+    AIT -- "orchestrates command surface" --> CLI
+    CLI -- "bundles content and imports manifest library at build time" --> AIT
     GTS -- "type-substrate port" --> MFES
     ROUTINGTS -- "engine-provider port of" --> ROUTING
     CLI -. "applies / upgrades" .-> T
@@ -288,7 +288,7 @@ The ecosystem is composed of independently published, independently versioned ar
 graph TD
     subgraph Orch[Projects orchestration layer]
         CLI["CLI (gears-frontx/cli)"]
-        KIT["AI Tooling Framework (ai-tooling)"]
+        AIT["AI Tooling Framework (ai-tooling)"]
     end
     subgraph Libs[Published libraries layer]
         MFES[gears-frontx/mfes]
@@ -303,8 +303,8 @@ graph TD
     GTS -- "implements type-substrate port of" --> MFES
     ROUTING -. "provides the router behind the abstract router of (no package edge)" .-> MFES
     ROUTINGTS -- "implements engine-provider port of" --> ROUTING
-    KIT -- "orchestrates command surface of" --> CLI
-    CLI -- "bundles content and imports manifest library at build time" --> KIT
+    AIT -- "orchestrates command surface of" --> CLI
+    CLI -- "bundles content and imports manifest library at build time" --> AIT
     POL -. "governs every published edge and release line" .-> Libs
     POL -. "governs" .-> Orch
 ```

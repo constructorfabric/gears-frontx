@@ -66,10 +66,10 @@ export interface LifecycleResult {
   error?: StructuralError;
 }
 
-/** A capability contributed to a named slot, sourced either from the base kit or an installed template. */
+/** A capability contributed to a named slot, sourced either from the base content or an installed template. */
 export interface CapabilityContribution {
   entry: AiExtensionEntry;
-  /** 'base' for the framework's base kit; 'template' for an installed-template contribution. */
+  /** 'base' for the framework's base content; 'template' for an installed-template contribution. */
   source: 'base' | 'template';
   /**
    * Caller-supplied value shared by every template contribution of one scan.

@@ -29,9 +29,9 @@ import {
 import type { ContentManifest, ContentResource, ResourceBodyReader } from '../types.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-// Kit package root: src/__tests__/ -> src/ -> package root
-const kitRoot = path.resolve(__dirname, '../..');
-const manifestPath = path.join(kitRoot, 'frontx-content.json');
+// Package root: src/__tests__/ -> src/ -> package root
+const packageRoot = path.resolve(__dirname, '../..');
+const manifestPath = path.join(packageRoot, 'frontx-content.json');
 
 // Every spawnSync below drives the real driver, which drives a browser command
 // of its own. Without a bound here, a driver that stops returning does not fail
@@ -111,14 +111,14 @@ describe('shipped manifest on disk — schema, ids and declared set', () => {
     }
   });
 
-  it('legacy Cypilot manifest.toml and the Studio kit manifest are gone', () => {
-    expect(fs.existsSync(path.join(kitRoot, 'manifest.toml'))).toBe(false);
-    expect(fs.existsSync(path.join(kitRoot, '.cf-studio-kit.toml'))).toBe(false);
+  it('no manifest.toml or .cf-studio-kit.toml is present', () => {
+    expect(fs.existsSync(path.join(packageRoot, 'manifest.toml'))).toBe(false);
+    expect(fs.existsSync(path.join(packageRoot, '.cf-studio-kit.toml'))).toBe(false);
   });
 
   it('every declared resource path exists on disk', () => {
     for (const resource of loadShippedManifest().resources) {
-      expect(fs.existsSync(path.join(kitRoot, resource.path)), resource.id).toBe(true);
+      expect(fs.existsSync(path.join(packageRoot, resource.path)), resource.id).toBe(true);
     }
   });
 
@@ -129,7 +129,7 @@ describe('shipped manifest on disk — schema, ids and declared set', () => {
   // `git check-ignore` exits 0 naming the ignored paths, and 1 when none is.
   it('no declared resource path is a path Git ignores', () => {
     const paths = loadShippedManifest().resources.map((resource) => resource.path);
-    const result = spawnSync('git', ['check-ignore', '--', ...paths], { cwd: kitRoot, encoding: 'utf8' });
+    const result = spawnSync('git', ['check-ignore', '--', ...paths], { cwd: packageRoot, encoding: 'utf8' });
 
     expect(result.stdout.trim(), 'declared resource paths Git ignores').toBe('');
     expect(result.status, result.stderr).toBe(1);
@@ -154,19 +154,19 @@ describe('shipped manifest on disk — schema, ids and declared set', () => {
     });
 
     function stageShipped(extra: Record<string, string> = {}): string {
-      const tracked = spawnSync('git', ['ls-files', '-z', '--', '.'], { cwd: kitRoot, encoding: 'utf8' }).stdout.split('\0').filter(Boolean);
+      const tracked = spawnSync('git', ['ls-files', '-z', '--', '.'], { cwd: packageRoot, encoding: 'utf8' }).stdout.split('\0').filter(Boolean);
       const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'shipped-content-'));
       pendingRoots.push(dir);
       for (const file of tracked.filter((f) => !DEVELOPMENT.some((re) => re.test(f)))) {
         fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
-        fs.copyFileSync(path.join(kitRoot, file), path.join(dir, file));
+        fs.copyFileSync(path.join(packageRoot, file), path.join(dir, file));
       }
       for (const [file, body] of Object.entries(extra)) fs.writeFileSync(path.join(dir, file), body);
       return dir;
     }
 
     it('the shipped files are exactly the declared resources', () => {
-      const result = validateContentManifest(loadShippedManifest(), { contentRoot: stageShipped(), bodyReader: createFsResourceBodyReader(kitRoot) });
+      const result = validateContentManifest(loadShippedManifest(), { contentRoot: stageShipped(), bodyReader: createFsResourceBodyReader(packageRoot) });
       expect(result.violations).toEqual([]);
       expect(result.status).toBe('PASS');
     });
@@ -179,7 +179,7 @@ describe('shipped manifest on disk — schema, ids and declared set', () => {
   });
 });
 
-describe('kit self-validation — shipped resource BODY scan (cpt-frontx-ai-tooling-adr-solution-ai-content-placement)', () => {
+describe('content self-validation — shipped resource BODY scan (cpt-frontx-ai-tooling-adr-solution-ai-content-placement)', () => {
   // inst-scan-solution-content — real on-disk shipped content, no bodyReader (baseline, id/description only)
   it('manifest id/description-only scan (no bodyReader) → PASS on shipped manifest', () => {
     const result = validateContentManifest(loadShippedManifest());
@@ -188,7 +188,7 @@ describe('kit self-validation — shipped resource BODY scan (cpt-frontx-ai-tool
 
   // inst-scan-solution-content — proves the body scan reads real shipped files and finds no leak
   it('real shipped AGENTS.md / SKILL.md / guidelines/* bodies contain no specific template/solution name → PASS', () => {
-    const reader = createFsResourceBodyReader(kitRoot);
+    const reader = createFsResourceBodyReader(packageRoot);
     const result = validateContentManifest(loadShippedManifest(), { bodyReader: reader });
     expect(result.status).toBe('PASS');
     expect(result.violations).toHaveLength(0);
@@ -207,7 +207,7 @@ describe('kit self-validation — shipped resource BODY scan (cpt-frontx-ai-tool
         if (entry.id === 'frontx_agents') {
           return [
             [
-              '# FrontX AI Tooling Kit — Agent Navigation Rules',
+              '# FrontX AI Tooling Content — Agent Navigation Rules',
               '',
               '## Package Boundaries (always enforce)',
               '',
@@ -256,7 +256,7 @@ describe('kit self-validation — shipped resource BODY scan (cpt-frontx-ai-tool
         if (entry.id === 'frontx_agents') {
           return [
             [
-              '# FrontX AI Tooling Kit — Agent Navigation Rules',
+              '# FrontX AI Tooling Content — Agent Navigation Rules',
               '',
               '## Package Boundaries (always enforce)',
               '',
@@ -343,12 +343,12 @@ describe('kit self-validation — shipped resource BODY scan (cpt-frontx-ai-tool
   });
 });
 
-// The kit's own test suite asserting its declared-resource-surface DoD clauses
+// The package's own test suite asserting its declared-resource-surface DoD clauses
 // (a)-(c) against the REAL shipped manifest and resource files on disk, per the
 // DoD's own verifiable clause (d) and cpt-frontx-ai-tooling-adr-ai-tooling-framework-packaging Confirmation.
 // Traceability marker for this DoD lives in validate-manifest.ts, the production
 // code that enforces it (test files are excluded from marker scanning).
-describe('kit self-validation — declared entry-point surface (cpt-frontx-dod-ai-content-packaging-declared-resource-surface)', () => {
+describe('content self-validation — declared entry-point surface (cpt-frontx-dod-ai-content-packaging-declared-resource-surface)', () => {
   const entryPoints = () => loadShippedManifest().resources.filter((r) => r.entryPoint);
   const supporting = () => loadShippedManifest().resources.filter((r) => !r.entryPoint);
 
@@ -364,7 +364,7 @@ describe('kit self-validation — declared entry-point surface (cpt-frontx-dod-a
   // metadata (frontmatter description) — read the real shipped file, not a mock.
   it('every entry point document carries a non-empty frontmatter description', () => {
     for (const resource of entryPoints()) {
-      const body = fs.readFileSync(path.join(kitRoot, resource.path), 'utf8');
+      const body = fs.readFileSync(path.join(packageRoot, resource.path), 'utf8');
       const frontmatter = body.match(/^---\r?\n([\s\S]*?)\r?\n---/);
       expect(frontmatter, `${resource.id}: expected frontmatter in ${resource.path}`).not.toBeNull();
       const description = frontmatter?.[1].match(/^description:\s*(.*)$/m)?.[1]?.trim().replace(/^["']|["']$/g, '');
@@ -382,18 +382,18 @@ describe('kit self-validation — declared entry-point surface (cpt-frontx-dod-a
   // DoD clause (e): validateContentManifest itself asserts (a) and (b) via the real
   // fs body reader, over the real shipped manifest — end-to-end, not mocked.
   it('validateContentManifest PASSes clauses (a) and (b) against the real shipped manifest and files', () => {
-    const reader = createFsResourceBodyReader(kitRoot);
+    const reader = createFsResourceBodyReader(packageRoot);
     const result = validateContentManifest(loadShippedManifest(), { bodyReader: reader });
     expect(result.violations).toEqual([]);
     expect(result.status).toBe('PASS');
   });
 });
 
-// The two entry points this kit declares for routing and for scaffolding from a
+// The two entry points this package declares for routing and for scaffolding from a
 // stated intent (cpt-frontx-dod-ai-project-scaffolding-declared-skill-surface).
 // Both are documents rather than modules, so the shipped files ARE the
 // implementation and these assertions read them off disk.
-describe('kit self-validation — routing and scaffolding entry points (cpt-frontx-dod-ai-project-scaffolding-declared-skill-surface)', () => {
+describe('content self-validation — routing and scaffolding entry points (cpt-frontx-dod-ai-project-scaffolding-declared-skill-surface)', () => {
   const SCAFFOLDING_ID = 'frontx_project_scaffolding';
   const ROUTING_ID = 'frontx_skill';
   const VERIFICATION_ID = 'frontx_ui_verification';
@@ -405,7 +405,7 @@ describe('kit self-validation — routing and scaffolding entry points (cpt-fron
   function shippedBody(id: string): string {
     const resource = resourceById(id);
     if (!resource) throw new Error(`resource "${id}" is not declared in the shipped manifest`);
-    return fs.readFileSync(path.join(kitRoot, resource.path), 'utf8');
+    return fs.readFileSync(path.join(packageRoot, resource.path), 'utf8');
   }
 
   it('declares the scaffolding entry point as a skill entry point under the frontx_ prefix', () => {
@@ -448,7 +448,7 @@ describe('kit self-validation — routing and scaffolding entry points (cpt-fron
     expect(routing).toContain(SCAFFOLDING_ID);
   });
 
-  // The kit orchestrates the CLI over its command surface and never links it, so
+  // The package orchestrates the CLI over its command surface and never links it, so
   // the entry point that applies templates must reach them by running the
   // executable (cpt-frontx-dod-ai-project-scaffolding-command-surface-only).
   // The absence of an import specifier is asserted separately, over every
@@ -574,7 +574,7 @@ describe('kit self-validation — routing and scaffolding entry points (cpt-fron
 
     const DRIVER_ID = 'frontx_verify_walk';
     const DRIVER_SOURCE = 'skills/ui-verification/scripts/verify-walk.mjs';
-    const driverPath = () => path.join(kitRoot, DRIVER_SOURCE);
+    const driverPath = () => path.join(packageRoot, DRIVER_SOURCE);
     // The driver has no default browser command, so every invocation below names
     // a pinned one. The stubs answer whatever version is named.
     const PINNED_BROWSER = ['--browser-cmd', 'npx --yes agent-browser@0.0.0-test'];
@@ -600,7 +600,7 @@ describe('kit self-validation — routing and scaffolding entry points (cpt-fron
     });
 
     // Everything a project contributes reaches this driver as a caller-declared
-    // axis, and the driver's own vocabulary is the kit's: checkpoints, controls,
+    // axis, and the driver's own vocabulary is the package's: checkpoints, controls,
     // labels, captures. Two template concepts were baked in here instead, each
     // naming flags, result fields, capture files and coverage columns. "theme"
     // was one dimension the walk repeated over. The other was a whole navigation
@@ -612,7 +612,7 @@ describe('kit self-validation — routing and scaffolding entry points (cpt-fron
     const TEMPLATE_NOUNS = ['theme', 'screen', 'route', 'menu', 'nav', 'panel'];
 
     // The one word on that list the driver still has to spell, and it is not the
-    // kit's: `screenshot` is the browser CLI's own command name, issued verbatim.
+    // package's: `screenshot` is the browser CLI's own command name, issued verbatim.
     // Removed from the text before the scan rather than dropped from the list, so
     // "screen" and "screens" stay guarded on their own.
     const BROWSER_COMMAND_WORD = 'screenshot';
@@ -623,9 +623,9 @@ describe('kit self-validation — routing and scaffolding entry points (cpt-fron
       expect(source).not.toContain(noun);
     });
 
-    // The same rule one level up, for the one dimension the kit's own documents
+    // The same rule one level up, for the one dimension the package's own documents
     // have no honest use for: the ecosystem PRD states that no theme schema is an
-    // ecosystem-level concept, so the kit has no abstraction to reference it
+    // ecosystem-level concept, so the package has no abstraction to reference it
     // through. The rest of the list is not guarded in prose, because these
     // documents legitimately name a template's own vocabulary where they say it
     // belongs to the template - which is the correction the word needs, not
@@ -2369,14 +2369,14 @@ process.exit(0);
 // read the shipped skill text, over the real files and over degraded copies to prove
 // each check can fail; the default source resource is validated by
 // validateDefaultSourceResource, against the shipped manifest and data file.
-describe('kit self-validation — setup entry point and default source resource', () => {
+describe('content self-validation — setup entry point and default source resource', () => {
   const SETUP_ID = 'frontx_setup';
   const DEFAULT_SOURCE_ID = 'frontx_default_source';
   const DEFAULT_ADDRESS = 'github:constructorfabric/gears-frontx-templates@main';
 
   const resourceById = (id: string): ContentResource | undefined =>
     loadShippedManifest().resources.find((r) => r.id === id);
-  const read = (relative: string): string => fs.readFileSync(path.join(kitRoot, relative), 'utf8');
+  const read = (relative: string): string => fs.readFileSync(path.join(packageRoot, relative), 'utf8');
 
   describe('declared resources and the data file', () => {
     it('declares the setup entry point as a skill entry point under the frontx_ prefix at its own path', () => {
@@ -2450,14 +2450,14 @@ describe('kit self-validation — setup entry point and default source resource'
 
     it('the body scan runs over the shipped data file and finds nothing in it or any shipped document', () => {
       expect(findForbiddenSolutionName(read('sources/default-source.json'))).toBeUndefined();
-      const result = validateContentManifest(loadShippedManifest(), { bodyReader: createFsResourceBodyReader(kitRoot) });
+      const result = validateContentManifest(loadShippedManifest(), { bodyReader: createFsResourceBodyReader(packageRoot) });
       expect(result.violations).toEqual([]);
     });
 
     it('no shipped skill document, guideline or manifest field other than the data file carries the default address', () => {
       const carriers = ['SKILL.md', 'AGENTS.md', 'frontx-content.json', 'skills/setup/SKILL.md', 'skills/project-scaffolding/SKILL.md', 'skills/ui-verification/SKILL.md'];
       for (const relative of carriers) expect(read(relative), relative).not.toContain('gears-frontx-templates');
-      const guidelinesDir = path.join(kitRoot, 'guidelines');
+      const guidelinesDir = path.join(packageRoot, 'guidelines');
       for (const file of fs.readdirSync(guidelinesDir)) {
         expect(fs.readFileSync(path.join(guidelinesDir, file), 'utf8'), file).not.toContain('gears-frontx-templates');
       }
@@ -2473,7 +2473,7 @@ describe('kit self-validation — setup entry point and default source resource'
           continue;
         }
         const walk = (relative: string): void => {
-          for (const entry of fs.readdirSync(path.join(kitRoot, relative), { withFileTypes: true })) {
+          for (const entry of fs.readdirSync(path.join(packageRoot, relative), { withFileTypes: true })) {
             const child = path.posix.join(relative, entry.name);
             if (entry.isDirectory()) walk(child);
             else shipped.push(child);
