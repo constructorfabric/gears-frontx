@@ -1026,9 +1026,9 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
   // @cpt-end:cpt-frontx-algo-mfe-isolation-realm-shared-dep-cache-rendezvous:p1:inst-rsdc-hold-reference
 
   /**
-   * Per-handler diagnostics accumulator: warnings deduplicated once per page
-   * and the per-load bytes and realm cache totals. Instance-held; assigned in
-   * the constructor.
+   * Per-handler diagnostics accumulator: writes the one diagnostic of a
+   * load, with the bytes that load fetched and the realm cache totals.
+   * Instance-held; assigned in the constructor.
    */
   private readonly loadDiagnostics: LoadDiagnosticsAccumulator;
 
