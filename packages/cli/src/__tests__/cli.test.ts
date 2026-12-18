@@ -21,6 +21,7 @@ import type { TargetPathState } from '../commands/add-template';
 import type { ListContentOwnedFilesFn, ReadFileFn, TemplateManifest } from '../manifest/types';
 import { MANIFEST_FILENAME } from '../manifest/types';
 import { BUNDLE_MARKER } from '../bundle/envelope';
+import { MemoryAiContentFs } from './helpers/memory-ai-content-fs';
 
 // F18: cpt-frontx-flow-cli-invocation-run-command,
 // cpt-frontx-flow-cli-invocation-help,
@@ -100,6 +101,14 @@ function makeDeps(overrides: Partial<CliDeps> = {}): DepsFixture {
     writeProjectFile: vi.fn(async () => undefined),
     removeProjectFile: vi.fn(async () => undefined),
     presentAndGetApproval: vi.fn(async (): Promise<'approved' | 'declined'> => 'declined'),
+    // Dispatch fixtures never reach a real bundle or project; the init cases override this.
+    initDeps: {
+      fs: new MemoryAiContentFs(),
+      cwd: '/notional',
+      version: '0.0.0',
+      bundledDir: '/notional-bundle',
+      validateManifest: () => ({ status: 'PASS', violations: [] }),
+    },
     ...overrides,
   };
 
@@ -153,9 +162,17 @@ describe('parseInvocation (cpt-frontx-algo-cli-invocation-parse-dispatch)', () =
 describe('usage/help (cpt-frontx-flow-cli-invocation-help)', () => {
   it('lists every dispatchable command', () => {
     const text = usageText();
-    for (const cmd of ['install', 'list', 'update-local', 'validate', 'seed', 'add', 'upgrade']) {
+    for (const cmd of ['install', 'list', 'update-local', 'validate', 'seed', 'add', 'upgrade', 'init']) {
       expect(text).toContain(cmd);
     }
+  });
+
+  it('lists init with its optional directory and --tool <key> arguments', () => {
+    expect(usageText()).toMatch(/^ {2}init \[dir\] \[--tool <key>\]\s/m);
+  });
+
+  it('recognises init as a command rather than an unrecognized token', () => {
+    expect(parseInvocation(['init']).unrecognized).toBe(false);
   });
 
   it('emits usage and exits success for a help request', () => {
@@ -208,6 +225,50 @@ describe('version (cpt-frontx-flow-cli-invocation-version)', () => {
 
   it('lists the version command in the usage summary', () => {
     expect(usageText()).toMatch(/^ {2}version\s/m);
+  });
+});
+
+describe('dispatch: init (cpt-frontx-flow-ai-content-install-init)', () => {
+  it('refuses an unknown tool with the user-error code and names the value', async () => {
+    const { deps } = makeDeps();
+    const outcome = await run(['init', '--tool', 'emacs'], deps);
+    expect(outcome.exitCode).toBe(EXIT_USER_ERROR);
+    expect(outcome.stderr).toContain('emacs');
+  });
+
+  it('refuses a target that does not exist with the user-error code', async () => {
+    const { deps } = makeDeps();
+    const outcome = await run(['init', 'no-such-dir'], deps);
+    expect(outcome.exitCode).toBe(EXIT_USER_ERROR);
+    expect(outcome.stderr).toContain('does not exist');
+  });
+
+  it('maps a failing bundled manifest to the internal-error code', async () => {
+    const fs = new MemoryAiContentFs(['/notional']);
+    fs.put('/notional-bundle/frontx-content.json', '{}');
+    const { deps } = makeDeps({
+      initDeps: {
+        fs,
+        cwd: '/notional',
+        version: '1.0.0',
+        bundledDir: '/notional-bundle',
+        validateManifest: () => ({ status: 'FAIL', violations: [{ field: 'f', code: 'c', message: 'broken' }] }),
+      },
+    });
+    const outcome = await run(['init'], deps);
+    expect(outcome.exitCode).toBe(EXIT_INTERNAL_ERROR);
+    expect(outcome.stderr).toContain('broken');
+  });
+
+  it('exits success and reports on a clean install', async () => {
+    const fs = new MemoryAiContentFs(['/notional']);
+    fs.put('/notional-bundle/frontx-content.json', JSON.stringify({ manifestVersion: '1.0', resources: [] }));
+    const { deps } = makeDeps({
+      initDeps: { fs, cwd: '/notional', version: '1.0.0', bundledDir: '/notional-bundle', validateManifest: () => ({ status: 'PASS', violations: [] }) },
+    });
+    const outcome = await run(['init', '.'], deps);
+    expect(outcome.exitCode).toBe(EXIT_SUCCESS);
+    expect(outcome.stdout).toContain('1.0.0');
   });
 });
 
