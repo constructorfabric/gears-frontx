@@ -1,0 +1,14 @@
+{
+  "manifestVersion": "1.0",
+  "resources": [
+    { "id": "frontx_skill", "path": "SKILL.md", "kind": "skill", "entryPoint": true, "userEditable": false },
+    { "id": "frontx_project_scaffolding", "path": "skills/project-scaffolding/SKILL.md", "kind": "skill", "entryPoint": true, "userEditable": false },
+    { "id": "frontx_setup", "path": "skills/setup/SKILL.md", "kind": "skill", "entryPoint": true, "userEditable": false },
+    { "id": "frontx_ui_verification", "path": "skills/ui-verification/SKILL.md", "kind": "skill", "entryPoint": true, "userEditable": false },
+    { "id": "frontx_default_source", "path": "sources/default-source.json", "kind": "data", "entryPoint": false, "userEditable": true },
+    { "id": "frontx_verification_checklist", "path": "skills/ui-verification/verification-checklist.md", "kind": "checklist", "entryPoint": false, "userEditable": false },
+    { "id": "frontx_verify_walk", "path": "skills/ui-verification/scripts/verify-walk.mjs", "kind": "script", "entryPoint": false, "userEditable": false },
+    { "id": "frontx_agents", "path": "AGENTS.md", "kind": "rule", "entryPoint": true, "userEditable": false },
+    { "id": "frontx_guidelines", "path": "guidelines/", "kind": "directory", "entryPoint": false, "userEditable": false }
+  ]
+}

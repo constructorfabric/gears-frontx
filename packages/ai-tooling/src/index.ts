@@ -1,16 +1,18 @@
-export { validateKitManifest } from './validate-manifest.js';
+export { validateContentManifest } from './validate-content-manifest.js';
+export type { ValidateContentManifestOptions } from './validate-content-manifest.js';
 export { validateDefaultSourceResource, DEFAULT_SOURCE_RESOURCE_ID } from './validate-default-source.js';
-export { loadKitSession, KitLifecycleState } from './session.js';
+export { loadContentSession, ContentLifecycleState, INSTALLED_CONTENT_ROOT } from './session.js';
+export type { ReadManifestFn, ResourceExistsFn } from './session.js';
 export { createFsResourceBodyReader } from './resource-body-reader.js';
+export { CONTENT_KINDS, CONTENT_MANIFEST_FILE } from './types.js';
 export type {
-  KitManifest,
-  KitDefinition,
-  KitResourceEntry,
+  ContentKind,
+  ContentManifest,
+  ContentResource,
   ValidationViolation,
   ValidationResult,
-  KitRegistration,
-  KitCapability,
-  KitSessionResult,
+  ContentCapability,
+  ContentSessionResult,
   ResourceBodyReader,
 } from './types.js';
 

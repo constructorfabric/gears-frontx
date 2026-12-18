@@ -515,8 +515,8 @@ export function checkVerificationDefinition(verification: string, scaffolding: s
 export interface SkillSurfaceResource {
   readonly id: string;
   readonly kind: string;
-  readonly source: string;
-  readonly public?: boolean;
+  readonly path: string;
+  readonly entryPoint: boolean;
 }
 
 const ENTRY_POINTS: readonly [string, string, string][] = [
@@ -526,18 +526,18 @@ const ENTRY_POINTS: readonly [string, string, string][] = [
   ['frontx_ui_verification', 'skills/ui-verification/SKILL.md', 'ui-verification'],
 ];
 
-// The declared skill surface: four public skill resources whose documents carry the
+// The declared skill surface: four skill entry points whose documents carry the
 // declared frontmatter names and a non-empty description, and the checklist and driver
 // shipped in the verification entry point's directory.
 export function checkDeclaredSkillSurface(resources: readonly SkillSurfaceResource[], documents: Readonly<Record<string, string>>): CheckResult {
   const entries = ENTRY_POINTS.map(([id, source, name]) => ({ resource: resources.find((r) => r.id === id), source, name }));
   const frontmatter = (document: string | undefined): string => /^---\n([\s\S]*?)\n---\n/.exec(document ?? '')?.[1] ?? '';
   return {
-    'entry-points-declared': entries.every((e) => e.resource?.kind === 'skill' && e.resource.public === true && e.resource.source === e.source),
+    'entry-points-declared': entries.every((e) => e.resource?.kind === 'skill' && e.resource.entryPoint === true && e.resource.path === e.source),
     'frontmatter-names': entries.every((e) => new RegExp(`^name: ${e.name}$`, 'm').test(frontmatter(documents[e.source]))),
     'applicability-metadata': entries.every((e) => /^description: ".+"$/m.test(frontmatter(documents[e.source]))),
     'verification-files-beside-entry-point':
-      resources.find((r) => r.id === 'frontx_verification_checklist')?.source === 'skills/ui-verification/verification-checklist.md' &&
-      resources.find((r) => r.id === 'frontx_verify_walk')?.source === 'skills/ui-verification/scripts/verify-walk.mjs',
+      resources.find((r) => r.id === 'frontx_verification_checklist')?.path === 'skills/ui-verification/verification-checklist.md' &&
+      resources.find((r) => r.id === 'frontx_verify_walk')?.path === 'skills/ui-verification/scripts/verify-walk.mjs',
   };
 }

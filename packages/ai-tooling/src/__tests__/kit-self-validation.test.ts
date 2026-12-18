@@ -6,8 +6,7 @@ import path from 'node:path';
 import vm from 'node:vm';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { parse as parseToml } from 'smol-toml';
-import { FORBIDDEN_BODY_PATTERNS, findForbiddenSolutionName, validateKitManifest } from '../validate-manifest.js';
+import { FORBIDDEN_BODY_PATTERNS, findForbiddenSolutionName, validateContentManifest } from '../validate-content-manifest.js';
 import { createFsResourceBodyReader } from '../resource-body-reader.js';
 import { validateDefaultSourceResource } from '../validate-default-source.js';
 import {
@@ -27,12 +26,12 @@ import {
   checkVerificationDefinition,
   checkDeclaredSkillSurface,
 } from './helpers/skill-document-checks.js';
-import type { KitManifest, KitResourceEntry, ResourceBodyReader } from '../types.js';
+import type { ContentManifest, ContentResource, ResourceBodyReader } from '../types.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 // Kit package root: src/__tests__/ -> src/ -> package root
 const kitRoot = path.resolve(__dirname, '../..');
-const manifestPath = path.join(kitRoot, '.cf-studio-kit.toml');
+const manifestPath = path.join(kitRoot, 'frontx-content.json');
 
 // Every spawnSync below drives the real driver, which drives a browser command
 // of its own. Without a bound here, a driver that stops returning does not fail
@@ -61,93 +60,136 @@ const STUB_COMMAND_TIMEOUT_MS = '15000';
 // Loaded lazily inside each test rather than at module scope: an import-time
 // read would abort collection of the whole file on a missing or malformed
 // manifest, so the existence assertion below could never run and report it.
-let cachedManifest: KitManifest | undefined;
-function loadShippedManifest(): KitManifest {
-  cachedManifest ??= parseToml(fs.readFileSync(manifestPath, 'utf8')) as unknown as KitManifest;
+let cachedManifest: ContentManifest | undefined;
+function loadShippedManifest(): ContentManifest {
+  cachedManifest ??= JSON.parse(fs.readFileSync(manifestPath, 'utf8')) as ContentManifest;
   return cachedManifest;
 }
 
 // cpt-frontx-ai-tooling-adr-ai-tooling-framework-packaging mandates a check asserting that
-// every resource identifier in the shipped manifest matches ^frontx_ (AIT-1).
-// The ADR claimed this existed; it did not. These assertions are that check,
-// and they read the real file rather than a transcription of it.
-describe('shipped manifest on disk — canonical shape and AIT-1 prefix', () => {
-  it('.cf-studio-kit.toml exists and parses as TOML', () => {
+// the shipped manifest declares exactly the package's resources under their existing ids,
+// each unique and matching ^[a-z][a-z0-9_]*$ (cpt-frontx-ai-tooling-constraint-resource-ids).
+// These assertions read the real file rather than a transcription of it.
+describe('shipped manifest on disk — schema, ids and declared set', () => {
+  const DECLARED: [string, string, string, boolean, boolean][] = [
+    ['frontx_skill', 'SKILL.md', 'skill', true, false],
+    ['frontx_project_scaffolding', 'skills/project-scaffolding/SKILL.md', 'skill', true, false],
+    ['frontx_setup', 'skills/setup/SKILL.md', 'skill', true, false],
+    ['frontx_ui_verification', 'skills/ui-verification/SKILL.md', 'skill', true, false],
+    ['frontx_default_source', 'sources/default-source.json', 'data', false, true],
+    ['frontx_verification_checklist', 'skills/ui-verification/verification-checklist.md', 'checklist', false, false],
+    ['frontx_verify_walk', 'skills/ui-verification/scripts/verify-walk.mjs', 'script', false, false],
+    ['frontx_agents', 'AGENTS.md', 'rule', true, false],
+    ['frontx_guidelines', 'guidelines/', 'directory', false, false],
+  ];
+
+  it('frontx-content.json exists and parses as JSON with manifestVersion and a non-empty resources array', () => {
     expect(fs.existsSync(manifestPath)).toBe(true);
     const shippedManifest = loadShippedManifest();
-    expect(shippedManifest.manifest_version).toBe('1.0');
-    expect(Array.isArray(shippedManifest.kits)).toBe(true);
-    expect(shippedManifest.kits.length).toBeGreaterThan(0);
+    expect(typeof shippedManifest.manifestVersion).toBe('string');
+    expect(shippedManifest.manifestVersion).not.toBe('');
+    expect(Array.isArray(shippedManifest.resources)).toBe(true);
+    expect(shippedManifest.resources.length).toBeGreaterThan(0);
   });
 
-  it('legacy Cypilot manifest.toml is gone', () => {
-    expect(fs.existsSync(path.join(kitRoot, 'manifest.toml'))).toBe(false);
+  it('every entry carries exactly id, path, kind, entryPoint and userEditable', () => {
+    for (const r of loadShippedManifest().resources) {
+      expect(Object.keys(r).sort(), r.id).toEqual(['entryPoint', 'id', 'kind', 'path', 'userEditable']);
+    }
   });
 
-  it('every resource id in the shipped manifest matches ^frontx_ (AIT-1)', () => {
-    const ids = loadShippedManifest().kits.flatMap((kit) => kit.resources.map((r) => r.id));
+  it('declares exactly the nine resources, under their existing frontx_ ids', () => {
+    expect(loadShippedManifest().resources.map((r) => [r.id, r.path, r.kind, r.entryPoint, r.userEditable])).toEqual(DECLARED);
+  });
+
+  it('every resource id is unique and matches ^[a-z][a-z0-9_]*$', () => {
+    const ids = loadShippedManifest().resources.map((r) => r.id);
     expect(ids.length).toBeGreaterThan(0);
+    expect(new Set(ids).size).toBe(ids.length);
     for (const id of ids) {
-      expect(id).toMatch(/^frontx_/);
+      expect(id).toMatch(/^[a-z][a-z0-9_]*$/);
     }
   });
 
-  it('manifest version matches package.json version', () => {
-    const pkg = JSON.parse(fs.readFileSync(path.join(kitRoot, 'package.json'), 'utf8')) as { version: string };
-    expect(loadShippedManifest().kits[0].version).toBe(pkg.version);
+  it('legacy Cypilot manifest.toml and the Studio kit manifest are gone', () => {
+    expect(fs.existsSync(path.join(kitRoot, 'manifest.toml'))).toBe(false);
+    expect(fs.existsSync(path.join(kitRoot, '.cf-studio-kit.toml'))).toBe(false);
   });
 
-  it('core.toml registration version matches the shipped manifest', () => {
-    const corePath = path.resolve(kitRoot, '../../.cf-studio/config/core.toml');
-    const core = parseToml(fs.readFileSync(corePath, 'utf8')) as unknown as {
-      kits: Record<string, { version: string }>;
-    };
-    const registration = core.kits['frontx'];
-    expect(registration).toBeDefined();
-    expect(registration.version).toBe(loadShippedManifest().kits[0].version);
-  });
-
-  it('every declared resource source exists on disk', () => {
-    for (const kit of loadShippedManifest().kits) {
-      for (const resource of kit.resources) {
-        expect(fs.existsSync(path.join(kitRoot, resource.source))).toBe(true);
-      }
+  it('every declared resource path exists on disk', () => {
+    for (const resource of loadShippedManifest().resources) {
+      expect(fs.existsSync(path.join(kitRoot, resource.path)), resource.id).toBe(true);
     }
   });
 
-  // Existing on disk is not enough: a Git-source install receives the kit's
-  // directory as Git holds it, so a source Git ignores (`dist/`, for one)
-  // leaves the resource declared, validated here, and ABSENT from every
-  // installed copy - the manifest points at nothing on any machine that
-  // installed the kit rather than checked out this repository
+  // Existing on disk is not enough: an install receives the content as Git
+  // holds it, so a path Git ignores (`dist/`, for one) leaves the resource
+  // declared, validated here, and ABSENT from every installed copy
   // (cpt-frontx-dod-ai-project-scaffolding-declared-skill-surface, clause c).
   // `git check-ignore` exits 0 naming the ignored paths, and 1 when none is.
-  it('no declared resource source is a path Git ignores', () => {
-    const sources = loadShippedManifest().kits.flatMap((kit) => kit.resources.map((resource) => resource.source));
-    const result = spawnSync('git', ['check-ignore', '--', ...sources], { cwd: kitRoot, encoding: 'utf8' });
+  it('no declared resource path is a path Git ignores', () => {
+    const paths = loadShippedManifest().resources.map((resource) => resource.path);
+    const result = spawnSync('git', ['check-ignore', '--', ...paths], { cwd: kitRoot, encoding: 'utf8' });
 
-    expect(result.stdout.trim(), 'declared resource sources Git ignores').toBe('');
+    expect(result.stdout.trim(), 'declared resource paths Git ignores').toBe('');
     expect(result.status, result.stderr).toBe(1);
   });
 
-  it('the real shipped manifest passes validateKitManifest', () => {
-    const result = validateKitManifest(loadShippedManifest());
+  it('the real shipped manifest passes validateContentManifest', () => {
+    const result = validateContentManifest(loadShippedManifest());
     expect(result.violations).toEqual([]);
     expect(result.status).toBe('PASS');
+  });
+
+  // cpt-frontx-dod-ai-content-packaging-declared-resource-surface: every file the package
+  // ships lies at a declared path or inside a declared directory resource. The shipped
+  // content is the package's tracked files outside its own development files (source,
+  // architecture documents, build and test configuration, README); it is staged into a
+  // content root and run through the validator's declared-set checks.
+  describe('declared set over the shipped files', () => {
+    const DEVELOPMENT = [/^src\//, /^architecture\//, /^package\.json$/, /^tsconfig[^/]*\.json$/, /^tsup\.config\.ts$/, /^vitest\.config\.ts$/, /^README\.md$/];
+    const pendingRoots: string[] = [];
+    afterEach(() => {
+      while (pendingRoots.length > 0) fs.rmSync(pendingRoots.pop() as string, { recursive: true, force: true });
+    });
+
+    function stageShipped(extra: Record<string, string> = {}): string {
+      const tracked = spawnSync('git', ['ls-files', '-z', '--', '.'], { cwd: kitRoot, encoding: 'utf8' }).stdout.split('\0').filter(Boolean);
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'shipped-content-'));
+      pendingRoots.push(dir);
+      for (const file of tracked.filter((f) => !DEVELOPMENT.some((re) => re.test(f)))) {
+        fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
+        fs.copyFileSync(path.join(kitRoot, file), path.join(dir, file));
+      }
+      for (const [file, body] of Object.entries(extra)) fs.writeFileSync(path.join(dir, file), body);
+      return dir;
+    }
+
+    it('the shipped files are exactly the declared resources', () => {
+      const result = validateContentManifest(loadShippedManifest(), { contentRoot: stageShipped(), bodyReader: createFsResourceBodyReader(kitRoot) });
+      expect(result.violations).toEqual([]);
+      expect(result.status).toBe('PASS');
+    });
+
+    it('a shipped file no resource declares fails validation', () => {
+      const result = validateContentManifest(loadShippedManifest(), { contentRoot: stageShipped({ 'stray.md': 'undeclared' }) });
+      expect(result.status).toBe('FAIL');
+      expect(result.violations.map((v) => v.code)).toEqual(['UNDECLARED_FILE']);
+    });
   });
 });
 
 describe('kit self-validation — shipped resource BODY scan (cpt-frontx-ai-tooling-adr-solution-ai-content-placement)', () => {
   // inst-scan-solution-content — real on-disk shipped content, no bodyReader (baseline, id/description only)
   it('manifest id/description-only scan (no bodyReader) → PASS on shipped manifest', () => {
-    const result = validateKitManifest(loadShippedManifest());
+    const result = validateContentManifest(loadShippedManifest());
     expect(result.status).toBe('PASS');
   });
 
   // inst-scan-solution-content — proves the body scan reads real shipped files and finds no leak
   it('real shipped AGENTS.md / SKILL.md / guidelines/* bodies contain no specific template/solution name → PASS', () => {
     const reader = createFsResourceBodyReader(kitRoot);
-    const result = validateKitManifest(loadShippedManifest(), reader);
+    const result = validateContentManifest(loadShippedManifest(), { bodyReader: reader });
     expect(result.status).toBe('PASS');
     expect(result.violations).toHaveLength(0);
   });
@@ -161,7 +203,7 @@ describe('kit self-validation — shipped resource BODY scan (cpt-frontx-ai-tool
   // fixture name below ("template-widgetkit") is fictional and stands in for any such identity.
   it('AGENTS.md-body leak naming a specific template → FAIL SOLUTION_SPECIFIC_CONTENT (caught by body scan, not by id/description scan)', () => {
     const leakingReader: ResourceBodyReader = {
-      read(entry: KitResourceEntry): string[] {
+      read(entry: ContentResource): string[] {
         if (entry.id === 'frontx_agents') {
           return [
             [
@@ -178,11 +220,11 @@ describe('kit self-validation — shipped resource BODY scan (cpt-frontx-ai-tool
     };
 
     // Sanity: the manifest-metadata-only scan does NOT catch this leak (id/description are clean).
-    const metadataOnly = validateKitManifest(loadShippedManifest());
+    const metadataOnly = validateContentManifest(loadShippedManifest());
     expect(metadataOnly.status).toBe('PASS');
 
     // The body scan MUST catch it.
-    const result = validateKitManifest(loadShippedManifest(), leakingReader);
+    const result = validateContentManifest(loadShippedManifest(), { bodyReader: leakingReader });
     expect(result.status).toBe('FAIL');
     expect(
       result.violations.some(
@@ -194,14 +236,14 @@ describe('kit self-validation — shipped resource BODY scan (cpt-frontx-ai-tool
   // inst-scan-solution-content — the bare form of the same structural pattern (no frontx- prefix)
   it('resource body naming a template package without a "frontx-" prefix → FAIL SOLUTION_SPECIFIC_CONTENT', () => {
     const leakingReader: ResourceBodyReader = {
-      read(entry: KitResourceEntry): string[] {
+      read(entry: ContentResource): string[] {
         if (entry.id === 'frontx_guidelines') {
           return ['## Template Territory\n\n`packages/template-widgetkit/` is template territory.'];
         }
         return [''];
       },
     };
-    const result = validateKitManifest(loadShippedManifest(), leakingReader);
+    const result = validateContentManifest(loadShippedManifest(), { bodyReader: leakingReader });
     expect(result.status).toBe('FAIL');
     expect(result.violations.some((v) => v.code === 'SOLUTION_SPECIFIC_CONTENT')).toBe(true);
   });
@@ -210,7 +252,7 @@ describe('kit self-validation — shipped resource BODY scan (cpt-frontx-ai-tool
   // the same structural pattern, proving the scan generalizes rather than matching one fixed name.
   it('AGENTS.md-body leak naming a second, differently-shaped template package → FAIL SOLUTION_SPECIFIC_CONTENT', () => {
     const leakingReader: ResourceBodyReader = {
-      read(entry: KitResourceEntry): string[] {
+      read(entry: ContentResource): string[] {
         if (entry.id === 'frontx_agents') {
           return [
             [
@@ -226,7 +268,7 @@ describe('kit self-validation — shipped resource BODY scan (cpt-frontx-ai-tool
       },
     };
 
-    const result = validateKitManifest(loadShippedManifest(), leakingReader);
+    const result = validateContentManifest(loadShippedManifest(), { bodyReader: leakingReader });
     expect(result.status).toBe('FAIL');
     expect(
       result.violations.some(
@@ -238,14 +280,14 @@ describe('kit self-validation — shipped resource BODY scan (cpt-frontx-ai-tool
   // inst-scan-solution-content — bare-form counterpart of the second template package
   it('resource body naming a second template package without a "frontx-" prefix → FAIL SOLUTION_SPECIFIC_CONTENT', () => {
     const leakingReader: ResourceBodyReader = {
-      read(entry: KitResourceEntry): string[] {
+      read(entry: ContentResource): string[] {
         if (entry.id === 'frontx_guidelines') {
           return ['## Template Territory\n\n`src-app/mfe_packages/` ships from `template-overlaykit/`.'];
         }
         return [''];
       },
     };
-    const result = validateKitManifest(loadShippedManifest(), leakingReader);
+    const result = validateContentManifest(loadShippedManifest(), { bodyReader: leakingReader });
     expect(result.status).toBe('FAIL');
     expect(result.violations.some((v) => v.code === 'SOLUTION_SPECIFIC_CONTENT')).toBe(true);
   });
@@ -257,13 +299,13 @@ describe('kit self-validation — shipped resource BODY scan (cpt-frontx-ai-tool
     'resource body naming the framework "%s" → FAIL SOLUTION_SPECIFIC_CONTENT',
     (framework) => {
       const leakingReader: ResourceBodyReader = {
-        read(entry: KitResourceEntry): string[] {
+        read(entry: ContentResource): string[] {
           const body = `Prefer the ${framework} lifecycle for this unit.`;
           return entry.id === 'frontx_guidelines' ? [body] : [''];
         },
       };
 
-      const result = validateKitManifest(loadShippedManifest(), leakingReader);
+      const result = validateContentManifest(loadShippedManifest(), { bodyReader: leakingReader });
 
       expect(result.status).toBe('FAIL');
       expect(
@@ -277,14 +319,14 @@ describe('kit self-validation — shipped resource BODY scan (cpt-frontx-ai-tool
   // inst-scan-solution-content — abstract use of the generic word "template" in guidelines is NOT a false positive
   it('body abstractly describing the template mechanism (no specific name) → PASS', () => {
     const abstractReader: ResourceBodyReader = {
-      read(entry: KitResourceEntry): string[] {
+      read(entry: ContentResource): string[] {
         const body = 'Templates are independently installed solutions the CLI resolves by source-spec; the base names none.';
         // Public resources (frontx_skill, frontx_agents) must still carry applicability
         // metadata for this scenario to isolate the solution-content scan being tested.
-        return entry.public ? [`---\ndescription: "test fixture"\n---\n\n${body}`] : [body];
+        return entry.entryPoint ? [`---\ndescription: "test fixture"\n---\n\n${body}`] : [body];
       },
     };
-    const result = validateKitManifest(loadShippedManifest(), abstractReader);
+    const result = validateContentManifest(loadShippedManifest(), { bodyReader: abstractReader });
     expect(result.status).toBe('PASS');
   });
 
@@ -295,7 +337,7 @@ describe('kit self-validation — shipped resource BODY scan (cpt-frontx-ai-tool
         throw new Error('ENOENT: no such file');
       },
     };
-    const result = validateKitManifest(loadShippedManifest(), throwingReader);
+    const result = validateContentManifest(loadShippedManifest(), { bodyReader: throwingReader });
     expect(result.status).toBe('FAIL');
     expect(result.violations.some((v) => v.code === 'RESOURCE_BODY_UNREADABLE')).toBe(true);
   });
@@ -306,43 +348,42 @@ describe('kit self-validation — shipped resource BODY scan (cpt-frontx-ai-tool
 // DoD's own verifiable clause (d) and cpt-frontx-ai-tooling-adr-ai-tooling-framework-packaging Confirmation.
 // Traceability marker for this DoD lives in validate-manifest.ts, the production
 // code that enforces it (test files are excluded from marker scanning).
-describe('kit self-validation — declared public resource surface (cpt-frontx-dod-ai-content-packaging-declared-resource-surface)', () => {
-  const publicResources = () => loadShippedManifest().kits.flatMap((kit) => kit.resources.filter((r) => r.public === true));
-  const nonPublicResources = () => loadShippedManifest().kits.flatMap((kit) => kit.resources.filter((r) => r.public !== true));
+describe('kit self-validation — declared entry-point surface (cpt-frontx-dod-ai-content-packaging-declared-resource-surface)', () => {
+  const entryPoints = () => loadShippedManifest().resources.filter((r) => r.entryPoint);
+  const supporting = () => loadShippedManifest().resources.filter((r) => !r.entryPoint);
 
-  // DoD clause (a): every public resource is kind skill|rule
-  it('every public resource has kind "skill" or "rule"', () => {
-    expect(publicResources().length).toBeGreaterThan(0);
-    for (const resource of publicResources()) {
+  // DoD clause (a): every entry point is kind skill|rule
+  it('every entry point has kind "skill" or "rule"', () => {
+    expect(entryPoints().length).toBeGreaterThan(0);
+    for (const resource of entryPoints()) {
       expect(['skill', 'rule']).toContain(resource.kind);
     }
   });
 
-  // DoD clause (b): each public resource document carries non-empty applicability
+  // DoD clause (b): each entry point document carries non-empty applicability
   // metadata (frontmatter description) — read the real shipped file, not a mock.
-  it('every public resource document carries a non-empty frontmatter description', () => {
-    for (const resource of publicResources()) {
-      const body = fs.readFileSync(path.join(kitRoot, resource.source), 'utf8');
+  it('every entry point document carries a non-empty frontmatter description', () => {
+    for (const resource of entryPoints()) {
+      const body = fs.readFileSync(path.join(kitRoot, resource.path), 'utf8');
       const frontmatter = body.match(/^---\r?\n([\s\S]*?)\r?\n---/);
-      expect(frontmatter, `${resource.id}: expected frontmatter in ${resource.source}`).not.toBeNull();
+      expect(frontmatter, `${resource.id}: expected frontmatter in ${resource.path}`).not.toBeNull();
       const description = frontmatter?.[1].match(/^description:\s*(.*)$/m)?.[1]?.trim().replace(/^["']|["']$/g, '');
       expect(description, `${resource.id}: expected non-empty frontmatter description`).toBeTruthy();
     }
   });
 
   // DoD clause (c): supporting knowledge content (frontx_guidelines) ships as a
-  // declared non-public resource, not as an undeclared public entry point.
-  it('frontx_guidelines is declared and is not public', () => {
-    const guidelines = nonPublicResources().find((r) => r.id === 'frontx_guidelines');
-    expect(guidelines).toBeDefined();
-    expect(guidelines?.public).not.toBe(true);
+  // declared resource that is not an entry point, of the kind that fits it.
+  it('frontx_guidelines is declared as a directory resource and is not an entry point', () => {
+    const guidelines = supporting().find((r) => r.id === 'frontx_guidelines');
+    expect(guidelines).toMatchObject({ kind: 'directory', entryPoint: false });
   });
 
-  // DoD clause (d): validateKitManifest itself asserts (a) and (b) via the real
+  // DoD clause (e): validateContentManifest itself asserts (a) and (b) via the real
   // fs body reader, over the real shipped manifest — end-to-end, not mocked.
-  it('validateKitManifest PASSes clauses (a) and (b) against the real shipped manifest and files', () => {
+  it('validateContentManifest PASSes clauses (a) and (b) against the real shipped manifest and files', () => {
     const reader = createFsResourceBodyReader(kitRoot);
-    const result = validateKitManifest(loadShippedManifest(), reader);
+    const result = validateContentManifest(loadShippedManifest(), { bodyReader: reader });
     expect(result.violations).toEqual([]);
     expect(result.status).toBe('PASS');
   });
@@ -357,24 +398,23 @@ describe('kit self-validation — routing and scaffolding entry points (cpt-fron
   const ROUTING_ID = 'frontx_skill';
   const VERIFICATION_ID = 'frontx_ui_verification';
 
-  function resourceById(id: string): KitResourceEntry | undefined {
-    return loadShippedManifest().kits.flatMap((kit) => kit.resources).find((r) => r.id === id);
+  function resourceById(id: string): ContentResource | undefined {
+    return loadShippedManifest().resources.find((r) => r.id === id);
   }
 
   function shippedBody(id: string): string {
     const resource = resourceById(id);
     if (!resource) throw new Error(`resource "${id}" is not declared in the shipped manifest`);
-    return fs.readFileSync(path.join(kitRoot, resource.source), 'utf8');
+    return fs.readFileSync(path.join(kitRoot, resource.path), 'utf8');
   }
 
-  it('declares the scaffolding entry point as a public skill under the frontx_ prefix', () => {
+  it('declares the scaffolding entry point as a skill entry point under the frontx_ prefix', () => {
     expect(resourceById(SCAFFOLDING_ID)).toMatchObject({
       kind: 'skill',
-      public: true,
-      type: 'file',
+      entryPoint: true,
       // Pinned: without it the body assertions below would still pass if the
       // registration pointed at some other document carrying the same commands.
-      source: 'skills/project-scaffolding/SKILL.md',
+      path: 'skills/project-scaffolding/SKILL.md',
     });
   });
 
@@ -383,9 +423,8 @@ describe('kit self-validation — routing and scaffolding entry points (cpt-fron
   // another adds a hop and no capability, and a second entry claiming the
   // top-level name is not declarable.
   it('carries routing in the existing top-level resource instead of a second top-level entry', () => {
-    const topLevel = loadShippedManifest()
-      .kits.flatMap((kit) => kit.resources)
-      .filter((r) => r.source === 'SKILL.md');
+    const topLevel = loadShippedManifest().resources
+      .filter((r) => r.path === 'SKILL.md');
 
     expect(topLevel.map((r) => r.id)).toEqual([ROUTING_ID]);
   });
@@ -460,22 +499,14 @@ describe('kit self-validation — routing and scaffolding entry points (cpt-fron
   describe('verification checklist resource', () => {
     const CHECKLIST_ID = 'frontx_verification_checklist';
 
-    // Studio infers `kind` from a source whose file name ends in `checklist.md`
-    // (`_resource_kind_from_path`, studio engine v1.8.0). A rename to any other
-    // file name would leave the declared kind and the inferred one disagreeing,
-    // which no other assertion in this suite would notice.
-    it('is declared as a non-public checklist whose file name backs the kind inference', () => {
-      const resource = resourceById(CHECKLIST_ID);
-
-      expect(resource).toMatchObject({
+    it('is declared as a checklist that is not an entry point, beside the verification skill', () => {
+      expect(resourceById(CHECKLIST_ID)).toEqual({
+        id: CHECKLIST_ID,
+        path: 'skills/ui-verification/verification-checklist.md',
         kind: 'checklist',
-        type: 'file',
-        source: 'skills/ui-verification/verification-checklist.md',
+        entryPoint: false,
+        userEditable: false,
       });
-      // Absent rather than false: Studio rejects `public = true` for this kind
-      // outright, so the key is left off exactly as it is for frontx_guidelines.
-      expect(resource?.public).toBeUndefined();
-      expect(resource?.source.endsWith('checklist.md')).toBe(true);
     });
 
     // The format of record for a Studio checklist: MUST HAVE / MUST NOT HAVE
@@ -548,13 +579,8 @@ describe('kit self-validation — routing and scaffolding entry points (cpt-fron
     // a pinned one. The stubs answer whatever version is named.
     const PINNED_BROWSER = ['--browser-cmd', 'npx --yes agent-browser@0.0.0-test'];
 
-    it('is declared as a non-public script resource at the path the skill names', () => {
-      const resource = resourceById(DRIVER_ID);
-
-      expect(resource).toMatchObject({ kind: 'script', type: 'file', source: DRIVER_SOURCE });
-      // Absent rather than false, exactly as for the checklist: Studio rejects
-      // `public = true` outside the skill/agent/rule kinds outright.
-      expect(resource?.public).toBeUndefined();
+    it('is declared as a script resource that is not an entry point, at the path the skill names', () => {
+      expect(resourceById(DRIVER_ID)).toEqual({ id: DRIVER_ID, path: DRIVER_SOURCE, kind: 'script', entryPoint: false, userEditable: false });
     });
 
     it('ships as an executable node program', () => {
@@ -2348,20 +2374,19 @@ describe('kit self-validation — setup entry point and default source resource'
   const DEFAULT_SOURCE_ID = 'frontx_default_source';
   const DEFAULT_ADDRESS = 'github:constructorfabric/gears-frontx-templates@main';
 
-  const resourceById = (id: string): KitResourceEntry | undefined =>
-    loadShippedManifest().kits.flatMap((kit) => kit.resources).find((r) => r.id === id);
+  const resourceById = (id: string): ContentResource | undefined =>
+    loadShippedManifest().resources.find((r) => r.id === id);
   const read = (relative: string): string => fs.readFileSync(path.join(kitRoot, relative), 'utf8');
 
   describe('declared resources and the data file', () => {
-    it('declares the setup entry point as a public skill under the frontx_ prefix at its own path', () => {
-      expect(resourceById(SETUP_ID)).toMatchObject({
+    it('declares the setup entry point as a skill entry point under the frontx_ prefix at its own path', () => {
+      expect(resourceById(SETUP_ID)).toEqual({
+        id: SETUP_ID,
+        path: 'skills/setup/SKILL.md',
         kind: 'skill',
-        public: true,
-        type: 'file',
-        source: 'skills/setup/SKILL.md',
-        install_path: 'skills/setup/SKILL.md',
+        entryPoint: true,
+        userEditable: false,
       });
-      expect(resourceById(SETUP_ID)?.description).toBeUndefined();
     });
 
     it('setup document carries frontmatter name "setup" and a non-empty applicability description', () => {
@@ -2377,18 +2402,15 @@ describe('kit self-validation — setup entry point and default source resource'
       expect(read('skills/setup/SKILL.md')).not.toMatch(/catalog/i);
     });
 
-    it('declares the default source as a non-public, user-modifiable data resource with the exact manifest shape', () => {
+    it('declares the default source as a data resource that is not an entry point and is user-editable, with the exact manifest shape', () => {
       const entry = resourceById(DEFAULT_SOURCE_ID);
       expect(entry).toEqual({
         id: 'frontx_default_source',
-        kind: 'other',
-        source: 'sources/default-source.json',
-        install_path: 'sources/default-source.json',
-        type: 'file',
-        user_modifiable: true,
+        path: 'sources/default-source.json',
+        kind: 'data',
+        entryPoint: false,
+        userEditable: true,
       });
-      expect(entry).not.toHaveProperty('public');
-      expect(entry).not.toHaveProperty('description');
       expect(entry?.id).toMatch(/^frontx_/);
       expect(entry?.id).not.toMatch(/template|solution|screenset/i);
     });
@@ -2404,19 +2426,17 @@ describe('kit self-validation — setup entry point and default source resource'
       const shippedFile = (source: string): string => read(source);
       expect(validateDefaultSourceResource(manifest, shippedFile)).toEqual({ status: 'PASS', violations: [] });
 
-      const withEntry = (patch: (entry: KitResourceEntry) => KitResourceEntry): KitManifest => ({
+      const withEntry = (patch: (entry: ContentResource) => ContentResource): ContentManifest => ({
         ...manifest,
-        kits: manifest.kits.map((kit) => ({ ...kit, resources: kit.resources.map((r) => (r.id === DEFAULT_SOURCE_ID ? patch({ ...r }) : r)) })),
+        resources: manifest.resources.map((r) => (r.id === DEFAULT_SOURCE_ID ? patch({ ...r }) : r)),
       });
-      const codes = (m: KitManifest, file: (source: string) => string = shippedFile): string[] =>
+      const codes = (m: ContentManifest, file: (source: string) => string = shippedFile): string[] =>
         validateDefaultSourceResource(m, file).violations.map((v) => v.code);
 
       expect(codes(withEntry((e) => ({ ...e, kind: 'rule' })))).toEqual(['DEFAULT_SOURCE_KIND']);
-      expect(codes(withEntry((e) => ({ ...e, type: 'directory' })))).toEqual(['DEFAULT_SOURCE_TYPE']);
-      expect(codes(withEntry((e) => ({ ...e, user_modifiable: false })))).toEqual(['DEFAULT_SOURCE_NOT_MODIFIABLE']);
-      expect(codes(withEntry((e) => ({ ...e, public: false })))).toEqual(['DEFAULT_SOURCE_PUBLIC']);
-      expect(codes(withEntry((e) => ({ ...e, description: 'where sources come from' })))).toEqual(['DEFAULT_SOURCE_DESCRIPTION']);
-      expect(codes({ ...manifest, kits: manifest.kits.map((kit) => ({ ...kit, resources: kit.resources.filter((r) => r.id !== DEFAULT_SOURCE_ID) })) })).toEqual(['DEFAULT_SOURCE_COUNT']);
+      expect(codes(withEntry((e) => ({ ...e, userEditable: false })))).toEqual(['DEFAULT_SOURCE_NOT_EDITABLE']);
+      expect(codes(withEntry((e) => ({ ...e, entryPoint: true })))).toEqual(['DEFAULT_SOURCE_ENTRY_POINT']);
+      expect(codes({ ...manifest, resources: manifest.resources.filter((r) => r.id !== DEFAULT_SOURCE_ID) })).toEqual(['DEFAULT_SOURCE_COUNT']);
       expect(codes(manifest, () => '{"address":"github:owner/repo@main","other":1}')).toEqual(['DEFAULT_SOURCE_SHAPE']);
       expect(codes(manifest, () => 'not json')).toEqual(['DEFAULT_SOURCE_SHAPE']);
       expect(codes(manifest, () => '{"address":"gitlab.example.com:owner/repo@main"}')).toEqual([]);
@@ -2430,12 +2450,12 @@ describe('kit self-validation — setup entry point and default source resource'
 
     it('the body scan runs over the shipped data file and finds nothing in it or any shipped document', () => {
       expect(findForbiddenSolutionName(read('sources/default-source.json'))).toBeUndefined();
-      const result = validateKitManifest(loadShippedManifest(), createFsResourceBodyReader(kitRoot));
+      const result = validateContentManifest(loadShippedManifest(), { bodyReader: createFsResourceBodyReader(kitRoot) });
       expect(result.violations).toEqual([]);
     });
 
     it('no shipped skill document, guideline or manifest field other than the data file carries the default address', () => {
-      const carriers = ['SKILL.md', 'AGENTS.md', '.cf-studio-kit.toml', 'skills/setup/SKILL.md', 'skills/project-scaffolding/SKILL.md', 'skills/ui-verification/SKILL.md'];
+      const carriers = ['SKILL.md', 'AGENTS.md', 'frontx-content.json', 'skills/setup/SKILL.md', 'skills/project-scaffolding/SKILL.md', 'skills/ui-verification/SKILL.md'];
       for (const relative of carriers) expect(read(relative), relative).not.toContain('gears-frontx-templates');
       const guidelinesDir = path.join(kitRoot, 'guidelines');
       for (const file of fs.readdirSync(guidelinesDir)) {
@@ -2446,10 +2466,10 @@ describe('kit self-validation — setup entry point and default source resource'
     // Derived from the manifest, so a resource declared later is covered without
     // a change here: every file resource, and every file under a directory resource.
     it('no shipped document carries an @cpt- marker', () => {
-      const shipped: string[] = ['.cf-studio-kit.toml'];
-      for (const resource of loadShippedManifest().kits.flatMap((kit) => kit.resources)) {
-        if (resource.type === 'file') {
-          shipped.push(resource.source);
+      const shipped: string[] = ['frontx-content.json'];
+      for (const resource of loadShippedManifest().resources) {
+        if (!resource.path.endsWith('/')) {
+          shipped.push(resource.path);
           continue;
         }
         const walk = (relative: string): void => {
@@ -2459,7 +2479,7 @@ describe('kit self-validation — setup entry point and default source resource'
             else shipped.push(child);
           }
         };
-        walk(resource.source);
+        walk(resource.path);
       }
       expect(shipped).toEqual(expect.arrayContaining(['skills/project-scaffolding/SKILL.md', 'AGENTS.md', 'guidelines/extension-steps.md', 'skills/ui-verification/verification-checklist.md']));
       for (const relative of shipped) {
@@ -2702,14 +2722,14 @@ describe('kit self-validation — setup entry point and default source resource'
     });
 
     it('the declared skill surface is met by the shipped manifest and documents, and fails when an entry is dropped or misnamed', () => {
-      const resources = loadShippedManifest().kits.flatMap((kit) => kit.resources);
+      const resources = loadShippedManifest().resources;
       const sources = ['SKILL.md', 'skills/setup/SKILL.md', 'skills/project-scaffolding/SKILL.md', 'skills/ui-verification/SKILL.md'];
       const docs = Object.fromEntries(sources.map((source) => [source, read(source)]));
       expect(unmetStatements(checkDeclaredSkillSurface(resources, docs))).toEqual([]);
       expect(unmetStatements(checkDeclaredSkillSurface(resources.filter((r) => r.id !== 'frontx_ui_verification'), docs))).toContain('entry-points-declared');
       expect(unmetStatements(checkDeclaredSkillSurface(resources, { ...docs, 'skills/ui-verification/SKILL.md': docs['skills/ui-verification/SKILL.md'].replace('name: ui-verification', 'name: other') }))).toEqual(['frontmatter-names']);
       expect(unmetStatements(checkDeclaredSkillSurface(resources, { ...docs, 'skills/ui-verification/SKILL.md': docs['skills/ui-verification/SKILL.md'].replace(/^description: ".+"$/m, 'description: ""') }))).toEqual(['applicability-metadata']);
-      expect(unmetStatements(checkDeclaredSkillSurface(resources.map((r) => (r.id === 'frontx_verify_walk' ? { ...r, source: 'skills/project-scaffolding/scripts/verify-walk.mjs' } : r)), docs))).toEqual(['verification-files-beside-entry-point']);
+      expect(unmetStatements(checkDeclaredSkillSurface(resources.map((r) => (r.id === 'frontx_verify_walk' ? { ...r, path: 'skills/project-scaffolding/scripts/verify-walk.mjs' } : r)), docs))).toEqual(['verification-files-beside-entry-point']);
     });
 
     it('the guideline names no template and carries no template package string', () => {
