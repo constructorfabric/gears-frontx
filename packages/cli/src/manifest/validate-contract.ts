@@ -79,7 +79,7 @@ function isReservedEnvironmentPath(pathValue: string): boolean {
 // Reserved CLI-owned `.frontx/` namespace: `.frontx/provenance.json` and any
 // other `.frontx/` path are reserved and NOT template-declarable, EXCEPT a
 // template's own `.frontx/ai/<template-identity>/` bundle subtree, which is
-// declarable ownership ground for that template (FEATURE §1.2, ADR-0027).
+// declarable ownership ground for that template (`cpt-frontx-feature-template-manifest`, FEATURE §1.2).
 function isReservedFrontxPath(pathValue: string, templateIdentity: string): boolean {
   const normalized = pathValue.replace(/\\/g, '/').replace(/\/+$/, '');
   if (!pathWithinSubtree(normalized, '.frontx')) return false;

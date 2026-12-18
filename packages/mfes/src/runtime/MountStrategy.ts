@@ -7,7 +7,7 @@
  * `ctx.registerHandler` inside their `ExtensionDomainImplementationFactory.build`.
  *
  * The strict cardinality matrix in
- * `cpt-frontx-algo-mfe-registry-cross-validate-handlers` is enforced by
+ * `cpt-frontx-algo-extension-domain-governance-strategy-cardinality` is enforced by
  * the registry at `registerDomain` time — it uses `instanceof` to identify the
  * strategy class and then checks `declaration.actions` against the matrix row.
  *

@@ -25,7 +25,7 @@ import type { MountStrategy } from './MountStrategy';
  *
  * The one abstract method `getMountStrategies()` exists solely so the
  * registry can cross-validate handler/strategy cardinality at registration
- * time per `cpt-frontx-algo-mfe-registry-cross-validate-handlers`.
+ * time per `cpt-frontx-algo-extension-domain-governance-strategy-cardinality`.
  * No other externally-callable mount/unmount API is exposed.
  *
  * @example

@@ -6,9 +6,9 @@
 // the CLI package. Per DESIGN §3.4 ("the only edge is @gears-frontx/mfes
 // -> @gears-frontx/gts-plugin; every other artifact is standalone" /
 // "The AI Tooling Framework coordinates with the CLI by orchestrating its
-// public command surface, not by linking its engine") and ADR-0005 ("reaches
-// the engine only through the CLI's invocation surface ... not a dependent
-// of the CLI's command surface"), this package reaches the single F14 engine
+// public command surface, not by linking its engine") and ADR-0005
+// (`cpt-frontx-ai-tooling-adr-ai-driven-upgrade-orchestration`: "reaches the
+// engine only through the CLI's invocation surface"), this package reaches the single F14 engine
 // (`cpt-frontx-feature-upgrade-changeset`) ONLY through the `frontx upgrade`
 // COMMAND/INVOCATION SURFACE — never by importing the engine's exported
 // functions or types. The shapes below are therefore LOCALLY defined,

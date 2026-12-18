@@ -216,8 +216,9 @@ module.exports = {
     // @cpt-begin:cpt-frontx-constraint-cli-template-independence:p17:inst-dep-cruiser-rule
     // Scoped to SHIPPED source only (packages/cli/src, excluding the
     // auto-generated version registry). The CLI ships zero bundled template
-    // content today (ADR-0002/0003: templates are resolved at runtime by
-    // source-spec), so this rule has nothing to carve an exception for.
+    // content today (CLI ADR-0002/0003, `cpt-frontx-cli-adr-template-acquisition-and-location`
+    // and `cpt-frontx-cli-adr-source-spec-syntax`: templates are resolved at
+    // runtime by source-spec), so this rule has nothing to carve an exception for.
     //
     // The synthetic fixtures under packages/cli/src/__tests__/fixtures/ sit
     // inside this rule's `from` too (no `__tests__` carve-out here, unlike

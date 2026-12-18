@@ -32,11 +32,10 @@ import type {
  * every extension token any of the delta's five operations names — the
  * added list, removed list, the old and new extension of every replaced
  * pair, the payload-changed list's own extension tokens, and the reordered
- * list. ADR 0003, "Occupant Identity Lexical Rule" ("the URL back-projection
- * helper, where each delta names an entry carrying an extension token") is a
- * MUST that covers every one of the delta's five operations, payload-changed
- * included, not only the four FEATURE §3 step 1.1 names by enumeration — the
- * ADR is normative where the two differ. `clearedDomainKeys` is validated
+ * list. FEATURE (route-ownership-signal) §3 step 1.1 covers
+ * every one of the delta's five operations, payload-changed included.
+ * ADR 0003, "Occupant Identity Lexical Rule", states why the token must be
+ * well-formed. `clearedDomainKeys` is validated
  * against the same `domain-key` production the calling domain key itself is
  * — synchronously, before any parsing or writing runs (FEATURE
  * (route-ownership-signal) §3, step 1.1).

@@ -7,8 +7,8 @@ import type { BackProjectionDelta, DomainKey, ExtensionToken, HistoryVerb } from
 // Own-Key Rewrite" (cpt-frontx-algo-routing-route-ownership-signal-url-back-projection);
 // DoD `cpt-frontx-dod-routing-route-ownership-signal-url-back-projection`.
 //
-// Worked-example URLs are copied verbatim from DESIGN §1.1 / ADR 0003
-// ("Confirmation", examples 7.1, 7.2, 7.7).
+// Worked-example URLs are copied verbatim from the DESIGN §4 worked examples (The Reference Link,
+// A Console Layout And Its URL, Structural Reset).
 
 function currentUrl(adapter: FakeHistoryAdapter): string {
   const location = adapter.getLocation();
@@ -408,7 +408,7 @@ describe('url-back-projection — synchronous validation', () => {
     expect(error.code).toBe('invalid-extension-token');
   });
 
-  it('validates the payload-changed list\'s own extension tokens too, per the ADR 0003 MUST covering every input path naming an extension token', () => {
+  it('validates the payload-changed list\'s own extension tokens too, per FEATURE (route-ownership-signal) §3 step 1.1 covering every input path naming an extension token', () => {
     resetRealm('/en?screen=dashboard;orientation=left');
 
     const error = expectRoutingError(() =>

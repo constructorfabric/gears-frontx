@@ -144,7 +144,7 @@ export interface NavigationHistory {
 }
 
 // ---------------------------------------------------------------------------
-// URL Grammar tokens — ADR 0003, "Tokens"; FEATURE (navigation-substrate) §3,
+// URL Grammar tokens — FEATURE (navigation-substrate) §1.5, "Tokens"; FEATURE (navigation-substrate) §3,
 // Name Validity And Equality
 // ---------------------------------------------------------------------------
 
@@ -154,7 +154,7 @@ declare const extensionTokenBrand: unique symbol;
 /**
  * A value conforming to the grammar's `domain-key` production: a single
  * `name` — a domain's own declared route, at any depth, never built from any
- * enclosing domain's key (ADR 0003, "Tokens";
+ * enclosing domain's key (FEATURE (navigation-substrate) §1.5, "Tokens";
  * `cpt-frontx-routing-adr-domain-occupancy-addressing-granularity`).
  * Branded rather than a bare `string` because every call site that accepts
  * one (observer creation, the back-projection helper) validates it
@@ -181,16 +181,16 @@ export type ExtensionToken = string & { readonly [extensionTokenBrand]: true };
  * grammar's `param-name` production (`1*( pchar-safe | pct-encoded )`)
  * admits any decoded string once escapes are resolved — there is no
  * further lexical rule this package enforces on a decoded name the way it
- * does on `DomainKey`/`ExtensionToken` (ADR 0003, "Entry").
+ * does on `DomainKey`/`ExtensionToken` (FEATURE (navigation-substrate) §1.5, "URL grammar").
  */
 export type ParamName = string;
 
 /**
  * A parameter value, percent-decoded exactly once on read. Not branded, for
- * the identical reason `ParamName` is not (ADR 0003, "Entry"). A bare
+ * the identical reason `ParamName` is not (FEATURE (navigation-substrate) §1.5, "URL grammar"). A bare
  * `param-name` with no `=` and an explicit `param-name=` both decode to the
  * empty string (`''`) here — the two forms are indistinguishable once
- * parsed (ADR 0003, "Entry").
+ * parsed (FEATURE (navigation-substrate) §1.5, "URL grammar").
  */
 export type ParamValue = string;
 
@@ -211,7 +211,7 @@ export interface Param {
 
 /**
  * One occupant's own projection into the URL: `domain-key "=" extension
- * *( ";" param )` (ADR 0003, "Entry").
+ * *( ";" param )` (FEATURE (navigation-substrate) §1.5, "URL grammar").
  *
  * FEATURE (navigation-substrate) §1.5, "Grammar codec shapes".
  */
@@ -259,7 +259,7 @@ export interface ParseWarning {
  * that did not become an `Entry` because it does not parse as one at all —
  * no `=` in its head, or a candidate domain key failing the `domain-key`
  * production — in original relative order among themselves. This is *not*
- * the substrate's own business (ADR 0003, "Repetition and order"): the
+ * the substrate's own business (FEATURE (navigation-substrate) §1.5, "Foreign segments"): the
  * parser keeps the text unchanged rather than discarding it, so a write
  * that touches only its own entries never erases a query parameter another
  * party put there (an OAuth callback's `state`, an analytics `utm_*`
@@ -291,8 +291,8 @@ export interface ParseResult {
  * canonical order, in its own original relative order — not necessarily
  * interleaved with entries the way the source query string had them, since
  * entries and foreign segments are two separate lists once parsed and this
- * package does not track their original interleaving (ADR 0003,
- * "Repetition and order"). Optional here, unlike on `ParseResult` — a
+ * package does not track their original interleaving (FEATURE (navigation-substrate) §1.5,
+ * "Multiplicity and order"). Optional here, unlike on `ParseResult` — a
  * caller building a `SerializeInput` by hand for a URL with nothing foreign
  * in it has no list to supply; `serializeGrammar` treats an omitted field
  * exactly as an empty one. Every entry, once supplied, is validated the
@@ -594,7 +594,7 @@ export type EngineProviderPort<TRouteTree = unknown, TRouter = unknown> = (
  *   grammar serialize, for the identical reason as above.
  * - `invalid-param-name` — `entry`; a grammar-serialize input entry carried
  *   a param whose own name is the empty string — `param-name` requires at
- *   least one character (ADR 0003, "Tokens"), unlike `param-value`, which
+ *   least one character (FEATURE (navigation-substrate) §1.5, "Tokens"), unlike `param-value`, which
  *   the identical production allows empty (FEATURE §3, Grammar Serialize,
  *   step 2.2).
  * - `duplicate-param-name` — `entry`; a grammar-serialize input entry
