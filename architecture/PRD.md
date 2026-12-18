@@ -100,29 +100,21 @@ Runtime vocabulary used by the requirements below is owned by the members that i
 
 ### 2.2 System Actors
 
-#### AI Tooling CLI
-
-**ID**: `cpt-frontx-actor-ai-tooling-cli`
-
-**Role**: The AI-tooling command-line integration. The FrontX AI Tooling Framework is installed into a consuming project through it, and AI agents discover the ecosystem's skills, workflows, and guidelines through it.
-**Direction**: Inbound (installs the framework into a consuming project).
-**Availability**: Required at template-project install and upgrade time and during AI-driven development sessions.
-
 #### AI Agent Host
 
 **ID**: `cpt-frontx-actor-ai-agent-host`
 
 **Role**: The coding-agent environment an AI agent works in. It discovers the framework's declared resources in a consuming project and activates them for the agent, so the framework's capabilities become usable without per-host configuration.
 **Direction**: Inbound (consumes the declared resources installed into a consuming project).
-**Conformance expectation**: Honors the discovery obligations of the kit-installation contract, owned by the AI Tooling Framework's PRD ([ai-tooling PRD §7.2](../packages/ai-tooling/architecture/PRD.md#72-external-integration-contracts)).
+**Conformance expectation**: Honors the discovery obligations of the content-installation contract, owned by the AI Tooling Framework's PRD ([ai-tooling PRD §7.2](../packages/ai-tooling/architecture/PRD.md#72-external-integration-contracts)).
 **Availability**: Third-party, outside the product's control; required during AI-driven development sessions.
 
 #### GitHub
 
 **ID**: `cpt-frontx-actor-github`
 
-**Role**: Public source registry that hosts the templates published by Template Developers, and hosts the FrontX AI Tooling Framework. Both the FrontX CLI and the AI Tooling CLI fetch from it by versioned reference.
-**Direction**: Outbound (publications flow to the registry); inbound (the CLI and AI Tooling CLI fetch from the registry into a consuming project).
+**Role**: Public source registry that hosts the templates published by Template Developers. The FrontX CLI fetches from it by versioned reference.
+**Direction**: Outbound (publications flow to the registry); inbound (the CLI fetches from the registry into a consuming project).
 **Availability**: Required at install and upgrade time.
 
 #### Package Registry
@@ -156,6 +148,9 @@ Externally hosted, versioned generators of project content. What a template prod
 #### Projects orchestration
 
 The units that act on a project's lifecycle across the other two layers — creating, assembling, and upgrading projects, and giving AI agents the fluency to do so. Each lifecycle or AI capability is owned by the PRD of the member that implements it, located through the [DESIGN's member pointers](./DESIGN.md#member-pointers). Root governance classifies every FrontX-owned workspace package into the layer model and accounts for each member's artifact chain (§5.1).
+
+- [FrontX CLI PRD](../packages/cli/architecture/PRD.md) — the repository lifecycle, template contracts, and the installation of the AI tooling content into a project and into each supported coding tool.
+- [AI Tooling Framework PRD](../packages/ai-tooling/architecture/PRD.md) — the AI content and manifest the CLI bundles, template AI extensions, and AI-driven upgrade orchestration.
 
 ### 4.2 Out of Scope
 
@@ -325,9 +320,8 @@ Member-level use cases are owned by each member's own PRD §8, located through t
 
 | Dependency | Description | Criticality |
 |------------|-------------|-------------|
-| GitHub (source registry, `cpt-frontx-actor-github`) | Public source registry hosting the templates and the FrontX AI Tooling Framework; referenced by versioned source-spec contract at install and upgrade time. | p1 |
+| GitHub (source registry, `cpt-frontx-actor-github`) | Public source registry hosting the templates; referenced by versioned source-spec contract at install and upgrade time. | p1 |
 | npm-compatible package registry (`cpt-frontx-actor-package-registry`) | Package registry hosting the product's published packages; consumed by applications at install time using their chosen npm-compatible package manager. | p1 |
-| AI Tooling CLI (`cpt-frontx-actor-ai-tooling-cli`) | The AI-tooling command-line integration through which the AI Tooling Framework is installed into consuming projects and AI agents discover the ecosystem's skills, workflows, and guidelines. | p1 |
 | JavaScript / TypeScript runtime | The runtime environment on which the platform and its consuming applications execute. | p1 |
 | Type-definition specification | The specification language the product uses to describe and validate entity shapes; resolved generically at the product-requirements level so the contract, not any single specification, is what the product depends on. | p1 |
 | AI agent host (`cpt-frontx-actor-ai-agent-host`) | Runs agents that consume project-visible AI resources. | p2 |
