@@ -245,7 +245,7 @@ function checkPublicKindContract(
   }
 }
 
-// KIT-4 narrows public agent-facing entry points in studio-kit-frontx to
+// KIT-4 narrows public agent-facing entry points in ai-tooling to
 // skill|rule: the base structural check above (checkPublicKindContract) still
 // admits `agent` because that is what the Studio substrate itself allows, but
 // this kit declares no agent-kind resource and must not ship one as public.

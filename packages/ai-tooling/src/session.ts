@@ -36,7 +36,7 @@ export async function loadKitSession(
   // @cpt-begin:cpt-frontx-flow-ai-kit-packaging-session-availability:p1:inst-if-no-registration
   if (!registration) {
     // @cpt-begin:cpt-frontx-flow-ai-kit-packaging-session-availability:p1:inst-no-registration-error
-    errors.push('studio-kit-frontx is not installed: kit registration not found in core.toml');
+    errors.push('ai-tooling is not installed: kit registration not found in core.toml');
     // @cpt-end:cpt-frontx-flow-ai-kit-packaging-session-availability:p1:inst-no-registration-error
     // @cpt-begin:cpt-frontx-flow-ai-kit-packaging-session-availability:p1:inst-return-no-kit
     return { state: KitLifecycleState.PACKAGED, capabilities, errors, warnings };

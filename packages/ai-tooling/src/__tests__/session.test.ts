@@ -9,7 +9,7 @@ const validRegistration: KitRegistration = {
   format: 'CFS',
   path: '/fake/kit/path',
   version: '0.1.0',
-  source: 'npm:@gears-frontx/studio-kit-frontx',
+  source: 'npm:@gears-frontx/ai-tooling',
   install_mode: 'register',
 };
 

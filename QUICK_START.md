@@ -18,7 +18,7 @@ capabilities.
   repository from templates. Package: `@gears-frontx/cli` (the `frontx` binary).
 - **AI Tooling Framework.** Equips AI agents with ecosystem
   capabilities and lets templates contribute their own.
-  Package: `@gears-frontx/studio-kit-frontx`.
+  Package: `@gears-frontx/ai-tooling`.
 
 Everything below is how you drive those capabilities. What each project
 *becomes* is owned by the template you apply, not by the ecosystem.
@@ -172,7 +172,7 @@ You consume these packages from within a template or an application built from o
 ## AI Tooling
 
 The AI Tooling Framework is delivered as a **Constructor Studio kit**
-(`studio-kit-frontx`) — the kit *is* the framework's public surface. It is
+(`ai-tooling`) — the kit *is* the framework's public surface. It is
 installed and updated from this repository through the **Constructor Studio
 CLI** (`cfs`); it is not published to npm. On install, its `frontx_`-prefixed resources register in
 the project's `.cf-studio/config/core.toml`. Once `cfs generate-agents` has written
@@ -184,10 +184,10 @@ training step.
 ```bash
 # Install the FrontX AI Tooling kit into a project (via Constructor Studio, not the frontx CLI).
 # The kit lives inside this monorepo, so install it from the repository subdirectory:
-cfs kit install git/https://github.com/constructorfabric/gears-frontx.git//packages/studio-kit-frontx
+cfs kit install git/https://github.com/constructorfabric/gears-frontx.git//packages/ai-tooling
 
 # ...or from a local checkout of this repository:
-cfs kit install path/packages/studio-kit-frontx
+cfs kit install path/packages/ai-tooling
 
 # Write the agent integrations for the kit's skills
 cfs generate-agents
@@ -231,7 +231,7 @@ It is one of two paths to the same result, never a replacement for the other —
 see the note below.
 
 The procedure itself lives in
-[`packages/studio-kit-frontx/skills/project-scaffolding/SKILL.md`](packages/studio-kit-frontx/skills/project-scaffolding/SKILL.md),
+[`packages/ai-tooling/skills/project-scaffolding/SKILL.md`](packages/ai-tooling/skills/project-scaffolding/SKILL.md),
 which is what the agent follows — read it there rather than here, so there is
 one copy to keep true.
 

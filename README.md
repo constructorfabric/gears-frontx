@@ -125,7 +125,7 @@ contribute their own:
 - Ecosystem knowledge available at session start, with no training step
 - Template-agnostic: ships zero template-specific content
 
-Package: `@gears-frontx/studio-kit-frontx` — the AI Tooling Kit.
+Package: `@gears-frontx/ai-tooling` — the AI Tooling Kit.
 
 Together these let an AI agent carry a project from first scaffold through
 ongoing extension and version upgrades, while **Template Developers** and
@@ -227,16 +227,16 @@ within a project. It bundles no templates of its own.
 ### AI Tooling
 
 The AI Tooling Framework is delivered as a **Constructor Studio kit**
-(`studio-kit-frontx`) — the kit *is* the framework's public surface. It is
+(`ai-tooling`) — the kit *is* the framework's public surface. It is
 installed/updated through the **Constructor Studio CLI** (`cfs`), not the
 `frontx` CLI and not as an npm dependency. The kit lives inside this monorepo,
 so it installs from the repository subdirectory:
 
 ```bash
-cfs kit install git/https://github.com/constructorfabric/gears-frontx.git//packages/studio-kit-frontx
+cfs kit install git/https://github.com/constructorfabric/gears-frontx.git//packages/ai-tooling
 
 # or, from a local checkout of this repository
-cfs kit install path/packages/studio-kit-frontx
+cfs kit install path/packages/ai-tooling
 
 # then write the agent integrations for the kit's skills
 cfs generate-agents
@@ -278,7 +278,7 @@ FrontX/                              # Ecosystem repository root
 │   ├── telemetry/                  # Published library (core, standalone): browser telemetry SDK
 │   ├── ui-kit/                     # Published library (standalone): UI components
 │   ├── cli/                        # Projects orchestration: template-resolution CLI (`frontx`)
-│   └── studio-kit-frontx/     # Projects orchestration: AI Tooling Kit (private; installed from Git with `cfs`)
+│   └── ai-tooling/     # Projects orchestration: AI Tooling Kit (private; installed from Git with `cfs`)
 ├── internal/                       # Internal build/lint config workspaces
 ├── scripts/                        # Architecture, version-policy, and test tooling
 └── tsconfig.json                   # TypeScript config (ecosystem packages only)

@@ -2,7 +2,7 @@
  * FrontX ESLint Configuration (Ecosystem Root)
  *
  * Covers ONLY the ecosystem packages (mfes, gts-plugin, api, cli,
- * studio-kit-frontx).
+ * ai-tooling).
  * The template-side packages (state, i18n, framework, react, auth, studio) and
  * the host app now live in their own templates repository, which ships its
  * own `eslint.config.js` for them.

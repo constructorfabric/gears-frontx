@@ -9,7 +9,7 @@
         "scripts/**/*.{ts,mjs}"
       ]
     },
-    "packages/studio-kit-frontx": {
+    "packages/ai-tooling": {
       "entry": ["skills/**/scripts/*.mjs"]
     },
     "packages/ui-kit": {
