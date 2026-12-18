@@ -17,10 +17,10 @@
  *
  * Between the hook and that fallback sits the kit's own measured floor,
  * `--_data-grid-measured-min-inline-size`: under the fixed layout, `DataGridTable` writes the
- * definite pixel tracks plus the widthless columns' measured header-label widths, the label and
- * the cell's padding together, and the fixed layout shares the room among the widthless columns
- * equally: one of them gets its label whole, and a label longer than the equal share clips with
- * an ellipsis. It is written only
+ * definite pixel tracks plus the widthless columns' measured header-label widths, including
+ * cell padding, borders, and the end slot's width and inline-start margin, and the fixed layout
+ * shares the room among the widthless columns equally: one of them gets its label whole, and a
+ * label longer than the equal share clips with an ellipsis. It is written only
  * while the sum accounts for every visible column: every trackless column measured, every other
  * column a definite pixel track. It sits between the hook and the engine's own floor because the
  * hook is the consumer's decision and wins wherever it is set, and because the engine's own floor

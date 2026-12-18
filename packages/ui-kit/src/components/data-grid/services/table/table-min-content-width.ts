@@ -270,8 +270,9 @@ export function columnFloorPx<TItem extends DataGridItem>(
  * `minWidth`/`maxWidth` alias, a `min-content` column whose measurement has not landed and that
  * has no pixel alias, a widthless column with a custom header component, a widthless column with
  * a wrapping label, a widthless column whose label measurement has not landed, a plugin extra
- * column whose width is not a plain px length, a widthless column whose header renders inside a
- * scaled ancestor (its measurement is cleared, see `DataGridHeaderCell`), any column group --
+ * column whose width is not a plain px length, a widthless column whose label or end slot has a
+ * rendered width differing from its offsetWidth by at least 1 px (its measurement is cleared,
+ * see `DataGridHeaderCell`), any column group --
  * makes the whole floor null. A grid whose every column has a definite pixel track measures no
  * label, and its floor is written under a scale as well. The caller writes nothing then, and
  * the engine's own sizing stands: a sum
