@@ -24,17 +24,17 @@ description: "Decides that installed-template AI extensions are discovered and a
 
 <!-- /toc -->
 
-**ID**: `cpt-frontx-adr-extension-discovery-activation`
+**ID**: `cpt-frontx-ai-tooling-adr-extension-discovery-activation`
 ## Context and Problem Statement
 
-When a template is installed in a project, the AI extensions it carries must become available to AI agents working in that project without the developer wiring them up by hand (`cpt-frontx-fr-ai-extension-discovery-activation`); this is the postcondition that makes a Template Developer's bundled extensions take effect downstream (`cpt-frontx-usecase-bundle-template-ai-extensions`). The extensions are carried in the declared shape decided in `cpt-frontx-adr-template-ai-extension-contract`. How should installed-template extensions be found and composed into the capability set an AI agent sees, with zero manual configuration and without privileging any single template's identity?
+When a template is installed in a project, the AI extensions it carries must become available to AI agents working in that project without the developer wiring them up by hand (`cpt-frontx-fr-ai-extension-discovery-activation`); this is the postcondition that makes a Template Developer's bundled extensions take effect downstream (`cpt-frontx-usecase-bundle-template-ai-extensions`). The extensions are carried in the declared shape decided in `cpt-frontx-ai-tooling-adr-template-ai-extension-contract`. How should installed-template extensions be found and composed into the capability set an AI agent sees, with zero manual configuration and without privileging any single template's identity?
 
 ## Decision Drivers
 
 * **Zero manual wiring** — template-supplied capabilities must become available the moment a template is installed, with no per-project registration step (`cpt-frontx-fr-ai-extension-discovery-activation`).
 * **Generality across templates** — the mechanism must find the extensions of any conforming template, parameterized over the extension contract rather than tied to one template's or one solution's namespace identity.
 * **Deterministic composition** — when base capabilities and one or more templates each contribute extensions, the composed result must be defined by an explicit precedence so two installations of the same set yield the same agent-visible capabilities.
-* **Reliance on a declared shape** — discovery recognizes a bundle by the declared extension contract, so what is found is exactly what conforms (`cpt-frontx-adr-template-ai-extension-contract`).
+* **Reliance on a declared shape** — discovery recognizes a bundle by the declared extension contract, so what is found is exactly what conforms (`cpt-frontx-ai-tooling-adr-template-ai-extension-contract`).
 * **Activation, not just detection** — finding a bundle is insufficient; the mechanism must compose found extensions into the agent-visible capability set so they are usable in-session.
 
 ## Considered Options
@@ -45,11 +45,11 @@ When a template is installed in a project, the AI extensions it carries must bec
 
 ## Decision Outcome
 
-Chosen option: **Generalized scan parameterized by the extension contract**, because it is the only option that delivers zero-configuration discovery for any conforming template while keeping composition deterministic. Discovery scans the scaffolded project's `.frontx/ai/` bundles — materialized there by the FrontX CLI at apply time — for extension declarations that conform to the contract decided in `cpt-frontx-adr-template-ai-extension-contract`; every conforming declaration found is composed into the capability set the AI agent sees, under an explicit precedence that resolves overlaps when base capabilities and multiple templates contribute. The scan is parameterized over the contract — a bundle qualifies by conforming to the declared shape, so any conforming template's extensions are found by the same code path and no namespace identity is treated specially.
+Chosen option: **Generalized scan parameterized by the extension contract**, because it is the only option that delivers zero-configuration discovery for any conforming template while keeping composition deterministic. Discovery scans the scaffolded project's `.frontx/ai/` bundles — materialized there by the FrontX CLI at apply time — for extension declarations that conform to the contract decided in `cpt-frontx-ai-tooling-adr-template-ai-extension-contract`; every conforming declaration found is composed into the capability set the AI agent sees, under an explicit precedence that resolves overlaps when base capabilities and multiple templates contribute. The scan is parameterized over the contract — a bundle qualifies by conforming to the declared shape, so any conforming template's extensions are found by the same code path and no namespace identity is treated specially.
 
 Discovery validates an entry's optional `stage` and carries it through unchanged. Composition does not use it to choose the surviving entry of a collision, and activation does not execute it: acting on a declared stage is the base agent's routing, specified in the ai-project-scaffolding FEATURE.
 
-The precedence is the defined rule for composing contributions: base capabilities and each installed template's extensions are layered so that an overlap resolves to a single, predictable outcome, and the parameterization is what keeps the mechanism open to any conforming contributor rather than bound to a fixed set of namespaces. The scope of this decision is how installed-template extensions are found and composed into the agent-visible capability set; it does not decide the shape extensions conform to (that is `cpt-frontx-adr-template-ai-extension-contract`) nor how the framework or templates are packaged and installed (that is `cpt-frontx-adr-ai-tooling-framework-packaging`). The static-registry option re-introduces a manual maintenance step and privileges enumerated identities, so a newly published conforming template is not found until the list is updated — failing both zero-configuration and generality. The manual-wiring option contradicts the no-manual-wiring requirement outright.
+The precedence is the defined rule for composing contributions: base capabilities and each installed template's extensions are layered so that an overlap resolves to a single, predictable outcome, and the parameterization is what keeps the mechanism open to any conforming contributor rather than bound to a fixed set of namespaces. The scope of this decision is how installed-template extensions are found and composed into the agent-visible capability set; it does not decide the shape extensions conform to (that is `cpt-frontx-ai-tooling-adr-template-ai-extension-contract`) nor how the framework or templates are packaged and installed (that is `cpt-frontx-ai-tooling-adr-ai-tooling-framework-packaging`). The static-registry option re-introduces a manual maintenance step and privileges enumerated identities, so a newly published conforming template is not found until the list is updated — failing both zero-configuration and generality. The manual-wiring option contradicts the no-manual-wiring requirement outright.
 
 ### Consequences
 
@@ -93,7 +93,7 @@ The developer registers each installed template's extensions in the project.
 
 ## More Information
 
-The declared shape that discovery recognizes is decided in `cpt-frontx-adr-template-ai-extension-contract`; the packaging that delivers the base capabilities these extensions are composed alongside is decided in `cpt-frontx-adr-ai-tooling-framework-packaging`. These are non-binding pointers to related decisions and are not part of this decision's durable identity. The precedence rule names the composition policy, not a specific layering instance; adding a contributor does not change the policy and requires no amendment to this decision.
+The declared shape that discovery recognizes is decided in `cpt-frontx-ai-tooling-adr-template-ai-extension-contract`; the packaging that delivers the base capabilities these extensions are composed alongside is decided in `cpt-frontx-ai-tooling-adr-ai-tooling-framework-packaging`. These are non-binding pointers to related decisions and are not part of this decision's durable identity. The precedence rule names the composition policy, not a specific layering instance; adding a contributor does not change the policy and requires no amendment to this decision.
 
 Integration treatment (INT): discovery is the integration point between an installed template and the AI agents acting in a project. **Integration impact (INT-ADR-001)** — the agent-visible capability set is the surface this decision composes; its inputs are conforming extension bundles, and its compatibility posture is anchored to the extension contract and the framework's matched-version policy rather than narrated as a transition. **Contract changes (INT-ADR-002)** — because discovery reads the extension contract, a change to that contract is a change to discovery's input; backward-compatible contract additions keep existing conforming templates discoverable, and the precedence rule defines how new contributions integrate with existing ones.
 
@@ -101,8 +101,8 @@ Applicability of the remaining checklist categories: **PERF** — partially in s
 
 ## Traceability
 
-- **PRD**: [PRD.md](../PRD.md)
-- **DESIGN**: [DESIGN.md](../DESIGN.md)
+- **PRD**: [PRD.md](../../../../architecture/PRD.md)
+- **DESIGN**: [DESIGN.md](../../../../architecture/DESIGN.md)
 
 This decision directly addresses the following requirements and design elements:
 

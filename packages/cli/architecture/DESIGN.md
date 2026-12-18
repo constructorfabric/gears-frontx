@@ -74,17 +74,17 @@ Because independently authored templates share one repository, the CLI treats ev
 **ADR coverage references:**
 
 - `cpt-frontx-adr-artifact-versioning-and-distribution`
-- `cpt-frontx-adr-template-acquisition-and-location`
-- `cpt-frontx-adr-source-spec-syntax`
-- `cpt-frontx-adr-template-manifest-contract`
-- `cpt-frontx-adr-project-provenance-record`
-- `cpt-frontx-adr-composed-template-resolution`
-- `cpt-frontx-adr-project-upgrade-mechanism`
+- `cpt-frontx-cli-adr-template-acquisition-and-location`
+- `cpt-frontx-cli-adr-source-spec-syntax`
+- `cpt-frontx-cli-adr-template-manifest-contract`
+- `cpt-frontx-cli-adr-project-provenance-record`
+- `cpt-frontx-cli-adr-composed-template-resolution`
+- `cpt-frontx-cli-adr-project-upgrade-mechanism`
 - `cpt-frontx-adr-contract-schema-ownership`
-- `cpt-frontx-adr-cli-internal-decomposition`
-- `cpt-frontx-adr-template-classification`
-- `cpt-frontx-adr-template-ownership-boundary-declaration`
-- `cpt-frontx-adr-assembly-conflict-prevention`
+- `cpt-frontx-cli-adr-cli-internal-decomposition`
+- `cpt-frontx-cli-adr-template-classification`
+- `cpt-frontx-cli-adr-template-ownership-boundary-declaration`
+- `cpt-frontx-cli-adr-assembly-conflict-prevention`
 
 ### 1.3 Architecture Layers
 
@@ -150,7 +150,7 @@ Every template declares the repository ground it owns. The CLI compares those de
 
 The CLI (`@gears-frontx/cli`) has zero dependency on any template. It resolves templates by source-spec at runtime and bundles none, so the command surface is fully decoupled from the content it scaffolds.
 
-**ADRs**: [Template Acquisition and Location](../../../architecture/ADR/0016-template-acquisition-and-location.md)
+**ADRs**: [Template Acquisition and Location](ADR/0002-template-acquisition-and-location.md)
 
 #### CLI-2 — One authoritative shared resolver
 
@@ -158,7 +158,7 @@ The CLI (`@gears-frontx/cli`) has zero dependency on any template. It resolves t
 
 The CLI resolves templates through exactly one resolver, shared across every template application and assembly; no command carries its own divergent resolution path. Acquisition by source-spec and transitive preset reference resolution are owned by the single template-resolver component, so resolution behavior cannot drift by command. CI-enforceable invariant: every application and assembly routes acquisition and preset resolution through the one resolver component and no second resolution implementation exists.
 
-**ADRs**: [Template Acquisition and Location](../../../architecture/ADR/0016-template-acquisition-and-location.md), [One Monolithic CLI Component Fuses Six Distinct Lifecycle Responsibilities](../../../architecture/ADR/0028-cli-internal-decomposition.md)
+**ADRs**: [Template Acquisition and Location](ADR/0002-template-acquisition-and-location.md), [One Monolithic CLI Component Fuses Six Distinct Lifecycle Responsibilities](ADR/0008-cli-internal-decomposition.md)
 
 #### CLI-3 — Single authoritative change-set engine
 
@@ -166,7 +166,7 @@ The CLI resolves templates through exactly one resolver, shared across every tem
 
 Every applied-template upgrade is computed and applied by exactly one change-set engine; there is no second path that mutates a repository. The set of changes a developer reviews and approves is identical to the set the engine applies — the reviewed change equals the applied change. CI-enforceable invariant: an upgrade test asserts the applied file set equals the approved change set, with no mutation reaching the repository outside the engine.
 
-**ADRs**: [The Per-Applied-Template Upgrade Mechanism](../../../architecture/ADR/0021-project-upgrade-mechanism.md), [One Monolithic CLI Component Fuses Six Distinct Lifecycle Responsibilities](../../../architecture/ADR/0028-cli-internal-decomposition.md)
+**ADRs**: [The Per-Applied-Template Upgrade Mechanism](ADR/0007-project-upgrade-mechanism.md), [One Monolithic CLI Component Fuses Six Distinct Lifecycle Responsibilities](ADR/0008-cli-internal-decomposition.md)
 
 #### CLI-4 — Non-destructive, reversible upgrade
 
@@ -174,7 +174,7 @@ Every applied-template upgrade is computed and applied by exactly one change-set
 
 An approved upgrade is applied non-destructively and can be reversed; a declined upgrade writes nothing and leaves the repository unchanged. The engine never performs an in-place destructive rewrite that a developer cannot undo. CI-enforceable invariant: an end-to-end test asserts a declined upgrade produces no file changes and an applied upgrade is reversible to the pre-upgrade state.
 
-**ADRs**: [The Per-Applied-Template Upgrade Mechanism](../../../architecture/ADR/0021-project-upgrade-mechanism.md)
+**ADRs**: [The Per-Applied-Template Upgrade Mechanism](ADR/0007-project-upgrade-mechanism.md)
 
 #### CLI-5 — Declared template ownership boundaries
 
@@ -182,7 +182,7 @@ An approved upgrade is applied non-destructively and can be reversed; a declined
 
 Every template declares the boundaries of what it owns in its manifest — the exclusive subtrees it alone creates or modifies, and, for each shared file it writes into, the keys or regions it owns together with the merge by which its contribution combines with others'. Pre-publish validation checks the declaration is well-formed. CI-enforceable invariant: pre-publish validation rejects a template whose ownership-boundary declaration is malformed, and no template writes shared-file content it did not declare a region for.
 
-**ADRs**: [How a Template Declares the Boundaries of What It Owns](ADR/0031-template-ownership-boundary-declaration.md), [Template Manifest as the Published Conformance Contract](../../../architecture/ADR/0018-template-manifest-contract.md)
+**ADRs**: [How a Template Declares the Boundaries of What It Owns](ADR/0001-template-ownership-boundary-declaration.md), [Template Manifest as the Published Conformance Contract](ADR/0004-template-manifest-contract.md)
 
 #### CLI-6 — Pre-flight assembly-conflict prevention
 
@@ -190,7 +190,7 @@ Every template declares the boundaries of what it owns in its manifest — the e
 
 When one or more templates are applied to a repository, a pre-flight intersection check compares the staged assembly's declared ownership boundaries against each other and against those the repository already records, and refuses the whole assembly before any file is written if two of the compared templates claim intersecting exclusive subtrees - the same subtree, one nested inside the other, or one directory written with and without a trailing slash, all compared by whole path segments - or the same shared-file region; conflicting claims are never silently merged. A post-materialization guard verifies each template wrote only within its declared boundary. CI-enforceable invariant: an assembly of two boundary-intersecting templates is refused with zero files written, and a template writing outside its declared boundary is caught by the honesty guard.
 
-**ADRs**: [Detecting and Preventing Conflicting Assembly Before Any Files Are Written](../../../architecture/ADR/0032-assembly-conflict-prevention.md), [How a Template Declares the Boundaries of What It Owns](ADR/0031-template-ownership-boundary-declaration.md)
+**ADRs**: [Detecting and Preventing Conflicting Assembly Before Any Files Are Written](ADR/0010-assembly-conflict-prevention.md), [How a Template Declares the Boundaries of What It Owns](ADR/0001-template-ownership-boundary-declaration.md)
 
 #### CLI-7 — Per-applied-template provenance
 
@@ -198,7 +198,7 @@ When one or more templates are applied to a repository, a pre-flight intersectio
 
 A repository carries one provenance record per applied template, each capturing that template's identity, applied-from version, source-spec, and occupied boundary; there is no single whole-repository origin record. A per-template upgrade reads and updates only the record of the template it upgrades. CI-enforceable invariant: assembling from N templates writes N provenance records, and upgrading one applied template updates only its own record while the others are unchanged.
 
-**ADRs**: [Per-Applied-Template Provenance for Independently Upgradeable Assembly](../../../architecture/ADR/0019-project-provenance-record.md)
+**ADRs**: [Per-Applied-Template Provenance for Independently Upgradeable Assembly](ADR/0005-project-provenance-record.md)
 
 #### Constraint check for uninstall and template sources
 
@@ -220,13 +220,13 @@ Uninstall and the `source` commands are inventory operations. Each constraint ho
 
 | Entity | Definition | Representation |
 |--------|------------|----------------|
-| Template | An externally hosted, versioned unit resolved by source-spec at runtime and bundled into no tool; it defines what it produces and declares the boundaries of what it owns, and may reference other templates to be applied together as a preset. | Target — template repository content; reference format owned by [Source-Spec Syntax for Versioned Template References](../../../architecture/ADR/0017-source-spec-syntax.md), identity by [Template Manifest as the Published Conformance Contract](../../../architecture/ADR/0018-template-manifest-contract.md) |
-| TemplateManifest | The descriptor every publishable template exposes in a defined shape — its identity, version, declared ownership boundaries, and referenced templates — produced at pre-publish validation and consumed at install, apply, and assembly. | Manifest file (`frontx-template.json`) — role owned by this DESIGN, decision by [Template Manifest as the Published Conformance Contract](../../../architecture/ADR/0018-template-manifest-contract.md), concrete schema owned by [features/template-manifest/FEATURE.md](features/template-manifest/FEATURE.md) |
-| OwnershipBoundary | A template's declaration of the ground it owns: the exclusive subtrees it alone writes and, per shared file, the keys or regions it owns with a declared merge; compared across applied templates to detect a conflicting assembly. | Declared in the manifest — role owned by this DESIGN, decision by [How a Template Declares the Boundaries of What It Owns](ADR/0031-template-ownership-boundary-declaration.md), concrete schema owned by [features/template-manifest/FEATURE.md](features/template-manifest/FEATURE.md) |
-| Assembly | A repository composed from one or more independently-applied templates, including a preset's transitively-referenced templates, whose declared boundaries are checked for intersection before any files are written. | Materialized repository content; assembled per [Multi-Template Assembly and Preset Reference Resolution](../../../architecture/ADR/0020-composed-template-resolution.md) and [Detecting and Preventing Conflicting Assembly Before Any Files Are Written](../../../architecture/ADR/0032-assembly-conflict-prevention.md) |
-| TemplateSource | A repository at a ref, written `host:owner/repo@ref`, registered in the local inventory, with the last commit its ref resolved to and the identities of the members found at that commit. Identified by `host:owner/repo`; one ref at a time; a tag or a commit is a valid ref. | Source registration held in the local inventory beside installed entries — role owned by this DESIGN, decision by [Template Acquisition and Location](../../../architecture/ADR/0016-template-acquisition-and-location.md), reference form by [Source-Spec Syntax for Versioned Template References](../../../architecture/ADR/0017-source-spec-syntax.md), concrete schema owned by [features/template-sources/FEATURE.md](features/template-sources/FEATURE.md) |
-| InstalledEntry | A template held in the local inventory: its identity, the address and ref it was registered from, its stored content, the source that registered it (none for a direct install or a locally updated entry) and its registration date. | Inventory index entry plus stored content — role owned by this DESIGN, decision by [Template Acquisition and Location](../../../architecture/ADR/0016-template-acquisition-and-location.md), concrete schema owned by [features/template-resolution/FEATURE.md](features/template-resolution/FEATURE.md) |
-| ProjectProvenance | The set of records written into a repository — one per applied template — each capturing that template's identity, applied-from version, source-spec, and occupied boundary, so a later per-template upgrade can determine what to apply. | In-repository provenance records, one per applied template, at `.frontx/provenance.json` — role owned by this DESIGN, decision by [Per-Applied-Template Provenance for Independently Upgradeable Assembly](../../../architecture/ADR/0019-project-provenance-record.md), concrete schema owned by [features/composed-provenance/FEATURE.md](features/composed-provenance/FEATURE.md) |
+| Template | An externally hosted, versioned unit resolved by source-spec at runtime and bundled into no tool; it defines what it produces and declares the boundaries of what it owns, and may reference other templates to be applied together as a preset. | Target — template repository content; reference format owned by [Source-Spec Syntax for Versioned Template References](ADR/0003-source-spec-syntax.md), identity by [Template Manifest as the Published Conformance Contract](ADR/0004-template-manifest-contract.md) |
+| TemplateManifest | The descriptor every publishable template exposes in a defined shape — its identity, version, declared ownership boundaries, and referenced templates — produced at pre-publish validation and consumed at install, apply, and assembly. | Manifest file (`frontx-template.json`) — role owned by this DESIGN, decision by [Template Manifest as the Published Conformance Contract](ADR/0004-template-manifest-contract.md), concrete schema owned by [features/template-manifest/FEATURE.md](features/template-manifest/FEATURE.md) |
+| OwnershipBoundary | A template's declaration of the ground it owns: the exclusive subtrees it alone writes and, per shared file, the keys or regions it owns with a declared merge; compared across applied templates to detect a conflicting assembly. | Declared in the manifest — role owned by this DESIGN, decision by [How a Template Declares the Boundaries of What It Owns](ADR/0001-template-ownership-boundary-declaration.md), concrete schema owned by [features/template-manifest/FEATURE.md](features/template-manifest/FEATURE.md) |
+| Assembly | A repository composed from one or more independently-applied templates, including a preset's transitively-referenced templates, whose declared boundaries are checked for intersection before any files are written. | Materialized repository content; assembled per [Multi-Template Assembly and Preset Reference Resolution](ADR/0006-composed-template-resolution.md) and [Detecting and Preventing Conflicting Assembly Before Any Files Are Written](ADR/0010-assembly-conflict-prevention.md) |
+| TemplateSource | A repository at a ref, written `host:owner/repo@ref`, registered in the local inventory, with the last commit its ref resolved to and the identities of the members found at that commit. Identified by `host:owner/repo`; one ref at a time; a tag or a commit is a valid ref. | Source registration held in the local inventory beside installed entries — role owned by this DESIGN, decision by [Template Acquisition and Location](ADR/0002-template-acquisition-and-location.md), reference form by [Source-Spec Syntax for Versioned Template References](ADR/0003-source-spec-syntax.md), concrete schema owned by [features/template-sources/FEATURE.md](features/template-sources/FEATURE.md) |
+| InstalledEntry | A template held in the local inventory: its identity, the address and ref it was registered from, its stored content, the source that registered it (none for a direct install or a locally updated entry) and its registration date. | Inventory index entry plus stored content — role owned by this DESIGN, decision by [Template Acquisition and Location](ADR/0002-template-acquisition-and-location.md), concrete schema owned by [features/template-resolution/FEATURE.md](features/template-resolution/FEATURE.md) |
+| ProjectProvenance | The set of records written into a repository — one per applied template — each capturing that template's identity, applied-from version, source-spec, and occupied boundary, so a later per-template upgrade can determine what to apply. | In-repository provenance records, one per applied template, at `.frontx/provenance.json` — role owned by this DESIGN, decision by [Per-Applied-Template Provenance for Independently Upgradeable Assembly](ADR/0005-project-provenance-record.md), concrete schema owned by [features/composed-provenance/FEATURE.md](features/composed-provenance/FEATURE.md) |
 
 **Relationships**:
 
@@ -249,18 +249,18 @@ Concrete artifact: `@gears-frontx/cli`.
 
 ##### Why this component exists
 
-Project Developers and the AI agents acting for them need to drive the full template and repository lifecycle — acquiring templates, applying them to seed or extend a repository, resolving presets, checking assembly for conflicts, recording per-applied-template provenance, and upgrading each applied template — from a single, predictable command surface that is decoupled from the templates it operates on. This component is the package-level anchor for `@gears-frontx/cli`: it owns the command surface, organized by lifecycle capability, and delegates each concern to one internal component, so the package reads as a set of single-responsibility parts rather than one fused unit ([One Monolithic CLI Component Fuses Six Distinct Lifecycle Responsibilities](../../../architecture/ADR/0028-cli-internal-decomposition.md)).
+Project Developers and the AI agents acting for them need to drive the full template and repository lifecycle — acquiring templates, applying them to seed or extend a repository, resolving presets, checking assembly for conflicts, recording per-applied-template provenance, and upgrading each applied template — from a single, predictable command surface that is decoupled from the templates it operates on. This component is the package-level anchor for `@gears-frontx/cli`: it owns the command surface, organized by lifecycle capability, and delegates each concern to one internal component, so the package reads as a set of single-responsibility parts rather than one fused unit ([One Monolithic CLI Component Fuses Six Distinct Lifecycle Responsibilities](ADR/0008-cli-internal-decomposition.md)).
 
 ##### Responsibility scope
 
-- Owns the command surface, organized by lifecycle capability — install / list / update / uninstall / validate a template; add / list / refresh / remove a template source; apply a template to seed a repository; add a template into an existing repository; assemble with a pre-flight conflict check; upgrade an applied template — dispatching each command to the owning internal component through one uniform mechanism that operates over any template ([Whether the Platform Classifies Templates or Applies Any Template Uniformly](../../../architecture/ADR/0030-template-classification.md)).
+- Owns the command surface, organized by lifecycle capability — install / list / update / uninstall / validate a template; add / list / refresh / remove a template source; apply a template to seed a repository; add a template into an existing repository; assemble with a pre-flight conflict check; upgrade an applied template — dispatching each command to the owning internal component through one uniform mechanism that operates over any template ([Whether the Platform Classifies Templates or Applies Any Template Uniformly](ADR/0009-template-classification.md)).
 - Composes the internal components — template resolver, pre-publish validator, assembler, conflict checker, provenance recorder, and change-set-&-upgrade engine — into the lifecycle the command surface exposes.
 - Holds the package's template-independence guarantee: it resolves templates by versioned source-spec at runtime and bundles none (CLI-1).
 
 ##### Responsibility boundaries
 
 - Owns no lifecycle mechanism directly; acquisition, validation, assembly, conflict checking, provenance, and upgrade are each owned by the corresponding internal component below.
-- The command surface operates identically over any template through one uniform mechanism ([Whether the Platform Classifies Templates or Applies Any Template Uniformly](../../../architecture/ADR/0030-template-classification.md)).
+- The command surface operates identically over any template through one uniform mechanism ([Whether the Platform Classifies Templates or Applies Any Template Uniformly](ADR/0009-template-classification.md)).
 - Does not own the runtime mechanisms an assembled application uses (registration, type validation, communication) — those belong to the published libraries.
 - Does not own AI-driven orchestration of upgrades; that is layered above the change-set engine by the AI Tooling kit and not duplicated here.
 
@@ -286,15 +286,15 @@ The CLI owns no template, so a single component must turn a versioned source-spe
 
 ##### Responsibility scope — CLI Template Resolver
 
-- Owns template acquisition by versioned source-spec (install), local listing of installed templates, local update of the installed template store without touching any repository, and removal of an installed template from it ([Template Acquisition and Location](../../../architecture/ADR/0016-template-acquisition-and-location.md), [Source-Spec Syntax for Versioned Template References](../../../architecture/ADR/0017-source-spec-syntax.md)).
-- Owns the registered template sources: registering, listing, refreshing and removing them, and discovering a source's templates by manifest presence, all as local inventory state ([Template Acquisition and Location](../../../architecture/ADR/0016-template-acquisition-and-location.md)).
-- Owns transitive preset reference resolution, resolving the referenced templates a preset declares into the set to apply in one operation, with cycle detection ([Multi-Template Assembly and Preset Reference Resolution](../../../architecture/ADR/0020-composed-template-resolution.md)).
+- Owns template acquisition by versioned source-spec (install), local listing of installed templates, local update of the installed template store without touching any repository, and removal of an installed template from it ([Template Acquisition and Location](ADR/0002-template-acquisition-and-location.md), [Source-Spec Syntax for Versioned Template References](ADR/0003-source-spec-syntax.md)).
+- Owns the registered template sources: registering, listing, refreshing and removing them, and discovering a source's templates by manifest presence, all as local inventory state ([Template Acquisition and Location](ADR/0002-template-acquisition-and-location.md)).
+- Owns transitive preset reference resolution, resolving the referenced templates a preset declares into the set to apply in one operation, with cycle detection ([Multi-Template Assembly and Preset Reference Resolution](ADR/0006-composed-template-resolution.md)).
 - Reads the template manifest role to learn a template's identity, declared ownership boundaries, and referenced templates.
 
 ##### Responsibility boundaries — CLI Template Resolver
 
 - Bundles no template (CLI-1); is the one shared resolver across every application and assembly (CLI-2).
-- Resolves any template through the same path ([Whether the Platform Classifies Templates or Applies Any Template Uniformly](../../../architecture/ADR/0030-template-classification.md)).
+- Resolves any template through the same path ([Whether the Platform Classifies Templates or Applies Any Template Uniformly](ADR/0009-template-classification.md)).
 - Does not materialize files into a repository (assembler), check boundaries for conflict (conflict checker), record provenance (provenance recorder), validate a candidate template for publication (pre-publish validator), or apply upgrades (change-set engine).
 
 ##### Related components (by ID) — CLI Template Resolver
@@ -315,11 +315,11 @@ A template must be checked against the manifest publication contract before it i
 
 ##### Responsibility scope — CLI Pre-Publish Validator
 
-- Owns pre-publish template-structure validation against the template-manifest contract (`cpt-frontx-contract-template-manifest`), including that the template's declared ownership boundaries are well-formed and that the content those boundaries own is self-contained (no detected reference in registered, structurally parsed carriers resolving outside the template root), producing a structural pass/fail conformance result ([Template Manifest as the Published Conformance Contract](../../../architecture/ADR/0018-template-manifest-contract.md), [How a Template Declares the Boundaries of What It Owns](ADR/0031-template-ownership-boundary-declaration.md)).
+- Owns pre-publish template-structure validation against the template-manifest contract (`cpt-frontx-contract-template-manifest`), including that the template's declared ownership boundaries are well-formed and that the content those boundaries own is self-contained (no detected reference in registered, structurally parsed carriers resolving outside the template root), producing a structural pass/fail conformance result ([Template Manifest as the Published Conformance Contract](ADR/0004-template-manifest-contract.md), [How a Template Declares the Boundaries of What It Owns](ADR/0001-template-ownership-boundary-declaration.md)).
 
 ##### Responsibility boundaries — CLI Pre-Publish Validator
 
-- Reads the manifest contract role only; the concrete manifest schema it checks against is owned by `cpt-frontx-feature-template-manifest`, per [Concrete Contract Schemas Left Unowned by Circular DESIGN-ADR Deferral](../../../architecture/ADR/0027-contract-schema-ownership.md).
+- Reads the manifest contract role only; the concrete manifest schema it checks against is owned by `cpt-frontx-feature-template-manifest`, per [Concrete Contract Schemas Left Unowned by Circular DESIGN-ADR Deferral](../../../architecture/ADR/0016-contract-schema-ownership.md).
 - Does not acquire, resolve, assemble, or upgrade.
 
 ##### Related components (by ID) — CLI Pre-Publish Validator
@@ -339,7 +339,7 @@ The resolved set of templates must be materialized into a repository on disk —
 
 ##### Responsibility scope — CLI Assembler
 
-- Owns assembly and materialization of the resolved template set into a repository, seeding a new repository (`cpt-frontx-fr-cli-seed-repository`) or adding into an existing one (`cpt-frontx-fr-cli-add-template-to-repository`), composing a preset's referenced templates in one operation ([Multi-Template Assembly and Preset Reference Resolution](../../../architecture/ADR/0020-composed-template-resolution.md), [Whether the Platform Classifies Templates or Applies Any Template Uniformly](../../../architecture/ADR/0030-template-classification.md)).
+- Owns assembly and materialization of the resolved template set into a repository, seeding a new repository (`cpt-frontx-fr-cli-seed-repository`) or adding into an existing one (`cpt-frontx-fr-cli-add-template-to-repository`), composing a preset's referenced templates in one operation ([Multi-Template Assembly and Preset Reference Resolution](ADR/0006-composed-template-resolution.md), [Whether the Platform Classifies Templates or Applies Any Template Uniformly](ADR/0009-template-classification.md)).
 - Stages the assembly's intended writes for the conflict checker and, only after the check passes, materializes them and composes any shared files per their declared merges.
 - Triggers per-applied-template provenance recording as the final step of an apply.
 
@@ -368,12 +368,12 @@ Independently-authored templates write into one repository, so two can claim the
 
 ##### Responsibility scope — CLI Conflict Checker
 
-- Owns the pre-flight intersection check over the staged assembly: it compares the declared ownership boundaries of every pair of applied templates with a staged claim on at least one side - the incoming assembly is judged against the recorded state, not the recorded boundaries against each other - and refuses the whole assembly before any write if two claim intersecting exclusive subtrees - compared by whole path segments, so a nested claim and a trailing-slash respelling both intersect while a shared string prefix does not - or the same shared-file region without a compatible declared merge, reporting the contesting templates and the contested ground and never silently merging ([Detecting and Preventing Conflicting Assembly Before Any Files Are Written](../../../architecture/ADR/0032-assembly-conflict-prevention.md), [How a Template Declares the Boundaries of What It Owns](ADR/0031-template-ownership-boundary-declaration.md)).
+- Owns the pre-flight intersection check over the staged assembly: it compares the declared ownership boundaries of every pair of applied templates with a staged claim on at least one side - the incoming assembly is judged against the recorded state, not the recorded boundaries against each other - and refuses the whole assembly before any write if two claim intersecting exclusive subtrees - compared by whole path segments, so a nested claim and a trailing-slash respelling both intersect while a shared string prefix does not - or the same shared-file region without a compatible declared merge, reporting the contesting templates and the contested ground and never silently merging ([Detecting and Preventing Conflicting Assembly Before Any Files Are Written](ADR/0010-assembly-conflict-prevention.md), [How a Template Declares the Boundaries of What It Owns](ADR/0001-template-ownership-boundary-declaration.md)).
 - Owns the post-materialization boundary-honesty guard that verifies each template wrote only within its declared boundary (CLI-6).
 
 ##### Responsibility boundaries — CLI Conflict Checker
 
-- Reads the declared ownership boundaries from the manifest role only; the concrete boundary schema is owned by `cpt-frontx-feature-template-manifest`, per [Concrete Contract Schemas Left Unowned by Circular DESIGN-ADR Deferral](../../../architecture/ADR/0027-contract-schema-ownership.md).
+- Reads the declared ownership boundaries from the manifest role only; the concrete boundary schema is owned by `cpt-frontx-feature-template-manifest`, per [Concrete Contract Schemas Left Unowned by Circular DESIGN-ADR Deferral](../../../architecture/ADR/0016-contract-schema-ownership.md).
 - Does not resolve or acquire templates (template resolver) and does not itself write files (assembler); it renders a pass/refuse verdict.
 
 ##### Related components (by ID) — CLI Conflict Checker
@@ -393,11 +393,11 @@ A per-template upgrade needs a self-contained origin baseline that travels with 
 
 ##### Responsibility scope — CLI Provenance Recorder
 
-- Owns writing one in-repository provenance record per applied template (`cpt-frontx-contract-project-provenance`) at apply time and reading and updating the matching record at that template's upgrade time as the diff baseline ([Per-Applied-Template Provenance for Independently Upgradeable Assembly](../../../architecture/ADR/0019-project-provenance-record.md)).
+- Owns writing one in-repository provenance record per applied template (`cpt-frontx-contract-project-provenance`) at apply time and reading and updating the matching record at that template's upgrade time as the diff baseline ([Per-Applied-Template Provenance for Independently Upgradeable Assembly](ADR/0005-project-provenance-record.md)).
 
 ##### Responsibility boundaries — CLI Provenance Recorder
 
-- Owns the provenance records' role and their write-at-apply / read-and-update-at-upgrade lifecycle placement, one record per applied template with no single whole-repository origin (CLI-7); the concrete record schema and storage are owned by `cpt-frontx-feature-composed-provenance`, per [Concrete Contract Schemas Left Unowned by Circular DESIGN-ADR Deferral](../../../architecture/ADR/0027-contract-schema-ownership.md).
+- Owns the provenance records' role and their write-at-apply / read-and-update-at-upgrade lifecycle placement, one record per applied template with no single whole-repository origin (CLI-7); the concrete record schema and storage are owned by `cpt-frontx-feature-composed-provenance`, per [Concrete Contract Schemas Left Unowned by Circular DESIGN-ADR Deferral](../../../architecture/ADR/0016-contract-schema-ownership.md).
 - Does not compute or apply the upgrade diff (change-set engine) and does not resolve or assemble templates.
 
 ##### Related components (by ID) — CLI Provenance Recorder
@@ -418,7 +418,7 @@ Upgrading an applied template to a newer version must be reviewable and safe rat
 
 ##### Responsibility scope — CLI Change-Set & Upgrade Engine
 
-- Owns computing the change set for one applied template's version transition against that template's recorded provenance baseline, gating application behind explicit review and approval, and applying the approved set non-destructively and reversibly within that template's boundary, leaving the other applied templates unchanged ([The Per-Applied-Template Upgrade Mechanism](../../../architecture/ADR/0021-project-upgrade-mechanism.md)).
+- Owns computing the change set for one applied template's version transition against that template's recorded provenance baseline, gating application behind explicit review and approval, and applying the approved set non-destructively and reversibly within that template's boundary, leaving the other applied templates unchanged ([The Per-Applied-Template Upgrade Mechanism](ADR/0007-project-upgrade-mechanism.md)).
 - Is the one authoritative change-set engine in the ecosystem; the reviewed change equals the applied change (CLI-3, CLI-4).
 
 ##### Responsibility boundaries — CLI Change-Set & Upgrade Engine
@@ -462,7 +462,7 @@ Upgrading an applied template to a newer version must be reviewable and safe rat
 | `frontx list [--json]` | Lists the installed entries. Each machine-readable record carries, beside the entry's identity, ref, source and description, the registering source, absent for a template installed directly, and the registration date. |
 | `frontx uninstall <identity>` | Removes the entry and its stored content from the local inventory only; no project is read or written and applied projects are unaffected. An unknown identity is an error. The output names installed templates that reference the removed one, and the uninstall proceeds. |
 
-The record's concrete field names and shapes are owned by `cpt-frontx-feature-template-resolution`, per [Concrete Contract Schemas Left Unowned by Circular DESIGN-ADR Deferral](../../../architecture/ADR/0027-contract-schema-ownership.md). The registering source and the registration date are read across the command boundary by the AI Tooling Framework, which reaches the CLI only by running it.
+The record's concrete field names and shapes are owned by `cpt-frontx-feature-template-resolution`, per [Concrete Contract Schemas Left Unowned by Circular DESIGN-ADR Deferral](../../../architecture/ADR/0016-contract-schema-ownership.md). The registering source and the registration date are read across the command boundary by the AI Tooling Framework, which reaches the CLI only by running it.
 
 **Ports with a delete capability.** The two ports the inventory depends on each have a delete operation: the content-store port removes a stored template's content, and the index port removes an entry. Uninstall and `source remove --with-templates` use them; no other component deletes inventory state.
 
@@ -482,15 +482,15 @@ The record's concrete field names and shapes are owned by `cpt-frontx-feature-te
 
 No source is required, and `frontx install <spec>` registers a template directly. None of these commands touches a project or a repository.
 
-**The contract to templates.** This package's artifacts own the ecosystem's contract to templates; the three contracts moved here from the root DESIGN with roles unchanged. Per [Concrete Contract Schemas Left Unowned by Circular DESIGN-ADR Deferral](../../../architecture/ADR/0027-contract-schema-ownership.md), DESIGN owns each contract's role, the named ADR owns the decision rationale, and — where the contract carries a concrete field-level schema — the named FEATURE owns that schema.
+**The contract to templates.** This package's artifacts own the ecosystem's contract to templates; the three contracts moved here from the root DESIGN with roles unchanged. Per [Concrete Contract Schemas Left Unowned by Circular DESIGN-ADR Deferral](../../../architecture/ADR/0016-contract-schema-ownership.md), DESIGN owns each contract's role, the named ADR owns the decision rationale, and — where the contract carries a concrete field-level schema — the named FEATURE owns that schema.
 
-- **Source-spec** (`cpt-frontx-contract-source-spec`): a versioned reference that identifies a template on the source registry, resolved generically without prescribing a fixed syntax at requirement altitude. Stability: compatible across minor and patch versions; breaking changes follow `cpt-frontx-nfr-evolvability`. **ADRs**: [Template Acquisition and Location](../../../architecture/ADR/0016-template-acquisition-and-location.md), [Source-Spec Syntax for Versioned Template References](../../../architecture/ADR/0017-source-spec-syntax.md).
-- **Template manifest** (`cpt-frontx-contract-template-manifest`): the descriptor every template publishes in a defined shape — its identity, version, declared ownership boundaries, and referenced templates — produced when a template is validated for publication (pre-publish validator) and consumed when it is installed, applied, or assembled (template resolver, assembler, conflict checker). Stability: versioned with the platform; non-backward-compatible changes follow `cpt-frontx-nfr-evolvability`. Concrete schema owned by `cpt-frontx-feature-template-manifest`. **ADRs**: [Template Manifest as the Published Conformance Contract](../../../architecture/ADR/0018-template-manifest-contract.md), [How a Template Declares the Boundaries of What It Owns](ADR/0031-template-ownership-boundary-declaration.md), [Concrete Contract Schemas Left Unowned by Circular DESIGN-ADR Deferral](../../../architecture/ADR/0027-contract-schema-ownership.md).
-- **Project provenance** (`cpt-frontx-contract-project-provenance`): the set of records written into a repository (provenance recorder), one per applied template, each capturing that template's identity, applied-from version, source-spec, and occupied boundary so a later per-template upgrade (change-set engine) can determine what to apply; there is no single whole-repository origin. Stability: readable across versions; non-backward-compatible changes follow `cpt-frontx-nfr-evolvability`. Concrete schema owned by `cpt-frontx-feature-composed-provenance`. **ADRs**: [Per-Applied-Template Provenance for Independently Upgradeable Assembly](../../../architecture/ADR/0019-project-provenance-record.md), [Concrete Contract Schemas Left Unowned by Circular DESIGN-ADR Deferral](../../../architecture/ADR/0027-contract-schema-ownership.md).
+- **Source-spec** (`cpt-frontx-contract-source-spec`): a versioned reference that identifies a template on the source registry, resolved generically without prescribing a fixed syntax at requirement altitude. Stability: compatible across minor and patch versions; breaking changes follow `cpt-frontx-nfr-evolvability`. **ADRs**: [Template Acquisition and Location](ADR/0002-template-acquisition-and-location.md), [Source-Spec Syntax for Versioned Template References](ADR/0003-source-spec-syntax.md).
+- **Template manifest** (`cpt-frontx-contract-template-manifest`): the descriptor every template publishes in a defined shape — its identity, version, declared ownership boundaries, and referenced templates — produced when a template is validated for publication (pre-publish validator) and consumed when it is installed, applied, or assembled (template resolver, assembler, conflict checker). Stability: versioned with the platform; non-backward-compatible changes follow `cpt-frontx-nfr-evolvability`. Concrete schema owned by `cpt-frontx-feature-template-manifest`. **ADRs**: [Template Manifest as the Published Conformance Contract](ADR/0004-template-manifest-contract.md), [How a Template Declares the Boundaries of What It Owns](ADR/0001-template-ownership-boundary-declaration.md), [Concrete Contract Schemas Left Unowned by Circular DESIGN-ADR Deferral](../../../architecture/ADR/0016-contract-schema-ownership.md).
+- **Project provenance** (`cpt-frontx-contract-project-provenance`): the set of records written into a repository (provenance recorder), one per applied template, each capturing that template's identity, applied-from version, source-spec, and occupied boundary so a later per-template upgrade (change-set engine) can determine what to apply; there is no single whole-repository origin. Stability: readable across versions; non-backward-compatible changes follow `cpt-frontx-nfr-evolvability`. Concrete schema owned by `cpt-frontx-feature-composed-provenance`. **ADRs**: [Per-Applied-Template Provenance for Independently Upgradeable Assembly](ADR/0005-project-provenance-record.md), [Concrete Contract Schemas Left Unowned by Circular DESIGN-ADR Deferral](../../../architecture/ADR/0016-contract-schema-ownership.md).
 
 ### 3.4 Internal Dependencies
 
-None. The package declares no runtime dependency in its manifest and imports no other package in this ecosystem — it operates on externally resolved template content that targets the published libraries, with no compile-time coupling to them ([Template Acquisition and Location](../../../architecture/ADR/0016-template-acquisition-and-location.md)).
+None. The package declares no runtime dependency in its manifest and imports no other package in this ecosystem — it operates on externally resolved template content that targets the published libraries, with no compile-time coupling to them ([Template Acquisition and Location](ADR/0002-template-acquisition-and-location.md)).
 
 **Dependency Rules** (per project conventions):
 - No circular dependencies at the design level
@@ -503,7 +503,7 @@ None. The package declares no runtime dependency in its manifest and imports no 
 
 | Dependency Module | Interface Used | Purpose |
 |-------------------|----------------|---------|
-| GitHub source registry (`cpt-frontx-actor-github`) | versioned source-spec fetch | Hosts the templates this package resolves and fetches by versioned source-spec at runtime ([Template Acquisition and Location](../../../architecture/ADR/0016-template-acquisition-and-location.md), [Source-Spec Syntax for Versioned Template References](../../../architecture/ADR/0017-source-spec-syntax.md)). |
+| GitHub source registry (`cpt-frontx-actor-github`) | versioned source-spec fetch | Hosts the templates this package resolves and fetches by versioned source-spec at runtime ([Template Acquisition and Location](ADR/0002-template-acquisition-and-location.md), [Source-Spec Syntax for Versioned Template References](ADR/0003-source-spec-syntax.md)). |
 
 A configured GitHub token is sent as a bearer credential only on a request whose parsed address uses `https` and the host `api.github.com` exactly, whether it fetches content or looks up the commit a ref names; a request to any other host carries no credential (`cpt-frontx-algo-template-resolution-resolve-to-inventory`).
 
@@ -594,7 +594,7 @@ sequenceDiagram
     end
 ```
 
-**Description**: The CLI installs and applies one or more templates by versioned source-spec, resolving a preset's referenced templates transitively in one operation with cycle detection; it stages the whole assembly and runs a pre-flight intersection check comparing the applied templates' declared ownership boundaries before writing anything. Only if no two templates claim the same ground does it materialize the assembly — composing any shared file co-owned by more than one template from each template's disjoint owned regions, located by identity-scoped region markers — write one provenance record per applied template, and write each template's `.frontx/ai/<template-identity>/` extension bundle into the project as owned content ([Template Acquisition and Location](../../../architecture/ADR/0016-template-acquisition-and-location.md), [Source-Spec Syntax for Versioned Template References](../../../architecture/ADR/0017-source-spec-syntax.md), [Multi-Template Assembly and Preset Reference Resolution](../../../architecture/ADR/0020-composed-template-resolution.md), [Detecting and Preventing Conflicting Assembly Before Any Files Are Written](../../../architecture/ADR/0032-assembly-conflict-prevention.md), [Per-Applied-Template Provenance for Independently Upgradeable Assembly](../../../architecture/ADR/0019-project-provenance-record.md), [How a Template Declares the Boundaries of What It Owns](ADR/0031-template-ownership-boundary-declaration.md)). Activation is out of band: the AI Tooling Framework discovers and activates those bundles on its own invocation by scanning `.frontx/ai/` (§3.4, [Discovery and Activation of Installed-Template AI Extensions](../../../architecture/ADR/0024-extension-discovery-activation.md)), so the CLI sends it no signal. The concrete region-addressing and merge-strategy schema is owned by the CLI FEATUREs, not by DESIGN. If the source registry is unreachable, a reference is unresolvable, or the conflict check detects an intersection, the CLI reports the failure and refuses the assembly before writing any files, never silently merging.
+**Description**: The CLI installs and applies one or more templates by versioned source-spec, resolving a preset's referenced templates transitively in one operation with cycle detection; it stages the whole assembly and runs a pre-flight intersection check comparing the applied templates' declared ownership boundaries before writing anything. Only if no two templates claim the same ground does it materialize the assembly — composing any shared file co-owned by more than one template from each template's disjoint owned regions, located by identity-scoped region markers — write one provenance record per applied template, and write each template's `.frontx/ai/<template-identity>/` extension bundle into the project as owned content ([Template Acquisition and Location](ADR/0002-template-acquisition-and-location.md), [Source-Spec Syntax for Versioned Template References](ADR/0003-source-spec-syntax.md), [Multi-Template Assembly and Preset Reference Resolution](ADR/0006-composed-template-resolution.md), [Detecting and Preventing Conflicting Assembly Before Any Files Are Written](ADR/0010-assembly-conflict-prevention.md), [Per-Applied-Template Provenance for Independently Upgradeable Assembly](ADR/0005-project-provenance-record.md), [How a Template Declares the Boundaries of What It Owns](ADR/0001-template-ownership-boundary-declaration.md)). Activation is out of band: the AI Tooling Framework discovers and activates those bundles on its own invocation by scanning `.frontx/ai/` (§3.4, [Discovery and Activation of Installed-Template AI Extensions](../../ai-tooling/architecture/ADR/0003-extension-discovery-activation.md)), so the CLI sends it no signal. The concrete region-addressing and merge-strategy schema is owned by the CLI FEATUREs, not by DESIGN. If the source registry is unreachable, a reference is unresolvable, or the conflict check detects an intersection, the CLI reports the failure and refuses the assembly before writing any files, never silently merging.
 
 #### Source refresh
 
@@ -636,7 +636,7 @@ sequenceDiagram
     end
 ```
 
-**Description**: With no name, the sequence below runs for every registered source one after another and each is reported; with a name, for that source only. A refresh resolves the source's ref to a commit first. When the commit equals the last resolved one and every template the source's last scan found at that commit has an inventory entry, whoever registered it, it does nothing. Otherwise it fetches the source at that commit and treats every directory carrying `frontx-template.json`, other than those inside a `node_modules` or `.git` directory, as a template of the source; a directory without one is ignored without error. Each member is registered at the commit through the same resolution path as a direct install; a member this source already registered from the same address at that commit is left as it is, and a member whose manifest cannot be read or resolved is skipped and reported with its address, and by its identity when its manifest declares one. An identity already installed from a different address, directly or by another source, is skipped with a reason naming the address that holds it and saying that uninstalling that template and refreshing registers it from this source, and the refresh continues, so the template registered first wins; an identity this source registered from a different member address is a template that moved within the source and is registered from its new address; when two members declare one identity, the first in scan order is registered and each later one is skipped; a directly installed template is left alone and reported; every skip appears in the output and in its machine-readable form. A member that has left the source stays registered and is reported. The refresh records the commit and the identities of the members found at it. The refresh reads and writes only the local inventory ([Template Acquisition and Location](../../../architecture/ADR/0016-template-acquisition-and-location.md)).
+**Description**: With no name, the sequence below runs for every registered source one after another and each is reported; with a name, for that source only. A refresh resolves the source's ref to a commit first. When the commit equals the last resolved one and every template the source's last scan found at that commit has an inventory entry, whoever registered it, it does nothing. Otherwise it fetches the source at that commit and treats every directory carrying `frontx-template.json`, other than those inside a `node_modules` or `.git` directory, as a template of the source; a directory without one is ignored without error. Each member is registered at the commit through the same resolution path as a direct install; a member this source already registered from the same address at that commit is left as it is, and a member whose manifest cannot be read or resolved is skipped and reported with its address, and by its identity when its manifest declares one. An identity already installed from a different address, directly or by another source, is skipped with a reason naming the address that holds it and saying that uninstalling that template and refreshing registers it from this source, and the refresh continues, so the template registered first wins; an identity this source registered from a different member address is a template that moved within the source and is registered from its new address; when two members declare one identity, the first in scan order is registered and each later one is skipped; a directly installed template is left alone and reported; every skip appears in the output and in its machine-readable form. A member that has left the source stays registered and is reported. The refresh records the commit and the identities of the members found at it. The refresh reads and writes only the local inventory ([Template Acquisition and Location](ADR/0002-template-acquisition-and-location.md)).
 
 ### 3.7 Database schemas & tables
 

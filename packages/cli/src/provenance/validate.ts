@@ -1,7 +1,7 @@
 // @cpt-dod:cpt-frontx-dod-composed-provenance-provenance-at-scaffold:p1
 import type { ProvenanceRecord } from './types';
 
-// Guards the provenance SET shape (ADR-0019: one record per applied
+// Guards the provenance SET shape (ADR-0005: one record per applied
 // template, never a single whole-repository record) and the shape of each
 // element within it, against untrusted `unknown` input — a raw string read
 // from disk (`adapters/provenance-io.ts`'s `readProvenanceRecords`) or
@@ -39,7 +39,7 @@ export function describeNonArrayPayload(value: unknown): string {
     : 'a single object instead of an array';
 }
 
-// The fields ADR-0019/the `ProvenanceRecord` contract (./types.ts) requires
+// The fields ADR-0005/the `ProvenanceRecord` contract (./types.ts) requires
 // on every record. `occupiedOwnershipBoundary` is declared optional there, so
 // its ABSENCE is never checked — but review #500 round 3 found that its
 // PRESENCE was not checked either: a record with `occupiedOwnershipBoundary:

@@ -1,6 +1,6 @@
 /**
  * Acceptance: the realm shared-dep text cache byte budget is
- * host-configurable through `MfeLoaderConfig` (ADR-0035), not a fixed
+ * host-configurable through `MfeLoaderConfig` (ADR-0019), not a fixed
  * mapping count.
  */
 import { TransientRetryErrorsHandlingStrategy } from '../../../errors-handling/TransientRetryErrorsHandlingStrategy';

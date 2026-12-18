@@ -83,7 +83,7 @@ WHEN:
 DO:
   - LOAD `architecture/DESIGN.md` §1.3 (Architecture Layers) and §2.2 (Constraints) before editing any code
   - LOAD `packages/ai-tooling/guidelines/ecosystem-boundaries.md` and apply the boundary constraints for every touched package
-  - LOAD `architecture/ADR/0033-template-territory-traceability.md` before changing template territory (any top-level directory carrying a `frontx-template.json` manifest)
+  - LOAD `architecture/ADR/0017-template-territory-traceability.md` before changing template territory (any top-level directory carrying a `frontx-template.json` manifest)
   - LOAD the governing FEATURE.md — each lives with the package it describes, under `packages/*/architecture/features/` — before changing ecosystem code that carries its `@cpt-` markers
   - RUN keep `@cpt-` traceability markers intact and aligned with the FEATURE instructions they cite — in ecosystem code only
   - RUN apply the template-territory marker policy from `cpt-frontx-adr-template-territory-traceability` to template code changes
@@ -107,7 +107,7 @@ WHEN:
   - REQUIRE reviewing code changes in this repository
 
 DO:
-  - LOAD `architecture/DESIGN.md` §2.2, `packages/ai-tooling/guidelines/ecosystem-boundaries.md`, and `architecture/ADR/0033-template-territory-traceability.md`; NEVER review from memory of their rules
+  - LOAD `architecture/DESIGN.md` §2.2, `packages/ai-tooling/guidelines/ecosystem-boundaries.md`, and `architecture/ADR/0017-template-territory-traceability.md`; NEVER review from memory of their rules
   - RUN FX-001 Constraints: every changed package complies with its named DESIGN §2.2 constraints and its package boundary in `ecosystem-boundaries.md`; ambiguous ownership was raised, not guessed
   - RUN FX-002 Traceability: changed ecosystem code keeps `@cpt-` markers consistent with the governing FEATURE, and `cfs validate` passes; changed template territory (any top-level directory carrying a `frontx-template.json` manifest) follows the marker policy in `cpt-frontx-adr-template-territory-traceability`
   - RUN FX-003 Architecture checks: `npm run arch:check` passes for the changed packages

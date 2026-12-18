@@ -205,7 +205,7 @@ function getEcosystemBoundaryChecks(): ArchCheck[] {
     // Structural, not name-keyed: `@gears-frontx/frontx-template` is the
     // package-naming CONVENTION every template publishes under, not a
     // specific template's identity — this repository does not know which
-    // templates exist (cpt-frontx-adr-template-acquisition-and-location), so
+    // templates exist (cpt-frontx-cli-adr-template-acquisition-and-location), so
     // the check must recognize the shape of a template package reference
     // rather than enumerate one.
     {

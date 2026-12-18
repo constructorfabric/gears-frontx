@@ -71,7 +71,7 @@ The package is a full member of the published-libraries layer that is deliberate
 
 **ADR coverage references:**
 
-- `cpt-frontx-adr-ai-tooling-framework-packaging` - establishes the kit mechanism this package is the second adopter of, and the reserved resource prefix its own kit is to carry. The kit itself is decided and unbuilt.
+- `cpt-frontx-ai-tooling-adr-ai-tooling-framework-packaging` - establishes the kit mechanism this package is the second adopter of, and the reserved resource prefix its own kit is to carry. The kit itself is decided and unbuilt.
 - `cpt-frontx-adr-default-type-substrate-provider` - fixes the concrete type-definition specification the contract harness names its identifiers in and takes one of its three compatibility signals from. The dependency is on the specification's own build-time library, taken as a development dependency by the harness; nothing here reaches the runtime provider or the port it implements, and no published artifact carries it.
 - `cpt-frontx-ui-kit-adr-data-grid-port` - makes the data-grid component a port of an existing production grid, with its behaviour, public API and persisted storage keys kept and its appearance moved onto the token vocabulary, rather than a grid built here. It is the reason that component has an internal structure of its own (services, a plugin registry, a state store per instance), and the reason the data-table component and its model library leave the package once the port is complete.
 
@@ -611,7 +611,7 @@ Not applicable. The package holds no database. The one thing it persists is the 
 
 Two facts about the current state are worth stating so they are not read as design intent. The enrolled set is a small opt-in subset of the component set, by the design in `cpt-frontx-ui-kit-principle-scoped-enforcement`, and the number is expected to grow with ordinary work rather than through a campaign. And the compiler places a prop's declaration in two families - the primitive family most of the kit is built on, whose props for a part are the component's own API, and React's DOM attribute types, which are the surface a component forwards. A component built on another primitive family has props the compiler can place in neither, and is refused rather than described with half its API filed as forwarded surface; extending that is design work on the classifier, not configuration.
 
-The package is also the second adopter of the Constructor Studio kit mechanism, reserving its own resource prefix so its resources cannot collide with the AI tooling framework's (`cpt-frontx-adr-ai-tooling-framework-packaging`). That kit is decided and unbuilt; this design describes no part of it as existing.
+The package is also the second adopter of the Constructor Studio kit mechanism, reserving its own resource prefix so its resources cannot collide with the AI tooling framework's (`cpt-frontx-ai-tooling-adr-ai-tooling-framework-packaging`). That kit is decided and unbuilt; this design describes no part of it as existing.
 
 Three questions the knowledge layer turns on are settled, and the answers are stated here because each one shapes the artifacts a reader gets:
 
@@ -622,7 +622,7 @@ Three questions the knowledge layer turns on are settled, and the answers are st
 ## 5. Traceability
 
 - **PRD**: [PRD.md](./PRD.md)
-- **ADRs**: [ADR/](./ADR/) - this package owns one decision, `cpt-frontx-ui-kit-adr-data-grid-port`. It also answers to two root-owned decisions in the [root ADR/](../../../architecture/ADR/), `cpt-frontx-adr-ai-tooling-framework-packaging` and `cpt-frontx-adr-default-type-substrate-provider`.
+- **ADRs**: [ADR/](./ADR/) - this package owns one decision, `cpt-frontx-ui-kit-adr-data-grid-port`. It also answers to two root-owned decisions in the [root ADR/](../../../architecture/ADR/), `cpt-frontx-ai-tooling-adr-ai-tooling-framework-packaging` and `cpt-frontx-adr-default-type-substrate-provider`.
 - **Features**: [features/](./features/)
 - **Root chain**: [PRD](../../../architecture/PRD.md), [DESIGN](../../../architecture/DESIGN.md), [DECOMPOSITION](../../../architecture/DECOMPOSITION.md)
 

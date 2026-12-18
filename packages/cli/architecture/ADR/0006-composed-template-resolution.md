@@ -23,7 +23,7 @@ description: "Decides that multi-template assembly resolves manifest-declared pr
 
 <!-- /toc -->
 
-**ID**: `cpt-frontx-adr-composed-template-resolution`
+**ID**: `cpt-frontx-cli-adr-composed-template-resolution`
 
 ## Context and Problem Statement
 
@@ -45,11 +45,11 @@ A repository is assembled from one or more independently-applied templates, and 
 
 ## Decision Outcome
 
-Chosen option: **Manifest-declared reference resolution with ownership-boundary conflict arbitration**, because it is the only option that satisfies single-operation assembly, declared inspectability, and arbitrary depth together while keeping the result deterministic. The referenced templates are declared in the template manifest, whose contract is decided in `cpt-frontx-adr-template-manifest-contract`; the CLI reads those declarations and resolves each referenced template through the one shared resolver decided in `cpt-frontx-adr-template-acquisition-and-location`.
+Chosen option: **Manifest-declared reference resolution with ownership-boundary conflict arbitration**, because it is the only option that satisfies single-operation assembly, declared inspectability, and arbitrary depth together while keeping the result deterministic. The referenced templates are declared in the template manifest, whose contract is decided in `cpt-frontx-cli-adr-template-manifest-contract`; the CLI reads those declarations and resolves each referenced template through the one shared resolver decided in `cpt-frontx-cli-adr-template-acquisition-and-location`.
 
-Reference resolution is **transitive**: a referenced template may itself declare further references, and the CLI resolves them to their full depth, so depth is a property of the preset, not a fixed limit in the tool; a reference cycle is detected and reported rather than recursed without bound. Conflict arbitration is **by declared ownership boundary, not by application order**: the resolved set of templates is handed to the pre-flight conflict check (`cpt-frontx-adr-assembly-conflict-prevention`), which compares each pair's declared ownership boundaries (`cpt-frontx-adr-template-ownership-boundary-declaration`) and, if two templates claim the same ground, refuses the whole assembly before any file is written. There is no order-dependent or silent merge; a clash is reported with the contesting templates and the contested ground. The single-level option fails the arbitrary-depth driver; convention-based discovery fails the declared-inspectability driver and makes the composition implicit and unreviewable.
+Reference resolution is **transitive**: a referenced template may itself declare further references, and the CLI resolves them to their full depth, so depth is a property of the preset, not a fixed limit in the tool; a reference cycle is detected and reported rather than recursed without bound. Conflict arbitration is **by declared ownership boundary, not by application order**: the resolved set of templates is handed to the pre-flight conflict check (`cpt-frontx-cli-adr-assembly-conflict-prevention`), which compares each pair's declared ownership boundaries (`cpt-frontx-cli-adr-template-ownership-boundary-declaration`) and, if two templates claim the same ground, refuses the whole assembly before any file is written. There is no order-dependent or silent merge; a clash is reported with the contesting templates and the contested ground. The single-level option fails the arbitrary-depth driver; convention-based discovery fails the declared-inspectability driver and makes the composition implicit and unreviewable.
 
-The scope of this decision is how a preset's referenced templates are declared and resolved into one assembly operation, to arbitrary depth with cycle detection, and that clashes are arbitrated by the pre-flight ownership-boundary check. It does not decide the manifest's shape (`cpt-frontx-adr-template-manifest-contract`), how a single template reference resolves to its source (`cpt-frontx-adr-template-acquisition-and-location`), the conflict check's own mechanism (`cpt-frontx-adr-assembly-conflict-prevention`), or how an already-applied template is upgraded (`cpt-frontx-adr-project-upgrade-mechanism`).
+The scope of this decision is how a preset's referenced templates are declared and resolved into one assembly operation, to arbitrary depth with cycle detection, and that clashes are arbitrated by the pre-flight ownership-boundary check. It does not decide the manifest's shape (`cpt-frontx-cli-adr-template-manifest-contract`), how a single template reference resolves to its source (`cpt-frontx-cli-adr-template-acquisition-and-location`), the conflict check's own mechanism (`cpt-frontx-cli-adr-assembly-conflict-prevention`), or how an already-applied template is upgraded (`cpt-frontx-cli-adr-project-upgrade-mechanism`).
 
 ### Consequences
 
@@ -95,14 +95,14 @@ The referenced set is inferred from filesystem layout or naming rather than decl
 
 ## More Information
 
-The template manifest that carries the reference declaration is decided in `cpt-frontx-adr-template-manifest-contract`. Resolution of any single template reference to its source is performed by the one shared resolver decided in `cpt-frontx-adr-template-acquisition-and-location`. Clash arbitration among the resolved set is performed by the pre-flight conflict check decided in `cpt-frontx-adr-assembly-conflict-prevention`, comparing the boundaries shaped by `cpt-frontx-adr-template-ownership-boundary-declaration`. Applying a newer template version to an already-applied template is a separate, reviewable concern decided in `cpt-frontx-adr-project-upgrade-mechanism`. These are non-binding pointers to related decisions and are not part of this decision's durable identity.
+The template manifest that carries the reference declaration is decided in `cpt-frontx-cli-adr-template-manifest-contract`. Resolution of any single template reference to its source is performed by the one shared resolver decided in `cpt-frontx-cli-adr-template-acquisition-and-location`. Clash arbitration among the resolved set is performed by the pre-flight conflict check decided in `cpt-frontx-cli-adr-assembly-conflict-prevention`, comparing the boundaries shaped by `cpt-frontx-cli-adr-template-ownership-boundary-declaration`. Applying a newer template version to an already-applied template is a separate, reviewable concern decided in `cpt-frontx-cli-adr-project-upgrade-mechanism`. These are non-binding pointers to related decisions and are not part of this decision's durable identity.
 
 Applicability of the remaining checklist categories: **PERF** — Not applicable, because this is local developer tooling with no throughput or latency budget bound to the decision. **SEC** — Not applicable, because the decision introduces no secret material and no authentication surface. **REL** — Not applicable, because there is no service-availability target; the assembly runs locally and on demand, and its fail-before-write atomicity is captured under the drivers rather than as a service-reliability concern. **DATA** — Not applicable, because no persistent database or schema is defined here. **OPS** — Not applicable, because there are no runbooks or operational procedures for a local command. **COMPL** — Not applicable, because no regulatory obligation bears on reference resolution. **UX** — addressed implicitly: one operation yields the whole assembly, and a clash is reported clearly. **MAINT** — addressed: an explicit declared reference set is easier to reason about and review than an inferred one. **TEST** — the Confirmation defines the fixtures that exercise transitive resolution, cycles, and clash arbitration; test implementation lives in code, not here. **Review cadence**: revisit if presets routinely require reference-arbitration behavior other than refuse-on-clash, or if reference cycles become a common authoring pattern.
 
 ## Traceability
 
-- **PRD**: [PRD.md](../PRD.md)
-- **DESIGN**: [DESIGN.md](../DESIGN.md)
+- **PRD**: [PRD.md](../../../../architecture/PRD.md)
+- **DESIGN**: [DESIGN.md](../../../../architecture/DESIGN.md)
 
 This decision directly addresses the following requirements and design elements:
 

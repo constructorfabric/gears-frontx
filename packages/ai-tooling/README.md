@@ -7,7 +7,7 @@ creates a project from a stated intent. Solution-agnostic base only; no
 template-specific content ships here.
 
 Delivered as a Constructor Studio kit, installed from this repository by Git
-reference (`cpt-frontx-adr-ai-tooling-framework-packaging`). The
+reference (`cpt-frontx-ai-tooling-adr-ai-tooling-framework-packaging`). The
 `@gears-frontx/ai-tooling` package is private: it is not published
 to npm.
 

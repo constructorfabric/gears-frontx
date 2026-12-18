@@ -406,7 +406,7 @@ describe('Realm-shared shared-dependency source-text cache across two independen
 
     // A structural stand-in, not `LruCache` by class identity — the
     // rendezvous accepts it because it conforms to get/set/delete, exactly
-    // as ADR-0035 records: no cross-copy authentication is possible or
+    // as ADR-0019 records: no cross-copy authentication is possible or
     // attempted.
     const preOccupied = {
       store: new Map<string, Promise<string>>(),
@@ -548,7 +548,7 @@ describe('Realm-shared shared-dependency source-text cache across two independen
     expect(fallback1).toBe(fallback2);
     expect(fallback1).not.toBe(bogusEntry.cache);
 
-    // Bounded by the same BYTE budget as the realm cache (ADR-0035 — the
+    // Bounded by the same BYTE budget as the realm cache (ADR-0019 — the
     // bound is retained bytes, not a mapping count), checked directly on
     // the fallback before anything else touches it.
     const chunk = 'x'.repeat(512 * 1024);

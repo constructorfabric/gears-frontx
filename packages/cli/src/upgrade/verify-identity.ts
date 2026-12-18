@@ -2,7 +2,7 @@
  * Identity verification for a re-resolved upgrade baseline/target pair.
  *
  * The upgrade engine re-resolves both diff sides from the address the
- * provenance record carries, and since `cpt-frontx-adr-source-spec-syntax`
+ * provenance record carries, and since `cpt-frontx-cli-adr-source-spec-syntax`
  * admits subtree addressing, one address can legitimately begin serving a
  * different template — the repository reorganized, the subtree renamed, the
  * content at the address replaced. Nothing in acquisition notices: both

@@ -23,7 +23,7 @@ description: "Decides that the platform applies every template through one unifo
 
 <!-- /toc -->
 
-**ID**: `cpt-frontx-adr-template-classification`
+**ID**: `cpt-frontx-cli-adr-template-classification`
 
 ## Context and Problem Statement
 
@@ -45,11 +45,11 @@ The CLI (`cpt-frontx-component-cli`, the `@gears-frontx/cli` package) installs, 
 
 ## Decision Outcome
 
-Chosen option: **Uniform template mechanism**, because it is the only option that admits open-ended composition through a single mechanism while letting templates describe themselves. Every template declares what it produces and the boundaries of what it owns; the CLI installs, applies, assembles, conflict-checks, and upgrades any template through one path that never branches on a type. A template that arranges others is a **preset**: it references the templates to apply together (`cpt-frontx-adr-template-manifest-contract`), and reference — not a type — is how composition is expressed and resolved (`cpt-frontx-adr-composed-template-resolution`). Conflicts between what independently-applied templates claim are arbitrated by their declared ownership boundaries (`cpt-frontx-adr-template-ownership-boundary-declaration`, `cpt-frontx-adr-assembly-conflict-prevention`), a mechanism that likewise operates uniformly over any template.
+Chosen option: **Uniform template mechanism**, because it is the only option that admits open-ended composition through a single mechanism while letting templates describe themselves. Every template declares what it produces and the boundaries of what it owns; the CLI installs, applies, assembles, conflict-checks, and upgrades any template through one path that never branches on a type. A template that arranges others is a **preset**: it references the templates to apply together (`cpt-frontx-cli-adr-template-manifest-contract`), and reference — not a type — is how composition is expressed and resolved (`cpt-frontx-cli-adr-composed-template-resolution`). Conflicts between what independently-applied templates claim are arbitrated by their declared ownership boundaries (`cpt-frontx-cli-adr-template-ownership-boundary-declaration`, `cpt-frontx-cli-adr-assembly-conflict-prevention`), a mechanism that likewise operates uniformly over any template.
 
 The fixed template classification is rejected because a closed enumeration cannot anticipate the shells, libraries, configs, and combinations a developer assembles, so it forces every new sort of template through a widening of the vocabulary and a per-type branch in the tool; it also invites conflating a type with the output it produces. The extensible-type-registry option removes the closed-vocabulary limit but keeps the mechanism branching on a type value and adds a registry to steward, paying the cost of a taxonomy without the benefit of a closed one — when the self-describing manifest and ownership boundaries already carry everything the mechanism needs.
 
-The scope of this decision is that the platform fixes no template taxonomy and the mechanism operates uniformly over any template. It does not decide the manifest's shape (`cpt-frontx-adr-template-manifest-contract`), how boundaries are declared (`cpt-frontx-adr-template-ownership-boundary-declaration`), or how a preset's references resolve (`cpt-frontx-adr-composed-template-resolution`).
+The scope of this decision is that the platform fixes no template taxonomy and the mechanism operates uniformly over any template. It does not decide the manifest's shape (`cpt-frontx-cli-adr-template-manifest-contract`), how boundaries are declared (`cpt-frontx-cli-adr-template-ownership-boundary-declaration`), or how a preset's references resolve (`cpt-frontx-cli-adr-composed-template-resolution`).
 
 ### Consequences
 
@@ -95,14 +95,14 @@ The platform ships types but lets templates register new ones; the mechanism sti
 
 ## More Information
 
-The self-describing manifest this decision relies on is decided in `cpt-frontx-adr-template-manifest-contract`; the ownership-boundary declaration that lets independently-applied templates be arbitrated is decided in `cpt-frontx-adr-template-ownership-boundary-declaration`; preset reference resolution is decided in `cpt-frontx-adr-composed-template-resolution`. These are non-binding pointers to related decisions and do not form part of this decision's durable identity.
+The self-describing manifest this decision relies on is decided in `cpt-frontx-cli-adr-template-manifest-contract`; the ownership-boundary declaration that lets independently-applied templates be arbitrated is decided in `cpt-frontx-cli-adr-template-ownership-boundary-declaration`; preset reference resolution is decided in `cpt-frontx-cli-adr-composed-template-resolution`. These are non-binding pointers to related decisions and do not form part of this decision's durable identity.
 
 Applicability of the remaining checklist categories: **PERF** — Not applicable, because a taxonomy decision binds no latency or throughput budget. **SEC** — Not applicable, because it introduces no secret material or authentication surface. **REL** — Not applicable, because no service-availability target attaches to a local mechanism. **DATA** — Not applicable, because this decision fixes no schema; the manifest schema is owned by `cpt-frontx-feature-template-manifest` per `cpt-frontx-adr-contract-schema-ownership`. **INT** — addressed: removing a type field from the manifest keeps the published contract self-describing without a classification vocabulary. **OPS** — Not applicable, because no operational procedure attaches to the mechanism. **MAINT** — addressed directly: one mechanism over any template reduces the surface and removes a vocabulary to steward. **COMPL** — Not applicable. **UX** — addressed implicitly: a developer assembles any template through one predictable set of commands. **BIZ** — Not applicable, because product requirements live in the PRD and are cited here by ID.
 
 ## Traceability
 
-- **PRD**: [PRD.md](../PRD.md)
-- **DESIGN**: [DESIGN.md](../DESIGN.md)
+- **PRD**: [PRD.md](../../../../architecture/PRD.md)
+- **DESIGN**: [DESIGN.md](../../../../architecture/DESIGN.md)
 
 This decision directly addresses the following requirements and design elements:
 

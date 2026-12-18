@@ -24,7 +24,7 @@ description: "Decides the declared extension-bundle contract through which templ
 
 <!-- /toc -->
 
-**ID**: `cpt-frontx-adr-template-ai-extension-contract`
+**ID**: `cpt-frontx-ai-tooling-adr-template-ai-extension-contract`
 ## Context and Problem Statement
 
 A Template Developer must be able to bundle a template with its own AI extensions — skills, workflows, guidelines, and reference artifacts — that operate alongside the framework's base AI capabilities, so that knowledge specific to a template travels with the template rather than being recreated in each consuming project (`cpt-frontx-fr-ai-template-bundle-extensions`). Those bundled extensions are later discovered and activated for AI agents in any project that installs the template (`cpt-frontx-usecase-bundle-template-ai-extensions`). For extensions to be carried predictably and recognized uniformly downstream, they must conform to a defined shape. What governs that shape, and at what altitude is it fixed?
@@ -49,7 +49,7 @@ Chosen option: **Declared extension-bundle contract**, because a declared struct
 
 An entry of the `skills` or the `workflows` category may also declare one optional `stage`, drawn from a closed set the contract fixes. A staged entry is of a different kind from the capability categories: it names a point in the base's own realization flow at which the base hands the build over to the entry's content before it realizes a unit. The base carries the mechanism only and names no template's step; the step's content stays template territory. The closed set of stages, the field rules and the entry-path rule are specified in the template-ai-extensions FEATURE, not here.
 
-This decision is at decision altitude: it fixes the existence of a declared contract and the categories it admits. It does NOT define the complete field-level schema of the declaration — that is owned by the FEATURE `cpt-frontx-feature-template-ai-extensions` per `cpt-frontx-adr-contract-schema-ownership`, not by this decision record or DESIGN (DATA-ADR-NO-001). The scope is the conformance shape of a template's AI-extension bundle; it does not decide how the bundle is found or composed once a template is installed (that is `cpt-frontx-adr-extension-discovery-activation`), nor how the framework itself is packaged (that is `cpt-frontx-adr-ai-tooling-framework-packaging`). The convention-only option offers no point at which a malformed declaration can be reported and lets misplacement pass silently; the inline-in-metadata option overloads the template's existing metadata and couples AI extensions to fields that serve unrelated purposes, weakening both recognizability and validatability.
+This decision is at decision altitude: it fixes the existence of a declared contract and the categories it admits. It does NOT define the complete field-level schema of the declaration — that is owned by the FEATURE `cpt-frontx-feature-template-ai-extensions` per `cpt-frontx-adr-contract-schema-ownership`, not by this decision record or DESIGN (DATA-ADR-NO-001). The scope is the conformance shape of a template's AI-extension bundle; it does not decide how the bundle is found or composed once a template is installed (that is `cpt-frontx-ai-tooling-adr-extension-discovery-activation`), nor how the framework itself is packaged (that is `cpt-frontx-ai-tooling-adr-ai-tooling-framework-packaging`). The convention-only option offers no point at which a malformed declaration can be reported and lets misplacement pass silently; the inline-in-metadata option overloads the template's existing metadata and couples AI extensions to fields that serve unrelated purposes, weakening both recognizability and validatability.
 
 ### Consequences
 
@@ -94,7 +94,7 @@ AI extensions are embedded in the template's existing metadata fields, with no s
 
 ## More Information
 
-The categories this contract admits — skills, workflows, guidelines, and reference artifacts — mirror the kinds of AI extension a template is required to be able to carry (`cpt-frontx-fr-ai-template-bundle-extensions`). The mechanism that finds and composes a conforming bundle in a consuming project is decided in `cpt-frontx-adr-extension-discovery-activation`; the framework packaging that delivers the base capabilities these extensions operate alongside is decided in `cpt-frontx-adr-ai-tooling-framework-packaging`. These are non-binding pointers to related decisions and are not part of this decision's durable identity. The closed set of four categories is the present admitted set; admitting another category is a contract change, recorded as such rather than carried in this decision's identity.
+The categories this contract admits — skills, workflows, guidelines, and reference artifacts — mirror the kinds of AI extension a template is required to be able to carry (`cpt-frontx-fr-ai-template-bundle-extensions`). The mechanism that finds and composes a conforming bundle in a consuming project is decided in `cpt-frontx-ai-tooling-adr-extension-discovery-activation`; the framework packaging that delivers the base capabilities these extensions operate alongside is decided in `cpt-frontx-ai-tooling-adr-ai-tooling-framework-packaging`. These are non-binding pointers to related decisions and are not part of this decision's durable identity. The closed set of four categories is the present admitted set; admitting another category is a contract change, recorded as such rather than carried in this decision's identity.
 
 Integration treatment (INT): the bundle shape is a contract consumed by two parties — Template Developers who declare extensions against it, and the discovery mechanism that reads it. **Contract changes (INT-ADR-002)** — a backward-compatible addition within the contract preserves existing conforming templates, while admitting or removing a category is a breaking contract change governed by the framework's version policy; consumers are notified through the version bump, and pre-publish validation is the consumer-facing check that a declaration still conforms. **Integration impact (INT-ADR-001)** — the contract is the interface between template authoring and downstream discovery; its compatibility posture is anchored to the framework's matched-version policy rather than narrated as a transition.
 
@@ -102,8 +102,8 @@ Applicability of the remaining checklist categories: **PERF** — Not applicable
 
 ## Traceability
 
-- **PRD**: [PRD.md](../PRD.md)
-- **DESIGN**: [DESIGN.md](../DESIGN.md)
+- **PRD**: [PRD.md](../../../../architecture/PRD.md)
+- **DESIGN**: [DESIGN.md](../../../../architecture/DESIGN.md)
 
 This decision directly addresses the following requirements and design elements:
 

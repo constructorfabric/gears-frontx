@@ -15,7 +15,7 @@
  * entries when admitted bytes would exceed the budget. Bytes are
  * accounted when text is fulfilled, since an in-flight
  * fetch has no size yet; a rejected promise counts nothing toward the
- * budget (`cpt-frontx-adr-shared-dep-cache-reach`, ADR-0035).
+ * budget (`cpt-frontx-adr-shared-dep-cache-reach`, ADR-0019).
  *
  * Held in its own module, separate from `MfeHandlerMF.ts`, so that
  * {@link RealmSharedDepTextCacheProvider} can construct one for the

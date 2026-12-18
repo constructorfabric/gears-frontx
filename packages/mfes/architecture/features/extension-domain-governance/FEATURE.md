@@ -70,7 +70,7 @@ The feature realizes the design principle that nothing is granted until explicit
 - **PRD**: [PRD.md](../../PRD.md)
 - **Design**: [DESIGN.md](../../DESIGN.md)
 - **ADR 0009**: [ADR/0009-extension-domain-occupancy.md](../../../../../architecture/ADR/0009-extension-domain-occupancy.md)
-- **ADR 0036**: [ADR/0036-extension-routing-port.md](../../../../../architecture/ADR/0036-extension-routing-port.md)
+- **ADR 0020**: [ADR/0020-extension-routing-port.md](../../../../../architecture/ADR/0020-extension-routing-port.md)
 - **Dependencies**:
   - `cpt-frontx-feature-mfe-registry` — admission and mount strategies act on registry-resolved extensions; domain registration is an MFE Registry concern.
   - `cpt-frontx-feature-gts-type-provider` — action–behavior consistency validation at admission uses type-of resolution from the GTS provider.

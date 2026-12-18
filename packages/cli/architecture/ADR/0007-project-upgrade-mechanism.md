@@ -23,7 +23,7 @@ description: "Decides that project upgrades run through a single per-template ch
 
 <!-- /toc -->
 
-**ID**: `cpt-frontx-adr-project-upgrade-mechanism`
+**ID**: `cpt-frontx-cli-adr-project-upgrade-mechanism`
 
 ## Context and Problem Statement
 
@@ -31,7 +31,7 @@ A repository is assembled from one or more independently-applied templates, and 
 
 ## Decision Drivers
 
-* **Per-applied-template independence** — each applied template upgrades on its own cadence against its own provenance baseline (`cpt-frontx-adr-project-provenance-record`), so the engine operates on one applied template at a time and must leave the others untouched.
+* **Per-applied-template independence** — each applied template upgrades on its own cadence against its own provenance baseline (`cpt-frontx-cli-adr-project-provenance-record`), so the engine operates on one applied template at a time and must leave the others untouched.
 * **Reviewable before applied** — the result of an upgrade computation must be an approvable artifact a developer examines and accepts or declines before anything is written, so a human stays in control of every change.
 * **Non-destructive application** — applying an approved change must not silently overwrite developer modifications; the engine must produce a change set whose application is bounded and recoverable rather than an in-place blind overwrite.
 * **Reversibility** — an applied change set must be reversible to the pre-upgrade state, so an upgrade that proves unwanted can be rolled back cleanly.
@@ -47,11 +47,11 @@ A repository is assembled from one or more independently-applied templates, and 
 
 ## Decision Outcome
 
-Chosen option: **Single per-template change-set engine in the CLI; AI orchestrates and enriches it**, because it is the only option that gives one authoritative computation while still serving both a direct invocation and an AI-driven workflow, for each applied template independently. A generic template-version-diff engine in the CLI takes one applied template, reads its provenance record as the baseline (`cpt-frontx-adr-project-provenance-record`), computes the change between the version it was applied from and a target version, expresses it as an approvable change set, applies it non-destructively within that template's ownership boundary, and supports rollback to the pre-upgrade state — leaving the other applied templates and their provenance records unchanged.
+Chosen option: **Single per-template change-set engine in the CLI; AI orchestrates and enriches it**, because it is the only option that gives one authoritative computation while still serving both a direct invocation and an AI-driven workflow, for each applied template independently. A generic template-version-diff engine in the CLI takes one applied template, reads its provenance record as the baseline (`cpt-frontx-cli-adr-project-provenance-record`), computes the change between the version it was applied from and a target version, expresses it as an approvable change set, applies it non-destructively within that template's ownership boundary, and supports rollback to the pre-upgrade state — leaving the other applied templates and their provenance records unchanged.
 
-The boundary with AI is explicit: the single change-set engine lives in the **CLI**, and the AI-driven upgrade orchestration decided in `cpt-frontx-adr-ai-driven-upgrade-orchestration` **invokes and enriches** that engine per applied template — running alongside it, not subordinating or replacing it. The AI workflow contributes change analysis and downstream-impact assessment around the engine's change set; it does not compute or apply the change set itself. This keeps the engine usable without AI and guarantees the change a developer reviews is exactly the change the engine applies. The split-engines option fails the one-authoritative-computation and no-fork drivers and risks the reviewed change diverging from the applied change; the AI-only option fails the engine-independent-of-AI driver by making every upgrade require an agent.
+The boundary with AI is explicit: the single change-set engine lives in the **CLI**, and the AI-driven upgrade orchestration decided in `cpt-frontx-ai-tooling-adr-ai-driven-upgrade-orchestration` **invokes and enriches** that engine per applied template — running alongside it, not subordinating or replacing it. The AI workflow contributes change analysis and downstream-impact assessment around the engine's change set; it does not compute or apply the change set itself. This keeps the engine usable without AI and guarantees the change a developer reviews is exactly the change the engine applies. The split-engines option fails the one-authoritative-computation and no-fork drivers and risks the reviewed change diverging from the applied change; the AI-only option fails the engine-independent-of-AI driver by making every upgrade require an agent.
 
-The scope of this decision is the upgrade engine's unit (one applied template at a time) and ownership and its reviewability, non-destructiveness, and reversibility. It does not decide the AI orchestration workflow's own shape (`cpt-frontx-adr-ai-driven-upgrade-orchestration`), how a template reference resolves to a version (`cpt-frontx-adr-template-acquisition-and-location`), the per-applied-template provenance the engine diffs against (`cpt-frontx-adr-project-provenance-record`), nor the local-update path that refreshes an installed template without touching a repository.
+The scope of this decision is the upgrade engine's unit (one applied template at a time) and ownership and its reviewability, non-destructiveness, and reversibility. It does not decide the AI orchestration workflow's own shape (`cpt-frontx-ai-tooling-adr-ai-driven-upgrade-orchestration`), how a template reference resolves to a version (`cpt-frontx-cli-adr-template-acquisition-and-location`), the per-applied-template provenance the engine diffs against (`cpt-frontx-cli-adr-project-provenance-record`), nor the local-update path that refreshes an installed template without touching a repository.
 
 ### Consequences
 
@@ -97,7 +97,7 @@ The diff-and-apply capability lives entirely in the AI workflow; the CLI exposes
 
 ## More Information
 
-The AI-driven upgrade orchestration that invokes and enriches this engine is decided in `cpt-frontx-adr-ai-driven-upgrade-orchestration`; that decision sits alongside, not above, this one. The per-applied-template provenance baseline the engine diffs against is decided in `cpt-frontx-adr-project-provenance-record`. Resolution of a template reference to a target version is performed by the shared resolver decided in `cpt-frontx-adr-template-acquisition-and-location`. These are non-binding pointers to related decisions and are not part of this decision's durable identity.
+The AI-driven upgrade orchestration that invokes and enriches this engine is decided in `cpt-frontx-ai-tooling-adr-ai-driven-upgrade-orchestration`; that decision sits alongside, not above, this one. The per-applied-template provenance baseline the engine diffs against is decided in `cpt-frontx-cli-adr-project-provenance-record`. Resolution of a template reference to a target version is performed by the shared resolver decided in `cpt-frontx-cli-adr-template-acquisition-and-location`. These are non-binding pointers to related decisions and are not part of this decision's durable identity.
 
 Reliability treatment (REL): the change-set model is the engine's reliability design. **Failure modes** — a target version that cannot be resolved, or a change the engine cannot apply cleanly, surfaces during computation or review, before any repository file is written; the applied template stays at its current version and the other applied templates are untouched. **Non-destructive apply** — application is gated behind explicit approval and writes only the approved change set within the template's boundary. **Recovery / rollback** — an applied change set is reversible to the pre-upgrade state, so an unwanted upgrade is recoverable at the change-set level. **Single point of failure** — the single engine is deliberately the one authoritative computation; its reliability properties are proven once and apply to every invoker and every applied template (the Confirmation defines those checks). **Operational readiness (REL-ADR-002)**: rollback strategy is the change-set reversal above; service-oriented items — deployment complexity, monitoring, alerting, runbooks, SLA — are Not applicable, because this is a local developer command with no running service, no availability target, and no operational on-call surface.
 
@@ -105,8 +105,8 @@ Applicability of the remaining checklist categories: **PERF** — Not applicable
 
 ## Traceability
 
-- **PRD**: [PRD.md](../PRD.md)
-- **DESIGN**: [DESIGN.md](../DESIGN.md)
+- **PRD**: [PRD.md](../../../../architecture/PRD.md)
+- **DESIGN**: [DESIGN.md](../../../../architecture/DESIGN.md)
 
 This decision directly addresses the following requirements and design elements:
 

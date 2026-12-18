@@ -71,7 +71,7 @@ Out of scope here: the abstract router's member contract, the occupant-value ren
 - **Root PRD**: [PRD.md](../../../../../architecture/PRD.md)
 - **ADR 0003**: [ADR/0003-mfe-runtime-public-surface.md](../../../../../architecture/ADR/0003-mfe-runtime-public-surface.md)
 - **ADR 0006**: [ADR/0006-mfe-handler-resolution.md](../../../../../architecture/ADR/0006-mfe-handler-resolution.md)
-- **ADR 0036**: [ADR/0036-extension-routing-port.md](../../../../../architecture/ADR/0036-extension-routing-port.md)
+- **ADR 0020**: [ADR/0020-extension-routing-port.md](../../../../../architecture/ADR/0020-extension-routing-port.md)
 - **Dependencies**: `cpt-frontx-feature-type-substrate-port`
 
 **Checklist applicability**:

@@ -270,7 +270,7 @@ function createJsonApproval(): PresentAndGetApprovalFn {
 // --- dispatch (cpt-frontx-flow-cli-invocation-run-command) ---
 
 /**
- * ADR-0032 requires the pre-flight conflict report to name "each contested
+ * ADR-0010 requires the pre-flight conflict report to name "each contested
  * ground and its contesting templates" (`scaffold/conflict.ts` — the SOLE
  * authority that produces `BoundaryConflictEntry[]`). `seed`/`add` already
  * carry that detail on their `conflict` outcome, but until now this CLI

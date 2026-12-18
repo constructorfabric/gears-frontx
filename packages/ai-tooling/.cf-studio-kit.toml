@@ -5,7 +5,7 @@
 # hand-corrected for `name` and `version` (see below).
 #
 # Resource identifiers carry the mandatory `frontx_` prefix (KIT-1,
-# cpt-frontx-adr-ai-tooling-framework-packaging).
+# cpt-frontx-ai-tooling-adr-ai-tooling-framework-packaging).
 
 manifest_version = "1.0"
 

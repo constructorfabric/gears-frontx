@@ -120,7 +120,7 @@ An application chooses a locale — from its user's settings, its host, or anywh
 
 ### 3.1 Module-Specific Environment Constraints
 
-- **ESM-only**: the package is published as ECMAScript modules only and offers no CommonJS entry, under the opt-out the root decision on package module formats grants a member whose own PRD declares it ESM-only ([architecture/ADR/0037-package-module-formats.md](../../../architecture/ADR/0037-package-module-formats.md)).
+- **ESM-only**: the package is published as ECMAScript modules only and offers no CommonJS entry, under the opt-out the root decision on package module formats grants a member whose own PRD declares it ESM-only ([architecture/ADR/0021-package-module-formats.md](../../../architecture/ADR/0021-package-module-formats.md)).
 - **Standalone and core**: the package declares no runtime, peer or optional dependency and uses no UI framework, DOM or browser-only global. Its development dependency on `@gears-frontx/build-tools` is used by the build configuration.
 - **Runtime `Intl` required**: the runtime must provide ECMA-402 `Intl` with `Locale`, `NumberFormat`, `DateTimeFormat` with range formatting, `RelativeTimeFormat`, `ListFormat`, `PluralRules`, `Collator`, `DisplayNames` and `Segmenter`. `Intl.DurationFormat`, a locale's week info, a locale's text info and `Intl.supportedValuesOf('currency')` are optional. The package supplies fallbacks for these capabilities.
 - **TypeScript declarations**: consumers can use TypeScript 5.4.2 with the ES2023 and DOM libraries.

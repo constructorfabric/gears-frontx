@@ -39,7 +39,7 @@ export const FIXTURE_OVERLAY_DIR = path.resolve(__dirname, '../fixtures/fixture-
 
 // The manifest-declared identity (`frontx-template.json`'s own `name` field)
 // for each fixture template — this IS the inventory/provenance identity post
-// manifest-declared-identity (cpt-frontx-adr-template-manifest-contract), NOT
+// manifest-declared-identity (cpt-frontx-cli-adr-template-manifest-contract), NOT
 // the repo segment (`fixture-shell`/`fixture-overlay`) the `local:`
 // source-specs below name. Kept deliberately distinct from the repo segment
 // so a caller that keyed lookups by the source-spec segment instead of the

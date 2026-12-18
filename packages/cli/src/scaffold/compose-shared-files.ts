@@ -493,7 +493,7 @@ export function locateAllMarkerBlocks(content: string): LocateAllMarkerBlocksRes
  * deterministic disjoint union with markers preserved. Only once every path
  * has been processed with no refusal does this function write any file
  * (`inst-cs-write-materialized`), so a refusal reached while processing any
- * path leaves the target repository untouched — ADR-0032's "a refused
+ * path leaves the target repository untouched — ADR-0010's "a refused
  * assembly writes zero files", which writing each path inline as it was
  * computed would have violated the moment a LATER path's span-overlap
  * refusal fired. Returns every materialized repository file.
@@ -922,7 +922,7 @@ export async function composeSharedFiles(
   // Every target file path processed above with no refusal — write every
   // materialized file now, in one pass. A refusal reached while processing
   // any path returns before this loop runs, so the target repository
-  // receives no write for a refused assembly (ADR-0032: "a refused assembly
+  // receives no write for a refused assembly (ADR-0010: "a refused assembly
   // writes zero files").
   for (const file of materializedFiles) {
     await writeFileFn(`${targetDir}/${file.path}`, file.content);

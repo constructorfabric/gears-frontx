@@ -52,7 +52,7 @@ export async function resolveToInventory(
   // @cpt-begin:cpt-frontx-algo-template-resolution-resolve-to-inventory:p1:inst-resolve-name
   // Identity is what the template's own manifest declares, not the repository
   // the reference named: one repository may publish several templates
-  // (cpt-frontx-adr-template-manifest-contract).
+  // (cpt-frontx-cli-adr-template-manifest-contract).
   const manifestResult = readManifestFromContent(content);
   // @cpt-end:cpt-frontx-algo-template-resolution-resolve-to-inventory:p1:inst-resolve-name
 
@@ -103,7 +103,7 @@ export async function resolveToInventory(
 // Re-serialize the structured reference back into the source-spec that
 // re-resolves it. The subtree segment MUST survive this round trip: a
 // provenance record stores this string, and an upgrade re-resolves through it
-// (cpt-frontx-adr-project-provenance-record). Dropping the segment here would
+// (cpt-frontx-cli-adr-project-provenance-record). Dropping the segment here would
 // silently re-resolve the repository root instead of the template.
 function buildSourceSpec(ref: StructuredRef): string {
   return `${formatTemplateAddress(ref)}@${ref.ref}`;
@@ -113,7 +113,7 @@ export function buildFetchUrl(ref: StructuredRef): string {
   // Build a canonical fetch URL from the structured reference. The subtree is
   // deliberately absent: acquisition stays whole-repository and the subtree is
   // a filter applied to the acquired content
-  // (cpt-frontx-adr-source-spec-syntax).
+  // (cpt-frontx-cli-adr-source-spec-syntax).
   if (ref.host === 'github') {
     return `https://api.github.com/repos/${ref.owner}/${ref.repo}/tarball/${ref.ref}`;
   }
