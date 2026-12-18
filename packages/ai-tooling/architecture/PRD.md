@@ -42,7 +42,7 @@ description: Product requirements for @gears-frontx/ai-tooling, the AI tooling f
 
 ### 1.1 Purpose
 
-`@gears-frontx/ai-tooling` is the ecosystem's AI Tooling Framework. It equips AI agents with ecosystem-wide capabilities. It provides FrontX-specific skills. It declares every capability it offers so any conforming AI agent host can discover and invoke it. It lets templates bundle their own AI extensions. It activates trusted extensions automatically in consuming projects. It orchestrates AI-driven template upgrades over the CLI's change-set engine. It makes ecosystem knowledge available at session start. It ships zero template-specific content. This PRD owns the framework's requirements; ecosystem-level requirements are owned by the [root PRD](../../../architecture/PRD.md).
+`@gears-frontx/ai-tooling` is the ecosystem's AI Tooling Framework. It equips AI agents with ecosystem-wide capabilities. It provides FrontX-specific skills. It declares every capability it offers so any conforming AI agent host can discover and invoke it. It lets templates bundle their own AI extensions. It activates trusted extensions automatically in consuming projects. It orchestrates AI-driven template upgrades over the CLI's change-set engine. It makes ecosystem knowledge available at session start. It ships zero template-specific content. The framework is plain content plus a manifest that the `frontx` CLI installs into a project and into each supported coding tool; the content ships inside the CLI and takes its version. This PRD owns the framework's requirements; ecosystem-level requirements are owned by the [root PRD](../../../architecture/PRD.md).
 
 ### 1.2 Background / Problem Statement
 
@@ -52,6 +52,7 @@ AI agents do the ecosystem's work — scaffolding, extending, upgrading — but 
 
 - **Automatic activation of allowed template AI extensions** — capabilities a trusted template bundles become available to agents with no developer activation work. Target: zero manual activation steps and 100% of declared applicable, policy-allowed template AI-extension resources discoverable on the first conforming-host invocation after installation; Timeframe: first platform release.
 - **Ecosystem-aware agents from the first interaction** — knowledge artifacts are available at session start with no training step. Target: 100% of declared applicable ecosystem-knowledge resources discoverable on the first conforming-host invocation after installation; Timeframe: first platform release.
+- **One command, every supported coding tool** — a project creator who has only the `frontx` CLI receives the framework in any supported coding tool. Target: 100% of the six supported coding tools served with no tool other than the `frontx` CLI; Timeframe: first platform release.
 - **Nothing agent-facing undeclared** — every capability delivered into a project carries its identity and applicability. Target: 100% of agent-facing capabilities declared; Timeframe: first platform release.
 
 ### 1.4 Glossary
@@ -62,6 +63,8 @@ This PRD uses the root PRD's shared vocabulary ([root PRD §1.4](../../../archit
 |------|------------|
 | template-bundled AI extension | AI-specific content that ships with a template so the template's expertise arrives with that template in a consuming project. |
 | declared agent resource | A named agent-facing capability or artifact that the project can discover and account for. |
+| AI tooling content | The framework's skills, rules, guidelines, checklist, script and default source, together with the manifest that declares each of them; plain content that the `frontx` CLI installs. |
+| supported coding tool | A coding tool the framework's content is delivered to: windsurf, cursor, claude, copilot, openai, or opencode. |
 | AI agent host | The agent runtime that discovers the framework's declared resources and makes them available during a coding session. |
 | upgrade | An AI-driven template version change orchestrated through the CLI's reviewable change-set flow. |
 
@@ -89,22 +92,17 @@ This PRD uses the root PRD's shared vocabulary ([root PRD §1.4](../../../archit
 
 **ID**: `cpt-frontx-ai-tooling-actor-ai-agent-host`
 
-**Role**: The coding-agent environment that discovers the framework's declared resources in a project and activates them for the agent. Third-party; honours the kit-installation contract (`cpt-frontx-ai-tooling-contract-content-installation`). The root PRD's AI Agent Host actor (`cpt-frontx-actor-ai-agent-host`).
-
-#### AI Tooling CLI
-
-**ID**: `cpt-frontx-ai-tooling-actor-ai-tooling-cli`
-
-**Role**: The command-line integration through which the framework is installed into a consuming project. The root PRD's AI Tooling CLI actor (`cpt-frontx-actor-ai-tooling-cli`).
+**Role**: The coding-agent environment that discovers the framework's declared resources in a project and activates them for the agent. Third-party; honours the content-installation contract (`cpt-frontx-ai-tooling-contract-content-installation`). The root PRD's AI Agent Host actor (`cpt-frontx-actor-ai-agent-host`).
 
 ## 3. Operational Concept & Environment
 
-The framework is installed into a consuming project through the AI Tooling CLI. Installation materializes its declared agent resources; the agent host discovers and activates them. Template AI bundles become project-visible artifacts when templates are applied. The framework and CLI remain independent release units with zero intra-ecosystem package dependency. Their interaction is limited to documented public surfaces and project-visible artifacts.
+The framework is installed into a consuming project by the `frontx` CLI, which writes the content into the project and generates the files each supported coding tool reads. Installation materializes its declared agent resources; the agent host discovers and activates them. Running the install again refreshes it. Template AI bundles become project-visible artifacts when templates are applied. The content ships inside the CLI and takes the CLI's version. The CLI depends on the framework; the framework reaches the CLI only over its command surface and through project-visible artifacts.
 
 ### 3.1 Module-Specific Environment Constraints
 
-- Requires an AI agent host honouring the kit-installation contract during AI-driven sessions.
-- Holds no intra-ecosystem package dependency; it reaches the CLI's change-set engine only over the `frontx` command surface.
+- Requires an AI agent host honouring the content-installation contract during AI-driven sessions.
+- Requires only the `frontx` CLI on the creator's machine; no other tool or runtime is a prerequisite.
+- Depends on no other ecosystem package; it reaches the CLI's change-set engine only over the `frontx` command surface.
 
 ## 4. Scope
 
@@ -119,12 +117,15 @@ The framework is installed into a consuming project through the AI Tooling CLI. 
 - A setup entry point that obtains templates for a requested project and manages registered template sources, and a verification entry point for checking a project's user interface.
 - The framework itself template-agnostic, shipping zero template-specific content.
 - One default source address, carried as organisation-replaceable data.
+- Delivery of the content to the supported coding tools windsurf, cursor, claude, copilot, openai, and opencode, installed per project and refreshed by running the install again.
 
 ### 4.2 Out of Scope
 
 - The change-set engine and every repository-lifecycle command (owned by the [CLI PRD](../../cli/architecture/PRD.md)); the framework orchestrates, never reimplements.
 - Application-domain AI workflows, skills, or guidelines (root PRD §4.2).
 - The agent host itself (third-party).
+- Agent-facing delivery for `@gears-frontx/ui-kit`, which ships `llms.txt` and generated documentation with no agent-facing delivery of its own; a template that chooses ui-kit may carry guidance for it in its bundle.
+- The installation commands and their behaviour, owned by the [CLI PRD](../../cli/architecture/PRD.md) (`cpt-frontx-fr-cli-ai-content-install`).
 
 ## 5. Functional Requirements
 
@@ -144,13 +145,13 @@ The system **MUST** make this closed minimum baseline of FrontX-specific skills 
 
 - [x] `p1` - **ID**: `cpt-frontx-fr-ai-agent-skill-resources`
 
-Every capability the AI Tooling Framework offers to AI agents **MUST** carry a defined identity. Every capability **MUST** state when it applies. Each invocable entry point **MUST** be discoverable and invocable by any AI agent host honouring the kit-installation contract (`cpt-frontx-ai-tooling-contract-content-installation`), without per-host configuration by the developer.
+Every capability the AI Tooling Framework offers to AI agents **MUST** carry a defined identity. Every capability **MUST** state when it applies. Each invocable entry point **MUST** be discoverable and invocable by any AI agent host honouring the content-installation contract (`cpt-frontx-ai-tooling-contract-content-installation`), without per-host configuration by the developer.
 
 If a host cannot discover or activate a declared applicable resource, the failure **MUST** be surfaced with the affected resource and obligation. The framework **MUST NOT** claim successful activation for that resource. The framework **MUST NOT** deliver into a consuming project any agent-facing capability the project cannot account for.
 
 **Rationale**: A uniform discovery guarantee lets every AI agent host find and use the framework's capabilities without per-host configuration, and leaves nothing agent-facing in a project that the project cannot account for.
 
-**Actors**: `cpt-frontx-actor-project-developer`, `cpt-frontx-actor-ai-agent-host`, `cpt-frontx-actor-ai-tooling-cli`
+**Actors**: `cpt-frontx-actor-project-developer`, `cpt-frontx-actor-ai-agent-host`
 
 #### Ecosystem-knowledge artifacts available at session start
 
@@ -171,6 +172,26 @@ The AI Tooling Framework **MUST** ship zero template-specific content; template-
 **Rationale**: Keeps the framework free of coupling to any particular template's domain, so it stays portable across every template and templates remain the single source of their own AI capabilities.
 
 **Actors**: `cpt-frontx-actor-template-developer`, `cpt-frontx-actor-project-developer`
+
+#### Content delivered to every supported coding tool
+
+- [ ] `p1` - **ID**: `cpt-frontx-fr-ai-supported-coding-tools`
+
+The system **MUST** make the framework's content available to AI agents in each supported coding tool: windsurf, cursor, claude, copilot, openai, and opencode. A project creator **MUST** need only the `frontx` CLI to receive it: no other tool and no other language runtime. The content **MUST** be installed per project and **MUST** be refreshed by running the same install again.
+
+**Rationale**: A project creator who is not a developer of the ecosystem gets the full framework in the coding tool already in use, and keeps it current, without assembling a toolchain first.
+
+**Actors**: `cpt-frontx-actor-project-developer`, `cpt-frontx-actor-ai-agent-host`
+
+#### The framework's resource set
+
+- [ ] `p1` - **ID**: `cpt-frontx-fr-ai-content-resource-set`
+
+The framework's content **MUST** consist of four skills (ecosystem routing, project scaffolding, template setup, and user-interface verification), the rules document, the guidelines, the verification checklist, the verification walk script, and the default source, together with a TypeScript library for extension discovery and activation and for upgrade orchestration. Every one of them **MUST** be declared in the manifest.
+
+**Rationale**: One declared set is what installation, refresh, and the project's accounting of agent-facing capabilities are measured against.
+
+**Actors**: `cpt-frontx-actor-project-developer`, `cpt-frontx-actor-ai-agent-host`
 
 ### 5.2 Template AI Extensions
 
@@ -200,7 +221,7 @@ The Project Developer **MUST** be able to own the project's trust policy for tem
 
 **Rationale**: Delivers zero-configuration extensibility, so template-supplied AI capabilities become available with no developer activation work.
 
-**Actors**: `cpt-frontx-actor-project-developer`, `cpt-frontx-actor-ai-tooling-cli`
+**Actors**: `cpt-frontx-actor-project-developer`, `cpt-frontx-actor-ai-agent-host`
 
 #### Template AI-extension freshness
 
@@ -234,11 +255,11 @@ The ecosystem-wide NFRs — evolvability and scaling without an architectural ce
 
 - [x] `p1` - **ID**: `cpt-frontx-ai-tooling-nfr-surface-only-integration`
 
-The system **MUST** hold no intra-ecosystem package dependency. The system **MUST** interact with the CLI's change-set engine only through documented public surfaces. The system **MUST** interact with template-bundled content and provenance only through project-visible artifacts.
+The system **MUST** depend on no other ecosystem package; the CLI is its only consumer. The system **MUST** interact with the CLI's change-set engine only through documented public surfaces. The system **MUST** interact with template-bundled content and provenance only through project-visible artifacts.
 
-**Threshold**: Zero intra-ecosystem package coupling. CLI interaction remains limited to documented public surfaces and project-visible artifacts.
+**Threshold**: One intra-ecosystem package edge, from the CLI to the framework; none from the framework to the CLI. CLI interaction remains limited to documented public surfaces and project-visible artifacts.
 
-**Rationale**: The framework orchestrates the lifecycle without becoming part of it. A package edge in either direction would couple the two orchestration units' release lines and reopen exactly the lockstep the layer partition removed.
+**Rationale**: The framework orchestrates the lifecycle without becoming part of it. An edge from the framework to the CLI would make the content depend on the engine it orchestrates, so the content could not be reasoned about or tested without it.
 
 #### Agent-resource discovery scale and latency
 
@@ -288,13 +309,13 @@ The root PRD's §6.2 exclusions (safety, privacy, accessibility, internationaliz
 
 ### 7.2 External Integration Contracts
 
-#### Kit-installation contract
+#### Content-installation contract
 
 - [ ] `p2` - **ID**: `cpt-frontx-ai-tooling-contract-content-installation`
 
-**Direction**: required from client
+**Direction**: internal
 
-**Description**: The AI Tooling Framework is installed into a consuming project through the AI-tooling CLI integration (`cpt-frontx-actor-ai-tooling-cli`). This is how AI agents come to have the framework's skills and activated template extensions available. Installation materializes the framework's declared agent resources into the project and surfaces its public entry points, among them the setup and verification entry points; a declared non-public data resource carries the default template source address and may be replaced by an organisation. An AI agent host (`cpt-frontx-actor-ai-agent-host`) honouring this contract can discover and invoke them without bespoke wiring. This discovery obligation is what `cpt-frontx-fr-ai-agent-skill-resources` relies on. A non-conforming host or failed resource discovery or activation **MUST** be surfaced with the affected resource and obligation. The framework **MUST NOT** silently claim successful activation.
+**Description**: This is an internal contract between the AI Tooling Framework and the `frontx` CLI. The framework provides its content and a manifest declaring every resource; the CLI installs them into a consuming project and into each supported coding tool. This is how AI agents come to have the framework's skills and activated template extensions available. Only declared resources are installed, each at its declared place. Installation materializes the framework's declared agent resources into the project and surfaces its public entry points, among them the setup and verification entry points; a declared non-public data resource carries the default template source address and may be replaced by an organisation. An AI agent host (`cpt-frontx-actor-ai-agent-host`) honouring this contract can discover and invoke them without bespoke wiring. This discovery obligation is what `cpt-frontx-fr-ai-agent-skill-resources` relies on. A non-conforming host or failed resource discovery or activation **MUST** be surfaced with the affected resource and obligation. The framework **MUST NOT** silently claim successful activation.
 
 **Compatibility**: The installation contract remains compatible across minor and patch versions; breaking changes follow `cpt-frontx-nfr-evolvability`.
 
@@ -374,7 +395,7 @@ The root PRD's §6.2 exclusions (safety, privacy, accessibility, internationaliz
 - A repository on disk assembled from the templates the stated intent selected, with one provenance record per applied template, reported back to the developer.
 
 **Alternative Flows**:
-- **No template is registered**: the AI agent offers the kit's default source of templates; on the Project Developer's yes it registers and refreshes that source (`cpt-frontx-fr-cli-source-add`, `cpt-frontx-fr-cli-source-refresh`) and continues from reading the installed templates; on no it stops and writes nothing.
+- **No template is registered**: the AI agent offers the framework's default source of templates; on the Project Developer's yes it registers and refreshes that source (`cpt-frontx-fr-cli-source-add`, `cpt-frontx-fr-cli-source-refresh`) and continues from reading the installed templates; on no it stops and writes nothing.
 - **Nothing matches the intent**: the AI agent reports which templates are installed and which declare no description to match against, and writes no files.
 - **Candidates match indistinguishably**: the AI agent asks the Project Developer to choose between the named candidates and their declared descriptions before anything is applied.
 - **A CLI command refuses**: the AI agent relays the CLI's reported reason, names the templates applied before the refusal, and stops rather than retrying.
@@ -389,6 +410,7 @@ The root PRD's §6.2 exclusions (safety, privacy, accessibility, internationaliz
 - [ ] Ecosystem-knowledge artifacts are available at session start with no training step — verifiable via `cpt-frontx-fr-ai-session-start-knowledge`.
 - [ ] Every agent-facing capability delivered into a project is declared with identity and applicability — verifiable via `cpt-frontx-fr-ai-agent-skill-resources`.
 - [ ] Host discovery or activation failure is surfaced with the affected resource and obligation, with no silent success claim — verifiable via `cpt-frontx-ai-tooling-contract-content-installation`.
+- [ ] The framework's content reaches each of the six supported coding tools with only the `frontx` CLI present, and the resource set is declared in full — verifiable via `cpt-frontx-fr-ai-supported-coding-tools` and `cpt-frontx-fr-ai-content-resource-set`.
 - [ ] The framework ships zero template-specific content — verifiable via `cpt-frontx-fr-ai-tooling-template-agnostic`.
 - [ ] Resource discovery and usability satisfy `cpt-frontx-ai-tooling-nfr-resource-scale` and `cpt-frontx-ai-tooling-nfr-usability`.
 
@@ -396,7 +418,7 @@ The root PRD's §6.2 exclusions (safety, privacy, accessibility, internationaliz
 
 | Dependency | Description | Criticality |
 |------------|-------------|-------------|
-| AI Tooling CLI (`cpt-frontx-actor-ai-tooling-cli`) | The integration through which the framework is installed into consuming projects. | p1 |
+| FrontX CLI (installation) | Bundles the framework's content at build time and installs it into consuming projects and each supported coding tool; the framework's only consumer. | p1 |
 | FrontX CLI command surface | The public `frontx upgrade` surface the upgrade orchestration drives; no package dependency. | p1 |
 | AI agent host (`cpt-frontx-actor-ai-agent-host`) | Third-party environment that discovers and activates the framework's declared resources. | p1 |
 
@@ -410,4 +432,4 @@ The root PRD's §6.2 exclusions (safety, privacy, accessibility, internationaliz
 | Risk | Impact | Mitigation |
 |------|--------|------------|
 | The framework lacks initial concrete parity with the runtime and the CLI at the first published baseline. | AI Tooling capabilities may be perceived as aspirational rather than delivered. | Maintained reference template-bundled AI extensions demonstrate parity and contract conformance across extension, activation, and AI-driven upgrade orchestration. |
-| Agent hosts diverge from the kit-installation contract. | Capabilities become discoverable in some hosts but not others. | The contract states the discovery obligation explicitly; conformance is the host's entry bar (`cpt-frontx-actor-ai-agent-host`). Failed discovery or activation is surfaced with the affected resource and obligation. |
+| Agent hosts diverge from the content-installation contract. | Capabilities become discoverable in some hosts but not others. | The contract states the discovery obligation explicitly; conformance is the host's entry bar (`cpt-frontx-actor-ai-agent-host`). Failed discovery or activation is surfaced with the affected resource and obligation. |

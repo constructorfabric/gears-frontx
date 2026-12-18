@@ -25,6 +25,7 @@ description: Product requirements for @gears-frontx/cli, which installs, applies
   - [5.2 Assembly](#52-assembly)
   - [5.3 Upgrade](#53-upgrade)
   - [5.4 Template Inventory and Sources](#54-template-inventory-and-sources)
+  - [5.5 AI Tooling Installation](#55-ai-tooling-installation)
 - [6. Non-Functional Requirements](#6-non-functional-requirements)
   - [6.1 NFR Inclusions](#61-nfr-inclusions)
   - [6.2 NFR Exclusions](#62-nfr-exclusions)
@@ -43,7 +44,7 @@ description: Product requirements for @gears-frontx/cli, which installs, applies
 
 ### 1.1 Purpose
 
-`@gears-frontx/cli` is the ecosystem's projects-orchestration unit for the repository lifecycle. It installs, lists, updates, and validates templates from the source registry. It applies a template to seed a new repository or extend an existing one. It assembles a repository from multiple independently-applied templates while detecting and preventing conflicting assembly. It records per-applied-template provenance and upgrades each applied template independently as reviewable change sets. This PRD owns the CLI's lifecycle, publication, assembly, provenance, and upgrade requirements. Ecosystem-level requirements are owned by the [root PRD](../../../architecture/PRD.md), and template AI-extension obligations are owned by the [AI Tooling Framework PRD](../../ai-tooling/architecture/PRD.md).
+`@gears-frontx/cli` is the ecosystem's projects-orchestration unit for the repository lifecycle. It installs, lists, updates, and validates templates from the source registry. It applies a template to seed a new repository or extend an existing one. It assembles a repository from multiple independently-applied templates while detecting and preventing conflicting assembly. It records per-applied-template provenance and upgrades each applied template independently as reviewable change sets. It installs and refreshes the AI tooling content in a project and generates the files each supported coding tool reads. This PRD owns the CLI's lifecycle, publication, assembly, provenance, upgrade, and AI content installation requirements. Ecosystem-level requirements are owned by the [root PRD](../../../architecture/PRD.md), and template AI-extension obligations are owned by the [AI Tooling Framework PRD](../../ai-tooling/architecture/PRD.md).
 
 ### 1.2 Background / Problem Statement
 
@@ -106,7 +107,7 @@ The CLI runs as the `frontx` executable wherever the supported JavaScript/TypeSc
 
 - Requires the supported JavaScript/TypeScript runtime, filesystem access to the target repository, and process execution support for the CLI command surface.
 - Requires network access to the source registry for install, local template update, source refresh, and upgrade lifecycle operations that fetch template versions. This PRD makes no offline guarantee for inventory or inspection operations unless a requirement states one explicitly.
-- Holds no intra-ecosystem package dependency; the AI Tooling Framework reaches it only over its command surface.
+- Carries one intra-ecosystem package dependency, on the AI Tooling Framework, whose content is bundled into the published package at build time; the published package keeps zero runtime dependencies. The AI Tooling Framework reaches the CLI only over its command surface.
 
 ## 4. Scope
 
@@ -125,11 +126,12 @@ The CLI runs as the `frontx` executable wherever the supported JavaScript/TypeSc
 - Upgrading each applied template independently to a newer version, applied as a reviewable change set.
 - Reviewing and approving upgrade changes before they apply to repository files.
 - Retaining enough applied-template provenance history to audit or restore repository upgrades.
+- Installing the AI tooling content into a project, refreshing it, and generating the files for each supported coding tool (windsurf, cursor, claude, copilot, openai, opencode), with only the `frontx` CLI required.
 
 ### 4.2 Out of Scope
 
 - What any template produces (owned by the template).
-- Template-bundled AI-extension obligations and AI-driven upgrade orchestration above the change-set engine (owned by the [AI Tooling Framework PRD](../../ai-tooling/architecture/PRD.md)).
+- The content of the AI tooling resources, template-bundled AI-extension obligations, and AI-driven upgrade orchestration above the change-set engine (owned by the [AI Tooling Framework PRD](../../ai-tooling/architecture/PRD.md)).
 - Runtime behaviour of composed applications (published libraries layer).
 
 ## 5. Functional Requirements
@@ -316,6 +318,18 @@ The system **MUST** allow a developer to remove a registered template source, na
 
 **Actors**: `cpt-frontx-actor-template-developer`, `cpt-frontx-actor-project-developer`
 
+### 5.5 AI Tooling Installation
+
+#### Install and refresh the AI tooling content in a project
+
+- [ ] `p1` - **ID**: `cpt-frontx-fr-cli-ai-content-install`
+
+The system **MUST** allow a Project Developer to install the AI tooling content the product ships into a project with one command, and to run the same command again to refresh it. The command **MUST** generate the files each supported coding tool reads, for every supported tool or for one named tool: windsurf, cursor, claude, copilot, openai, opencode. The system **MUST** record the installed version and every file and block it wrote, so that a later template application treats exactly those files as not belonging to a template. A refresh **MUST** update a file the developer has not edited and **MUST** leave a user-editable file the developer has edited alone and report it. When a refresh changes the installed version, the system **MUST** report the difference. A template application **MUST** refuse a template that declares a path the installation has written, and **MUST** name that path in the refusal.
+
+**Rationale**: A creator who has only the `frontx` CLI gets the ecosystem's AI capabilities in the coding tool of their choice, kept current by the same command, without installing any other tool.
+
+**Actors**: `cpt-frontx-actor-project-developer`, `cpt-frontx-actor-ai-agent-host`
+
 ## 6. Non-Functional Requirements
 
 ### 6.1 NFR Inclusions
@@ -326,9 +340,9 @@ The ecosystem-wide NFRs — evolvability and scaling without an architectural ce
 
 - [x] `p1` - **ID**: `cpt-frontx-cli-nfr-no-ecosystem-coupling`
 
-The system **MUST** hold no intra-ecosystem package dependency and **MUST** bundle no template: every template is resolved from the source registry by versioned source-spec at runtime.
+The system **MUST** hold no intra-ecosystem package dependency other than the AI Tooling Framework, whose content ships inside the published package, and **MUST** bundle no template: every template is resolved from the source registry by versioned source-spec at runtime.
 
-**Threshold**: Zero intra-ecosystem package coupling and zero template content in the published package.
+**Threshold**: Zero runtime dependencies, one intra-ecosystem package edge (the CLI to the AI Tooling Framework, never the reverse), and zero template content in the published package.
 
 **Rationale**: The lifecycle tool must outlive any template and any library version. Bundling either would couple the command surface to content it exists to manage, and would turn every template release into a CLI release.
 
@@ -374,7 +388,7 @@ The root PRD's §6.2 exclusions (safety, privacy, accessibility, internationaliz
 
 **Stability**: unstable
 
-**Description**: The CLI owns the repository lifecycle: it installs, lists, updates, uninstalls, and validates templates from the source registry; registers, lists, refreshes, and removes template sources; applies a template to seed a new repository or extend an existing one; assembles a repository from multiple independently-applied templates and resolves any templates a preset references as part of a single operation; detects and prevents conflicting assembly before any files are written by honoring each template's declared ownership boundaries; records per-applied-template provenance; and upgrades each applied template independently to a newer version as reviewable change sets that a developer approves before they apply.
+**Description**: The CLI owns the repository lifecycle and the installation of the AI tooling content: it installs, lists, updates, uninstalls, and validates templates from the source registry; registers, lists, refreshes, and removes template sources; applies a template to seed a new repository or extend an existing one; assembles a repository from multiple independently-applied templates and resolves any templates a preset references as part of a single operation; detects and prevents conflicting assembly before any files are written by honoring each template's declared ownership boundaries; records per-applied-template provenance; and upgrades each applied template independently to a newer version as reviewable change sets that a developer approves before they apply; and installs and refreshes the AI tooling content in a project, generating the files for each supported coding tool.
 
 **Documentation / Help Obligation**: The developer-facing lifecycle surface **MUST** be documented and discoverable through product help so developers can understand the available lifecycle capabilities, stability expectations, and template-contract responsibilities without reading source code.
 
@@ -529,6 +543,29 @@ This package owns repository-lifecycle contracts for templates. The contracts be
 - **Identity held from another address**: the refresh skips that template, reports the skip and continues (`cpt-frontx-fr-cli-source-refresh`).
 - **Source removed**: the Project Developer removes the source; its templates stay and are listed, or are uninstalled when asked (`cpt-frontx-fr-cli-source-remove`).
 
+#### Project Developer installs the AI tooling content for a coding tool
+
+- [ ] `p2` - **ID**: `cpt-frontx-usecase-install-ai-tooling-content`
+
+**Actor**: `cpt-frontx-actor-project-developer`
+
+**Preconditions**:
+- The product is installed.
+- A project directory exists.
+
+**Main Flow**:
+1. The Project Developer runs the install command for the project, naming a coding tool or none (`cpt-frontx-fr-cli-ai-content-install`).
+2. The system writes the AI tooling content into the project and generates the files for the named tool, or for every supported tool when none is named.
+3. The system records the installed version and every file it wrote.
+4. The AI agent host of the coding tool discovers the installed skills and rules without further wiring (`cpt-frontx-actor-ai-agent-host`).
+
+**Postconditions**:
+- The project holds the AI tooling content, the per-tool files, and the record of what was written.
+
+**Alternative Flows**:
+- **Refresh after a product upgrade**: the Project Developer runs the same command again; unedited files are updated, an edited user-editable file is left alone and reported, and a version difference is reported.
+- **Template declares an installed path**: a later template application refuses it and names the path.
+
 ## 9. Acceptance Criteria
 
 - [ ] A developer (or an AI agent acting for one) can drive the full lifecycle end to end: install, validate, seed, add, assemble with conflict refusal, and upgrade with review — verifiable via `cpt-frontx-usecase-publish-composed-project-template`, `cpt-frontx-usecase-scaffold-composed-project`, `cpt-frontx-usecase-add-microfrontend-to-project`, and `cpt-frontx-usecase-upgrade-applied-template`.
@@ -540,6 +577,7 @@ This package owns repository-lifecycle contracts for templates. The contracts be
 - [ ] No assembly writes files when two templates claim the same ground — verifiable via `cpt-frontx-fr-cli-assembly-conflict-prevention`.
 - [ ] Every upgrade is applied as a reviewable change set approved before files change — verifiable via `cpt-frontx-fr-cli-project-upgrade-changeset` and `cpt-frontx-fr-cli-upgrade-review-approval`.
 - [ ] A developer can restore the repository to the previously applied template state after an applied upgrade — verifiable via `cpt-frontx-fr-cli-upgrade-restore` and retained provenance.
+- [ ] A developer with only the `frontx` CLI can install the AI tooling content in a project and refresh it; the generated files cover each supported coding tool, an edited user-editable file survives a refresh and is reported, and a template declaring an installed path is refused with that path named — verifiable via `cpt-frontx-fr-cli-ai-content-install` and `cpt-frontx-usecase-install-ai-tooling-content`.
 - [ ] The three template contracts in §7.2 are documented with direction and a compatibility commitment — verifiable via the §7.2 enumeration.
 - [ ] CLI help and lifecycle failures satisfy the discoverability thresholds in `cpt-frontx-cli-nfr-discoverability`.
 - [ ] Multi-template inventory, assembly/conflict reporting, and upgrade preparation satisfy `cpt-frontx-cli-nfr-template-scale`.
@@ -549,6 +587,7 @@ This package owns repository-lifecycle contracts for templates. The contracts be
 | Dependency | Description | Criticality |
 |------------|-------------|-------------|
 | GitHub (source registry, `cpt-frontx-actor-github`) | Hosts published templates; fetched by versioned source-spec for install, local template update, and upgrade operations that need template versions. | p1 |
+| AI Tooling Framework (`@gears-frontx/ai-tooling`) | Supplies the AI tooling content and its manifest, bundled into the published package at build time; no runtime dependency. | p1 |
 | JavaScript / TypeScript runtime and repository filesystem/process capabilities | The execution boundary the CLI requires to run as `frontx` and read or write repository lifecycle changes. | p1 |
 
 ## 11. Assumptions
