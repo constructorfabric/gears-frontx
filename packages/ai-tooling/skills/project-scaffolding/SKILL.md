@@ -87,8 +87,9 @@ Read `<targetDir>/.frontx/base/install-record.json` when it exists. It is the li
 of every file `frontx init` wrote. A top-level entry of the target is **not
 content** when it is one of the closed set `.git`, `.DS_Store`, `Thumbs.db`, or a
 file the record's `files` lists, or a directory in which every file at any depth
-is listed in the record's `files`. Any other entry is content, including a
-directory holding even one file the record does not list. With no record, nothing
+is listed in the record's `files`, an entry named in the closed set being ignored
+at any depth inside it as it is at the top level. Any other entry is content,
+including a directory holding even one file the record does not list. With no record, nothing
 beyond the closed set is exempt. The rule is the record's list, never a list of
 folder names.
 

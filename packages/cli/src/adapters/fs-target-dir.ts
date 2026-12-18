@@ -25,6 +25,7 @@ import { lstat, readdir } from 'node:fs/promises';
 import { isErrnoCode } from './is-errno-code';
 import type { EntryFiles, ListEntryFilesFn } from '../commands/install-record-guard';
 import type { ReadTargetDirFn, TargetDirState } from '../commands/seed-repository';
+import { RESERVED_ENVIRONMENT_ENTRIES } from '../manifest/validate-contract';
 
 /** Builds the real `readdir`-backed target-directory probe the `frontx` executable uses. */
 export function createFsReadTargetDirFn(): ReadTargetDirFn {
@@ -52,6 +53,10 @@ export function createFsReadTargetDirFn(): ReadTargetDirFn {
 async function listFilesBeneath(directory: string, prefix: string): Promise<string[]> {
   const found: string[] = [];
   for (const entry of await readdir(directory, { withFileTypes: true })) {
+    // @cpt-begin:cpt-frontx-algo-cli-scaffolding-install-record-guard:p1:inst-ir-check-recursive
+    // An entry named in the closed environment set is nobody's content at any depth, and is skipped without being walked.
+    if (RESERVED_ENVIRONMENT_ENTRIES.includes(entry.name)) continue;
+    // @cpt-end:cpt-frontx-algo-cli-scaffolding-install-record-guard:p1:inst-ir-check-recursive
     const relative = prefix === '' ? entry.name : `${prefix}/${entry.name}`;
     // `isDirectory` is false for a symlink, so a link is reported as the entry it
     // is and never followed — one pointing outside the project is not walked.
