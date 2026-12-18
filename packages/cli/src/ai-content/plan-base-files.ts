@@ -1,3 +1,4 @@
+// @cpt-dod:cpt-frontx-dod-ai-content-install-refresh:p1
 import path from 'node:path';
 
 import { sha256Hex } from './install-record';

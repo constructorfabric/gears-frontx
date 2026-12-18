@@ -525,7 +525,7 @@ export async function runCommand(command: KnownCommand, args: string[], deps: Cl
     case 'init': {
       const result = await initCommand(args, deps.initDeps);
       if (!result.ok) {
-        return { exitCode: result.reason === 'manifest-invalid' ? EXIT_INTERNAL_ERROR : EXIT_USER_ERROR, stderr: result.message };
+        return { exitCode: ['manifest-invalid', 'content-invalid', 'write-failed'].includes(result.reason) ? EXIT_INTERNAL_ERROR : EXIT_USER_ERROR, stderr: result.message };
       }
       return { exitCode: EXIT_SUCCESS, stdout: result.message };
     }
