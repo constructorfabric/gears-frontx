@@ -43,19 +43,16 @@ Exact rules, each one checked:
 - `frontx seed` and `frontx add` take the scoped names exactly as written above. Short names are not found.
 - Run `npm install` after `frontx add`, not before: `add` brings new workspace packages.
 - `npm run dev:all` builds the packages, starts the host and one preview server per screen package, and prints the host address. It keeps running: start it in the background and wait for the address. A cold start takes a few minutes.
-- A new project has no screens: the menu says "No screens yet". That is the starting state. Add the first screen at once. The packages already under `src-app/mfe_packages/` are the template's examples: they are left out of the running application, and `_blank-mfe` is the scaffold a new screen is copied from.
+- A new project has no screens yet. That is the starting state, not a fault. Add the first screen at once.
 
 ## Build what was asked
 
-In the new project, read `AGENTS.md` in its root first. It points at the one document each kind of work needs. The rules that matter most:
+In the new project, read `AGENTS.md` in its root first and follow it. It comes from the templates and is the authority on everything inside the project: how a screen is added, where its backend calls and mocks live, how files and media are handled, when sign-in is added, which checks mean the work is done. This file does not repeat those rules, so that they cannot fall out of step with the project in front of you.
 
-- A screen is a package under `src-app/mfe_packages/`. To add one, follow `.frontx/ai/@gears-frontx/frontx-template-mfe/skills/add-mfe-package/SKILL.md` from its first step to its last.
+Two things hold for any FrontX project:
+
 - Components come from `@gears-frontx/ui-kit`. Its inventory is `node_modules/@gears-frontx/ui-kit/llms.txt`, with one file per component under `node_modules/@gears-frontx/ui-kit/dist/docs/`. Where the kit has a component for a pattern, use it.
-- Where the kit has none, build that part inside the screen from native elements, styled only with the kit's tokens, and say in your plan what you built that way. It is the project's own feature, not a reason to stop.
-- A project has no sign-in until the task needs people to sign in. Do not add it otherwise. When it is needed: `.frontx/ai/@gears-frontx/frontx-template-shell/guidelines/sign-in.md`, section "Turning sign-in on".
-- A screen that talks to a backend keeps its calls in its own `src/api/` folder, as the `_blank-mfe` scaffold shows, with a mock next to each JSON call so the screen works before the backend exists. For files and media, follow "Files and media" in the project's `AGENTS.md`.
-
-Done means: the screen opens from the menu and does what was asked, the browser console shows no errors, `npm run type-check` and `npm run test:unit` pass.
+- Where the kit has none, build that part inside the screen as the project's own code, and say in your plan what you built that way. It is the project's own feature, not a reason to stop.
 
 ## When the project grows
 
