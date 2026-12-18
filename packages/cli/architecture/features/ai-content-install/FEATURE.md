@@ -39,10 +39,10 @@ description: Specifies `frontx init`, which installs the AI tooling content into
 
 <!-- /toc -->
 
-- [ ] `p1` - **ID**: `cpt-frontx-featstatus-ai-content-install`
+- [x] `p1` - **ID**: `cpt-frontx-featstatus-ai-content-install`
 ## 1. Feature Context
 
-- [ ] `p1` - `cpt-frontx-feature-ai-content-install`
+- [x] `p1` - `cpt-frontx-feature-ai-content-install`
 
 ### 1.1 Overview
 
@@ -487,7 +487,7 @@ The system **MUST**, when `frontx init --tool <key>` runs in a project already i
 
 ### Seed and Add Treat the Record's Files as Non-Content
 
-- [ ] `p1` - **ID**: `cpt-frontx-dod-ai-content-install-seed-add-exemption`
+- [x] `p1` - **ID**: `cpt-frontx-dod-ai-content-install-seed-add-exemption`
 
 The system **MUST** expose the install record so that the seed and add flows treat exactly the files it lists as non-content, identified from the record and never by pattern, and so that a template declaring a path the record lists is refused with the path named; those behaviours are specified in `cpt-frontx-feature-cli-scaffolding` (`cpt-frontx-dod-cli-scaffolding-seed-empty-target`, `cpt-frontx-dod-cli-scaffolding-add-undeclared-content`) and read the record through `cpt-frontx-algo-ai-content-install-read-record` (`target`).
 
@@ -502,7 +502,7 @@ The system **MUST** expose the install record so that the seed and add flows tre
 - Entities: `AIContentInstall`, `Assembly`
 
 **Verifiable clauses**:
-- [ ] The seed and add guards read the same record, under the same path guard, that `frontx init` writes
+- [x] The seed and add guards read the same record, under the same path guard, that `frontx init` writes
 
 ## 6. Acceptance Criteria
 
