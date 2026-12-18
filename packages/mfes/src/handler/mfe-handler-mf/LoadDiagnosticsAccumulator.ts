@@ -13,7 +13,7 @@ import type { SharedDepTextCache } from './RealmSharedDepTextCacheProvider';
 
 export class LoadDiagnosticsAccumulator {
   /**
-   * The per-load diagnostic, written once for the load at `console.debug`
+   * The per-load diagnostic, written once for the load at `console.info`
    * level: the bytes this load itself fetched and the realm cache's held
    * bytes, entry count, budget and evictions, read through the cache's
    * `getDiagnostics` operation. A cache that has no such operation — one
@@ -33,7 +33,7 @@ export class LoadDiagnosticsAccumulator {
         ? 'realm cache figures are unavailable (the adopted cache reports no diagnostics)'
         : `realm cache holds ${diag.bytes} bytes in ${diag.entries} entries ` +
           `(budget ${diag.budget}, evictions ${diag.evictions})`;
-    console.debug(
+    console.info(
       `[MfeHandlerMF] shared-dependency diagnostics for manifest ` +
         `'${manifestId}': fetched ${bytesFetched} bytes of unit text; ${realm}.`,
     );
