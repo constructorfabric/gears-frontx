@@ -50,12 +50,12 @@ The rule is:
 
 * A read that throws or returns something that is not a snapshot pauses the gate. At start, a result with a valid state that lacks a revocation or a reset marker locks the gate instead; any other result that is not a snapshot, and every bad result after start, is a pause.
 * During the pause the pending list stays as it is, within its limits: nothing is released and nothing is added. Records made during the pause are dropped.
-* Connectors are told the state is unknown once per pause, not once per failed read.
-* The identity and the identifiers stay in memory. Storage is not read, written or cleared because of the failure.
+* Connectors are told the state is unknown once per pause, not once per failed read, and only when the effective state before the pause was granted or unknown; a pause that starts under a denial tells them nothing. An `identify` during the pause reaches no connector and is handled when the pause ends.
+* The identity and the identifiers stay in memory. Storage is not read, written or cleared because of the failure. A denial the application sets during the pause applies in full at once.
 * The pause ends at the first successful read. With unchanged markers, granted resumes the release and unknown resumes holding. A denial, or a changed revocation marker, empties the list.
 * A failing source never ends in a grant.
 * Repeated failures raise a development notice at a limited rate, one at the first failure of a pause and at most one a minute after it.
-* At start, a source that cannot be read leaves the client paused: the effective state is unknown towards connectors, nothing is held and nothing is passed.
+* At start, a source that cannot be read leaves the client paused: the effective state is unknown towards connectors, nothing is held and nothing is passed, and the identifier store and the start notice wait for the first successful read.
 
 ### Consequences
 

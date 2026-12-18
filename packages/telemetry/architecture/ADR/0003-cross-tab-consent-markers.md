@@ -55,8 +55,8 @@ The rule is:
 
 * The stored answer carries two opaque markers. The revocation marker changes on every change into denied, is never reused, and is not changed by a grant. The reset marker changes on every identity reset, explicit or implied by identifying a different user, and survives the closing of every tab. Both are compared for equality only.
 * The application gives the means to read the answer and both markers as they stood at one moment, a synchronous consent source, and the means to store them, a synchronous consent writer. It keeps them where it chooses.
-* The package makes the markers and stores every change made through it, by `setConsent`, a reset or a different-user `identify`, through the writer. It does so under an exclusive Web Lock named from the storage prefix: it reads the snapshot, updates it and stores it inside the lock, with no network call and no connector handler inside. The package offers this locked update, and the application never takes the lock itself. A change of the stored answer made around the system is outside these rules.
-* A tab compares the markers it reads with the ones it last applied: on a tab message, on a backup check every second while its page runs, before each release portion, before a record passes at once when the last check is more than one second old, and when a suspended page runs again. The first successful read at start sets the baseline and replays nothing.
+* The package makes the markers and stores every change made through it, by `setConsent`, a reset or a different-user `identify`, through the writer. It does so under an exclusive Web Lock named from the storage prefix by the storage key builder, `telemetry_<prefix>_consent`: it reads the snapshot, updates it and stores it inside the lock, with no network call and no connector handler inside. The package offers this locked update, and the application never takes the lock itself. A change of the stored answer made around the system is outside these rules.
+* A tab compares the markers it reads with the ones it last applied: on a tab message, on a backup check every second while its page runs, before each release portion, before a record passes at once when the last check is more than one second old, and when a suspended page runs again, on `visibilitychange` to visible and on `pageshow`. The first successful read at start sets the baseline and replays nothing.
 * A changed revocation marker means the tab missed a denial, whatever the answer it reads. It closes delivery, empties the pending list, clears the identity, starts a new generation, makes a new identifier pair for the page, and tells connectors denied and then the current state. It does not remove the stored pair for this, because another tab may have stored a valid one after a later grant; the marker rule decides whether it is taken up. A changed reset marker means the tab missed a reset; it applies the reset once and does not announce it.
 * Tab messages still carry only their kind. They make the change faster and are not relied on.
 * The identifier store records the markers beside the stored pair and takes up only a pair whose markers equal the current ones.
@@ -66,7 +66,7 @@ The rule is:
 
 * Good, because a lost message delays a change by about a second while the page runs, and in any page nothing reaches a connector on a check older than one second.
 * Good, because a denial followed at once by a grant is still applied as a denial.
-* Good, because a forged message only makes a tab compare markers, and has no effect unless a marker changed.
+* Good, because a forged message only makes a tab run its consent check, which applies nothing the tab's next backup check would not apply; with the stored snapshot unchanged it changes no consent state, identity or device identifier.
 * Good, because the stored identifier pair is tied to the markers, so a pair from before a reset or a denial is never taken up after it.
 * Good, because the marker rules and the locked update live in one place, the package, and a reset implied by `identify` stores its marker like any other.
 * Good, because the package still keeps no store of its own, and the application chooses where its answer lives.
@@ -85,7 +85,7 @@ The rule is:
 * A unit test posts a reset message without changing the stored marker and asserts that nothing happens.
 * A unit test runs two writes at once and asserts that the stored snapshot keeps both changed markers.
 * Unit tests assert a locked gate without a writer, with a start read that has no markers, and in an environment without `navigator.locks`, and a pause for a read without markers after start.
-* The package's browser end-to-end test measures the one-second limit with two pages in separate browser processes.
+* The package's browser end-to-end test measures the one-second limit with two pages in one browser context that share one `localStorage`, with tab messages dropped.
 
 ## Pros and Cons of the Options
 
