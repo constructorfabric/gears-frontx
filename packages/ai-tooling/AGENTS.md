@@ -22,7 +22,7 @@ description: "Agent navigation rules for FrontX ecosystem package boundaries, CL
 
 ## When adding code to ecosystem packages
 
-- Check DESIGN.md for the relevant component boundary constraint (MFES-*, API-*, CLI-*, AIT-*)
+- Check this content's `guidelines/ecosystem-boundaries.md` for the relevant component boundary constraint (MFES-*, API-*, CLI-*, AIT-*)
 - Run `npm run build` and `npm run test` inside the package before reporting done
 - Every resource id in the content manifest MUST be unique (AIT-1)
 
@@ -61,5 +61,5 @@ description: "Agent navigation rules for FrontX ecosystem package boundaries, CL
 ## When working with MFEs
 
 - MFEs register through the abstract `MfeRegistry` from `@gears-frontx/mfes`, obtained via `createMfeRegistryFactory().build({ typeSystem })`
-- Extension domains control which MFEs may mount (`cpt-frontx-component-extension-domain-governance`)
-- Isolation is via blob-URL sandboxing (`cpt-frontx-component-mfe-isolation`)
+- Extension domains control which MFEs may mount
+- Isolation is via blob-URL sandboxing
