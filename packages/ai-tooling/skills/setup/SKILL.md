@@ -1,6 +1,6 @@
 ---
 name: setup
-description: "Applies when a person wants to see which templates are registered on this machine, register a source of templates, bring a registered source up to date, or remove a template or a source. Reaches the CLI only by running the frontx executable, presents registered templates in plain words, and states the one procedure for offering the kit's default source of templates."
+description: "Applies when a person wants to see which templates are registered on this machine, register a source of templates, bring a registered source up to date, or remove a template or a source. Reaches the CLI only by running the frontx executable, presents registered templates in plain words, and states the one procedure for offering the default source of templates."
 ---
 
 # Set Up Templates and Sources
@@ -127,10 +127,10 @@ Then tell the person which templates the refresh registered, presented as above
 
 ## The default-source procedure
 
-The kit carries one default source of templates as data. Read its address from
-the `address` key of `sources/default-source.json` under the installed kit root,
-the same installed kit root this document was read from. That file is the only
-place the kit names a source: write no address anywhere else, and never into this
+The AI tooling content carries one default source of templates as data. Read its
+address from the `address` key of `.frontx/base/sources/default-source.json`, the
+same `.frontx/base/` directory this document was read from. That file is the only
+place the content names a source: write no address anywhere else, and never into this
 document. An organisation replaces that one file and every entry point follows.
 
 This procedure is carried out when a request to create a project reaches the

@@ -362,8 +362,8 @@ report will quote has to be visible in the output this run kept.
 through the verification entry point** (`skills/ui-verification/SKILL.md`, the
 `frontx_ui_verification` resource), which states how the browser is driven and
 what the run has to report. Which checks exist stays the covering skill's to say;
-without such a declared check no browser walk happens, because the base kit
-assumes no user interface of an applied template. What the walk wrote is reported
+without such a declared check no browser walk happens, because the AI tooling
+content assumes no user interface of an applied template. What the walk wrote is reported
 under Step 8, and a walk that fails is a declared verification that failed, handled
 as the next paragraph states.
 

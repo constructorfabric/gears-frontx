@@ -8,7 +8,7 @@ description: "Applies when a covering extension skill of an applied template dec
 This capability is reached in two ways: from the scaffolding flow, where a covering
 extension skill of an applied template declares a check that is performed in a
 browser, and by a person's request to verify a project's interface. It verifies
-what the covering skills of the applied templates declare; the base kit assumes no
+what the covering skills of the applied templates declare; the AI tooling content assumes no
 user interface of an applied template.
 
 **When a declared check is performed in a browser, conduct it this way.** Which
@@ -26,8 +26,8 @@ which trace to the scaffolding document's Step 7. It adds no requirement that on
 of the two documents does not already carry.
 
 **Read it in full, once, before the browser walk begins.** It is installed beside
-this document, at `skills/ui-verification/verification-checklist.md` under the
-installed kit root, and the kit declares it as the
+this document, at `.frontx/base/skills/ui-verification/verification-checklist.md`, and the content
+declares it as the
 `frontx_verification_checklist` resource. Open that path and read it end to end,
 first line to last. **A partial read does not count**: a head, a line limit, an
 excerpt, a section jumped to, or the table of contents read as if it were the
@@ -41,14 +41,13 @@ and an item is re-checked only where its status is in doubt; the file is not rea
 end to end a second time. The report carries its per-category status (section
 "Report" below), and a category the report leaves out fails there.
 
-**The walk runs the shipped driver.** The kit installs it as the
+**The walk runs the shipped driver.** The AI tooling content installs it as the
 `frontx_verify_walk` resource, beside this document at
-`skills/ui-verification/scripts/verify-walk.mjs` under the installed kit
-root. Resolve that path from the same installed kit root this document was read
-from, and run it:
+`.frontx/base/skills/ui-verification/scripts/verify-walk.mjs`. Resolve that path
+from the same `.frontx/base/` directory this document was read from, and run it:
 
 ```bash
-node <installed kit root>/skills/ui-verification/scripts/verify-walk.mjs \
+node .frontx/base/skills/ui-verification/scripts/verify-walk.mjs \
   --host <dev server origin> \
   --browser-cmd 'npx --yes agent-browser@<pinned version>' \
   --capdir "$CAPDIR" \

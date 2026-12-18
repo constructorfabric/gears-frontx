@@ -142,8 +142,8 @@ export function checkDefaultSourceProcedure(document: string): CheckResult {
   const result: CheckResult = {};
   result['inst-ds-read-address'] = has(
     p,
-    'Read its address from the `address` key of `sources/default-source.json` under the installed kit root',
-    'That file is the only place the kit names a source',
+    'Read its address from the `address` key of `.frontx/base/sources/default-source.json`',
+    'That file is the only place the content names a source',
     "The default source is registered when a `frontx source list --json` record's `name` equals the source identity of the address in the data file and its `ref` equals that address's ref",
     "A record with that `name` and a different `ref` is not the default source as the data file states it: treat the default source as not registered, so the cases that offer to add it apply, and on the person's yes `frontx source add` with the data-file address repoints the registered source to that ref before the refresh",
   );
@@ -397,7 +397,7 @@ export function checkVerificationFlow(document: string, checklist: string): Chec
       'reached in two ways',
       'from the scaffolding flow, where a covering extension skill of an applied template declares a check that is performed in a browser',
       "by a person's request to verify a project's interface",
-      'the base kit assumes no user interface of an applied template',
+      'the AI tooling content assumes no user interface of an applied template',
     );
   result['inst-vi-walk'] = has(
     body,
@@ -430,7 +430,7 @@ export function checkScaffoldingVerification(document: string): CheckResult {
     '**When a declared check is performed in a browser, the browser walk is conducted through the verification entry point**',
     '`frontx_ui_verification`',
     'without such a declared check no browser walk happens',
-    'the base kit assumes no user interface of an applied template',
+    'the AI tooling content assumes no user interface of an applied template',
   );
   const result: CheckResult = {};
   result['inst-sfi-verify-realized'] =
