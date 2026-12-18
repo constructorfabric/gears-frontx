@@ -171,6 +171,22 @@ describe('shipped manifest on disk — schema, ids and declared set', () => {
       expect(result.status).toBe('PASS');
     });
 
+    it('no shipped markdown document carries an architecture artifact id or points at DESIGN.md', () => {
+      const offenders: string[] = [];
+      for (const resource of loadShippedManifest().resources) {
+        const root = path.join(packageRoot, resource.path);
+        const files = resource.kind === 'directory'
+          ? (fs.readdirSync(root, { recursive: true }) as string[]).map((f) => path.join(root, f))
+          : [root];
+        for (const file of files) {
+          if (!file.endsWith('.md') || !fs.statSync(file).isFile()) continue;
+          const body = fs.readFileSync(file, 'utf8');
+          if (/cpt-frontx-/.test(body) || /DESIGN\.md/.test(body)) offenders.push(path.relative(packageRoot, file));
+        }
+      }
+      expect(offenders).toEqual([]);
+    });
+
     it('a shipped file no resource declares fails validation', () => {
       const result = validateContentManifest(loadShippedManifest(), { contentRoot: stageShipped({ 'stray.md': 'undeclared' }) });
       expect(result.status).toBe('FAIL');
