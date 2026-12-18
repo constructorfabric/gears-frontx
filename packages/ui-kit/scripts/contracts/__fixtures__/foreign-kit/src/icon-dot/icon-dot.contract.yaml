@@ -1,0 +1,42 @@
+# Overlay for the foreign-kit fixture's one component.
+component: icon-dot
+
+intent: Mark a row or a label with a small coloured dot.
+
+typical_uses:
+  - A status marker beside a short label
+
+dont_use_when:
+  - situation: The status needs words to be understood
+    instead:
+      target: text beside the dot, or a badge
+
+accepts:
+  content: nothing
+
+invariants:
+  - id: tone-is-always-stamped
+    text: The rendered svg always carries data-tone, info when the prop is omitted.
+
+anti_patterns:
+  - dont: Use the dot as the only carrier of a status
+    do_instead: Pair it with a label a screen reader can read
+
+deprecations: {}
+
+attestations:
+  a11y:
+    outcome: unknown
+  rtl:
+    outcome: unknown
+
+examples:
+  good:
+    - title: Beside a label
+      code: |-
+        <span><IconDot tone="danger" size={8} /> Failed</span>
+  bad:
+    - title: Alone, as the whole status
+      code: |-
+        <IconDot tone="danger" />
+      why: Nothing says what the colour means.

@@ -8,8 +8,7 @@
 // committed copy and diffs it against a fresh compile, and it is meant to be
 // called once per component's contract test file - see button.contract.test.ts.
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 
 import { GTS, GtsRefValidationMode, isValidGtsID, type ValidationResult } from '@globaltypesystem/gts-ts';
 import { describe, expect, it, vi } from 'vitest';
@@ -41,9 +40,9 @@ import {
 } from './ids';
 import { extractContractMajor } from './check-lib';
 import { checkComponentFreshness, type FreshnessReport } from './freshness';
+import { componentsRoot } from './kit-config';
 
-const kitRoot = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
-const COMPONENTS_DIR = join(kitRoot, 'src', 'components');
+const COMPONENTS_DIR = componentsRoot();
 
 // The GTS store every suite here validates in. gts-ts checks a GTS reference
 // wherever its schema applies, nested value objects included, and by default
