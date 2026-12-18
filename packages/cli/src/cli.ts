@@ -41,6 +41,12 @@ import { validateCommand } from './commands/validate';
 import { seedRepository } from './commands/seed-repository';
 import { addTemplate } from './commands/add-template';
 import { upgradeCommand } from './commands/upgrade';
+import { initCommand } from './commands/init';
+import type { InitDeps } from './ai-content/types';
+import { bundledContentDir } from './bundled-content';
+import { createFsAiContentFs } from './adapters/fs-ai-content';
+import { validateContentManifest } from '@gears-frontx/ai-tooling';
+import type { ContentManifest } from '@gears-frontx/ai-tooling';
 import { readResolvedContentItems } from './upgrade/resolved-content-items';
 
 import { TemplateInventory } from './inventory/TemplateInventory';
@@ -101,7 +107,7 @@ export interface CommandOutcome {
 
 // --- argv parse (cpt-frontx-algo-cli-invocation-parse-dispatch) ---
 
-const KNOWN_COMMANDS = ['install', 'list', 'update-local', 'validate', 'seed', 'add', 'upgrade', 'uninstall', 'source'] as const;
+const KNOWN_COMMANDS = ['install', 'list', 'update-local', 'validate', 'seed', 'add', 'upgrade', 'uninstall', 'source', 'init'] as const;
 export type KnownCommand = (typeof KNOWN_COMMANDS)[number];
 
 const HELP_TOKENS = new Set(['help', '-h', '--help']);
@@ -166,6 +172,7 @@ export function usageText(): string {
     '  seed <templateRef> <targetDir>          Seed a new repository from a template',
     '  add <templateRef> <targetDir>           Add a template into an existing repository',
     '  upgrade <projectRoot> <targetVersion> [--yes] [--json]  Upgrade an applied template',
+    '  init [dir] [--tool <key>]               Install or refresh the AI tooling content in a project',
     '  help                                    Show this usage summary',
     '  version                                 Print the installed CLI version',
     '',
@@ -196,6 +203,7 @@ export interface CliDeps {
   writeProjectFile: WriteProjectFileFn;
   removeProjectFile: RemoveProjectFileFn;
   presentAndGetApproval: PresentAndGetApprovalFn;
+  initDeps: InitDeps;
 }
 
 /** Assembles the real, fs/network-backed dependency set for the `frontx` executable. */
@@ -225,7 +233,23 @@ export function createRealDeps(): CliDeps {
     writeProjectFile: createFsWriteProjectFileFn(),
     removeProjectFile: createFsRemoveProjectFileFn(),
     presentAndGetApproval: createInteractiveApproval(),
+    initDeps: {
+      fs: createFsAiContentFs(),
+      cwd: process.cwd(),
+      version: readCliVersion(),
+      bundledDir: bundledContentDir(),
+      validateManifest: (manifest, contentRoot) =>
+        validateContentManifest(manifest as ContentManifest, { contentRoot }),
+    },
   };
+}
+
+/** The version of the running CLI, read from its own manifest (see `versionOutcome`). */
+function readCliVersion(): string {
+  const manifest = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as {
+    version: string;
+  };
+  return manifest.version;
 }
 
 /** Prints the reviewable change set and prompts on stdin for approval. */
@@ -495,6 +519,15 @@ export async function runCommand(command: KnownCommand, args: string[], deps: Cl
         default:
           return { exitCode: EXIT_USER_ERROR, stderr: usage };
       }
+    }
+
+    // dispatch -> cpt-frontx-flow-ai-content-install-init (initCommand)
+    case 'init': {
+      const result = await initCommand(args, deps.initDeps);
+      if (!result.ok) {
+        return { exitCode: result.reason === 'manifest-invalid' ? EXIT_INTERNAL_ERROR : EXIT_USER_ERROR, stderr: result.message };
+      }
+      return { exitCode: EXIT_SUCCESS, stdout: result.message };
     }
 
     // dispatch -> cpt-frontx-flow-template-manifest-validate-for-publication (validateCommand)

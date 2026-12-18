@@ -125,26 +125,26 @@ User-facing interactions that start with an actor and describe the end-to-end fl
 - The bundled manifest fails validation, or a planned write fails unexpectedly: the run exits with the internal-error code.
 
 **Steps**:
-1. [ ] - `p1` - Developer invokes `frontx init` with an optional target directory and an optional `--tool` key. - `inst-init-invoke`
-2. [ ] - `p1` - The CLI validates the arguments (`cpt-frontx-algo-ai-content-install-validate-arguments`). - `inst-init-validate-arguments`
-3. [ ] - `p1` - **IF** the arguments are refused - `inst-init-if-arguments-refused`
-   1. [ ] - `p1` - **RETURN** the refusal is reported and the process exits with the user-error code; nothing is written. - `inst-init-return-arguments-refused`
-4. [ ] - `p1` - The CLI resolves the target directory (`cpt-frontx-algo-ai-content-install-resolve-target`). - `inst-init-resolve-target`
-5. [ ] - `p1` - **IF** the target is refused - `inst-init-if-target-refused`
-   1. [ ] - `p1` - **RETURN** the refusal is reported and the process exits with the user-error code; nothing is written. - `inst-init-return-target-refused`
-6. [ ] - `p1` - The CLI reads and validates the bundled manifest (`cpt-frontx-algo-ai-content-install-read-manifest`). - `inst-init-read-manifest`
-7. [ ] - `p1` - **IF** the bundled manifest fails validation - `inst-init-if-manifest-invalid`
-   1. [ ] - `p1` - **RETURN** the violations are reported and the process exits with the internal-error code; nothing is written, because the bundled manifest is not something the developer can correct. - `inst-init-return-manifest-invalid`
-8. [ ] - `p1` - The CLI reads the install record, when one exists, applying the path guard (`cpt-frontx-algo-ai-content-install-read-record`). - `inst-init-read-record`
-9. [ ] - `p1` - **IF** the record is refused - `inst-init-if-record-refused`
-   1. [ ] - `p1` - **RETURN** the refusal names the offending path or the unreadable record and the process exits with the user-error code; nothing is deleted and nothing is written. - `inst-init-return-record-refused`
+1. [x] - `p1` - Developer invokes `frontx init` with an optional target directory and an optional `--tool` key. - `inst-init-invoke`
+2. [x] - `p1` - The CLI validates the arguments (`cpt-frontx-algo-ai-content-install-validate-arguments`). - `inst-init-validate-arguments`
+3. [x] - `p1` - **IF** the arguments are refused - `inst-init-if-arguments-refused`
+   1. [x] - `p1` - **RETURN** the refusal is reported and the process exits with the user-error code; nothing is written. - `inst-init-return-arguments-refused`
+4. [x] - `p1` - The CLI resolves the target directory (`cpt-frontx-algo-ai-content-install-resolve-target`). - `inst-init-resolve-target`
+5. [x] - `p1` - **IF** the target is refused - `inst-init-if-target-refused`
+   1. [x] - `p1` - **RETURN** the refusal is reported and the process exits with the user-error code; nothing is written. - `inst-init-return-target-refused`
+6. [x] - `p1` - The CLI reads and validates the bundled manifest (`cpt-frontx-algo-ai-content-install-read-manifest`). - `inst-init-read-manifest`
+7. [x] - `p1` - **IF** the bundled manifest fails validation - `inst-init-if-manifest-invalid`
+   1. [x] - `p1` - **RETURN** the violations are reported and the process exits with the internal-error code; nothing is written, because the bundled manifest is not something the developer can correct. - `inst-init-return-manifest-invalid`
+8. [x] - `p1` - The CLI reads the install record, when one exists, applying the path guard (`cpt-frontx-algo-ai-content-install-read-record`). - `inst-init-read-record`
+9. [x] - `p1` - **IF** the record is refused - `inst-init-if-record-refused`
+   1. [x] - `p1` - **RETURN** the refusal names the offending path or the unreadable record and the process exits with the user-error code; nothing is deleted and nothing is written. - `inst-init-return-record-refused`
 10. [ ] - `p1` - The CLI plans every write and removal of the run: the base files (`cpt-frontx-algo-ai-content-install-plan-base-files`) and the files and blocks of each selected tool (`cpt-frontx-algo-ai-content-install-plan-tool-files`). - `inst-init-plan`
 11. [ ] - `p1` - **IF** the plan is refused because a marker is malformed - `inst-init-if-plan-refused`
     1. [ ] - `p1` - **RETURN** the refusal names the file and the marker's line number and the process exits with the user-error code; nothing is written, because the markers of every target are validated before the first write. - `inst-init-return-plan-refused`
 12. [ ] - `p1` - The CLI performs the planned writes and removals: the base files first, then each tool's files and blocks (`cpt-frontx-algo-ai-content-install-apply-marked-block` for every block). - `inst-init-apply`
-13. [ ] - `p1` - The CLI writes the install record last, merged with the entries of tools not selected in this run (`cpt-frontx-algo-ai-content-install-write-record`). - `inst-init-write-record`
-14. [ ] - `p1` - The CLI reports what it wrote, updated, removed and left alone, each left-alone user-editable file by path, and the version difference when the installed version changed. - `inst-init-report`
-15. [ ] - `p1` - **RETURN** the run is complete and the process exits with the success code. - `inst-init-return-done`
+13. [x] - `p1` - The CLI writes the install record last, merged with the entries of tools not selected in this run (`cpt-frontx-algo-ai-content-install-write-record`). - `inst-init-write-record`
+14. [x] - `p1` - The CLI reports what it wrote, updated, removed and left alone, each left-alone user-editable file by path, and the version difference when the installed version changed. - `inst-init-report`
+15. [x] - `p1` - **RETURN** the run is complete and the process exits with the success code. - `inst-init-return-done`
 
 ## 3. Processes / Business Logic (CDSL)
 
@@ -152,96 +152,96 @@ Internal system functions and procedures called by actor flows above.
 
 ### Validate Arguments
 
-- [ ] `p1` - **ID**: `cpt-frontx-algo-ai-content-install-validate-arguments`
+- [x] `p1` - **ID**: `cpt-frontx-algo-ai-content-install-validate-arguments`
 
 **Input**: The arguments after `init`.
 
 **Output**: The target argument (defaulting to the current directory) and the selected tool keys, or a refusal.
 
 **Steps**:
-1. [ ] - `p1` - Accept at most one positional argument, the target directory, and at most one `--tool <key>` option. - `inst-va-shape`
-2. [ ] - `p1` - **IF** a second positional argument, an unknown option, a repeated `--tool`, or a `--tool` with no value is present - `inst-va-if-shape-invalid`
-   1. [ ] - `p1` - **RETURN** a refusal stating the usage of `frontx init [dir] [--tool <key>]`. - `inst-va-return-shape-refused`
-3. [ ] - `p1` - **IF** `--tool` is present and its value is not one of the six keys `windsurf`, `cursor`, `claude`, `copilot`, `openai`, `opencode` - `inst-va-if-tool-unknown`
-   1. [ ] - `p1` - **RETURN** a refusal naming the value given and listing the six keys. - `inst-va-return-tool-refused`
-4. [ ] - `p1` - **IF** `--tool` is absent - `inst-va-if-no-tool`
-   1. [ ] - `p1` - Select all six tool keys. - `inst-va-select-all`
-5. [ ] - `p1` - **ELSE** select only the named key. - `inst-va-select-one`
-6. [ ] - `p1` - **RETURN** the target argument and the selected keys. - `inst-va-return`
+1. [x] - `p1` - Accept at most one positional argument, the target directory, and at most one `--tool <key>` option. - `inst-va-shape`
+2. [x] - `p1` - **IF** a second positional argument, an unknown option, a repeated `--tool`, or a `--tool` with no value is present - `inst-va-if-shape-invalid`
+   1. [x] - `p1` - **RETURN** a refusal stating the usage of `frontx init [dir] [--tool <key>]`. - `inst-va-return-shape-refused`
+3. [x] - `p1` - **IF** `--tool` is present and its value is not one of the six keys `windsurf`, `cursor`, `claude`, `copilot`, `openai`, `opencode` - `inst-va-if-tool-unknown`
+   1. [x] - `p1` - **RETURN** a refusal naming the value given and listing the six keys. - `inst-va-return-tool-refused`
+4. [x] - `p1` - **IF** `--tool` is absent - `inst-va-if-no-tool`
+   1. [x] - `p1` - Select all six tool keys. - `inst-va-select-all`
+5. [x] - `p1` - **ELSE** select only the named key. - `inst-va-select-one`
+6. [x] - `p1` - **RETURN** the target argument and the selected keys. - `inst-va-return`
 
 ### Resolve the Target Directory
 
-- [ ] `p1` - **ID**: `cpt-frontx-algo-ai-content-install-resolve-target`
+- [x] `p1` - **ID**: `cpt-frontx-algo-ai-content-install-resolve-target`
 
 **Input**: The target argument, or none.
 
 **Output**: The resolved absolute project directory, or a refusal.
 
 **Steps**:
-1. [ ] - `p1` - Resolve the target argument against the current working directory to an absolute path; with no argument the current working directory is the target. - `inst-rt-resolve`
-2. [ ] - `p1` - **IF** the resolved path does not exist - `inst-rt-if-missing`
-   1. [ ] - `p1` - **RETURN** a refusal naming the resolved absolute path as not existing; `frontx init` installs into an existing project directory and creates none. - `inst-rt-return-missing`
-3. [ ] - `p1` - **IF** the resolved path exists and is not a directory - `inst-rt-if-not-directory`
-   1. [ ] - `p1` - **RETURN** a refusal naming the resolved absolute path as a file where a directory was expected. - `inst-rt-return-not-directory`
-4. [ ] - `p1` - **RETURN** the resolved absolute path; every refusal quotes it in this form, whatever form the developer typed. - `inst-rt-return`
+1. [x] - `p1` - Resolve the target argument against the current working directory to an absolute path; with no argument the current working directory is the target. - `inst-rt-resolve`
+2. [x] - `p1` - **IF** the resolved path does not exist - `inst-rt-if-missing`
+   1. [x] - `p1` - **RETURN** a refusal naming the resolved absolute path as not existing; `frontx init` installs into an existing project directory and creates none. - `inst-rt-return-missing`
+3. [x] - `p1` - **IF** the resolved path exists and is not a directory - `inst-rt-if-not-directory`
+   1. [x] - `p1` - **RETURN** a refusal naming the resolved absolute path as a file where a directory was expected. - `inst-rt-return-not-directory`
+4. [x] - `p1` - **RETURN** the resolved absolute path; every refusal quotes it in this form, whatever form the developer typed. - `inst-rt-return`
 
 ### Read and Validate the Bundled Manifest
 
-- [ ] `p1` - **ID**: `cpt-frontx-algo-ai-content-install-read-manifest`
+- [x] `p1` - **ID**: `cpt-frontx-algo-ai-content-install-read-manifest`
 
 **Input**: The AI tooling content bundled into the published CLI.
 
 **Output**: The validated resource set, or the violations.
 
 **Steps**:
-1. [ ] - `p1` - Read the manifest `frontx-content.json` from the bundled content (`cpt-frontx-algo-ai-content-packaging-manifest-validation` owns its schema). - `inst-rm-read`
-2. [ ] - `p1` - Validate it with `cpt-frontx-algo-ai-content-packaging-manifest-validation`. - `inst-rm-validate`
-3. [ ] - `p1` - **IF** validation fails - `inst-rm-if-invalid`
-   1. [ ] - `p1` - **RETURN** FAIL with the violation list. - `inst-rm-return-fail`
-4. [ ] - `p1` - **RETURN** the resources in manifest order, each with its id, path, kind, entry-point flag and user-editable flag; a directory resource is expanded to the files it holds. - `inst-rm-return`
+1. [x] - `p1` - Read the manifest `frontx-content.json` from the bundled content (`cpt-frontx-algo-ai-content-packaging-manifest-validation` owns its schema). - `inst-rm-read`
+2. [x] - `p1` - Validate it with `cpt-frontx-algo-ai-content-packaging-manifest-validation`. - `inst-rm-validate`
+3. [x] - `p1` - **IF** validation fails - `inst-rm-if-invalid`
+   1. [x] - `p1` - **RETURN** FAIL with the violation list. - `inst-rm-return-fail`
+4. [x] - `p1` - **RETURN** the resources in manifest order, each with its id, path, kind, entry-point flag and user-editable flag; a directory resource is expanded to the files it holds. - `inst-rm-return`
 
 ### Read the Install Record and Guard Its Paths
 
-- [ ] `p1` - **ID**: `cpt-frontx-algo-ai-content-install-read-record`
+- [x] `p1` - **ID**: `cpt-frontx-algo-ai-content-install-read-record`
 
 **Input**: The resolved project directory.
 
 **Output**: The parsed record, none when no record exists, or a refusal.
 
 **Steps**:
-1. [ ] - `p1` - **IF** `.frontx/base/install-record.json` does not exist in the project directory - `inst-rr-if-absent`
-   1. [ ] - `p1` - **RETURN** no record; the run is a first installation. - `inst-rr-return-none`
-2. [ ] - `p1` - Read and parse the file. - `inst-rr-parse`
-3. [ ] - `p1` - **IF** the file cannot be read, is not valid JSON, or lacks a field of the record schema - `inst-rr-if-unreadable`
-   1. [ ] - `p1` - **RETURN** a refusal naming the record path and that it cannot be read; nothing is deleted and nothing is written. - `inst-rr-return-unreadable`
-4. [ ] - `p1` - **FOR EACH** `path` in the record's `files` and `blocks` - `inst-rr-foreach-path`
-   1. [ ] - `p1` - **IF** the path is absolute, is not in normalised form, contains a `..` segment under either separator convention, or resolves outside the project directory - `inst-rr-if-path-unsafe`
-      1. [ ] - `p1` - **RETURN** a refusal naming the offending path; nothing is deleted and nothing is written. The record is read before anything is removed, so a record edited by hand or by a hostile hand cannot direct a deletion or a write outside the project. - `inst-rr-return-path-refused`
-5. [ ] - `p1` - **RETURN** the parsed record. - `inst-rr-return`
+1. [x] - `p1` - **IF** `.frontx/base/install-record.json` does not exist in the project directory - `inst-rr-if-absent`
+   1. [x] - `p1` - **RETURN** no record; the run is a first installation. - `inst-rr-return-none`
+2. [x] - `p1` - Read and parse the file. - `inst-rr-parse`
+3. [x] - `p1` - **IF** the file cannot be read, is not valid JSON, or lacks a field of the record schema - `inst-rr-if-unreadable`
+   1. [x] - `p1` - **RETURN** a refusal naming the record path and that it cannot be read; nothing is deleted and nothing is written. - `inst-rr-return-unreadable`
+4. [x] - `p1` - **FOR EACH** `path` in the record's `files` and `blocks` - `inst-rr-foreach-path`
+   1. [x] - `p1` - **IF** the path is absolute, is not in normalised form, contains a `..` segment under either separator convention, or resolves outside the project directory - `inst-rr-if-path-unsafe`
+      1. [x] - `p1` - **RETURN** a refusal naming the offending path; nothing is deleted and nothing is written. The record is read before anything is removed, so a record edited by hand or by a hostile hand cannot direct a deletion or a write outside the project. - `inst-rr-return-path-refused`
+5. [x] - `p1` - **RETURN** the parsed record. - `inst-rr-return`
 
 ### Plan the Base Files
 
-- [ ] `p1` - **ID**: `cpt-frontx-algo-ai-content-install-plan-base-files`
+- [x] `p1` - **ID**: `cpt-frontx-algo-ai-content-install-plan-base-files`
 
 **Input**: The validated resource set, the record or none, and the project directory.
 
 **Output**: A list of base-file writes, left-alone reports and removals, and the hash to record for each user-editable file written.
 
 **Steps**:
-1. [ ] - `p1` - **FOR EACH** file of the resource set, at its path mirrored under `.frontx/base/`, and for the manifest file itself - `inst-pb-foreach-file`
-   1. [ ] - `p1` - **IF** the resource's `userEditable` flag is `false` - `inst-pb-if-own`
-      1. [ ] - `p1` - Plan to write the file, replacing the file on disk when one exists, since the CLI owns it. - `inst-pb-write-own`
-   2. [ ] - `p1` - **ELSE IF** no file exists on disk at the path - `inst-pb-if-user-absent`
-      1. [ ] - `p1` - Plan to write the file and to record the SHA-256 digest of the bytes written. - `inst-pb-write-user-new`
-   3. [ ] - `p1` - **ELSE IF** the record lists the path and the digest of the file on disk equals the recorded digest - `inst-pb-if-user-unedited`
-      1. [ ] - `p1` - Plan to write the new content and to record the digest of the bytes written. - `inst-pb-write-user-update`
-   4. [ ] - `p1` - **ELSE** the file on disk differs from what the CLI wrote, or the record does not list it - `inst-pb-else-user-edited`
-      1. [ ] - `p1` - Plan to leave the file untouched, to report its path as edited, and to keep its recorded digest unchanged. - `inst-pb-leave-user-edited`
-2. [ ] - `p1` - **FOR EACH** `base`-owned path the record lists that the resource set does not produce - `inst-pb-foreach-stale`
-   1. [ ] - `p1` - **IF** the path is a user-editable file whose digest on disk differs from the recorded digest - `inst-pb-if-stale-edited`
-      1. [ ] - `p1` - Plan to leave the file in place and to report it; a recorded user-editable file whose digest differs is never removed. The path is dropped from the record. - `inst-pb-leave-stale-edited`
-   2. [ ] - `p1` - **ELSE** plan to remove the file, together with any directory under `.frontx/base/` the removal leaves empty. - `inst-pb-remove-stale`
-3. [ ] - `p1` - **RETURN** the plan. - `inst-pb-return`
+1. [x] - `p1` - **FOR EACH** file of the resource set, at its path mirrored under `.frontx/base/`, and for the manifest file itself - `inst-pb-foreach-file`
+   1. [x] - `p1` - **IF** the resource's `userEditable` flag is `false` - `inst-pb-if-own`
+      1. [x] - `p1` - Plan to write the file, replacing the file on disk when one exists, since the CLI owns it. - `inst-pb-write-own`
+   2. [x] - `p1` - **ELSE IF** no file exists on disk at the path - `inst-pb-if-user-absent`
+      1. [x] - `p1` - Plan to write the file and to record the SHA-256 digest of the bytes written. - `inst-pb-write-user-new`
+   3. [x] - `p1` - **ELSE IF** the record lists the path and the digest of the file on disk equals the recorded digest - `inst-pb-if-user-unedited`
+      1. [x] - `p1` - Plan to write the new content and to record the digest of the bytes written. - `inst-pb-write-user-update`
+   4. [x] - `p1` - **ELSE** the file on disk differs from what the CLI wrote, or the record does not list it - `inst-pb-else-user-edited`
+      1. [x] - `p1` - Plan to leave the file untouched, to report its path as edited, and to keep its recorded digest unchanged. - `inst-pb-leave-user-edited`
+2. [x] - `p1` - **FOR EACH** `base`-owned path the record lists that the resource set does not produce - `inst-pb-foreach-stale`
+   1. [x] - `p1` - **IF** the path is a user-editable file whose digest on disk differs from the recorded digest - `inst-pb-if-stale-edited`
+      1. [x] - `p1` - Plan to leave the file in place and to report it; a recorded user-editable file whose digest differs is never removed. The path is dropped from the record. - `inst-pb-leave-stale-edited`
+   2. [x] - `p1` - **ELSE** plan to remove the file, together with any directory under `.frontx/base/` the removal leaves empty. - `inst-pb-remove-stale`
+3. [x] - `p1` - **RETURN** the plan. - `inst-pb-return`
 
 ### Plan the Per-Tool Files and Blocks
 
@@ -293,18 +293,18 @@ Internal system functions and procedures called by actor flows above.
 
 ### Write the Install Record
 
-- [ ] `p1` - **ID**: `cpt-frontx-algo-ai-content-install-write-record`
+- [x] `p1` - **ID**: `cpt-frontx-algo-ai-content-install-write-record`
 
 **Input**: The record read at the start or none, the entries produced by this run, the selected tool keys, and the installed version.
 
 **Output**: The install record written to `.frontx/base/install-record.json`.
 
 **Steps**:
-1. [ ] - `p1` - Build the new record's `files` and `blocks` from the base entries and the selected tools' entries produced by this run, each user-editable base file carrying the digest of the bytes written, or its unchanged recorded digest when it was left alone. - `inst-wr-build`
-2. [ ] - `p1` - Keep, unchanged, every entry of the earlier record owned by a tool that was not selected in this run, and keep that tool's key in `tools`; a run with `--tool <key>` therefore removes no other tool's file. - `inst-wr-merge`
-3. [ ] - `p1` - Set `installedVersion` to the version of the running CLI and `tools` to the union of the earlier and selected keys. - `inst-wr-version`
-4. [ ] - `p1` - Write the file as the last write of the run, after every base file, pointer, block and removal has completed, so a run that fails earlier leaves the earlier record, which still describes what is on disk, in place. - `inst-wr-last`
-5. [ ] - `p1` - **RETURN** the record. - `inst-wr-return`
+1. [x] - `p1` - Build the new record's `files` and `blocks` from the base entries and the selected tools' entries produced by this run, each user-editable base file carrying the digest of the bytes written, or its unchanged recorded digest when it was left alone. - `inst-wr-build`
+2. [x] - `p1` - Keep, unchanged, every entry of the earlier record owned by a tool that was not selected in this run, and keep that tool's key in `tools`; a run with `--tool <key>` therefore removes no other tool's file. - `inst-wr-merge`
+3. [x] - `p1` - Set `installedVersion` to the version of the running CLI and `tools` to the union of the earlier and selected keys. - `inst-wr-version`
+4. [x] - `p1` - Write the file as the last write of the run, after every base file, pointer, block and removal has completed, so a run that fails earlier leaves the earlier record, which still describes what is on disk, in place. - `inst-wr-last`
+5. [x] - `p1` - **RETURN** the record. - `inst-wr-return`
 
 ## 4. States (CDSL)
 
@@ -317,9 +317,9 @@ Internal system functions and procedures called by actor flows above.
 **Initial State**: REQUESTED
 
 **Transitions**:
-1. [ ] - `p1` - **FROM** REQUESTED **TO** VALIDATED **WHEN** the arguments and the target are accepted, the bundled manifest validates, and the install record, when present, passes its path guard. - `inst-st-req-validated`
-2. [ ] - `p1` - **FROM** REQUESTED **TO** REFUSED **WHEN** the arguments, the target or the install record are refused; nothing is written or deleted. - `inst-st-req-refused`
-3. [ ] - `p1` - **FROM** REQUESTED **TO** FAILED **WHEN** the bundled manifest fails validation; nothing is written. - `inst-st-req-failed`
+1. [x] - `p1` - **FROM** REQUESTED **TO** VALIDATED **WHEN** the arguments and the target are accepted, the bundled manifest validates, and the install record, when present, passes its path guard. - `inst-st-req-validated`
+2. [x] - `p1` - **FROM** REQUESTED **TO** REFUSED **WHEN** the arguments, the target or the install record are refused; nothing is written or deleted. - `inst-st-req-refused`
+3. [x] - `p1` - **FROM** REQUESTED **TO** FAILED **WHEN** the bundled manifest fails validation; nothing is written. - `inst-st-req-failed`
 4. [ ] - `p1` - **FROM** VALIDATED **TO** PLANNED **WHEN** every write and removal is planned and the markers of every target file are valid. - `inst-st-validated-planned`
 5. [ ] - `p1` - **FROM** VALIDATED **TO** REFUSED **WHEN** a marker of a target file is malformed; nothing is written. - `inst-st-validated-refused`
 6. [ ] - `p1` - **FROM** PLANNED **TO** WRITING **WHEN** the first planned write begins. - `inst-st-planned-writing`
@@ -356,7 +356,7 @@ The system **MUST** provide `frontx init [dir] [--tool <key>]` that copies exact
 
 ### The Install Record Is Read Under a Path Guard
 
-- [ ] `p1` - **ID**: `cpt-frontx-dod-ai-content-install-record-path-guard`
+- [x] `p1` - **ID**: `cpt-frontx-dod-ai-content-install-record-path-guard`
 
 The system **MUST** write the install record with the schema of the Install Record Schema section, and **MUST** refuse a record in which any path is not relative, not normalised, holds a `..` segment, or resolves outside the project directory — naming the offending path and neither deleting nor writing anything — and **MUST** never remove a recorded user-editable file whose hash differs from the recorded hash, only report it (`target`).
 
@@ -373,9 +373,9 @@ The system **MUST** write the install record with the schema of the Install Reco
 - Entities: `AIContentInstall`
 
 **Verifiable clauses**:
-- [ ] A record path that is absolute, not normalised, containing `..`, or resolving outside the project directory is refused with the path named
-- [ ] A refused record leaves every file in the project untouched
-- [ ] A recorded user-editable file whose hash differs is never removed
+- [x] A record path that is absolute, not normalised, containing `..`, or resolving outside the project directory is refused with the path named
+- [x] A refused record leaves every file in the project untouched
+- [x] A recorded user-editable file whose hash differs is never removed
 
 ### Refresh Protects Edits and Reports Differences
 
