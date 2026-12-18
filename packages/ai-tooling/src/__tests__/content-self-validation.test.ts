@@ -2647,6 +2647,14 @@ describe('content self-validation — setup entry point and default source resou
     expect(unmetStatements(checkSetupFlow(without(read('skills/setup/SKILL.md'), sentence)))).toEqual(unmet);
   });
 
+  it('the seed rule names the install record as part of what is not content and fails on the closed-set-only rule', () => {
+    const text = read('skills/project-scaffolding/SKILL.md');
+    expect(unmetStatements(checkScaffoldingFlow(text))).toEqual([]);
+    const oldRule = text.replace(/Read `<targetDir>\/\.frontx\/base\/install-record\.json`[\s\S]*?With that rule:\n/, 'Seed only when the target holds only `.git`, `.DS_Store`, `Thumbs.db`.\n');
+    expect(oldRule).not.toBe(text);
+    expect(unmetStatements(checkScaffoldingFlow(oldRule))).toEqual(['inst-sfi-read-target-state']);
+  });
+
   it('the plan states the revision as the cited wording does and fails on a different revision rule', () => {
     const text = read('skills/project-scaffolding/SKILL.md').replace(/\s+/g, ' ');
     const stated = 'labelled revision that section states';

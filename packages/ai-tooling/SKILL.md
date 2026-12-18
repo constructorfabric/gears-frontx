@@ -47,6 +47,9 @@ does not replace that route or precede it. That rule is stated once, in
 | `@gears-frontx/mfes` | Ecosystem | MFE runtime substrate — registration, loading, isolation, mediation |
 | `@gears-frontx/gts-plugin` | Ecosystem | GTS default type-system plugin |
 | `@gears-frontx/api` | Ecosystem | API protocol surface — handler-agnostic fetch, cache sharing |
+| `@gears-frontx/locale` | Ecosystem | Framework-agnostic locale formatting and parsing with Intl and Unicode CLDR |
+| `@gears-frontx/routing` | Ecosystem | Framework-agnostic navigation substrate — one shared browser history across independently bundled microfrontends, plus a route ownership signal |
+| `@gears-frontx/routing-tanstack` | Ecosystem | Default routing-engine provider — binds the shared history to TanStack Router |
 | `@gears-frontx/cli` | Ecosystem | Template resolution CLI — zero bundled template content (CLI-1) |
 | `@gears-frontx/ai-tooling` | Ecosystem | This AI tooling content |
 

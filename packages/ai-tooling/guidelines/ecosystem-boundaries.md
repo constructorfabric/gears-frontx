@@ -26,9 +26,9 @@ template territory and do NOT add solution-specific logic.
 > Every resource id in the manifest is unique within it.
 
 Base content is solution-agnostic. Template-specific AI extensions arrive via the
-extension contract defined in F16 (Phase 19).
+template AI-extension contract, which a template declares and the base content discovers at runtime.
 
 ## Template Territory
 
-The resolved template root (external, out of this repo) and everything under it is
+The resolved template root (published separately from the ecosystem packages) and everything under it is
 template territory. No ecosystem package may import from it at the source level.
