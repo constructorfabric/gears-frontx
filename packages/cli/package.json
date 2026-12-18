@@ -34,6 +34,7 @@
   "devDependencies": {
     "@gears-frontx/test-support": "0.1.0-alpha.0",
     "@vitest/coverage-v8": "4.1.4",
+    "fast-check": "4.10.3",
     "tsup": "^8.0.0",
     "typescript": "^5.4.2",
     "vitest": "4.1.4"
