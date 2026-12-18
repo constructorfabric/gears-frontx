@@ -244,7 +244,7 @@ function createInteractiveApproval(): PresentAndGetApprovalFn {
 
 // --- `--json` command-surface handshake (cpt-frontx-dod-ai-upgrade-orchestration-single-engine) ---
 //
-// The AI Tooling Framework's kit (`@gears-frontx/studio-kit-frontx`)
+// The AI Tooling Framework's kit (`@gears-frontx/ai-tooling`)
 // coordinates with this CLI over its COMMAND SURFACE only (DESIGN §3.4) — it
 // never imports this package. `frontx list --json` (dispatched above) answers
 // what is installed; the handshake below is the upgrade path's protocol, which

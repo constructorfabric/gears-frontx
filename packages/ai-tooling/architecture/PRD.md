@@ -1,8 +1,8 @@
 ---
-description: Product requirements for @gears-frontx/studio-kit-frontx, the AI tooling framework that equips AI agents with FrontX capabilities, template AI extensions, and AI-driven upgrades.
+description: Product requirements for @gears-frontx/ai-tooling, the AI tooling framework that equips AI agents with FrontX capabilities, template AI extensions, and AI-driven upgrades.
 ---
 
-# PRD — AI Tooling Framework (`@gears-frontx/studio-kit-frontx`)
+# PRD — AI Tooling Framework (`@gears-frontx/ai-tooling`)
 
 
 <!-- toc -->
@@ -42,7 +42,7 @@ description: Product requirements for @gears-frontx/studio-kit-frontx, the AI to
 
 ### 1.1 Purpose
 
-`@gears-frontx/studio-kit-frontx` is the ecosystem's AI Tooling Framework. It equips AI agents with ecosystem-wide capabilities. It provides FrontX-specific skills. It declares every capability it offers so any conforming AI agent host can discover and invoke it. It lets templates bundle their own AI extensions. It activates trusted extensions automatically in consuming projects. It orchestrates AI-driven template upgrades over the CLI's change-set engine. It makes ecosystem knowledge available at session start. It ships zero template-specific content. This PRD owns the framework's requirements; ecosystem-level requirements are owned by the [root PRD](../../../architecture/PRD.md).
+`@gears-frontx/ai-tooling` is the ecosystem's AI Tooling Framework. It equips AI agents with ecosystem-wide capabilities. It provides FrontX-specific skills. It declares every capability it offers so any conforming AI agent host can discover and invoke it. It lets templates bundle their own AI extensions. It activates trusted extensions automatically in consuming projects. It orchestrates AI-driven template upgrades over the CLI's change-set engine. It makes ecosystem knowledge available at session start. It ships zero template-specific content. This PRD owns the framework's requirements; ecosystem-level requirements are owned by the [root PRD](../../../architecture/PRD.md).
 
 ### 1.2 Background / Problem Statement
 
@@ -71,14 +71,14 @@ This PRD uses the root PRD's shared vocabulary ([root PRD §1.4](../../../archit
 
 #### Template Developer
 
-**ID**: `cpt-frontx-studio-kit-frontx-actor-template-developer`
+**ID**: `cpt-frontx-ai-tooling-actor-template-developer`
 
 **Role**: Bundles template-specific AI extensions — skills, workflows, guidelines, reference artifacts — with the templates they publish. The root PRD's Template Developer (`cpt-frontx-actor-template-developer`) at the framework surface.
 **Needs**: A documented extension contract, and confidence the bundled expertise activates uniformly in every consuming project.
 
 #### Project Developer
 
-**ID**: `cpt-frontx-studio-kit-frontx-actor-project-developer`
+**ID**: `cpt-frontx-ai-tooling-actor-project-developer`
 
 **Role**: Works with AI agents in a FrontX project; directs AI-driven upgrades and reviews their change sets. The root PRD's Project Developer (`cpt-frontx-actor-project-developer`) at the framework surface.
 **Needs**: Agents that already know the ecosystem and the installed templates; upgrade orchestration with analysis and review built in.
@@ -87,13 +87,13 @@ This PRD uses the root PRD's shared vocabulary ([root PRD §1.4](../../../archit
 
 #### AI Agent Host
 
-**ID**: `cpt-frontx-studio-kit-frontx-actor-ai-agent-host`
+**ID**: `cpt-frontx-ai-tooling-actor-ai-agent-host`
 
 **Role**: The coding-agent environment that discovers the framework's declared resources in a project and activates them for the agent. Third-party; honours the kit-installation contract (`cpt-frontx-contract-kit-installation`). The root PRD's AI Agent Host actor (`cpt-frontx-actor-ai-agent-host`).
 
 #### AI Tooling CLI
 
-**ID**: `cpt-frontx-studio-kit-frontx-actor-ai-tooling-cli`
+**ID**: `cpt-frontx-ai-tooling-actor-ai-tooling-cli`
 
 **Role**: The command-line integration through which the framework is installed into a consuming project. The root PRD's AI Tooling CLI actor (`cpt-frontx-actor-ai-tooling-cli`).
 
@@ -232,7 +232,7 @@ The ecosystem-wide NFRs — evolvability and scaling without an architectural ce
 
 #### Surface-Only Integration
 
-- [x] `p1` - **ID**: `cpt-frontx-studio-kit-frontx-nfr-surface-only-integration`
+- [x] `p1` - **ID**: `cpt-frontx-ai-tooling-nfr-surface-only-integration`
 
 The system **MUST** hold no intra-ecosystem package dependency. The system **MUST** interact with the CLI's change-set engine only through documented public surfaces. The system **MUST** interact with template-bundled content and provenance only through project-visible artifacts.
 
@@ -242,7 +242,7 @@ The system **MUST** hold no intra-ecosystem package dependency. The system **MUS
 
 #### Agent-resource discovery scale and latency
 
-- [ ] `p2` - **ID**: `cpt-frontx-studio-kit-frontx-nfr-resource-scale`
+- [ ] `p2` - **ID**: `cpt-frontx-ai-tooling-nfr-resource-scale`
 
 The system **MUST** keep discovery and activation usable as installed templates and declared resources grow.
 
@@ -255,7 +255,7 @@ The system **MUST** keep discovery and activation usable as installed templates 
 
 #### Developer and agent-host usability
 
-- [ ] `p2` - **ID**: `cpt-frontx-studio-kit-frontx-nfr-usability`
+- [ ] `p2` - **ID**: `cpt-frontx-ai-tooling-nfr-usability`
 
 The system **MUST** make framework capabilities understandable to developers and predictable for agent hosts.
 
@@ -390,7 +390,7 @@ The root PRD's §6.2 exclusions (safety, privacy, accessibility, internationaliz
 - [ ] Every agent-facing capability delivered into a project is declared with identity and applicability — verifiable via `cpt-frontx-fr-ai-agent-skill-resources`.
 - [ ] Host discovery or activation failure is surfaced with the affected resource and obligation, with no silent success claim — verifiable via `cpt-frontx-contract-kit-installation`.
 - [ ] The framework ships zero template-specific content — verifiable via `cpt-frontx-fr-ai-tooling-template-agnostic`.
-- [ ] Resource discovery and usability satisfy `cpt-frontx-studio-kit-frontx-nfr-resource-scale` and `cpt-frontx-studio-kit-frontx-nfr-usability`.
+- [ ] Resource discovery and usability satisfy `cpt-frontx-ai-tooling-nfr-resource-scale` and `cpt-frontx-ai-tooling-nfr-usability`.
 
 ## 10. Dependencies
 

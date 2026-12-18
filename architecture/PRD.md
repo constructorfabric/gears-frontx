@@ -114,7 +114,7 @@ Runtime vocabulary used by the requirements below is owned by the members that i
 
 **Role**: The coding-agent environment an AI agent works in. It discovers the framework's declared resources in a consuming project and activates them for the agent, so the framework's capabilities become usable without per-host configuration.
 **Direction**: Inbound (consumes the declared resources installed into a consuming project).
-**Conformance expectation**: Honors the discovery obligations of the kit-installation contract, owned by the AI Tooling Framework's PRD ([studio-kit-frontx PRD §7.2](../packages/studio-kit-frontx/architecture/PRD.md#72-external-integration-contracts)).
+**Conformance expectation**: Honors the discovery obligations of the kit-installation contract, owned by the AI Tooling Framework's PRD ([ai-tooling PRD §7.2](../packages/ai-tooling/architecture/PRD.md#72-external-integration-contracts)).
 **Availability**: Third-party, outside the product's control; required during AI-driven development sessions.
 
 #### GitHub

@@ -27,7 +27,7 @@ description: "Decides to decompose the AI tooling kit into three internal compon
 
 ## Context and Problem Statement
 
-The AI Tooling pillar (`cpt-frontx-component-ai-tooling-kit`, the `studio-kit-frontx` package) is documented in `architecture/DESIGN.md` as a single component that fuses three separable concerns: the base ecosystem capabilities available at session start, the discovery-and-activation of template-bundled AI extensions, and the AI workflow surface that orchestrates the CLI change-set engine for upgrades. As with the CLI pillar, this leaves the AI pillar described at a coarser altitude than the Core Framework and hides distinct reasons-to-change in one unit. How should the single AI-tooling package be decomposed at DESIGN altitude so each concern is a first-class component with clear boundaries, without fragmenting the single published kit?
+The AI Tooling pillar (`cpt-frontx-component-ai-tooling-kit`, the `ai-tooling` package) is documented in `architecture/DESIGN.md` as a single component that fuses three separable concerns: the base ecosystem capabilities available at session start, the discovery-and-activation of template-bundled AI extensions, and the AI workflow surface that orchestrates the CLI change-set engine for upgrades. As with the CLI pillar, this leaves the AI pillar described at a coarser altitude than the Core Framework and hides distinct reasons-to-change in one unit. How should the single AI-tooling package be decomposed at DESIGN altitude so each concern is a first-class component with clear boundaries, without fragmenting the single published kit?
 
 ## Decision Drivers
 

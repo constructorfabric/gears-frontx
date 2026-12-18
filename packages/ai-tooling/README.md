@@ -8,7 +8,7 @@ template-specific content ships here.
 
 Delivered as a Constructor Studio kit, installed from this repository by Git
 reference (`cpt-frontx-adr-ai-tooling-framework-packaging`). The
-`@gears-frontx/studio-kit-frontx` package is private: it is not published
+`@gears-frontx/ai-tooling` package is private: it is not published
 to npm.
 
 ## Kit shape
@@ -39,7 +39,7 @@ subdirectory. `cfs generate-agents` then writes the agent integrations for the
 kit's skills:
 
 ```sh
-cfs kit install git/https://github.com/constructorfabric/gears-frontx.git//packages/studio-kit-frontx
+cfs kit install git/https://github.com/constructorfabric/gears-frontx.git//packages/ai-tooling
 cfs generate-agents
 ```
 
@@ -64,14 +64,14 @@ Installation records the kit at `[kits.frontx]` in
 ### In this monorepo
 
 Already registered — do not re-install. The registration uses
-`install_mode = "register"` against `../packages/studio-kit-frontx`, so
+`install_mode = "register"` against `../packages/ai-tooling`, so
 resources resolve in place from source rather than being copied, and edits to
 `SKILL.md`/`skills/`/`AGENTS.md`/`guidelines/` take effect without a reinstall.
 
 ## Validate
 
 ```sh
-cfs kit validate packages/studio-kit-frontx
+cfs kit validate packages/ai-tooling
 ```
 
 Omitting the path validates every kit registered in `core.toml`, which is what

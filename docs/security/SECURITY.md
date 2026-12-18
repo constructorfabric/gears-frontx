@@ -59,7 +59,7 @@ TypeScript's strict mode eliminates entire categories of runtime errors at compi
 
 Additional TypeScript-specific project practices:
 
-- **`"strict": true`** in every package `tsconfig.json` — all 10 member packages (`api`, `cli`, `studio-kit-frontx`, `gts-plugin`, `locale`, `mfes`, `routing`, `routing-tanstack`, `telemetry`, `ui-kit` via `tsconfig.src.json`) and the `internal/` build packages enforce the strict suite; the root `tsconfig.json` also sets each strict flag explicitly for the sources in the root TypeScript program, which excludes `packages/locale/src`
+- **`"strict": true`** in every package `tsconfig.json` — all 10 member packages (`api`, `cli`, `ai-tooling`, `gts-plugin`, `locale`, `mfes`, `routing`, `routing-tanstack`, `telemetry`, `ui-kit` via `tsconfig.src.json`) and the `internal/` build packages enforce the strict suite; the root `tsconfig.json` also sets each strict flag explicitly for the sources in the root TypeScript program, which excludes `packages/locale/src`
 - **Full type-check in CI** — `npm run type-check:all` checks sources included in the root TypeScript program, runs package-specific checks including `type-check:packages:locale` with the locale package's own TypeScript configuration, and checks the per-package test configs and `scripts/` (`tsconfig.scripts.json`)
 - **`noImplicitAny`** — loose `any` types are banned at the ESLint level (`@typescript-eslint/no-explicit-any: error`), not just the compiler level
 - **`@typescript-eslint/ban-ts-comment`** — `@ts-ignore`, `@ts-nocheck`, and `@ts-expect-error` directives are forbidden, preventing developers from silencing the type checker. Production package sources currently contain no such directive and no `eslint-disable` comment
@@ -68,12 +68,12 @@ Additional TypeScript-specific project practices:
 
 ## 2. Three-Layer Ecosystem & Boundary Enforcement
 
-> Source: [`architecture/DESIGN.md`](../../architecture/DESIGN.md) §1.3 · [`architecture/ADR/0002-core-package-boundaries.md`](../../architecture/ADR/0002-core-package-boundaries.md) · [`packages/studio-kit-frontx/guidelines/ecosystem-boundaries.md`](../../packages/studio-kit-frontx/guidelines/ecosystem-boundaries.md)
+> Source: [`architecture/DESIGN.md`](../../architecture/DESIGN.md) §1.3 · [`architecture/ADR/0002-core-package-boundaries.md`](../../architecture/ADR/0002-core-package-boundaries.md) · [`packages/ai-tooling/guidelines/ecosystem-boundaries.md`](../../packages/ai-tooling/guidelines/ecosystem-boundaries.md)
 
 The FrontX ecosystem is partitioned into **three layers**, each defined by the role its members fill. Membership is a property, not a list, and every cross-package edge is checked mechanically:
 
 ```
-Projects orchestration   @gears-frontx/cli, @gears-frontx/studio-kit-frontx
+Projects orchestration   @gears-frontx/cli, @gears-frontx/ai-tooling
  │  acts on a project's lifecycle (scaffold, assemble, upgrade, AI tooling)
  │
 Templates                externally hosted (constructorfabric/gears-frontx-templates),

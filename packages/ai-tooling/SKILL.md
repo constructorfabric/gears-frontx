@@ -48,7 +48,7 @@ does not replace that route or precede it. That rule is stated once, in
 | `@gears-frontx/gts-plugin` | Ecosystem | GTS default type-system plugin |
 | `@gears-frontx/api` | Ecosystem | API protocol surface — handler-agnostic fetch, cache sharing |
 | `@gears-frontx/cli` | Ecosystem | Template resolution CLI — zero bundled template content (CLI-1) |
-| `@gears-frontx/studio-kit-frontx` | Ecosystem | This AI tooling kit |
+| `@gears-frontx/ai-tooling` | Ecosystem | This AI tooling kit |
 
 ## Architecture Principles
 
