@@ -19,6 +19,7 @@ description: Specifies kindless template assembly — one uniform apply path for
   - [Uniform Template Apply](#uniform-template-apply)
   - [Pre-Flight Assembly Conflict Check](#pre-flight-assembly-conflict-check)
   - [Compose Shared Files from Owned Regions at Materialization](#compose-shared-files-from-owned-regions-at-materialization)
+  - [Install Record Guard for Seed and Add](#install-record-guard-for-seed-and-add)
 - [4. States (CDSL)](#4-states-cdsl)
   - [Assembly Operation State Machine](#assembly-operation-state-machine)
 - [5. Definitions of Done](#5-definitions-of-done)
@@ -29,6 +30,7 @@ description: Specifies kindless template assembly — one uniform apply path for
   - [Shared-File Region Composition at Materialization](#shared-file-region-composition-at-materialization)
   - [Preserve Previously-Applied Regions Not Re-Contributed by This Assembly](#preserve-previously-applied-regions-not-re-contributed-by-this-assembly)
   - [Ownership-Boundary-Declared Assembly](#ownership-boundary-declared-assembly)
+  - [Seed and Add Honour the Install Record](#seed-and-add-honour-the-install-record)
 - [6. Acceptance Criteria](#6-acceptance-criteria)
 
 <!-- /toc -->
@@ -46,9 +48,9 @@ description: Specifies kindless template assembly — one uniform apply path for
 
 This feature realizes the uniform apply mechanism decided in `cpt-frontx-cli-adr-template-classification`, the ownership-boundary declaration decided in `cpt-frontx-cli-adr-template-ownership-boundary-declaration`, and the pre-flight assembly conflict check decided in `cpt-frontx-cli-adr-assembly-conflict-prevention`. It covers seeding a repository from a template, adding a template into a repository that already holds applied templates, resolving a preset's referenced templates into the set applied together (`cpt-frontx-cli-adr-composed-template-resolution`), and refusing an assembly whose declared boundaries intersect before any content is materialized. The command surface that drives these operations is `cpt-frontx-interface-cli`; its stability is governed by `cpt-frontx-adr-artifact-versioning-and-distribution`.
 
-A template's AI-extension bundle root `.frontx/ai/<template-identity>/` is an ordinary identity-scoped **exclusive subtree** in that template's declared boundaries (`cpt-frontx-feature-template-manifest`, `cpt-frontx-feature-template-ai-extensions`): co-applied templates' bundle subtrees are disjoint, so the pre-flight conflict check accepts them and the post-materialization boundary-honesty guard treats each bundle as a declared write. The CLI-owned `.frontx/` metadata — `.frontx/provenance.json` written by `cpt-frontx-feature-composed-provenance` and any other CLI metadata under `.frontx/` that is not a template's own `.frontx/ai/<template-identity>/` bundle — is written by the CLI itself outside any template's ownership boundary; it is neither a party to the template-vs-template conflict check nor a write the boundary-honesty guard attributes to a template, and the manifest validator refuses any template that tries to claim this reserved namespace.
+A template's AI-extension bundle root `.frontx/ai/<template-identity>/` is an ordinary identity-scoped **exclusive subtree** in that template's declared boundaries (`cpt-frontx-feature-template-manifest`, `cpt-frontx-feature-template-ai-extensions`): co-applied templates' bundle subtrees are disjoint, so the pre-flight conflict check accepts them and the post-materialization boundary-honesty guard treats each bundle as a declared write. The CLI-owned `.frontx/` metadata — `.frontx/provenance.json` written by `cpt-frontx-feature-composed-provenance` and any other CLI metadata under `.frontx/` that is not a template's own `.frontx/ai/<template-identity>/` bundle — is written by the CLI itself outside any template's ownership boundary; it is neither a party to the template-vs-template conflict check nor a write the boundary-honesty guard attributes to a template, and the manifest validator refuses any template that tries to claim this reserved namespace. Within that namespace, `.frontx/base/` and the install record `.frontx/base/install-record.json` belong to the AI content installer (`cpt-frontx-feature-ai-content-install`): the record lists every file and block `frontx init` wrote, and the seed and add guards read it to tell those files from template content, never by pattern (`cpt-frontx-algo-cli-scaffolding-install-record-guard`). A template that declares a path the record lists is refused, and the refusal names that path.
 
-**Requirements**: `cpt-frontx-fr-cli-seed-repository`, `cpt-frontx-fr-cli-add-template-to-repository`, `cpt-frontx-fr-cli-template-boundary-declaration`, `cpt-frontx-fr-cli-assembly-conflict-prevention`, `cpt-frontx-fr-cli-composed-template-resolution`
+**Requirements**: `cpt-frontx-fr-cli-seed-repository`, `cpt-frontx-fr-cli-add-template-to-repository`, `cpt-frontx-fr-cli-template-boundary-declaration`, `cpt-frontx-fr-cli-assembly-conflict-prevention`, `cpt-frontx-fr-cli-composed-template-resolution`, `cpt-frontx-fr-cli-ai-content-install`
 
 **Principles**: `cpt-frontx-principle-ownership-bounded-composition`
 
@@ -63,7 +65,7 @@ A template's AI-extension bundle root `.frontx/ai/<template-identity>/` is an or
 - **PRD**: [PRD.md](../../../../../architecture/PRD.md)
 - **Design**: [DESIGN.md](../../DESIGN.md)
 - **ADR**: `cpt-frontx-cli-adr-template-classification`, `cpt-frontx-cli-adr-template-ownership-boundary-declaration`, `cpt-frontx-cli-adr-assembly-conflict-prevention`, `cpt-frontx-cli-adr-composed-template-resolution`, `cpt-frontx-cli-adr-cli-internal-decomposition`
-- **Dependencies**: `cpt-frontx-feature-template-resolution`
+- **Dependencies**: `cpt-frontx-feature-template-resolution`, `cpt-frontx-feature-ai-content-install`
 
 ## 2. Actor Flows (CDSL)
 
@@ -80,10 +82,12 @@ User-facing interactions that start with an actor and describe the end-to-end fl
 **Success Scenarios**:
 - Developer applies an installed template to a target directory that does not yet exist; the CLI resolves the template and any templates its preset references, checks the staged assembly for boundary conflicts, and materializes the repository, creating the directory as it writes.
 - Developer applies an installed template to a target directory that exists and is empty; the operation proceeds identically, because an empty directory holds nothing the assembly could overwrite.
-- Developer applies an installed template to a target directory holding only **non-content entries** — the closed set `.git`, `.DS_Store`, `Thumbs.db`; version-control metadata and platform droppings. The operation proceeds, because no template declares any of them as ownership ground, no assembly writes to them, and materialization cannot collide with them, so their presence says nothing about whether the ground is free. Seeding a freshly initialized repository, which holds exactly `.git`, is therefore a supported first step rather than a refusal.
+- Developer applies an installed template to a target directory holding only **non-content entries** — the closed environment set `.git`, `.DS_Store`, `Thumbs.db` (version-control metadata and platform droppings) and exactly the paths the install record lists, which are the files `frontx init` wrote. The operation proceeds, because no template declares any of them as ownership ground, no assembly writes to them, and materialization cannot collide with them, so their presence says nothing about whether the ground is free. Seeding a freshly initialized repository, which holds exactly `.git`, and seeding a project that holds only installed AI tooling content are therefore supported first steps rather than refusals. A record entry is identified from the record and never by pattern, and a top-level entry the record accounts for is checked recursively: a directory is non-content only when every file under it is listed.
 
 **Error Scenarios**:
 - Template reference cannot be resolved from the local template inventory: the operation is aborted and the developer is notified with no files written.
+- The install record names a path that is not relative, not normalised, holds a `..` segment or resolves outside the target directory: the operation is refused before any file is written, naming that path, with nothing deleted.
+- A template in the resolved set declares a path the install record lists: the operation is refused before any file is written, naming that path, because that file belongs to the installed AI tooling content and not to the template.
 - The target directory exists and holds at least one entry outside the non-content set: the operation is refused before any file is written, naming the directory and the content entries found — never the non-content entries, which were not the reason — and stating that seeding materializes a whole repository and would write over content it does not own. Seeding is defined against ground no template occupies, and the pre-flight conflict check cannot speak for this content — it arbitrates between templates' declared boundaries, and content that arrived by any other route is declared by nobody, so an empty occupied set makes every claim look free. The developer is pointed at the add flow as the operation defined against a directory that already holds content, qualified by what that flow does with the content found here: it writes only the ground the applied template declares, and refuses rather than overwriting where content already stands on that ground (`cpt-frontx-dod-cli-scaffolding-add-undeclared-content`). Seeding into a fresh directory is named alongside it, because add refuses this same directory whenever what it holds stands on the template's own ground, and a refusal pointing only at add would lead from one refusal to the next.
 - The target path exists and is **not a directory**: the operation is refused before any file is written, naming the path and stating that it is a file where a directory was expected. No add remedy is offered, because the add flow requires a directory too and would fail on the same path for the same reason — recommending it would send the developer to a second failure.
 - Two applied templates in the staged assembly claim overlapping ground — the same exclusive subtree, the same directory written with and without a trailing slash, or one template's subtree nested inside the other's: the operation is aborted before any file is written, naming the contesting templates and both contested claims.
@@ -94,12 +98,12 @@ User-facing interactions that start with an actor and describe the end-to-end fl
 1. [x] - `p1` - Developer invokes the apply command with a template reference and a target directory path. - `inst-seed-invoke`
 2. [x] - `p1` - **IF** the template reference resolves to no entry in the local template inventory - `inst-seed-check-resolved`
    1. [x] - `p1` - **RETURN** apply aborted — template reference not found in local inventory. - `inst-seed-abort-not-found`
-3. [x] - `p1` - The CLI reads the target path to establish what it holds, distinguishing a path that does not exist — which materialization creates — from an existing directory, and partitioning an existing directory's entries into content and the closed non-content set (`.git`, `.DS_Store`, `Thumbs.db`) that no template declares and no assembly writes. The reference is checked first because it is the input a developer is most likely to have mistyped, and both checks precede every write, so which comes first affects the message and never the safety. - `inst-seed-check-target-empty`
+3. [x] - `p1` - The CLI reads the target path to establish what it holds, distinguishing a path that does not exist — which materialization creates — from an existing directory, and partitioning an existing directory's entries into content and the non-content set that no template declares and no assembly writes: the closed environment set (`.git`, `.DS_Store`, `Thumbs.db`) plus exactly the paths the install record lists, with the record read under its path guard and a record that fails the guard refusing the apply, naming the offending path, before anything is deleted or written (`cpt-frontx-algo-cli-scaffolding-install-record-guard`). The reference is checked first because it is the input a developer is most likely to have mistyped, and both checks precede every write, so which comes first affects the message and never the safety. - `inst-seed-check-target-empty`
 4. [x] - `p1` - **IF** the target path exists and is not a directory - `inst-seed-if-target-not-directory`
    1. [x] - `p1` - **RETURN** apply refused — the path is named and reported as a file where a directory was expected; no add remedy is offered, because that flow requires a directory too; no files written. - `inst-seed-abort-target-not-directory`
 5. [x] - `p1` - **IF** the target directory holds at least one entry outside the non-content set - `inst-seed-if-target-not-empty`
    1. [x] - `p1` - **RETURN** apply refused — the target directory is named along with the content entries found and only those, seeding writes a whole repository and would overwrite content no template declared, and the add flow (`cpt-frontx-flow-cli-scaffolding-add-template`) is named as the operation for a directory that already holds content, qualified by what it does with that content: it writes only the ground the template declares and refuses rather than overwriting where content already stands on it. Seeding into a fresh directory is named alongside the add flow, so a directory whose content stands on the template's own ground — which add refuses too — still leaves the developer somewhere to go. No files written. - `inst-seed-abort-target-not-empty`
-6. [x] - `p1` - The CLI resolves the referenced template and, per `cpt-frontx-cli-adr-composed-template-resolution`, the templates its preset references, producing the set to apply. - `inst-seed-resolve-set`
+6. [x] - `p1` - The CLI resolves the referenced template and, per `cpt-frontx-cli-adr-composed-template-resolution`, the templates its preset references, producing the set to apply, and refuses the apply, naming the path and writing no file, when any template in the set declares a path the install record lists (`cpt-frontx-algo-cli-scaffolding-install-record-guard`). - `inst-seed-resolve-set`
 7. [x] - `p1` - The CLI stages the resolved set as an assembly against the empty target directory through the uniform apply path (`cpt-frontx-algo-cli-scaffolding-uniform-apply`). - `inst-seed-stage`
 8. [x] - `p1` - The CLI submits the staged assembly to the pre-flight conflict check (`cpt-frontx-algo-cli-scaffolding-conflict-check`). - `inst-seed-conflict-check`
 9. [x] - `p1` - **IF** the conflict check reports an intersecting claim - `inst-seed-if-conflict`
@@ -133,12 +137,12 @@ User-facing interactions that start with an actor and describe the end-to-end fl
 1. [x] - `p1` - Developer invokes the apply command with a template reference and the path of a repository that already holds applied templates. - `inst-add-invoke`
 2. [x] - `p1` - **IF** the template reference resolves to no entry in the local template inventory - `inst-add-check-resolved`
    1. [x] - `p1` - **RETURN** apply aborted — template reference not found in local inventory. - `inst-add-abort-not-found`
-3. [x] - `p1` - The CLI resolves the referenced template and any templates its preset references into the set to apply. - `inst-add-resolve-set`
+3. [x] - `p1` - The CLI resolves the referenced template and any templates its preset references into the set to apply, and refuses the apply, naming the target directory and the recorded path and writing no file, when any template in the set declares a path the install record lists (`cpt-frontx-algo-cli-scaffolding-install-record-guard`). - `inst-add-resolve-set`
 4. [x] - `p1` - The CLI stages the resolved set as an assembly against the existing repository through the same uniform apply path used to seed a repository (`cpt-frontx-algo-cli-scaffolding-uniform-apply`). - `inst-add-stage`
 5. [x] - `p1` - The CLI establishes the boundaries already occupied by matching each existing provenance record to an installed template — first by the identity the record names, trusted only when that entry's source address also matches the record's, and failing that by the source address alone, so that a record written before identity came from the manifest still resolves — and reading the matched template's declared boundaries. - `inst-add-resolve-occupied`
 6. [x] - `p1` - **IF** any existing record matches no installed template by either identity or source address, matches more than one by source address, or matches a template that does not satisfy the manifest contract - `inst-add-check-occupied`
    1. [x] - `p1` - **RETURN** apply aborted — the unresolvable record's identity and its source-spec are reported; no files written, because an incomplete occupied set would let the conflict check pass a claim it should refuse. - `inst-add-abort-occupied-unknown`
-7. [x] - `p1` - The CLI reads the target path, and then each path the staged assembly would write that falls outside the ground the occupied boundaries above account for, to establish what the repository already holds there. Ground a recorded claim and an incoming claim BOTH declare — the same shared-file path, or the same exclusive subtree containing the path — is skipped, because that is the ground the pre-flight conflict check below compares and reports on. A path that merely falls inside another template's recorded subtree is not skipped: the conflict check compares declared claims for equality, so a nested subtree, or a shared file declared under someone else's subtree, passes it unarbitrated and nothing else stands between the write and the content already there. - `inst-add-check-ground-free`
+7. [x] - `p1` - The CLI reads the target path, and then each path the staged assembly would write that falls outside the ground the occupied boundaries above account for, to establish what the repository already holds there. A path the install record lists is not content no provenance accounts for: the record is the account the CLI keeps of its own files, so recorded files that no staged path touches are never probed, and the record is read under the same path guard as at the seed. Ground a recorded claim and an incoming claim BOTH declare — the same shared-file path, or the same exclusive subtree containing the path — is skipped, because that is the ground the pre-flight conflict check below compares and reports on. A path that merely falls inside another template's recorded subtree is not skipped: the conflict check compares declared claims for equality, so a nested subtree, or a shared file declared under someone else's subtree, passes it unarbitrated and nothing else stands between the write and the content already there. - `inst-add-check-ground-free`
 8. [x] - `p1` - **IF** the target path exists and is not a directory - `inst-add-if-target-not-directory`
    1. [x] - `p1` - **RETURN** apply refused — the path is named and reported as a file where a directory was expected; no seed remedy is offered, because that flow requires a directory too; no files written. - `inst-add-abort-target-not-directory`
 9. [x] - `p1` - **IF** the target holds content at any of those paths - `inst-add-if-ground-occupied`
@@ -227,6 +231,26 @@ Internal system functions and procedures called by actor flows above.
 4. [x] - `p1` - Having processed every target file path with no refusal, write every materialized file to the target repository in one pass — a refusal reached while processing any path is returned before this step runs, so a refused assembly writes zero files (`cpt-frontx-cli-adr-assembly-conflict-prevention`). - `inst-cs-write-materialized`
 5. [x] - `p1` - **RETURN** the materialized repository files. - `inst-cs-return-materialized`
 
+### Install Record Guard for Seed and Add
+
+- [ ] `p1` - **ID**: `cpt-frontx-algo-cli-scaffolding-install-record-guard`
+
+**Input**: The target directory, the resolved set of templates, and the install record `.frontx/base/install-record.json` when the target holds one (schema owned by `cpt-frontx-feature-ai-content-install`).
+
+**Output**: The non-content set for the target, or a refusal naming the offending path.
+
+**Steps**:
+1. [ ] - `p1` - Read the install record under its path guard (`cpt-frontx-algo-ai-content-install-read-record`); with no record the non-content set is the closed environment set alone. - `inst-ir-read`
+2. [ ] - `p1` - **IF** the record is refused by its path guard - `inst-ir-if-refused`
+   1. [ ] - `p1` - **RETURN** a refusal naming the offending record path; nothing is deleted and no file is written. - `inst-ir-return-refused`
+3. [ ] - `p1` - Form the non-content set as the closed environment set (`.git`, `.DS_Store`, `Thumbs.db`) together with exactly the paths the record lists in `files`, identified from the record and never by a naming pattern. - `inst-ir-non-content`
+4. [ ] - `p1` - **FOR EACH** top-level entry of the target that the record accounts for - `inst-ir-foreach-entry`
+   1. [ ] - `p1` - Treat a file as non-content when the record lists it; treat a directory as non-content only when every file beneath it, at any depth, is listed, and as content otherwise, naming the top-level entry in the seed refusal. - `inst-ir-check-recursive`
+5. [ ] - `p1` - **FOR EACH** template in the resolved set - `inst-ir-foreach-template`
+   1. [ ] - `p1` - **IF** the template declares a path the record lists in `files` or `blocks`, as a shared-file path equal to it or as an exclusive subtree containing it, compared by whole path segments - `inst-ir-if-declares-recorded`
+      1. [ ] - `p1` - **RETURN** a refusal naming the recorded path and the template that declares it; no file is written, in the seed flow and in the add flow alike. - `inst-ir-return-declares-recorded`
+6. [ ] - `p1` - **RETURN** the non-content set. - `inst-ir-return`
+
 ## 4. States (CDSL)
 
 ### Assembly Operation State Machine
@@ -240,7 +264,7 @@ Internal system functions and procedures called by actor flows above.
 **Transitions**:
 1. [x] - `p1` - **FROM** REQUESTED **TO** RESOLVED **WHEN** every referenced template — including a preset's referenced templates — is located in the local inventory and staged as an assembly. - `inst-as-req-resolved`
 2. [x] - `p1` - **FROM** REQUESTED **TO** ABORTED **WHEN** a template reference cannot be resolved from the local inventory. - `inst-as-req-aborted-unresolved`
-3. [x] - `p1` - **FROM** REQUESTED **TO** ABORTED **WHEN** the seed flow's target directory holds at least one entry outside the non-content set; no template is resolved and no file is written. - `inst-as-req-aborted-target-not-empty`
+3. [x] - `p1` - **FROM** REQUESTED **TO** ABORTED **WHEN** the seed flow's target directory holds at least one entry outside the non-content set — the closed environment set plus the paths the install record lists — or the install record is refused by its path guard; no template is resolved and no file is written. - `inst-as-req-aborted-target-not-empty`
 4. [x] - `p1` - **FROM** REQUESTED **TO** ABORTED **WHEN** the seed flow's target path exists and is not a directory; no template is resolved and no file is written. - `inst-as-req-aborted-target-not-directory`
 5. [x] - `p1` - **FROM** RESOLVED **TO** CONFLICT_CHECKED **WHEN** the pre-flight conflict check finds no intersecting boundary claim across the staged assembly and any already-occupied boundaries. - `inst-as-resolved-checked`
 6. [x] - `p1` - **FROM** RESOLVED **TO** ABORTED **WHEN** the pre-flight conflict check reports an intersecting boundary claim; no files are written. - `inst-as-resolved-aborted-conflict`
@@ -296,11 +320,11 @@ Exclusive subtrees overlap when they address the same ground compared by whole p
 
 - [x] `p1` - **ID**: `cpt-frontx-dod-cli-scaffolding-seed-empty-target`
 
-The system **MUST** refuse the seed flow, before resolving any template and before writing any file, when the target directory holds at least one entry outside the closed non-content set — reporting the directory, the content entries found and only those, and that seeding materializes a whole repository over ground no template declared — and **MUST** name the add flow as the operation defined against a directory that already holds content, qualified by what that flow does with the content found there: it writes only the ground the applied template declares, and refuses rather than overwriting where content already stands on that ground (`cpt-frontx-dod-cli-scaffolding-add-undeclared-content`) — and **MUST** name seeding into a fresh directory alongside it, since add refuses this same directory whenever what it holds stands on the template's own ground. The system **MUST** separately refuse, with no add remedy offered, a target path that exists and is not a directory, because the add flow requires a directory too and would fail on the same path.
+The system **MUST** refuse the seed flow, before resolving any template and before writing any file, when the target directory holds at least one entry outside the non-content set — the closed environment set plus exactly the paths the install record lists — reporting the directory, the content entries found and only those, and that seeding materializes a whole repository over ground no template declared — and **MUST** name the add flow as the operation defined against a directory that already holds content, qualified by what that flow does with the content found there: it writes only the ground the applied template declares, and refuses rather than overwriting where content already stands on that ground (`cpt-frontx-dod-cli-scaffolding-add-undeclared-content`) — and **MUST** name seeding into a fresh directory alongside it, since add refuses this same directory whenever what it holds stands on the template's own ground. The system **MUST** separately refuse, with no add remedy offered, a target path that exists and is not a directory, because the add flow requires a directory too and would fail on the same path.
 
 Every refusal quotes the target as a **resolved absolute path**, whatever form the developer typed. A refusal that echoed `.` back tells them nothing about which directory was refused, and the same resolved form is what the flow records and reports throughout, so one invocation cannot name the target two ways.
 
-The non-content set is closed at `.git`, `.DS_Store`, `Thumbs.db`: no template may declare any of them as ownership ground, no assembly writes to them, and materialization cannot collide with them, so their presence carries no information about whether the ground is free. A target holding only these proceeds, which is what makes seeding a freshly initialized repository — holding exactly `.git` — a supported first step. A target path that does not exist is created by materialization, and a target that exists and is empty proceeds, so the refusal costs no supported case.
+The environment set is closed at `.git`, `.DS_Store`, `Thumbs.db`: no template may declare any of them as ownership ground, no assembly writes to them, and materialization cannot collide with them, so their presence carries no information about whether the ground is free. The non-content set is that closed set plus exactly the paths the install record lists (`cpt-frontx-feature-ai-content-install`), identified from the record and never by a naming pattern or a directory name, and a top-level entry the record accounts for is checked recursively (`cpt-frontx-algo-cli-scaffolding-install-record-guard`). A target holding only non-content entries proceeds, which is what makes seeding a freshly initialized repository — holding exactly `.git` — and a project holding only installed AI tooling content supported first steps. The system **MUST** also refuse the seed, before any file is written, when a template in the resolved set declares a path the record lists, naming that path. A target path that does not exist is created by materialization, and a target that exists and is empty proceeds, so the refusal costs no supported case.
 
 This obligation is **not** discharged by the pre-flight conflict check (`cpt-frontx-dod-cli-scaffolding-conflict-check`): that check arbitrates between templates' *declared* boundaries, and pre-existing content is declared by nobody, so the seed flow's empty occupied set makes every claim look free no matter what the directory holds (`target`).
 
@@ -320,6 +344,10 @@ This obligation is **not** discharged by the pre-flight conflict check (`cpt-fro
 - [x] A target directory that exists and is empty is seeded
 - [x] A target directory holding only non-content entries (`.git`, `.DS_Store`, `Thumbs.db`) is seeded, so a freshly initialized repository is a supported starting point
 - [x] A target directory holding any entry outside the non-content set is refused with no file written and no template resolved, and the refusal names only the content entries
+- [ ] A target holding only non-content entries and the files listed by the install record is seeded, so a project holding only installed AI tooling content is a supported starting point
+- [ ] A top-level entry the record accounts for is checked recursively, and an unlisted file at any depth beneath it makes that entry content
+- [ ] A template declaring a path the install record lists is refused with that path named and no file written
+- [ ] An install record naming an unsafe path is refused with the path named and nothing deleted
 - [x] The target is re-read immediately before the first write and refused with the same reasons if it became occupied after the pre-flight read
 - [x] The refusal names the directory as a resolved absolute path, the add flow's command qualified by what add does with the content found there, and seeding into a fresh directory as the exit when add would refuse the same directory
 - [x] A target path that exists and is not a directory is refused with no add remedy offered
@@ -332,7 +360,7 @@ The system **MUST** refuse the add flow, before writing any file, when the targe
 
 Every refusal quotes the target as a **resolved absolute path**, whatever form the developer typed, and the occupied paths as repository-relative paths, so one invocation names the target the way the seed flow already does.
 
-Ground a recorded claim and an incoming claim both declare — the same shared-file path, or the same exclusive subtree containing the path, containment compared by whole path segments as everywhere else a declaration is read — is **exempt**, because it is exactly the ground the pre-flight conflict check compares: a `region-union` shared file both templates declare is co-owned ground materialization carries forward (`cpt-frontx-dod-cli-scaffolding-preserve-applied-regions`), and a subtree both declare is a contest that check reports by name. Refusing either here would make adding into a repository this tool itself seeded impossible, or would report contested ground as content no provenance accounts for. The exemption stops there: a path that merely falls inside another template's recorded subtree is arbitrated by nothing and is refused like any other occupied path. A target that does not exist is created by materialization, and a populated directory whose content stands on no path the assembly owns proceeds untouched, so the refusal costs no supported case.
+Ground a recorded claim and an incoming claim both declare — the same shared-file path, or the same exclusive subtree containing the path, containment compared by whole path segments as everywhere else a declaration is read — is **exempt**, because it is exactly the ground the pre-flight conflict check compares: a `region-union` shared file both templates declare is co-owned ground materialization carries forward (`cpt-frontx-dod-cli-scaffolding-preserve-applied-regions`), and a subtree both declare is a contest that check reports by name. Refusing either here would make adding into a repository this tool itself seeded impossible, or would report contested ground as content no provenance accounts for. The exemption stops there: a path that merely falls inside another template's recorded subtree is arbitrated by nothing and is refused like any other occupied path. A target that does not exist is created by materialization, and a populated directory whose content stands on no path the assembly owns proceeds untouched, so the refusal costs no supported case. The files the install record lists are never counted as content no provenance accounts for, because only the paths the staged assembly would write are probed; a template that declares a recorded path is refused with that path named, as any occupied path is (`cpt-frontx-dod-cli-scaffolding-install-record-exemption`).
 
 An entry that exists but resolves to nothing — a symlink whose target is missing — counts as content the target holds, not as free ground: a write through it creates the file the link names, which for a link pointing outside the directory lands outside the target entirely.
 
@@ -358,6 +386,7 @@ This obligation is **not** discharged by the pre-flight conflict check (`cpt-fro
 - [x] A probe that cannot establish what stands at a path fails the operation closed rather than reading it as free ground
 - [x] A claimed path held by a symlink whose target is missing is refused, so no write follows the link out of the target directory
 - [x] A target path that exists and is not a directory is refused with no seed remedy offered
+- [ ] A recorded file that no staged path touches does not refuse the add, and a template declaring a recorded path is refused with that path named
 
 ### Shared-File Region Composition at Materialization
 
@@ -414,6 +443,27 @@ Scoping to a declared exclusive subtree is by whole path segments, so a declarat
 - Component: `cpt-frontx-component-cli`, `cpt-frontx-component-cli-assembler`
 - Entities: `Template`, `OwnershipBoundary`, `Assembly`
 
+### Seed and Add Honour the Install Record
+
+- [ ] `p1` - **ID**: `cpt-frontx-dod-cli-scaffolding-install-record-exemption`
+
+The system **MUST** read the install record under its path guard at the seed and add guards, treat exactly the files it lists as non-content — checking a directory the record accounts for recursively and never identifying a file by pattern — and refuse, before any file is written, a template that declares a path the record lists, naming that path; a record naming an unsafe path is refused with that path named and nothing deleted (`target`).
+
+**Implements**:
+- `cpt-frontx-algo-cli-scaffolding-install-record-guard`
+
+**Constraints**: (none owned by this feature)
+
+**Touches**:
+- Interface: `cli`
+- Component: `cpt-frontx-component-cli`, `cpt-frontx-component-cli-assembler`, `cpt-frontx-component-cli-ai-content-installer`
+- Entities: `Assembly`, `AIContentInstall`
+
+**Verifiable clauses**:
+- [ ] The non-content set is the closed environment set plus exactly the recorded files, identified from the record
+- [ ] A recorded directory is non-content only when every file beneath it is listed
+- [ ] A template declaring a recorded path is refused at seed and at add with the path named
+
 ## 6. Acceptance Criteria
 
 - [ ] `architecture/features/cli-scaffolding/FEATURE.md` exists with all template sections in order.
@@ -421,7 +471,8 @@ Scoping to a declared exclusive subtree is by whole path segments, so a declarat
 - [ ] Adding a template into a repository that already holds applied templates checks the new template's declared boundaries against the already-occupied boundaries before any write. (`target`)
 - [ ] A preset's referenced templates are resolved and applied together in one operation, one provenance record written per applied template. (`target`)
 - [ ] Apply is aborted with notification and no files written when the template reference cannot be resolved from the local inventory. (`target`)
-- [x] Seeding is refused with no files written and no template resolved when the target directory holds any entry outside the closed non-content set (`.git`, `.DS_Store`, `Thumbs.db`), naming the directory, the content entries found, the add command qualified by what add does with that content — it writes only the ground the template declares and refuses rather than overwriting where content already stands on it — and seeding into a fresh directory as the exit when add would refuse the same directory; a nonexistent target is created, and an existing target that is empty or holds only non-content entries proceeds. (`target`)
+- [ ] Seeding is refused with no files written and no template resolved when the target directory holds any entry outside the non-content set (the closed environment set `.git`, `.DS_Store`, `Thumbs.db` plus exactly the paths the install record lists, a recorded directory being checked recursively), naming the directory, the content entries found, the add command qualified by what add does with that content — it writes only the ground the template declares and refuses rather than overwriting where content already stands on it — and seeding into a fresh directory as the exit when add would refuse the same directory; a nonexistent target is created, and an existing target that is empty or holds only non-content entries proceeds. (`target`)
+- [ ] Seeding refuses a template that declares a path the install record lists, naming that path, with no files written; adding does the same, and otherwise never counts a recorded path as content it must refuse over. (`target`)
 - [x] Seeding is refused, naming the path and offering no add remedy, when the target path exists and is not a directory. (`target`)
 - [x] Adding is refused with no files written when the target directory holds content at a path the staged assembly owns that no already-applied template's recorded provenance accounts for, naming the directory, the occupied paths, and both remedies; a target holding content on no path the assembly owns proceeds untouched, and a path on ground a recorded claim and an incoming claim both declare is left to the conflict check. (`target`)
 - [x] Adding is refused, naming the path and offering no seed remedy, when the target path exists and is not a directory. (`target`)

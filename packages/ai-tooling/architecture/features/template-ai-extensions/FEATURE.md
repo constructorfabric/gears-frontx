@@ -53,7 +53,7 @@ This feature provides the mechanism by which template-specific AI expertise trav
 - **Design**: [DESIGN.md](../../DESIGN.md)
 - **Dependencies**:
   - `cpt-frontx-feature-template-resolution` (F10) — discovery reads what the CLI materialized: F10 (with `cpt-frontx-feature-cli-scaffolding`) writes each applied template's `.frontx/ai/<template-identity>/` bundle into the scaffolded project; this feature's scan reads every such bundle on the AI Tooling Framework's own invocation. The edge is a filesystem handoff via the project, not a CLI-to-Kit signal (root DESIGN §3.4).
-  - `cpt-frontx-feature-ai-content-packaging` (F15) — bundled extensions activate into the base kit's capability set
+  - `cpt-frontx-feature-ai-content-packaging` (F15) — bundled extensions activate into the base content's capability set
 
 ### 1.5 AI-Extension Bundle Convention
 
@@ -119,9 +119,9 @@ User-facing interactions that start with an actor (human or external system) and
    3. [x] - `p1` - **ELSE** add the conforming entry to the discovered set for the current slot - `inst-add-to-discovered`
 8. [x] - `p1` - **IF** any structural errors were recorded during the scan - `inst-check-errors`
    1. [x] - `p1` - Report all structural errors to the Project Developer; no errored entry is included in activation - `inst-report-errors`
-9. [x] - `p1` - Compose the discovered conforming entries with the base kit's capabilities under explicit precedence, as computed by `cpt-frontx-algo-template-ai-extensions-contract-scan-activate` - `inst-compose-under-precedence`
+9. [x] - `p1` - Compose the discovered conforming entries with the base content's capabilities under explicit precedence, as computed by `cpt-frontx-algo-template-ai-extensions-contract-scan-activate` - `inst-compose-under-precedence`
 10. [x] - `p1` - Activate the composed capability set into the AI agent's visible capability surface with no manual wiring required from the Project Developer - `inst-activate-capabilities`
-11. [x] - `p1` - **RETURN** the activated agent-visible capability set, now including the template-specific extensions alongside the base kit capabilities - `inst-return-activated`
+11. [x] - `p1` - **RETURN** the activated agent-visible capability set, now including the template-specific extensions alongside the base content capabilities - `inst-return-activated`
 
 ## 3. Processes / Business Logic (CDSL)
 
@@ -131,7 +131,7 @@ Internal system functions and procedures that do not interact with actors direct
 
 - [x] `p2` - **ID**: `cpt-frontx-algo-template-ai-extensions-contract-scan-activate`
 
-**Input**: Installed template's declared AI-extension bundle; closed-set extension contract (skills, workflows, guidelines, reference artifacts as named typed slots); base kit's capability set
+**Input**: Installed template's declared AI-extension bundle; closed-set extension contract (skills, workflows, guidelines, reference artifacts as named typed slots); base content's capability set
 
 **Output**: Composed agent-visible capability set and a structural-error list for any non-conforming entries
 
@@ -150,7 +150,7 @@ Internal system functions and procedures that do not interact with actors direct
       3. [x] - `p1` - Add the conforming entry to the discovered-extensions map under the current slot - `inst-add-conforming`
 6. [x] - `p1` - **IF** the structural-error list is non-empty - `inst-check-error-list`
    1. [x] - `p1` - Surface all structural errors; each errored entry is permanently excluded from the activation set - `inst-surface-errors`
-7. [x] - `p1` - Compose the discovered-extensions map with the base kit's capability set under the explicit precedence rule (`target`): entries compose per named slot **and entry identifier** - entries with different identifiers coexist within a slot, and a template-contributed entry supersedes the supplied base entry carrying the same identifier. Among template entries sharing slot and identifier the later entry of the scan survives: one scan gives all its template contributions the same caller-supplied `installOrder`, and contributions supplied as base capabilities keep no earlier installation rank. Filesystem discovery sorts the bundles by template identity in code-unit order (plain string comparison, independent of the machine's locale), joins their entries in declaration order and runs one scan, so the surviving entry is the last conforming one of the bundle whose template identity sorts last; the order in which the templates were applied plays no part - `inst-compose-precedence`
+7. [x] - `p1` - Compose the discovered-extensions map with the base content's capability set under the explicit precedence rule (`target`): entries compose per named slot **and entry identifier** - entries with different identifiers coexist within a slot, and a template-contributed entry supersedes the supplied base entry carrying the same identifier. Among template entries sharing slot and identifier the later entry of the scan survives: one scan gives all its template contributions the same caller-supplied `installOrder`, and contributions supplied as base capabilities keep no earlier installation rank. Filesystem discovery sorts the bundles by template identity in code-unit order (plain string comparison, independent of the machine's locale), joins their entries in declaration order and runs one scan, so the surviving entry is the last conforming one of the bundle whose template identity sorts last; the order in which the templates were applied plays no part - `inst-compose-precedence`
 8. [x] - `p1` - **RETURN** the composed capability set and the structural-error list - `inst-return-result`
 
 ## 4. States (CDSL)
@@ -192,7 +192,7 @@ The system **MUST** implement the closed-set extension contract (skills, workflo
 - [x] Pre-publish validation rejects a template whose AI-extension declaration names a category outside the closed set or omits a required structural element for a slot, reporting the violation before publication.
 - [x] Installing a conforming template in a project makes its declared AI extensions agent-visible with no manual configuration step required in the consuming project.
 - [x] The discovery scan is parameterized over the closed-set extension contract: any conforming template's extensions are found by the same scan path regardless of the template's namespace identity.
-- [x] When base kit capabilities and one or more installed-template extensions contribute entries for the same named slot, the composed result is deterministic and governed by the explicit precedence rule: a template entry supersedes the base entry with the same identifier, and among template entries sharing slot and identifier the one from the bundle whose template identity sorts last survives.
+- [x] When base content capabilities and one or more installed-template extensions contribute entries for the same named slot, the composed result is deterministic and governed by the explicit precedence rule: a template entry supersedes the base entry with the same identifier, and among template entries sharing slot and identifier the one from the bundle whose template identity sorts last survives.
 - [x] A malformed extension entry (missing required element, unrecognized category name, a path that is absolute, carries a `.`/`..` or empty segment or a backslash, or on disk lies outside its category's slot subdirectory) is reported as a structural error and is not activated; conforming entries from the same bundle are not affected by the rejection.
 - [x] An entry that carries a `stage` value outside the closed set, a non-string or null `stage`, or a `stage` on a slot that cannot take one, is reported as a structural error with its entry id and is not activated, while the conforming sibling entries of the same bundle are; an entry with a conforming `stage` carries that stage through validation and composition unchanged, and an entry without `stage` validates and composes exactly as before the field existed.
 - [x] An AiExtension follows the lifecycle BUNDLED → DISCOVERED → VALIDATED → ACTIVATED; a non-conforming entry transitions to REJECTED instead of ACTIVATED, and no REJECTED entry is present in the activated capability set.
