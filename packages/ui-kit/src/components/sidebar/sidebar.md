@@ -169,6 +169,60 @@ margin/radius/shadow to read as a floating card) — see `useSidebar`'s
 All other props are `Button` props (this IS a `Button`, `variant="ghost"
 size="sm"`, with a fixed icon slot).
 
+The trigger reports the state of the element it controls and names it, and both
+generated attributes come from the provider's panel registrations.
+`aria-controls` names the published `panelId` (see `useSidebar().panelId`), so
+it is set only while exactly one Sidebar is registered and the element that
+carries its panel id is mounted, and the reference clears when that element
+unmounts. Which element that is depends on the mode in use. The desktop panel
+in every collapsible mode and the `collapsible="none"` panel on every viewport
+are not popups: such a panel is mounted for as long as its Sidebar is, so the
+trigger of a lone one references it for that whole time. Only the mobile sheet
+has a popup, and the reference names it while it is mounted: the attribute is
+absent for a closed sheet once its exit transition has taken the popup off the
+document (during the transition it keeps naming the popup), and for an open
+sheet whose portal has no target to mount the popup into. With more than one
+Sidebar under the provider their panels can all be mounted, and the trigger
+names none of them (see "Two Sidebars under one provider" below). The presence
+the registration reads is the panel element's mount and unmount, so a portal
+host removed from the document while the sheet stays mounted keeps the
+trigger's reference and state. `aria-expanded` is present
+unless the
+single registered panel cannot collapse: a `collapsible="none"` panel takes no
+part in the open state (the click moves nothing there), so the attribute says
+nothing rather than describing a state the click can never make true. Its value
+is the mode's own: on a desktop viewport the provider's open state, on mobile
+`true` only while the sheet is open and a collapsible Sidebar's popup is
+mounted, `false` otherwise -- a closed sheet, an open sheet waiting for a
+portal target, and the
+frames in which a closing popup is still mounted all report `false`. The mobile
+value reads the popup presence of every registration, so it holds with several
+Sidebars under the provider too: one closed sheet beside an open one does not
+report `false` for the provider. Markup produced without running effects (a server render
+included) carries the attribute with the mode's value already, so the first
+client render equals it and hydration reports no mismatch; the effects then
+take it off a lone `collapsible="none"` panel. An explicit `aria-expanded`,
+`aria-controls` or `id` prop wins over all of this.
+
+### Two Sidebars under one provider
+
+Nothing limits a provider to one `Sidebar`, and the ids stay per panel: each
+`Sidebar` carries its own panel id in every mode - a consumer `id`, or that
+Sidebar's own generated id - so a panel's id never depends on the other
+Sidebars of the provider, and it never changes while its Sidebar stays mounted
+and the supplied `id` stays the same; a changed `id` is a changed panel id, on
+the panel and in the trigger's reference alike. Every mounted Sidebar
+registers with the provider for as long as it is mounted -- the registration
+carries the panel id, whether the panel can collapse, and whether the element
+that carries the id is mounted -- and it is keyed on the
+Sidebar's own generated id, so mounting or unmounting one Sidebar moves
+neither another Sidebar's entry nor its id. The trigger's `aria-controls`
+names a panel only while exactly one is registered and that panel's element is
+mounted: with several Sidebars under one provider the trigger names
+none of them, because one reference among several panels would name an
+arbitrary one, and a consumer that needs a link to a specific panel passes
+that panel's `id` to the `Sidebar` and its own `aria-controls` to the trigger.
+
 ### SidebarMenuButton
 
 | Prop | Type | Default |
@@ -217,10 +271,41 @@ native element's own props plus `className`; `SidebarGroupLabel` and
 ## `useSidebar()`
 
 ```ts
-const { state, open, setOpen, openMobile, setOpenMobile, isMobile, toggleSidebar } = useSidebar();
+const { state, open, setOpen, openMobile, setOpenMobile, isMobile, toggleSidebar, panelId } = useSidebar();
 ```
 
-`state` is `'expanded' | 'collapsed'`, derived from `open`. Throws outside
+`state` is `'expanded' | 'collapsed'`, derived from `open`. `panelId` is
+`string | undefined`: the id of the panel element the provider's single
+registered Sidebar renders, while that element is mounted, and `undefined`
+while the provider holds no Sidebar or more than one, and while the panel
+element is not mounted (a closed mobile sheet mounts no popup once its exit
+transition has ended, and a sheet whose portal has no target mounts none
+either). The id is
+the id of the element that carries that Sidebar's panel in the mode in use:
+the desktop panel (a `collapsible="none"` panel included), or the mobile
+sheet's popup while it is mounted. A consumer's own `id` on the `Sidebar` is
+that Sidebar's panel id, so a trigger or a custom control that reads
+`panelId` points at the element the consumer rendered. `panelId` is
+`undefined` unless exactly one Sidebar is registered and its element is
+mounted, so a custom control that uses it reads `undefined` as no reference,
+the same rule `SidebarTrigger` applies to `aria-controls`, and handles
+nothing more. The rest of the
+registration - whether the panel can collapse, and whether its element is
+mounted - stays internal to the kit, and `useSidebar()` does not publish
+it: `state`, `openMobile` and `isMobile` alone are not the trigger's report.
+A custom trigger that must match the built-in one attribute for attribute
+reads the collapse mode from the `Sidebar` it controls (a `collapsible="none"`
+panel takes no part in the open state, and the trigger omits the attribute
+for it), and its mobile `openMobile` value is not the popup's presence: an
+open sheet waiting for a portal target keeps `openMobile` `true` with no
+popup mounted, and a closing sheet's popup stays mounted after `openMobile`
+has turned `false`. A ref the consumer puts on that `Sidebar` hands it the element the
+mode in use carries - the desktop panel, or the sheet's popup while it is
+mounted - which is the element whose presence the built-in report reads. A
+callback ref that returns a cleanup has that cleanup run when the element
+unmounts or the ref changes, and the built-in report stops counting the
+element at the same moment.
+Throws outside
 a `SidebarProvider` — there is no sensible default a bare consumer of the
 hook could fall back to.
 
@@ -318,6 +403,26 @@ body role is 14/20, which happens to coincide with upstream's `text-sm`.
   (`group-has-data-[sidebar=menu-action]:pr-8`); a badge gets the same
   footprint here, since a long label sliding under a count reads exactly
   as badly as one sliding under a menu button.
+- **RTL keeps `side` physical.** In a right-to-left page the panel anchors
+  to the physical edge `side` names, and the reserved spacer moves
+  with it: the root's flex order keys on `:dir(rtl)` and puts the spacer on
+  the panel's own edge, so the panel never covers SidebarInset and no
+  strip on the far side is left empty. The order follows the `dir`
+  attribute through `:dir()`, not the CSS `direction` property, so set the
+  direction with `dir`: a CSS `direction` that differs from the direction
+  the `dir` attribute gives leaves the spacer off the panel's edge, and one
+  that agrees with it changes nothing. The order reorders visually only -
+  DOM sibling selectors (the inset card's `~` rules) and the tab order read
+  the DOM, so they are untouched; LTR rows never match and keep the
+  documented DOM order. The tab order that does not move is readable in
+  RTL: with `side="left"` the panel is first in the provider's row, so
+  focus reaches the panel first although the panel sits at the row's
+  inline end there, and a navigation panel that should come first in
+  reading order takes `side="right"` on a right-to-left page; a direct
+  child of the provider's row placed before a `side="right"` sidebar (a
+  header, for one) then reads between the panel and the content, because
+  the sidebar's own order moves it visually ahead of that child while the
+  DOM keeps the child first.
 - **No RTL icon flip on `SidebarTrigger`.** Upstream mirrors its trigger
   icon horizontally under a dir="rtl" ancestor. This kit has no bundled
   RTL-detection utility that a self-contained Sidebar could depend on

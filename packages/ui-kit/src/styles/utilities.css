@@ -243,7 +243,9 @@
 /* Mirrors the inline gradient so the crisp/faded edges follow reading
  * direction. `:dir(rtl)` rather than an attribute match on any ancestor:
  * an element that sets `dir="ltr"` inside a right-to-left page (a code
- * block's content) scrolls left to right and keeps the unmirrored fade. */
+ * block's content) scrolls left to right and keeps the unmirrored fade.
+ * The single-edge fades and the shimmer below key their own direction the
+ * same way. */
 .scroll-fade-x:dir(rtl) {
   --scroll-fade-inline: linear-gradient(
     to left,
@@ -403,9 +405,8 @@
 /* Logical inline edges — mirror in RTL, unlike -l/-r's physical edges. */
 
 .scroll-fade-s {
-  /* Shadow-root reset: see .scroll-fade-t above. The :where([dir='rtl'])
-   * modifier below only rewrites the mask, so the reset is not repeated
-   * there. */
+  /* Shadow-root reset: see .scroll-fade-t above. The :dir(rtl) modifier
+   * below only rewrites the mask, so the reset is not repeated there. */
   --scroll-fade-s: 0px;
   --_scroll-fade-size-s: var(--scroll-fade-s-size, var(--scroll-fade-size, min(12%, calc(var(--space-1) * 10))));
   --scroll-fade-mask: linear-gradient(to right, transparent 0, #000 var(--scroll-fade-s, 0px), #000 100%);
@@ -417,7 +418,15 @@
   mask-repeat: no-repeat;
 }
 
-.scroll-fade-s:where([dir='rtl'], [dir='rtl'] *) {
+/*
+ * The element's own direction, not an ancestor's `dir` attribute: a
+ * `dir="ltr"` island inside a right-to-left page keeps the unmirrored
+ * mask (see .scroll-fade-x above for the same reasoning). The modifier is
+ * wrapped in `:where()` so it stays at the base rule's weight - it wins
+ * over the base rule by source order alone, and `.scroll-fade-none` below
+ * keeps beating it and removing the mask in RTL too.
+ */
+.scroll-fade-s:where(:dir(rtl)) {
   --scroll-fade-mask: linear-gradient(to left, transparent 0, #000 var(--scroll-fade-s, 0px), #000 100%);
 }
 
@@ -454,7 +463,9 @@
   mask-repeat: no-repeat;
 }
 
-.scroll-fade-e:where([dir='rtl'], [dir='rtl'] *) {
+/* The element's own direction; see .scroll-fade-s:where(:dir(rtl)) above
+ * for the :dir form and the zero weight. */
+.scroll-fade-e:where(:dir(rtl)) {
   --scroll-fade-mask: linear-gradient(to left, #000 0, #000 calc(100% - var(--scroll-fade-e, 0px)), transparent 100%);
 }
 
@@ -611,8 +622,11 @@
 }
 
 /* The sweep direction is a reading-direction concept (which edge it starts
- * from), so it mirrors in RTL rather than staying fixed on-screen. */
-.shimmer:where([dir='rtl'], [dir='rtl'] *) {
+ * from), so it mirrors in RTL rather than staying fixed on-screen. The
+ * element's own direction decides, the same `:dir` form and zero weight
+ * the fades use: an LTR island inside a right-to-left page sweeps with its
+ * own reading direction. */
+.shimmer:where(:dir(rtl)) {
   animation-direction: reverse;
 }
 

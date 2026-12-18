@@ -24,3 +24,44 @@
   border-block-start: var(--_data-grid-header-border-block-start, 0);
   white-space: nowrap;
 }
+
+/*
+ * The measured header label's box (see `measureBox` in DataGridHeaderCell): a hidden stand-in laid
+ * out at the visible label's max-content width -- the width the nowrap clamp on the cell's `.content`
+ * span does not constrain, because the clamp clips what is painted, not what this box lays out at.
+ * The label text travels in the `data-grid-header-label-measure` attribute and the box renders it
+ * as generated content, so the measured width needs no text node and the cell's DOM text stays the
+ * visible label's once. The measurement observer watches the box (`.labelMeasureBox`), so anything
+ * that changes the label's laid-out width, a web font swap among them, re-measures the table's
+ * floor wherever the floor is read. Rendered for the flexible columns only, so it never takes part
+ * in the intrinsic size a min-content column's measurement reads. The visible label itself stays
+ * the `.content` span's own inline content, so the span's `text-overflow` ellipsis cuts it line by
+ * line as it cuts any inline text; an atomic inline box around it would be hidden whole at the clip
+ * edge instead. The box declares no font or text property of its own beyond the single-line
+ * `white-space`, so the generated content inherits the same font the visible label inherits from
+ * `.contentRow` and lays out at the same width.
+ *
+ * The wrapper holds the box out of the row's flow at a zero-size clipped box, so the box's
+ * full-width layout never widens the row, the cell or any scrollable ancestor, and never paints.
+ */
+.labelMeasure {
+  position: absolute;
+  inline-size: 0;
+  block-size: 0;
+  overflow: hidden;
+  visibility: hidden;
+}
+
+.labelMeasureBox {
+  /* A block box, not an inline one: a non-replaced inline box takes no `inline-size`, and its
+     content rect is empty, so the size observer watching this box would never report a width and
+     a late font swap would never re-measure the floor. The block box sits inside the zero-size
+     clipped wrapper, so it changes no visible layout. */
+  display: block;
+  inline-size: max-content;
+  white-space: nowrap;
+}
+
+.labelMeasureBox::before {
+  content: attr(data-grid-header-label-measure);
+}

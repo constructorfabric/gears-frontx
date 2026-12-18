@@ -15,16 +15,36 @@
  * narrower than the grid needs, or drop it to `0` to let the table fit a wrapper that must not
  * scroll.
  *
+ * Between the hook and that fallback sits the kit's own measured floor,
+ * `--_data-grid-measured-min-inline-size`: under the fixed layout, `DataGridTable` writes the
+ * definite pixel tracks plus the widthless columns' measured header-label widths, including
+ * cell padding, borders, and the end slot's width and inline-start margin, and the fixed layout
+ * shares the room among the widthless columns equally: one of them gets its label whole, and a
+ * label longer than the equal share clips with an ellipsis. It is written only
+ * while the sum accounts for every visible column: every trackless column measured, every other
+ * column a definite pixel track. It sits between the hook and the engine's own floor because the
+ * hook is the consumer's decision and wins wherever it is set, and because the engine's own floor
+ * stays the fallback: an engine that counts the labels itself reads its own value, and whenever
+ * the sum cannot account for a column nothing is written.
+ *
  * The header fill hands the consumer's `--data-grid-header-background` to the kit's own hook,
  * `--table-header-fill`, which Table reads for a sticky header. The pinned fill does the same with
  * `--data-grid-pinned-background` and `--table-pinned-fill`, the base Table paints under a pinned
  * cell before the row's own fill: the grid's own hook is what a consumer sets, and Table's stays
  * Table's.
+ *
+ * The measured floor is written inline on the element that reads it (see `DataGridTable`), and
+ * custom properties inherit, so the rule resets it here: a grid nested inside another grid's cell
+ * or detail row writes no floor of its own while its own measurement has not landed, and without
+ * the reset it would inherit the outer grid's pixel floor and read the outer grid's width as its
+ * own minimum. The reset holds that inner table at the engine's own `max-content` fallback, and
+ * the inline value wins wherever a floor is written.
  */
 .table {
   --table-header-fill: var(--data-grid-header-background, var(--card));
   --table-pinned-fill: var(--data-grid-pinned-background, var(--card));
-  min-inline-size: var(--data-grid-table-min-inline-size, max-content);
+  --_data-grid-measured-min-inline-size: max-content;
+  min-inline-size: var(--data-grid-table-min-inline-size, var(--_data-grid-measured-min-inline-size, max-content));
 }
 
 /*

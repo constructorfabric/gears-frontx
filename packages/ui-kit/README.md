@@ -111,6 +111,13 @@ without them). Type sizes come from the Studio ramp tokens
 `display|heading-1|heading-2|body|label|meta|mono`) — use them for your own
 page text too.
 
+A graphical mark toned warning draws in `--warning-foreground` rather than
+in `--warning`: the base tone reads 1.96-2.15:1 on the light surfaces,
+below the 3:1 a graphical mark needs, while the darker drawn text token
+reads 6.47:1 on the page and 7.09:1 on a card and equals `--warning` in
+dark. StatusDot and Badge draw their warning marks in it; a chart series
+or another graphic of your own toned warning should read the same token.
+
 To re-brand, override the CSS variables from `theme.css` in your own styles.
 
 ## Development

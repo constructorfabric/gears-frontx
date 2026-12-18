@@ -135,7 +135,7 @@
     {
       "name": "segmented",
       "enabled_by": "spacing",
-      "description": "A number sets the gap between items in pixels. `0` also joins the items into one strip: adjoining items drop the border they share, inner corners are squared and only the strip's outer corners stay rounded (one radius step tighter when the group's own `size` is `sm`), and on a horizontal group each item's inline padding becomes `--space-2` (none for an icon-only item). The joined border is visible only with a variant that draws one (`outline`, `steel`); the `default` variant's border is transparent. Left unset, items keep a fixed `--space-1` gap and their own borders and corners."
+      "description": "A number sets the gap between items in pixels. `0` also joins the items into one strip: adjoining items drop the border they share, inner corners are squared and only the strip's outer corners stay rounded (one radius step tighter when the group's own `size` is `sm`), and on a horizontal group each item's inline padding becomes `--space-2` (none for an icon-only item). The joined border is visible only with a variant that draws one (`outline`, `steel`); the `default` variant's border is transparent. A pressed `outline` or `steel` item's shared edge with an item before it that also draws one (`outline` or `steel`) takes the pressed border colour (`--primary`), so the pressed segment reads as one uniformly edged control; a `default` item before a pressed `outline` or `steel` item draws no edge to recolour, so that shared edge stays transparent. The `default` variant, drawing no edge, keeps none. Left unset, items keep a fixed `--space-1` gap and their own borders and corners."
     },
     {
       "name": "icon_only",

@@ -130,7 +130,13 @@
  * the inverted fill. :focus-visible draws only an outline and :disabled only an opacity, so
  * neither competes for the paint. A pin that is neither pressed nor hovered takes the row's
  * text colour in place of its muted one, which is faint on the accent; an unpressed hovered
- * one keeps the kit's own hover fill and colour.
+ * one keeps the kit's own hover fill and colour, which on the highlight is a fill within
+ * 1.49:1 of it in the dark theme, so it gains a boundary in the row's text colour - the same
+ * ring the checked switch of the row wears, drawn 1px outside the box where it reads against
+ * the highlight (5.29:1 light, 12.00:1 dark) rather than against the fill behind it. A
+ * pressed pin keeps its inverted pair under the pointer: the kit's Toggle holds a pressed
+ * control's paint on hover on purpose, and the inverted pair already contrasts with the
+ * highlight.
  */
 .configurationItem:is(:hover, :focus) [role='switch'][data-checked] {
   box-shadow: 0 0 0 var(--border-width) var(--accent-foreground);
@@ -143,6 +149,10 @@
 
 .configurationItem:is(:hover, :focus) .pin:not(:hover):not([data-pressed]) {
   color: inherit;
+}
+
+.configurationItem:is(:hover, :focus) .pin:not([data-pressed]):hover {
+  box-shadow: 0 0 0 var(--border-width) var(--accent-foreground);
 }
 
 .label {

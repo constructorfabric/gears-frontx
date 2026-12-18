@@ -243,19 +243,79 @@ real `<button>` (or your element via `render`).
   and the `AttachmentTrigger` never trap each other — both remain
   separately focusable and clickable. The trigger's keyboard focus draws
   the ring on the card inside its bounds (the full `--ring` at
-  `--border-width-focus`, inset with
-  `outline-offset: calc(-1 * var(--border-width-focus))`, because the
-  group clips what lies outside its cards), so a mouse press draws nothing
+  `--border-width-focus`, the 2px band inside the border edge, because the
+  group clips what lies outside its cards; the band is drawn by the card's
+  own overlay above the media as an inset outline at the negative focus
+  offset on the card's border box and radius, so a card made of
+  `AttachmentMedia` alone, whose picture has no padding under it, keeps
+  the whole ring, and a card with content keeps the rendering the card's
+  own outline gives that band), so
+  a mouse press draws nothing
   and a focused `AttachmentAction` shows only its own Button ring, marking
-  the control that actually has focus. In forced-colors mode the ring is
-  drawn in the system Highlight.
+  the control that actually has focus. In a vertical card the actions sit
+  over the media, so a focused action's ring reads against a 2px
+  `--background` band drawn into the ring's own offset gap instead of
+  against the picture; in a horizontal card the actions sit inside the
+  card's padding and the ring reads against the card surface as every
+  Button's does. The indicator over the media is the pair of the ring and
+  the band, not either alone. The pair's own contrast - the ring against
+  the band - is 4.83:1 in the light theme and 3.38:1 in the dark theme,
+  and the same number is what each half reads against media painted in the
+  other half's colour: the band against media of the ring's colour (where
+  the ring's own outer edge has no contrast, 1:1) and the ring against
+  media of the band's colour. Over a mid-tone image neither reaches 3:1:
+  at the grey where the ring and the band read the same, each reads about
+  2.2:1 in the light theme (measured 2.2:1 for both) and about 1.8:1 in
+  the dark theme (measured 1.84:1 for the ring, 1.83:1 for the band) - the
+  square root of the pair's own contrast. One step lighter recovers the
+  ring in the light theme (3.16:1) and one step darker the band there
+  (3.11:1); in the dark theme neither recovers within a step (2.32:1 for
+  the band, at best). Measured in Chrome 159 and
+  WebKit 27.2, equal in both. In forced-colors mode the card's ring is
+  drawn in the system Highlight by the same overlay, so it is whole on a
+  media-only card there too.
 - **Keyboard scrolling.** `AttachmentGroup` scrolls horizontally with a
   hidden scrollbar. While its attachments overflow the row, the group puts
   itself in the tab order, so a keyboard user can focus it and scroll with
   the arrow keys, also for a row of presentational attachments with no
   trigger or actions; the focus ring shows on keyboard focus, in forced
   colors too. A row that fits gets no tab stop, so the usual one or two
-  composer attachments add none. Overflow is re-measured as the row or its
+  composer attachments add none. Tabbing to a card whose snap position the
+  row cannot hold puts the card partly outside the row (the browser's own
+  focus scrolling moves the least that fits it, and the mandatory snap
+  re-snaps to the previous card's start), so on keyboard focus the row
+  takes such a card to its own snap position and the card, ring included,
+  sits whole inside the row; a card already whole inside the row (its box,
+  ring included, inside the scrollport reduced by the scroll padding) does
+  not move the row, so tabbing across cards that are already in view does
+  not drag their neighbours away. The last cards, whose snap position lies
+  past the row's end, stop at the row's end and stay whole. A card wider
+  than the snapport (such as a horizontal card, at least `10rem` wide, in a
+  narrower row) cannot sit whole, so the row follows the focused control
+  instead: a control already inside the snapport does not move the row, and
+  one partly outside moves it by the least distance that brings the control
+  inside while the card still covers the whole snapport, a position the
+  mandatory snap keeps, as far as the row can scroll; a control wider than
+  the snapport, such as the trigger that covers the whole card, puts the
+  card's start, counted in the row's direction, on the snapport's, also for
+  a card with a `dir` of its own. A scroll padding the computed style gives in px or as a percentage of the
+  scrollport's width is used; a computed value that is neither, such as a
+  `calc()` mixing a percentage with a length, which stays unresolved, counts
+  as 0.
+  The check and the scroll distance are read in layout pixels, the unit the scroll offset
+  itself counts: a transformed ancestor paints scaled rectangles, so the
+  card's box is read as an offset from the row's own and divided by the
+  scale the row's two sizes yield, and an unscaled row reads a factor of 1.
+  When either size reads zero (a row with nothing rendered, or one under a
+  `scaleX(0)` ancestor, which keeps its layout scrollport) the coordinate
+  conversion is unavailable, and the row scrolls nothing. The row scrolls on
+  a focus the browser shows as `:focus-visible`: an ordinary pointer focus
+  is not one and scrolls nothing, and a browser set to show a focus ring on
+  every focus scrolls the row on a pointer focus too. The jump is instant under
+  `prefers-reduced-motion: reduce`, even when the group declares
+  `scroll-behavior: smooth`; without that preference it follows the
+  group's own computed scroll-behavior. Overflow is re-measured as the row
+  or its
   attachments resize and as attachments come or go; a focused row keeps its
   stop until it loses focus. Pass `label` so the
   focused row announces what it holds (`role="group"`, not a landmark, so
@@ -263,6 +323,7 @@ real `<button>` (or your element via `render`).
   edge fade eats its inline edges, and a focused edge card lies under the
   faded band, so the row drops its fade while anything inside has keyboard
   focus and the card's inset ring shows whole at the row's edges.
+  Cards must be direct DOM children of the group to receive its `flex: none`, `scroll-snap-align: start` and keyboard focus scrolling; an unstyled intervening wrapper can shrink and make its card narrower, the wrapped card receives no snap alignment from the group, and focusing it triggers no kit scroll, although the browser's own focus scrolling can still move the row.
 - **Meaning beyond color.** The `error` state uses a destructive color —
   keep the failure reason in `AttachmentDescription` so the state is not
   conveyed by color alone.

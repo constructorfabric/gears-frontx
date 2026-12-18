@@ -29,7 +29,14 @@ interface DataGridCellProps {
    * label ellipsizes. Body cells don't pass this.
    */
   endSlot?: ReactNode;
-  /** Drives the shared `data-overflow` attribute that both header and body overflow CSS key off. */
+  /**
+   * Rendered inside the `.contentRow` wrapper between the content span and the end-slot span, out
+   * of the content span's own subtree. Used by header cells for a flexible column's hidden label
+   * measure box -- the measurement target that must not sit inside the truncating span, and that
+   * holds the label as an attribute rather than as a text node (see DataGridHeaderCell). Body
+   * cells and every other cell don't pass this.
+   */
+  measureBox?: ReactNode;
   overflow?: DataGridTableColumnOverflow;
   /**
    * Whether `resolveColumnStyle` resolved a real, active `maxWidth` cap for this column (only
@@ -44,8 +51,9 @@ interface DataGridCellProps {
    * `width: 'min-content'` column's natural content width, under either `tableLayout` (its own
    * `inline-size: min-content` CSS below makes it shrink-wrap regardless of whatever width the
    * `<th>` itself ends up with, so it's a safe, unstretched measurement target -- see
-   * `DataGridHeaderCell` for the ResizeObserver that reads it). Only rendered when `endSlot` is
-   * passed, which header cells always do; body cells never pass this ref.
+   * `DataGridHeaderCell` for the ResizeObserver that reads it). The wrapper renders when `endSlot`
+   * or `measureBox` is passed, which header cells always do for the slot; body cells never pass
+   * this ref.
    */
   contentRowRef?: Ref<HTMLSpanElement>;
   /**
@@ -84,6 +92,7 @@ export function DataGridCell<TItem extends DataGridItem = DataGridItem>({
   header,
   ariaSort,
   endSlot,
+  measureBox,
   overflow,
   capped,
   title,
@@ -126,9 +135,10 @@ export function DataGridCell<TItem extends DataGridItem = DataGridItem>({
       rowSpan={rowspan}
       aria-sort={header ? ariaSort : undefined}
     >
-      {endSlot ? (
+      {endSlot || measureBox ? (
         <span className={styles.contentRow} ref={contentRowRef}>
           {content}
+          {measureBox}
           <span className={styles.endSlot}>{endSlot}</span>
         </span>
       ) : (

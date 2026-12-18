@@ -123,14 +123,34 @@ no fill of its own: the items carry everything. Adjoining items drop the
 border they share, the group's own outer corners are the only rounded ones
 (10px, or 8px when the group itself is sized `sm`), each item insets its
 label by 8, and the selected one takes the `--primary` fill `Toggle`
-paints for its pressed state.
+paints for its pressed state. The boundary a pressed `outline` or `steel`
+segment shares with the item before it is painted in the pressed border
+colour too, when that item draws an edge of its own: the recolour reaches an
+`outline` or `steel` predecessor, whose half of the shared boundary takes the
+pressed border colour, so the pressed segment reads as one uniformly edged
+control. A `default` item before a pressed `outline` or `steel` segment
+leaves that shared edge transparent - the `default` variant draws no edge to
+recolour, so the join's dropped border is the edge there - and the `default`
+variant, whose border is transparent, gains no edge either way. A
+disabled item before the pressed one shows on that shared edge: the item
+paints at `--opacity-disabled` (0.42), so the pressed segment's edge on the
+disabled side computes the pressed border colour and paints at the
+neighbour's reduced opacity, paler than the segment's other edges.
 
 Every `spacing={0}` group reaches that look, vertical ones on the block
-axis instead of the inline one. Upstream reaches it
+axis instead of the inline one. Items take the group's direction: in a
+horizontal group each joined edge and corner resolves in the item's own
+direction, so an item given a `dir` of its own against the group's breaks
+the strip's shared inline edges and corners; a vertical group's joins do
+not depend on direction. Upstream reaches it
 through arbitrary sibling selectors with no direct CSS Modules equivalent;
 this port reaches the same geometry through plain structural selectors keyed
 on `data-spacing`, the same idiom `ButtonGroup` already uses for its own
-bordered strip (see button-group.module.css).
+bordered strip (see button-group.module.css). A `spacing={0}` group also
+stamps `data-segmented` on itself, the key stylesheets outside the group's
+own CSS Module use to scope a rule to the strip: `Toggle`'s pressed-edge
+recolour keys on it, so a standalone toggle under a consumer's own element
+carrying `data-spacing="0"` takes no part in the joined look.
 
 Leaving `spacing` unset renders exactly what this component always has - a
 fixed `--space-1` gap between independently bordered items.

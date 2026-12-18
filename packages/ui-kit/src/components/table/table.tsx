@@ -9,6 +9,7 @@ import {
   type Ref,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
 } from 'react';
@@ -64,6 +65,69 @@ function freezeColumns(cell: HTMLTableCellElement): HTMLTableCellElement[] {
 
 function frozenWidthOf(cell: HTMLTableCellElement): number {
   return Number.parseFloat(cell.style.width) || 0;
+}
+
+/** Marks a handle whose table's computed direction differs from its `:dir()`. */
+const DIRECTION_MISMATCH = 'data-fx-table-direction-mismatch';
+/** The one value the kit writes on DIRECTION_MISMATCH. */
+const DIRECTION_MISMATCH_VALUE = 'true';
+
+/** Whether the engine matches `:dir()`; a server render has no `CSS`. */
+const DIR_SELECTOR_SUPPORTED =
+  typeof CSS !== 'undefined' && typeof CSS.supports === 'function' && CSS.supports('selector(:dir(rtl))');
+
+/*
+ * The side a column grows toward: its trailing neighbour sits where the
+ * table's direction puts it, so a resize moves the column's right edge in a
+ * left-to-right table and its left edge in a right-to-left one, and the
+ * input's physical delta is multiplied by this. Read from the nearest
+ * table's computed direction after each render of the handle, at a press,
+ * at each pointer move of a drag on it and at each arrow key, so a `dir` or
+ * a CSS `direction` on the table or an ancestor counts, and a change of
+ * either counts from the next of those on.
+ *
+ * The same read keeps the handle's side in line: the stylesheet keys a
+ * heading with a `dir` of its own on the table's `:dir()`, which reads the
+ * `dir` markup and not a CSS `direction` that turns the table against it.
+ * Only while the two differ, and only for a heading whose direction is set
+ * on itself, its row or its row group, or turned by a CSS `direction` on
+ * the heading, does the handle carry
+ * DIRECTION_MISMATCH, which tells the stylesheet to read the table's
+ * direction as the opposite of its `:dir()`. The marked rules key on a
+ * heading whose `:dir()` is the table's, so a heading whose `dir` is against
+ * the table's markup and which its own CSS `direction` turns back carries
+ * the attribute, matches no rule and keeps its handle on its own inline
+ * end. A heading that takes its
+ * direction from the table has the table's markup and computed direction
+ * both, and the stylesheet's logical rule follows the table at once, so its
+ * handle never carries it. Where the table's two directions agree, or the
+ * engine has no `:dir()`, there is no attribute, so server markup holds the
+ * stylesheet's own placement there; in a table whose two directions differ,
+ * a heading with a direction of its own takes its side when its handle
+ * first runs on the client. An engine without `:dir()` throws on it, so no
+ * `:dir()` selector is matched there. The kit's Table and a native
+ * `<table>` take the same path. The kit writes one value on the attribute
+ * and removes only that value, so a value other code writes there stays.
+ * It also syncs that attribute, which is why the layout effect and a press drop its result.
+ */
+function growthSignOf(handle: Element): 1 | -1 {
+  const table = handle.closest('table');
+  const heading = handle.parentElement;
+  const rtl = table !== null && getComputedStyle(table).direction === 'rtl';
+  const markupRtl = DIR_SELECTOR_SUPPORTED && table !== null && table.matches(':dir(rtl)');
+  const mismatch =
+    DIR_SELECTOR_SUPPORTED &&
+    table !== null &&
+    heading !== null &&
+    rtl !== markupRtl &&
+    (heading.matches(':dir(rtl)') !== markupRtl || (getComputedStyle(heading).direction === 'rtl') !== rtl);
+  const marked = handle.getAttribute(DIRECTION_MISMATCH);
+  if (mismatch && marked === null) {
+    handle.setAttribute(DIRECTION_MISMATCH, DIRECTION_MISMATCH_VALUE);
+  } else if (!mismatch && marked === DIRECTION_MISMATCH_VALUE) {
+    handle.removeAttribute(DIRECTION_MISMATCH);
+  }
+  return rtl ? -1 : 1;
 }
 
 /*
@@ -210,6 +274,12 @@ function TableColumnResizer({ minWidth }: TableColumnResizerProps) {
     measure();
   }, [measure]);
 
+  useLayoutEffect(() => {
+    if (handleRef.current) {
+      growthSignOf(handleRef.current);
+    }
+  });
+
   // Kept inside [min, max]: a column the layout squeezed below its floor
   // reports its real width, and the minimum is lowered to it rather than
   // announced above the value.
@@ -275,6 +345,8 @@ function TableColumnResizer({ minWidth }: TableColumnResizerProps) {
     if (!(cell instanceof HTMLTableCellElement) || event.button !== 0) {
       return;
     }
+    // Brings the handle's side in line before the drag steps.
+    growthSignOf(event.currentTarget);
     const cells = freezeColumns(cell);
     const index = cells.indexOf(cell);
     const neighbour = cells[index + 1] ?? null;
@@ -304,7 +376,7 @@ function TableColumnResizer({ minWidth }: TableColumnResizerProps) {
         drag.index,
         drag.selfStart,
         drag.neighbourStart,
-        event.clientX - drag.startX,
+        growthSignOf(event.currentTarget) * (event.clientX - drag.startX),
         drag.minSelf,
         drag.minNeighbour,
       ),
@@ -331,7 +403,7 @@ function TableColumnResizer({ minWidth }: TableColumnResizerProps) {
         index,
         cell.getBoundingClientRect().width,
         neighbour ? neighbour.getBoundingClientRect().width : null,
-        step,
+        step * growthSignOf(event.currentTarget),
         minSelfOf(cells, index, minWidth),
         neighbour ? minWidthOf(neighbour, undefined) : 0,
       ),
@@ -441,7 +513,8 @@ export interface TableProps extends ComponentProps<'table'>, VariantProps<typeof
   /**
    * Ref to the scroll wrapper `div`, for a caller that measures it or drives
    * its scroll position (`ref` itself lands on the `<table>`, as for every
-   * other prop). Both a ref object and a callback ref work.
+   * other prop). Both a ref object and a callback ref work. The wrapper's
+   * `dir` belongs to Table: set it through `dir` or `containerStyle`.
    */
   containerRef?: Ref<HTMLDivElement>;
   /**
@@ -465,11 +538,35 @@ export function Table({
   containerStyle,
   containerRef,
   stickyHeader,
+  dir,
   ...props
 }: TableProps) {
+  /*
+   * The wrapper holds the table at its own start, so it takes the table's
+   * direction as a `dir`: a wider table opens scrolled to its start, a
+   * resize of the last column moves that column's trailing edge, and a
+   * table with no `dir` of its own takes its `:dir()` from the wrapper. A
+   * `direction` in `containerStyle` is the consumer's and gives no `dir`;
+   * else one in the table's `style` decides, its `ltr` or `rtl` and none for
+   * another value; else the table's `dir`, when `ltr` or `rtl`. An empty
+   * `direction`, which React does not write, counts as not given. A table
+   * turned by a class keeps its wrapper (see table.md).
+   */
+  const named = (value: unknown) => {
+    const lower = typeof value === 'string' ? value.toLowerCase() : undefined;
+    return lower === 'ltr' || lower === 'rtl' ? lower : undefined;
+  };
+  const given = (value: unknown): value is string => typeof value === 'string' && value !== '';
+  const styleDirection: unknown = props.style?.direction;
+  const wrapperDir = given(containerStyle?.direction)
+    ? undefined
+    : given(styleDirection)
+      ? named(styleDirection)
+      : named(dir);
   return (
     <div
       ref={containerRef}
+      dir={wrapperDir}
       className={cx(styles.tableContainer, containerClassName)}
       style={containerStyle}
       tabIndex={0}
@@ -485,6 +582,7 @@ export function Table({
             className,
           ),
         })}
+        dir={dir}
         {...props}
       />
     </div>

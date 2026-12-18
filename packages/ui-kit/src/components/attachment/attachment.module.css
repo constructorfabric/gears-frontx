@@ -39,34 +39,58 @@
 
 /*
  * The trigger's keyboard focus indicator, drawn on the card INSIDE its
- * bounds: outline-offset: calc(-1 * var(--border-width-focus)), the inset
- * form the kit uses wherever an outside ring would be clipped
- * (page-header.module.css's .pageHeaderEyebrow a:focus-visible). An
- * AttachmentGroup is a scroll container that clips what lies outside its
- * cards, so a ring hanging past a card's edge would be cut at the row's
- * edges; inset, the row does not cut it. In a card that has an
- * AttachmentContent child nothing paints into the ring's band: the
- * full-card trigger overlay is transparent, and the media and actions sit
- * inside the card's padding. A card made of AttachmentMedia alone has no
- * padding (the padding rules apply under :has(> .attachmentContent)): its
- * media starts 1px inside the border edge and paints over the inner pixel
- * of the ring, which is then 1px wide there. Keyed on the DIRECT
- * child trigger's :focus-visible, so a mouse press draws nothing and an
- * AttachmentAction's focus does not light the card ring (the action keeps
- * its own Button outline, which marks the control that actually has
- * focus). The class selector covers a link trigger too - AttachmentTrigger
- * supplies its class regardless of `render`.
+ * bounds, on the card's own ::after overlay, with the outline primitive
+ * the box it sits on draws: the ring band is the 2px inside the border edge
+ * (the inset outline form the kit uses wherever an outside ring would be
+ * clipped, page-header.module.css's .pageHeaderEyebrow a:focus-visible),
+ * and a card made of AttachmentMedia alone has no padding (the padding
+ * rules apply under :has(> .attachmentContent)), so its media starts 1px
+ * inside the border edge and paints into that band. Per css-ui, an outline
+ * is drawn just outside the border edge of its box and shifted inward by a
+ * negative outline-offset, and it follows the border radius of that box:
+ * the overlay's box is the card's border box (`inset: calc(-1 *
+ * var(--border-width))` on a pseudo-element whose containing block is the
+ * card's padding box) and `border-radius: inherit` gives it the card's own
+ * radius, so an outline at `calc(-1 * var(--border-width-focus))` puts its
+ * outer edge on the border edge and its inner edge var(--border-width-focus)
+ * further in - the band, corners included, that the card's own outline
+ * draws wherever nothing paints into it. The pseudo-element paints after
+ * the media in tree order among the card's positioned descendants, so the
+ * ring is whole on the media-only card and identical on a card with
+ * content. It sits under the trigger overlay
+ * and the actions (their z-index 10 and 20 beat its auto), which is what
+ * keeps the ring off the action buttons, and the transparent trigger lets
+ * it through. pointer-events: none keeps it off the pointer; `inset`
+ * and `border-radius: inherit` keep it off the layout and on the card's
+ * corners, and .attachment is positioned and overflow-clips nothing, so it
+ * can host the overlay. In a card that has an AttachmentContent child
+ * nothing paints into the band anyway: the trigger overlay is transparent
+ * and the media and actions sit inside the card's padding. Keyed on the
+ * DIRECT child trigger's :focus-visible, so a mouse press draws nothing
+ * and an AttachmentAction's focus does not light the card ring (the action
+ * keeps its own Button outline, which marks the control that actually has
+ * focus). The class selector covers a link trigger too -
+ * AttachmentTrigger supplies its class regardless of `render`. The
+ * avatar.module.css ::after is the in-kit precedent for an inset ring on
+ * an overlay.
  */
-.attachment:has(> .attachmentTrigger:focus-visible) {
+.attachment:has(> .attachmentTrigger:focus-visible)::after {
+  content: '';
+  position: absolute;
+  inset: calc(-1 * var(--border-width));
+  border-radius: inherit;
   outline: var(--border-width-focus) solid var(--ring);
   outline-offset: calc(-1 * var(--border-width-focus));
+  pointer-events: none;
 }
 
-/* Forced colors flattens the author --ring, so pin the ring colour to the
- * system Highlight; width, style and offset already come from the base rule
- * above (the same split button.module.css makes). */
+/* Forced colors keeps outlines and drops author colours, so the overlay's
+ * outline pins the system Highlight, the same split button.module.css
+ * makes; width, style and offset come from the base rule above. The
+ * outline is drawn by the overlay above the media, so the indicator is
+ * whole on a media-only card there too. */
 @media (forced-colors: active) {
-  .attachment:has(> .attachmentTrigger:focus-visible) {
+  .attachment:has(> .attachmentTrigger:focus-visible)::after {
     outline-color: Highlight;
   }
 }
@@ -296,6 +320,49 @@
    from the composed kit `Button` (see attachment.tsx), this class exists
    only so a consumer has a stable selector to target. */
 .attachmentAction {
+}
+
+/*
+ * A focused action reads against a backing band in a vertical card, where
+ * the absolutely positioned actions sit over the media (see the vertical
+ * actions rule above): Button draws its ring as an outline 2px off the
+ * button (button.module.css's .button:focus-visible), so the only
+ * neighbour of the ring's sides over the picture is that picture, and a
+ * ring over an image of its own colour does not read. The band fills the
+ * ring's offset gap, so the ring reads against `--background` instead of
+ * the media, the page surface every kit ring is measured against. The
+ * shadow follows the button's own border radius (Button's `sm` steps to
+ * --radius-md, see button.module.css's .sizeSm). Button draws no box-shadow
+ * of its own on :focus-visible in any of its variants - the only variant
+ * box-shadow is the `avatar` variant's hover/open ring, which the band
+ * replaces while the action also holds keyboard focus - and the cascade
+ * only ever swaps that crossfade for the band. Under forced colors the
+ * band is not drawn (a box-shadow is not a forced-colors indicator) and
+ * the ring stays the system Highlight through Button's own
+ * forced-colors block (button.module.css). Scoped to the vertical
+ * orientation: a horizontal card's actions sit inside the card's padding,
+ * where the ring's neighbour is already the card surface. Token colours
+ * only; an image exactly equal to `--background` defeats the band, as it
+ * defeats any token-backed ring.
+ *
+ * The indicator is the pair of the ring and the band, not either alone,
+ * and what the pair guarantees is stated over media, not against the
+ * page. The pair's own contrast - the ring against the band - is 4.83:1
+ * in the light theme and 3.38:1 in the dark theme, and the same number is
+ * what each half reads against media painted in the other half's colour:
+ * the band against media of the ring's colour (where the ring's own outer
+ * edge has no contrast, 1:1) and the ring against media of the band's
+ * colour. Over a mid-tone image neither reaches 3:1: at the grey where
+ * the ring and the band read the same, each reads about 2.2:1 in the
+ * light theme (measured 2.2:1 for both) and about 1.8:1 in the dark theme
+ * (measured 1.84:1 for the ring, 1.83:1 for the band) - the square root
+ * of the pair's own contrast. One step lighter recovers the ring in the
+ * light theme (3.16:1) and one step darker the band there (3.11:1); in
+ * the dark theme neither recovers within a step (2.32:1 for the band, at
+ * best). Measured in Chrome 159 and WebKit 27.2, equal in both.
+ */
+.attachment.orientationVertical .attachmentAction:focus-visible {
+  box-shadow: 0 0 0 2px var(--background);
 }
 
 .attachmentTrigger {
