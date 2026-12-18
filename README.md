@@ -274,7 +274,7 @@ FrontX/                              # Ecosystem repository root
 │   ├── api/                        # Published library (core, standalone): API communication protocols + service registry
 │   ├── locale/                     # Published library (core, standalone) for locale formatting and parsing
 │   ├── telemetry/                  # Published library (core, standalone): browser telemetry SDK
-│   ├── ui-kit/                     # Published library (standalone): UI components (artifact chain is recorded debt)
+│   ├── ui-kit/                     # Published library (standalone): UI components
 │   ├── cli/                        # Projects orchestration: template-resolution CLI (`frontx`)
 │   └── studio-kit-frontx/     # Projects orchestration: AI Tooling Kit (private; installed from Git with `cfs`)
 ├── internal/                       # Internal build/lint config workspaces
