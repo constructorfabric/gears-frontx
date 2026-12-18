@@ -1,8 +1,7 @@
 /**
  * Grammar Parse — `cpt-frontx-algo-routing-navigation-substrate-grammar-parse`.
  *
- * FEATURE (navigation-substrate) §3, "Grammar Parse"; ADR 0003, "URL
- * Grammar" / "Entry" / "Repetition and order".
+ * FEATURE (navigation-substrate) §3, "Grammar Parse"; §1.5, "URL grammar" / "Multiplicity and order".
  */
 import { reportRoutingDefect } from '../diagnostics.js';
 import type {
@@ -95,8 +94,7 @@ export const parseGrammar: ParseGrammar = (input) => {
 
   const entries: Entry[] = [];
   // A segment that never becomes an `Entry` because it does not parse as one
-  // at all is not this package's own business (ADR 0003, "Repetition and
-  // order") — kept verbatim here, in encounter order, rather than lost the
+  // at all is not this package's own business (FEATURE (navigation-substrate) §1.5, "Foreign segments") — kept verbatim here, in encounter order, rather than lost the
   // way an earlier revision of this algorithm discarded it. A segment
   // dropped for colliding with an earlier one under the same domain key
   // (`duplicate-extension`) is not pushed here — it *did* parse as an entry.
@@ -128,7 +126,8 @@ export const parseGrammar: ParseGrammar = (input) => {
     // Plainly not an entry — no `=` at all, or a candidate domain key that
     // fails the `domain-key` production outright: `domain-key = name`, so a
     // token outside the `name` alphabet (a `.`-composed key among them) fails
-    // it. This is the line ADR 0003 draws between "not this package's own
+    // it. This is the line FEATURE (navigation-substrate) §3, Grammar Parse,
+    // draws between "not this package's own
     // business" (kept, no warning) and "looks like an entry" (warned,
     // below): a bare `utm_source=news` fails here on its key alone, so it is
     // never even a candidate for the malformed-entry warning — and neither
@@ -146,7 +145,7 @@ export const parseGrammar: ParseGrammar = (input) => {
     if (!validateName(candidateExtension)) {
       // @cpt-begin:cpt-frontx-algo-routing-navigation-substrate-grammar-parse:p1:inst-entry-candidate-shape
       // A domain key with no `;` parameters is exactly as shaped as a
-      // foreign `key=value` pair (ADR 0003, "Repetition and order") —
+      // foreign `key=value` pair (FEATURE (navigation-substrate) §1.5, "Foreign segments") —
       // nothing at this layer tells `page=2` apart from a real occupant's
       // malformed extension. `parseGrammar` is never handed the caller's
       // registered domain names (its signature is `string | { shellSubroute,
@@ -232,7 +231,7 @@ export const parseGrammar: ParseGrammar = (input) => {
       // @cpt-begin:cpt-frontx-algo-routing-navigation-substrate-grammar-parse:p1:inst-if-empty-param-name
       // `param-name = 1*( pchar-safe | pct-encoded )` requires at least one
       // character, while the otherwise identical `param-value` production
-      // admits the empty string (ADR 0003, "Tokens") — which is why `;k` and
+      // admits the empty string (FEATURE (navigation-substrate) §1.5, "Tokens") — which is why `;k` and
       // `;k=` are both well-formed while `;;`, a trailing `;`, and `;=x` are
       // not.
       const nameEmpty = decodedName === '';

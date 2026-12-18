@@ -164,7 +164,7 @@ export abstract class MfeHandler<TEntry extends MfeEntry = MfeEntry, TBridge ext
    * `extensionId` is the cache key. Two extensions registered against the
    * same `entry` definition (sibling extensions sharing an `entry.id`) MUST
    * receive distinct loads — distinct blob URL chains and distinct module
-   * evaluations — per ADR-0011 + ADR-0020 isolation invariant. Re-mount of
+   * evaluations — per ADR-0011 (`cpt-frontx-adr-mfe-load-isolation`). Re-mount of
    * the same extension instance (same `extensionId`) MUST reuse the cached
    * load. Sibling isolation is the handler's responsibility, not the MFE
    * author's.
