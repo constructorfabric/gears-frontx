@@ -1,9 +1,25 @@
 {
   "name": "@gears-frontx/ai-tooling",
   "version": "0.4.1",
-  "description": "FrontX AI Tooling Kit — ecosystem-level AI capabilities for AI agents working in FrontX projects",
+  "description": "FrontX AI tooling content — ecosystem-level AI capabilities for AI agents working in FrontX projects",
   "private": true,
   "type": "module",
+  "main": "./dist/index.cjs",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "import": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "require": {
+        "types": "./dist/index.d.cts",
+        "default": "./dist/index.cjs"
+      }
+    },
+    "./frontx-content.json": "./frontx-content.json"
+  },
   "scripts": {
     "build": "tsup",
     "type-check": "tsc --noEmit",
@@ -20,8 +36,7 @@
   },
   "keywords": [
     "frontx",
-    "cf-studio",
-    "ai-kit",
+    "ai-tooling",
     "ecosystem"
   ],
   "license": "MIT"

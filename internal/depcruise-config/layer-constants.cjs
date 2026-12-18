@@ -190,15 +190,21 @@ const ALLOWED_ECOSYSTEM_EDGES = Object.freeze({
   'ui-kit': Object.freeze({ runtime: Object.freeze([]), dev: Object.freeze([BUILD_TOOLS]) }),
 
   // ---- Projects orchestration ----
+  // CLI --> AI Tooling is the one projects-orchestration package edge: a
+  // build-time (dev) edge, because the CLI bundles the content package's
+  // content, manifest and session library into its own distribution and
+  // publishes with no runtime dependency
+  // (`cpt-frontx-ai-tooling-adr-ai-tooling-framework-packaging`).
   cli: Object.freeze({
     runtime: Object.freeze([]),
-    // Test-only path-containment helper, exercised by the CLI's own test suite.
-    dev: Object.freeze(['@gears-frontx/test-support']),
+    // Test-only path-containment helper, exercised by the CLI's own test suite;
+    // the content package, bundled at build time.
+    dev: Object.freeze(['@gears-frontx/test-support', '@gears-frontx/ai-tooling']),
   }),
-  // KIT --> CLI is a *command-surface* relationship, not a package edge: the AI
-  // upgrade orchestration (`cpt-frontx-ai-tooling-adr-ai-driven-upgrade-orchestration`)
-  // invokes the `frontx` CLI as a process, deliberately without depending on it
-  // (see the wiring commit "command-surface-only, no package edge"). The
+  // AI TOOLING --> CLI is a *command-surface* relationship, not a package edge:
+  // the AI upgrade orchestration
+  // (`cpt-frontx-ai-tooling-adr-ai-driven-upgrade-orchestration`) invokes the
+  // `frontx` CLI as a process, deliberately without depending on it. The
   // import-graph side of that is `frontx-single-intra-ecosystem-edge-kit-standalone`
   // in the root `.dependency-cruiser.cjs`; listing `@gears-frontx/cli` here would
   // permit exactly the manifest edge the ADR forbids.
