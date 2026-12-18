@@ -75,7 +75,9 @@ import type { SourceRegistryPort } from './inventory/SourceRegistry';
 import { createFsReadContentItemsFn } from './adapters/fs-read-content-items';
 import { createGithubFetchFn, resolveInventoryRoot } from './adapters/github-fetch';
 import { createLocalFetchFn } from './adapters/local-fetch';
-import { createFsReadTargetDirFn } from './adapters/fs-target-dir';
+import { createFsListEntryFilesFn, createFsReadTargetDirFn } from './adapters/fs-target-dir';
+import { readInstallRecord } from './ai-content/install-record';
+import type { InstallRecordPort } from './commands/install-record-guard';
 import { createFsReadTargetPathStateFn } from './adapters/fs-target-path';
 import {
   createFsProvenanceWriteFn,
@@ -204,6 +206,8 @@ export interface CliDeps {
   removeProjectFile: RemoveProjectFileFn;
   presentAndGetApproval: PresentAndGetApprovalFn;
   initDeps: InitDeps;
+  /** The install-record port the seed and add guards read; absent means nothing is recorded. */
+  installRecordPort?: InstallRecordPort;
 }
 
 /** Assembles the real, fs/network-backed dependency set for the `frontx` executable. */
@@ -233,6 +237,7 @@ export function createRealDeps(): CliDeps {
     writeProjectFile: createFsWriteProjectFileFn(),
     removeProjectFile: createFsRemoveProjectFileFn(),
     presentAndGetApproval: createInteractiveApproval(),
+    installRecordPort: createInstallRecordPort(),
     initDeps: {
       fs: createFsAiContentFs(),
       cwd: process.cwd(),
@@ -241,6 +246,15 @@ export function createRealDeps(): CliDeps {
       validateManifest: (manifest, contentRoot) =>
         validateContentManifest(manifest as ContentManifest, { contentRoot }),
     },
+  };
+}
+
+/** The real install-record port: the record under its own path guard, and the recursive listing of one entry. */
+function createInstallRecordPort(): InstallRecordPort {
+  const aiFs = createFsAiContentFs();
+  return {
+    readRecord: (targetDir) => readInstallRecord(targetDir, aiFs),
+    listEntryFiles: createFsListEntryFilesFn(),
   };
 }
 
@@ -563,6 +577,7 @@ export async function runCommand(command: KnownCommand, args: string[], deps: Cl
         deps.provenanceWriteFn,
         deps.readTargetDirFn,
         deps.readProjectFile,
+        deps.installRecordPort,
       );
       if (!result.ok) {
         const exitCode = result.reason === 'manifest-unreadable' || result.reason === 'provenance-failed'
@@ -601,6 +616,7 @@ export async function runCommand(command: KnownCommand, args: string[], deps: Cl
         deps.provenanceWriteFn,
         deps.readTargetPathStateFn,
         deps.readProjectFile,
+        deps.installRecordPort,
       );
       if (!result.ok) {
         const exitCode = result.reason === 'manifest-unreadable' || result.reason === 'provenance-failed'

@@ -197,7 +197,7 @@ The installed SDLC kit currently defines feature-entry identifiers only in DECOM
 
 ### 2.13 [Kindless Template Assembly & Conflict-Checked Composition](../packages/cli/architecture/features/cli-scaffolding/) - HIGH
 
-- [ ] `p1` - **ID**: `cpt-frontx-feature-cli-scaffolding`
+- [x] `p1` - **ID**: `cpt-frontx-feature-cli-scaffolding`
 
 **Owner**: Member-owned compatibility anchor only; behavior is defined in [FEATURE.md](../packages/cli/architecture/features/cli-scaffolding/FEATURE.md).
 
@@ -414,7 +414,7 @@ The installed SDLC kit currently defines feature-entry identifiers only in DECOM
 
 ### 2.29 [AI Tooling Content Installation](../packages/cli/architecture/features/ai-content-install/) - HIGH
 
-- [ ] `p1` - **ID**: `cpt-frontx-feature-ai-content-install`
+- [x] `p1` - **ID**: `cpt-frontx-feature-ai-content-install`
 
 **Owner**: Member-owned compatibility anchor only; behavior is defined in [FEATURE.md](../packages/cli/architecture/features/ai-content-install/FEATURE.md).
 

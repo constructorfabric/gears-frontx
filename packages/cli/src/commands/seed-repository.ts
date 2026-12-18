@@ -5,7 +5,10 @@ import { uniformApply } from '../scaffold/assembler';
 import { checkAssemblyConflicts } from '../scaffold/conflict';
 import { isUserFixableMaterializeFailure, materializeAssembly } from '../scaffold/materialize';
 import { RESERVED_ENVIRONMENT_ENTRIES } from '../manifest/validate-contract';
+import { findContentEntries, findDeclaredRecordedPath, readRecordedPaths } from './install-record-guard';
 import { summarizeEntries } from './summarize-entries';
+import type { InstallRecordPort, RecordedPaths } from './install-record-guard';
+import type { CompositionEntry } from '../composition/types';
 import type { InventoryEntry } from '../inventory/types';
 import type { ReadContentItemsFn, ReadProjectFileFn, WriteFileFn } from '../scaffold/types';
 import type { BoundaryConflictEntry } from '../scaffold/state';
@@ -27,7 +30,12 @@ export type SeedRepositoryResult =
         // can (a template's manifest declares a `region-union` path that
         // collides with content the caller's own writeFileFn/readProjectFileFn
         // adapter already has on disk at the target).
-        | 'materialization-refused';
+        | 'materialization-refused'
+        // The install record `frontx init` left is refused by its own path
+        // guard, or a template in the set declares a path it lists. Both are
+        // user-fixable refusals, so cli.ts maps them to EXIT_USER_ERROR.
+        | 'install-record-refused'
+        | 'template-declares-recorded-path';
       message: string;
     }
   | { ok: false; reason: 'conflict'; conflicts: BoundaryConflictEntry[]; message: string }
@@ -98,6 +106,10 @@ export async function seedRepository(
   // optional only because `__tests__/template-split.e2e.test.ts` (edited on
   // that branch) calls this without supplying it.
   readProjectFileFn: ReadProjectFileFn = async () => null,
+  // Optional — without it nothing is recorded, so no entry beyond the closed
+  // environment set is non-content: exactly as strict as a target `init` never
+  // touched. The real CLI always supplies it.
+  installRecordPort?: InstallRecordPort,
 ): Promise<SeedRepositoryResult> {
   // @cpt-begin:cpt-frontx-flow-cli-scaffolding-seed-repository:p1:inst-seed-invoke
   // entry: apply command invoked with a template reference and a target directory path
@@ -124,8 +136,8 @@ export async function seedRepository(
   // @cpt-begin:cpt-frontx-flow-cli-scaffolding-seed-repository:p1:inst-seed-abort-target-not-empty
   // @cpt-begin:cpt-frontx-state-cli-scaffolding-assembly-op:p2:inst-as-req-aborted-target-not-directory
   // @cpt-begin:cpt-frontx-state-cli-scaffolding-assembly-op:p2:inst-as-req-aborted-target-not-empty
-  const preflight = await refuseUnlessSeedable(targetDir, templateRef, readTargetDirFn);
-  if (preflight) return preflight;
+  const preflight = await inspectTarget(targetDir, templateRef, readTargetDirFn, installRecordPort);
+  if ('refusal' in preflight) return preflight.refusal;
   // @cpt-end:cpt-frontx-state-cli-scaffolding-assembly-op:p2:inst-as-req-aborted-target-not-empty
   // @cpt-end:cpt-frontx-state-cli-scaffolding-assembly-op:p2:inst-as-req-aborted-target-not-directory
   // @cpt-end:cpt-frontx-flow-cli-scaffolding-seed-repository:p1:inst-seed-abort-target-not-empty
@@ -147,6 +159,8 @@ export async function seedRepository(
     };
   }
   const templateRefs = [...compositionResult.templates.keys()];
+  const declaresRecorded = refuseIfDeclaresRecordedPath(targetDir, compositionResult.templates.values(), preflight.recorded);
+  if (declaresRecorded) return declaresRecorded;
   // @cpt-end:cpt-frontx-flow-cli-scaffolding-seed-repository:p1:inst-seed-resolve-set
 
   // @cpt-begin:cpt-frontx-flow-cli-scaffolding-seed-repository:p1:inst-seed-stage
@@ -183,8 +197,10 @@ export async function seedRepository(
   // Closing it would need an exclusive-create protocol across every write path,
   // out of proportion to what it removes — the guard exists to catch a developer
   // aiming at the wrong directory, which is not a race.
-  const recheck = await refuseUnlessSeedable(targetDir, templateRef, readTargetDirFn);
-  if (recheck) return recheck;
+  const recheck = await inspectTarget(targetDir, templateRef, readTargetDirFn, installRecordPort);
+  if ('refusal' in recheck) return recheck.refusal;
+  const recheckDeclares = refuseIfDeclaresRecordedPath(targetDir, compositionResult.templates.values(), recheck.recorded);
+  if (recheckDeclares) return recheckDeclares;
   // @cpt-end:cpt-frontx-flow-cli-scaffolding-seed-repository:p1:inst-seed-recheck-target
 
   // @cpt-begin:cpt-frontx-flow-cli-scaffolding-seed-repository:p1:inst-seed-materialize
@@ -238,7 +254,29 @@ export async function seedRepository(
   // @cpt-end:cpt-frontx-flow-cli-scaffolding-seed-repository:p1:inst-seed-return-done
 }
 
-// Refuses when `targetDir` is not seedable, or returns `undefined` when it is.
+// Refuses a template in the set that declares a path the install record lists:
+// seeding would write over a file `frontx init` wrote. Pure over the record
+// already read, so the same answer holds at the pre-flight and the last-moment
+// recheck.
+function refuseIfDeclaresRecordedPath(
+  targetDir: string,
+  templates: Iterable<CompositionEntry>,
+  recorded: RecordedPaths,
+): SeedRepositoryResult | undefined {
+  const declared = findDeclaredRecordedPath(templates, recorded);
+  if (declared === undefined) return undefined;
+  return {
+    ok: false,
+    reason: 'template-declares-recorded-path',
+    message:
+      `Apply refused — template "${declared.template}" declares "${declared.path}", a path the install record in ` +
+      `"${targetDir}" lists as written by frontx init, so no files were written. Seeding would write over it. ` +
+      'Use a template that does not declare ground frontx init owns.',
+  };
+}
+
+// Refuses when `targetDir` is not seedable, or returns what the target's install
+// record lists when it is.
 //
 // Extracted because the flow asks this question twice: once before doing any
 // work, and again immediately before the first write (inst-seed-recheck-target),
@@ -246,11 +284,13 @@ export async function seedRepository(
 // identical — a second copy of the partition or of either message would let the
 // pre-flight refusal and the last-moment refusal drift apart, and a developer
 // would see the same situation described two ways depending on timing.
-async function refuseUnlessSeedable(
+async function inspectTarget(
   targetDir: string,
   templateRef: string,
   readTargetDirFn: ReadTargetDirFn,
-): Promise<SeedRepositoryResult | undefined> {
+  installRecordPort: InstallRecordPort | undefined,
+): Promise<{ refusal: SeedRepositoryResult } | { recorded: RecordedPaths }> {
+  const nothingRecorded: RecordedPaths = { files: new Set(), blocks: new Set() };
   // The P29 pre-flight conflict check cannot stand in for this. It arbitrates
   // between templates' DECLARED boundaries, and seeding passes it an empty
   // occupied set because no template has been applied here yet — so content that
@@ -264,21 +304,39 @@ async function refuseUnlessSeedable(
     // would fail on this same path, so naming it would send the developer to a
     // second failure rather than to a fix.
     return {
-      ok: false,
-      reason: 'target-not-directory',
-      message:
-        `Apply refused — target path "${targetDir}" exists and is not a directory, ` +
-        'so no files were written. Seeding materializes a repository into a directory; ' +
-        'point it at a directory path, or remove the file occupying this one.',
+      refusal: {
+        ok: false,
+        reason: 'target-not-directory',
+        message:
+          `Apply refused — target path "${targetDir}" exists and is not a directory, ` +
+          'so no files were written. Seeding materializes a repository into a directory; ' +
+          'point it at a directory path, or remove the file occupying this one.',
+      },
     };
   }
 
   // Partitioned here rather than in the adapter: which entries count as content
   // is a rule of this flow, and the adapter stays a pure listing that reports
   // what is on disk without judging it.
-  const contentEntries =
+  const candidateEntries =
     targetState === undefined ? [] : targetState.filter((entry) => !NON_CONTENT_ENTRIES.has(entry));
-  if (contentEntries.length === 0) return undefined;
+  // Nothing but the closed environment set: no record can be there, nothing to read.
+  if (candidateEntries.length === 0) return { recorded: nothingRecorded };
+
+  // What the install record lists is non-content too — exactly that, read under
+  // the record's own path guard. A record the guard refuses refuses the seed.
+  const recordedResult = await readRecordedPaths(targetDir, installRecordPort);
+  if (!recordedResult.ok) {
+    return { refusal: { ok: false, reason: 'install-record-refused', message: recordedResult.message } };
+  }
+  const { recorded } = recordedResult;
+  const contentEntries = await findContentEntries(
+    targetDir,
+    candidateEntries,
+    recorded,
+    installRecordPort?.listEntryFiles,
+  );
+  if (contentEntries.length === 0) return { recorded };
 
   // The add remedy carries its own boundary. `add` refuses any path it would
   // write that this directory already holds and no applied template's
@@ -292,16 +350,18 @@ async function refuseUnlessSeedable(
   // that already has them), which would otherwise send the developer from one
   // refusal to the next with nothing left to try.
   return {
-    ok: false,
-    reason: 'target-not-empty',
-    message:
-      `Apply refused — target directory "${targetDir}" already holds ${contentEntries.length} ` +
-      `${contentEntries.length === 1 ? 'entry' : 'entries'} (${summarizeEntries(contentEntries)}). ` +
-      'Seeding materializes a whole repository and would write over content no template declared, ' +
-      `so no files were written. Run "frontx add ${templateRef} ${targetDir}" instead to apply this ` +
-      'template into a directory that already holds content — add writes only the ground the template ' +
-      'declares, and refuses instead of overwriting where content already stands on it — or seed into ' +
-      'a fresh directory, which is the way through when the content here stands on the ground this ' +
-      'template declares and add therefore refuses it too.',
+    refusal: {
+      ok: false,
+      reason: 'target-not-empty',
+      message:
+        `Apply refused — target directory "${targetDir}" already holds ${contentEntries.length} ` +
+        `${contentEntries.length === 1 ? 'entry' : 'entries'} (${summarizeEntries(contentEntries)}). ` +
+        'Seeding materializes a whole repository and would write over content no template declared, ' +
+        `so no files were written. Run "frontx add ${templateRef} ${targetDir}" instead to apply this ` +
+        'template into a directory that already holds content — add writes only the ground the template ' +
+        'declares, and refuses instead of overwriting where content already stands on it — or seed into ' +
+        'a fresh directory, which is the way through when the content here stands on the ground this ' +
+        'template declares and add therefore refuses it too.',
+    },
   };
 }

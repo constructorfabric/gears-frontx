@@ -20,9 +20,10 @@
  *
  * @packageDocumentation
  */
-import { readdir } from 'node:fs/promises';
+import { lstat, readdir } from 'node:fs/promises';
 
 import { isErrnoCode } from './is-errno-code';
+import type { EntryFiles, ListEntryFilesFn } from '../commands/install-record-guard';
 import type { ReadTargetDirFn, TargetDirState } from '../commands/seed-repository';
 
 /** Builds the real `readdir`-backed target-directory probe the `frontx` executable uses. */
@@ -43,6 +44,36 @@ export function createFsReadTargetDirFn(): ReadTargetDirFn {
       // emptiness. Rethrowing lets the CLI's top-level handler map it to the
       // internal-error exit code instead of this guard reading an unreadable
       // directory as empty and waving the assembly through.
+      throw error;
+    }
+  };
+}
+
+async function listFilesBeneath(directory: string, prefix: string): Promise<string[]> {
+  const found: string[] = [];
+  for (const entry of await readdir(directory, { withFileTypes: true })) {
+    const relative = prefix === '' ? entry.name : `${prefix}/${entry.name}`;
+    // `isDirectory` is false for a symlink, so a link is reported as the entry it
+    // is and never followed — one pointing outside the project is not walked.
+    if (entry.isDirectory()) found.push(...(await listFilesBeneath(`${directory}/${entry.name}`, relative)));
+    else found.push(relative);
+  }
+  return found;
+}
+
+/**
+ * Filesystem-backed `ListEntryFilesFn`: what one top-level entry of the target
+ * is, for the install-record guard's recursive check. A real directory is listed
+ * file by file at any depth; a file, a symlink (never followed, even when it
+ * points at a directory) or an entry that vanished meanwhile is a leaf.
+ */
+export function createFsListEntryFilesFn(): ListEntryFilesFn {
+  return async function listEntryFiles(absolutePath: string): Promise<EntryFiles> {
+    try {
+      if (!(await lstat(absolutePath)).isDirectory()) return { kind: 'leaf' };
+      return { kind: 'directory', files: await listFilesBeneath(absolutePath, '') };
+    } catch (error) {
+      if (isErrnoCode(error, 'ENOENT') || isErrnoCode(error, 'ENOTDIR')) return { kind: 'leaf' };
       throw error;
     }
   };

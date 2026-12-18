@@ -35,10 +35,10 @@ description: Specifies kindless template assembly — one uniform apply path for
 
 <!-- /toc -->
 
-- [ ] `p1` - **ID**: `cpt-frontx-featstatus-cli-scaffolding`
+- [x] `p1` - **ID**: `cpt-frontx-featstatus-cli-scaffolding`
 ## 1. Feature Context
 
-- [ ] `p2` - `cpt-frontx-feature-cli-scaffolding`
+- [x] `p2` - `cpt-frontx-feature-cli-scaffolding`
 
 ### 1.1 Overview
 
@@ -233,23 +233,23 @@ Internal system functions and procedures called by actor flows above.
 
 ### Install Record Guard for Seed and Add
 
-- [ ] `p1` - **ID**: `cpt-frontx-algo-cli-scaffolding-install-record-guard`
+- [x] `p1` - **ID**: `cpt-frontx-algo-cli-scaffolding-install-record-guard`
 
 **Input**: The target directory, the resolved set of templates, and the install record `.frontx/base/install-record.json` when the target holds one (schema owned by `cpt-frontx-feature-ai-content-install`).
 
 **Output**: The non-content set for the target, or a refusal naming the offending path.
 
 **Steps**:
-1. [ ] - `p1` - Read the install record under its path guard (`cpt-frontx-algo-ai-content-install-read-record`); with no record the non-content set is the closed environment set alone. - `inst-ir-read`
-2. [ ] - `p1` - **IF** the record is refused by its path guard - `inst-ir-if-refused`
-   1. [ ] - `p1` - **RETURN** a refusal naming the offending record path; nothing is deleted and no file is written. - `inst-ir-return-refused`
-3. [ ] - `p1` - Form the non-content set as the closed environment set (`.git`, `.DS_Store`, `Thumbs.db`) together with exactly the paths the record lists in `files`, identified from the record and never by a naming pattern. - `inst-ir-non-content`
-4. [ ] - `p1` - **FOR EACH** top-level entry of the target that the record accounts for - `inst-ir-foreach-entry`
-   1. [ ] - `p1` - Treat a file as non-content when the record lists it; treat a directory as non-content only when every file beneath it, at any depth, is listed, and as content otherwise, naming the top-level entry in the seed refusal. - `inst-ir-check-recursive`
-5. [ ] - `p1` - **FOR EACH** template in the resolved set - `inst-ir-foreach-template`
-   1. [ ] - `p1` - **IF** the template declares a path the record lists in `files` or `blocks`, as a shared-file path equal to it or as an exclusive subtree containing it, compared by whole path segments - `inst-ir-if-declares-recorded`
-      1. [ ] - `p1` - **RETURN** a refusal naming the recorded path and the template that declares it; no file is written, in the seed flow and in the add flow alike. - `inst-ir-return-declares-recorded`
-6. [ ] - `p1` - **RETURN** the non-content set. - `inst-ir-return`
+1. [x] - `p1` - Read the install record under its path guard (`cpt-frontx-algo-ai-content-install-read-record`); with no record the non-content set is the closed environment set alone. - `inst-ir-read`
+2. [x] - `p1` - **IF** the record is refused by its path guard - `inst-ir-if-refused`
+   1. [x] - `p1` - **RETURN** a refusal naming the offending record path; nothing is deleted and no file is written. - `inst-ir-return-refused`
+3. [x] - `p1` - Form the non-content set as the closed environment set (`.git`, `.DS_Store`, `Thumbs.db`) together with exactly the paths the record lists in `files`, identified from the record and never by a naming pattern. - `inst-ir-non-content`
+4. [x] - `p1` - **FOR EACH** top-level entry of the target that the record accounts for - `inst-ir-foreach-entry`
+   1. [x] - `p1` - Treat a file as non-content when the record lists it; treat a directory as non-content only when every file beneath it, at any depth, is listed, and as content otherwise, naming the top-level entry in the seed refusal. - `inst-ir-check-recursive`
+5. [x] - `p1` - **FOR EACH** template in the resolved set - `inst-ir-foreach-template`
+   1. [x] - `p1` - **IF** the template declares a path the record lists in `files` or `blocks`, as a shared-file path equal to it or as an exclusive subtree containing it, compared by whole path segments - `inst-ir-if-declares-recorded`
+      1. [x] - `p1` - **RETURN** a refusal naming the recorded path and the template that declares it; no file is written, in the seed flow and in the add flow alike. - `inst-ir-return-declares-recorded`
+6. [x] - `p1` - **RETURN** the non-content set. - `inst-ir-return`
 
 ## 4. States (CDSL)
 
@@ -344,10 +344,10 @@ This obligation is **not** discharged by the pre-flight conflict check (`cpt-fro
 - [x] A target directory that exists and is empty is seeded
 - [x] A target directory holding only non-content entries (`.git`, `.DS_Store`, `Thumbs.db`) is seeded, so a freshly initialized repository is a supported starting point
 - [x] A target directory holding any entry outside the non-content set is refused with no file written and no template resolved, and the refusal names only the content entries
-- [ ] A target holding only non-content entries and the files listed by the install record is seeded, so a project holding only installed AI tooling content is a supported starting point
-- [ ] A top-level entry the record accounts for is checked recursively, and an unlisted file at any depth beneath it makes that entry content
-- [ ] A template declaring a path the install record lists is refused with that path named and no file written
-- [ ] An install record naming an unsafe path is refused with the path named and nothing deleted
+- [x] A target holding only non-content entries and the files listed by the install record is seeded, so a project holding only installed AI tooling content is a supported starting point
+- [x] A top-level entry the record accounts for is checked recursively, and an unlisted file at any depth beneath it makes that entry content
+- [x] A template declaring a path the install record lists is refused with that path named and no file written
+- [x] An install record naming an unsafe path is refused with the path named and nothing deleted
 - [x] The target is re-read immediately before the first write and refused with the same reasons if it became occupied after the pre-flight read
 - [x] The refusal names the directory as a resolved absolute path, the add flow's command qualified by what add does with the content found there, and seeding into a fresh directory as the exit when add would refuse the same directory
 - [x] A target path that exists and is not a directory is refused with no add remedy offered
@@ -386,7 +386,7 @@ This obligation is **not** discharged by the pre-flight conflict check (`cpt-fro
 - [x] A probe that cannot establish what stands at a path fails the operation closed rather than reading it as free ground
 - [x] A claimed path held by a symlink whose target is missing is refused, so no write follows the link out of the target directory
 - [x] A target path that exists and is not a directory is refused with no seed remedy offered
-- [ ] A recorded file that no staged path touches does not refuse the add, and a template declaring a recorded path is refused with that path named
+- [x] A recorded file that no staged path touches does not refuse the add, and a template declaring a recorded path is refused with that path named
 
 ### Shared-File Region Composition at Materialization
 
@@ -445,7 +445,7 @@ Scoping to a declared exclusive subtree is by whole path segments, so a declarat
 
 ### Seed and Add Honour the Install Record
 
-- [ ] `p1` - **ID**: `cpt-frontx-dod-cli-scaffolding-install-record-exemption`
+- [x] `p1` - **ID**: `cpt-frontx-dod-cli-scaffolding-install-record-exemption`
 
 The system **MUST** read the install record under its path guard at the seed and add guards, treat exactly the files it lists as non-content — checking a directory the record accounts for recursively and never identifying a file by pattern — and refuse, before any file is written, a template that declares a path the record lists, naming that path; a record naming an unsafe path is refused with that path named and nothing deleted (`target`).
 
@@ -460,9 +460,9 @@ The system **MUST** read the install record under its path guard at the seed and
 - Entities: `Assembly`, `AIContentInstall`
 
 **Verifiable clauses**:
-- [ ] The non-content set is the closed environment set plus exactly the recorded files, identified from the record
-- [ ] A recorded directory is non-content only when every file beneath it is listed
-- [ ] A template declaring a recorded path is refused at seed and at add with the path named
+- [x] The non-content set is the closed environment set plus exactly the recorded files, identified from the record
+- [x] A recorded directory is non-content only when every file beneath it is listed
+- [x] A template declaring a recorded path is refused at seed and at add with the path named
 
 ## 6. Acceptance Criteria
 
