@@ -656,7 +656,7 @@ describe('validateContentSelfContainment - carrier discovery and edge cases', ()
     expect(result.violations).toHaveLength(2);
   });
 
-  // A3 review finding - ADR-0031's own worked example puts
+  // A3 review finding - ADR-0001's own worked example puts
   // package.json/lockfile/tsconfig in `sharedFiles`. No template ships that
   // shape yet (both post-#470 templates declare them as exclusive subtrees),
   // which is exactly why this needs a test: enumeration must not silently stop

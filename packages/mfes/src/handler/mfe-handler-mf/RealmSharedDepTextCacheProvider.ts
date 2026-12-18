@@ -23,7 +23,7 @@
  * the DoD `cpt-frontx-dod-mfe-isolation-realm-shared-dep-text-cache`, the
  * DESIGN constraint `cpt-frontx-constraint-mfes-realm-shared-dep-cache`
  * (MFES-7), and the decision recorded in
- * `cpt-frontx-adr-shared-dep-cache-reach` (ADR-0035).
+ * `cpt-frontx-adr-shared-dep-cache-reach` (ADR-0019).
  *
  * Internal: exported from no public entry. A host reaches the same
  * rendezvous through `SharedUnitFetcher` (`./unit-loader`), which calls
@@ -72,7 +72,7 @@ const SHARED_DEP_TEXT_CACHE_KEY = Symbol.for(
  * Realm-wide bound, not per-handler and not per-copy: neither the number of
  * compatible copies coexisting in a realm, nor the number of handlers each
  * constructs, multiplies this cache's footprint. Bounds retained BYTES of
- * shared source text (ADR-0035) — see
+ * shared source text (ADR-0019) — see
  * `ByteBudgetLruCache`. The budget is set by the `MfeLoaderConfig` of the
  * FIRST handler to publish the realm entry (or by this default when none
  * configures one); later handlers adopt the published cache unchanged —

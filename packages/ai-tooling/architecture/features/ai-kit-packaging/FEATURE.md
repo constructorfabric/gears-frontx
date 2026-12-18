@@ -133,7 +133,7 @@ Internal system functions and procedures that do not interact with actors direct
        1. [x] - `p2` - Record violation: resource `id` is declared `public` without non-empty applicability metadata in its resource document - `inst-record-applicability-violation`
 5. [x] - `p1` - **[target]** Scan the manifest resource set for any entry whose `id` or `description` names a known solution or template-specific concept (solution-agnostic-base enforcement for `ai-tooling`) - `inst-scan-solution-content`
 6. [x] - `p1` - **IF** any solution-specific entry is detected - `inst-if-solution-content`
-   1. [x] - `p1` - Record violation: base kit contains solution-specific content, which is prohibited by `cpt-frontx-adr-solution-ai-content-placement` - `inst-record-solution-violation`
+   1. [x] - `p1` - Record violation: base kit contains solution-specific content, which is prohibited by `cpt-frontx-ai-tooling-adr-solution-ai-content-placement` - `inst-record-solution-violation`
 7. [x] - `p1` - **IF** any violations were recorded - `inst-if-violations`
    1. [x] - `p1` - **RETURN** FAIL with the complete violation list - `inst-return-fail`
 8. [x] - `p1` - **RETURN** PASS - `inst-return-pass`
@@ -196,7 +196,7 @@ The system **MUST** declare every public agent-facing entry point in the kit man
 - [x] Every manifest resource with `public = true` has `kind` equal to `skill` or `rule`
 - [x] Each such resource's document (the file at `source`) carries non-empty applicability metadata in its frontmatter or `description`
 - [x] Supporting knowledge content (for example the guidelines directory) ships as declared non-public resources of the kind that fits it
-- [x] The kit's test suite asserts the three clauses above, per `cpt-frontx-adr-ai-tooling-framework-packaging` Confirmation
+- [x] The kit's test suite asserts the three clauses above, per `cpt-frontx-ai-tooling-adr-ai-tooling-framework-packaging` Confirmation
 
 ### Default Source is a Declared Non-Public Data Resource
 

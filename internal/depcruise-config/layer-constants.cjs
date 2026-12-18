@@ -196,7 +196,7 @@ const ALLOWED_ECOSYSTEM_EDGES = Object.freeze({
     dev: Object.freeze(['@gears-frontx/test-support']),
   }),
   // KIT --> CLI is a *command-surface* relationship, not a package edge: the AI
-  // upgrade orchestration (`cpt-frontx-adr-ai-driven-upgrade-orchestration`)
+  // upgrade orchestration (`cpt-frontx-ai-tooling-adr-ai-driven-upgrade-orchestration`)
   // invokes the `frontx` CLI as a process, deliberately without depending on it
   // (see the wiring commit "command-surface-only, no package edge"). The
   // import-graph side of that is `frontx-single-intra-ecosystem-edge-kit-standalone`

@@ -511,7 +511,7 @@ describe('dispatch: seed (cpt-frontx-flow-cli-scaffolding-seed-repository)', () 
     expect(outcome.exitCode).toBe(EXIT_USER_ERROR);
   });
 
-  // F-3 (issue #470 phase 4.5): ADR-0032 requires the refusal to name each
+  // F-3 (issue #470 phase 4.5): ADR-0010 requires the refusal to name each
   // cpt-frontx-dod-cli-scaffolding-seed-empty-target — the refusal reaches the
   // command surface as a user error, not an internal one: the developer aimed
   // seed at the wrong directory, which is theirs to correct.
@@ -883,7 +883,7 @@ describe('dispatch: upgrade (cpt-frontx-flow-upgrade-changeset-review-approval)'
     const { deps } = makeDeps({
       fetchFn,
       readSingleProvenanceFn: vi.fn(async () => provenance),
-      // The provenance file on disk is always the full SET (ADR-0019) — one
+      // The provenance file on disk is always the full SET (ADR-0005) — one
       // record per applied template, even when there is only one — never
       // the bare record `readSingleProvenanceFn` bridges it down to.
       readProjectFile: vi.fn(async (p: string) =>

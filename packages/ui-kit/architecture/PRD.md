@@ -299,7 +299,7 @@ The system **MUST** ship its own Constructor Studio kit manifest declaring a ski
 
 **Actors**: `cpt-frontx-ui-kit-actor-ai-agent`
 
-**Status**: Not built. The decision is recorded in [ADR 0022](../../../architecture/ADR/0022-ai-tooling-framework-packaging.md); the package ships no such manifest today.
+**Status**: Not built. The decision is recorded in [ADR 0001](../../ai-tooling/architecture/ADR/0001-ai-tooling-framework-packaging.md); the package ships no such manifest today.
 
 #### Contracts reaching a consuming project
 

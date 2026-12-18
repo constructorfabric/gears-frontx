@@ -6,7 +6,7 @@
 // the CLI package. Per DESIGN §3.4 ("the only edge is @gears-frontx/mfes
 // -> @gears-frontx/gts-plugin; every other artifact is standalone" /
 // "The AI Tooling Framework coordinates with the CLI by orchestrating its
-// public command surface, not by linking its engine") and ADR-0027 ("reaches
+// public command surface, not by linking its engine") and ADR-0016 ("reaches
 // the engine only through the CLI's invocation surface ... not a dependent
 // of the CLI's command surface"), this kit reaches the single F14 engine
 // (`cpt-frontx-feature-upgrade-changeset`) ONLY through the `frontx upgrade`

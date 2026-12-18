@@ -23,7 +23,7 @@ description: "Decides to decompose the AI tooling kit into three internal compon
 
 <!-- /toc -->
 
-**ID**: `cpt-frontx-adr-ai-tooling-internal-decomposition`
+**ID**: `cpt-frontx-ai-tooling-adr-ai-tooling-internal-decomposition`
 
 ## Context and Problem Statement
 
@@ -45,7 +45,7 @@ The AI Tooling pillar (`cpt-frontx-component-ai-tooling-kit`, the `ai-tooling` p
 
 ## Decision Outcome
 
-Chosen option: **Three internal components under a retained package anchor**, because it gives each concern a single reason to change and an explicit boundary while preserving the single published kit. The anchor `cpt-frontx-component-ai-tooling-kit` is retained — it is referenced by the AI-pillar ADRs (`cpt-frontx-adr-ai-tooling-framework-packaging`, `cpt-frontx-adr-template-ai-extension-contract`, `cpt-frontx-adr-extension-discovery-activation`, `cpt-frontx-adr-solution-ai-content-placement`, `cpt-frontx-adr-ai-driven-upgrade-orchestration`) and must not be orphaned — and owns only the kit packaging and composition, delegating each concern to one internal component. The base kit isolates the solution-agnostic capabilities (anchoring KIT-2), the extension host isolates discovery-and-activation of template bundles, and upgrade orchestration isolates the AI workflow surface that orchestrates the CLI engine (anchoring KIT-3). Leaving the component fused perpetuates the altitude asymmetry; merging upgrade orchestration into the CLI pillar is rejected because it would put AI workflow logic inside the Core lifecycle package and blur the KIT-3 boundary that keeps the AI framework an orchestrator, not an owner, of the change-set engine.
+Chosen option: **Three internal components under a retained package anchor**, because it gives each concern a single reason to change and an explicit boundary while preserving the single published kit. The anchor `cpt-frontx-component-ai-tooling-kit` is retained — it is referenced by the AI-pillar ADRs (`cpt-frontx-ai-tooling-adr-ai-tooling-framework-packaging`, `cpt-frontx-ai-tooling-adr-template-ai-extension-contract`, `cpt-frontx-ai-tooling-adr-extension-discovery-activation`, `cpt-frontx-ai-tooling-adr-solution-ai-content-placement`, `cpt-frontx-ai-tooling-adr-ai-driven-upgrade-orchestration`) and must not be orphaned — and owns only the kit packaging and composition, delegating each concern to one internal component. The base kit isolates the solution-agnostic capabilities (anchoring KIT-2), the extension host isolates discovery-and-activation of template bundles, and upgrade orchestration isolates the AI workflow surface that orchestrates the CLI engine (anchoring KIT-3). Leaving the component fused perpetuates the altitude asymmetry; merging upgrade orchestration into the CLI pillar is rejected because it would put AI workflow logic inside the Core lifecycle package and blur the KIT-3 boundary that keeps the AI framework an orchestrator, not an owner, of the change-set engine.
 
 The three internal components are `cpt-frontx-component-ai-base-kit` (base ecosystem capabilities at session start, `frontx_`-prefixed), `cpt-frontx-component-ai-extension-host` (recognition of the AI-extension contract and discovery/activation of installed-template bundles), and `cpt-frontx-component-ai-upgrade-orchestration` (the AI workflow surface that orchestrates and enriches the CLI change-set engine). This decision fixes the decomposition and each part's responsibility boundary at DESIGN altitude; it does not specify kit resource layout or implementation.
 
@@ -94,14 +94,14 @@ Move the AI upgrade workflow surface into the CLI change-set-engine component.
 
 ## More Information
 
-This decomposition is the AI-pillar counterpart to `cpt-frontx-adr-cli-internal-decomposition` and to `cpt-frontx-adr-core-package-boundaries`. The base capabilities' packaging is decided in `cpt-frontx-adr-ai-tooling-framework-packaging`; the extension contract in `cpt-frontx-adr-template-ai-extension-contract`; discovery/activation in `cpt-frontx-adr-extension-discovery-activation`; the solution-agnostic boundary in `cpt-frontx-adr-solution-ai-content-placement`; and the orchestration relationship in `cpt-frontx-adr-ai-driven-upgrade-orchestration`. These are non-binding pointers and do not form part of this decision's durable identity.
+This decomposition is the AI-pillar counterpart to `cpt-frontx-cli-adr-cli-internal-decomposition` and to `cpt-frontx-adr-core-package-boundaries`. The base capabilities' packaging is decided in `cpt-frontx-ai-tooling-adr-ai-tooling-framework-packaging`; the extension contract in `cpt-frontx-ai-tooling-adr-template-ai-extension-contract`; discovery/activation in `cpt-frontx-ai-tooling-adr-extension-discovery-activation`; the solution-agnostic boundary in `cpt-frontx-ai-tooling-adr-solution-ai-content-placement`; and the orchestration relationship in `cpt-frontx-ai-tooling-adr-ai-driven-upgrade-orchestration`. These are non-binding pointers and do not form part of this decision's durable identity.
 
 Applicability of the remaining checklist categories: **PERF** — Not applicable, because a component-decomposition decision binds no latency or throughput budget. **SEC** — Not applicable, because it introduces no secret material or authentication surface. **REL** — Not applicable, because the AI framework owns no service-availability tier. **DATA** — Not applicable, because this decision fixes no schema (contract schemas are governed by `cpt-frontx-adr-contract-schema-ownership`). **INT** — addressed: the upgrade-orchestration component integrates with the CLI change-set engine strictly as an orchestrator (KIT-3). **OPS** — Not applicable, because no operational procedure attaches to an internal decomposition. **MAINT** — addressed directly: single-responsibility components reduce coupling and clarify reasons-to-change. **COMPL** — Not applicable. **UX** — Not applicable, because the agent-facing surface is unchanged by an internal decomposition. **BIZ** — Not applicable, because product requirements live in the PRD and are cited by ID.
 
 ## Traceability
 
-- **PRD**: [PRD.md](../PRD.md)
-- **DESIGN**: [DESIGN.md](../DESIGN.md)
+- **PRD**: [PRD.md](../../../../architecture/PRD.md)
+- **DESIGN**: [DESIGN.md](../../../../architecture/DESIGN.md)
 
 This decision directly addresses the following requirements and design elements:
 

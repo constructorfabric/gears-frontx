@@ -4,7 +4,7 @@
 //
 // PLAN CORRECTION (2026-07-14) — REOPENED: this module no longer invokes the
 // F14 engine directly (that would require importing the CLI package,
-// forbidden by DESIGN §3.4 / ADR-0027). The engine is invoked, through the
+// forbidden by DESIGN §3.4 / ADR-0016). The engine is invoked, through the
 // `frontx upgrade` command/invocation surface, by `orchestrate.ts`
 // (inst-extract-provenance / inst-invoke-engine), which passes the raw
 // change set the command surface computed into this module's pure

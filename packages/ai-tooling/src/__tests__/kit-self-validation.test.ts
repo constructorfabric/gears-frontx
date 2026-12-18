@@ -67,7 +67,7 @@ function loadShippedManifest(): KitManifest {
   return cachedManifest;
 }
 
-// cpt-frontx-adr-ai-tooling-framework-packaging mandates a check asserting that
+// cpt-frontx-ai-tooling-adr-ai-tooling-framework-packaging mandates a check asserting that
 // every resource identifier in the shipped manifest matches ^frontx_ (KIT-1).
 // The ADR claimed this existed; it did not. These assertions are that check,
 // and they read the real file rather than a transcription of it.
@@ -137,7 +137,7 @@ describe('shipped manifest on disk — canonical shape and KIT-1 prefix', () => 
   });
 });
 
-describe('kit self-validation — shipped resource BODY scan (cpt-frontx-adr-solution-ai-content-placement)', () => {
+describe('kit self-validation — shipped resource BODY scan (cpt-frontx-ai-tooling-adr-solution-ai-content-placement)', () => {
   // inst-scan-solution-content — real on-disk shipped content, no bodyReader (baseline, id/description only)
   it('manifest id/description-only scan (no bodyReader) → PASS on shipped manifest', () => {
     const result = validateKitManifest(loadShippedManifest());
@@ -155,9 +155,9 @@ describe('kit self-validation — shipped resource BODY scan (cpt-frontx-adr-sol
   // inst-scan-solution-content / inst-if-solution-content / inst-record-solution-violation —
   // regression test for the fixed ADR-0026 violation: AGENTS.md previously shipped with a body
   // naming a concrete template package; manifest id/description alone never caught this. The
-  // scan is structural (any `template-<flavor>` compound, cpt-frontx-adr-solution-ai-content-placement)
+  // scan is structural (any `template-<flavor>` compound, cpt-frontx-ai-tooling-adr-solution-ai-content-placement)
   // rather than keyed to a maintained name list — this repository is deliberately unaware of what
-  // templates the templates repository ships (cpt-frontx-adr-template-acquisition-and-location), so the
+  // templates the templates repository ships (cpt-frontx-cli-adr-template-acquisition-and-location), so the
   // fixture name below ("template-widgetkit") is fictional and stands in for any such identity.
   it('AGENTS.md-body leak naming a specific template → FAIL SOLUTION_SPECIFIC_CONTENT (caught by body scan, not by id/description scan)', () => {
     const leakingReader: ResourceBodyReader = {
@@ -303,7 +303,7 @@ describe('kit self-validation — shipped resource BODY scan (cpt-frontx-adr-sol
 
 // The kit's own test suite asserting its declared-resource-surface DoD clauses
 // (a)-(c) against the REAL shipped manifest and resource files on disk, per the
-// DoD's own verifiable clause (d) and cpt-frontx-adr-ai-tooling-framework-packaging Confirmation.
+// DoD's own verifiable clause (d) and cpt-frontx-ai-tooling-adr-ai-tooling-framework-packaging Confirmation.
 // Traceability marker for this DoD lives in validate-manifest.ts, the production
 // code that enforces it (test files are excluded from marker scanning).
 describe('kit self-validation — declared public resource surface (cpt-frontx-dod-ai-kit-packaging-declared-resource-surface)', () => {

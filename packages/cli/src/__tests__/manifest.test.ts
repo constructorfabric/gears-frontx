@@ -126,7 +126,7 @@ describe('validateManifestContract', () => {
   });
 
   // inst-for-each-referenced / inst-check-referenced-entry — the reference
-  // carries no separate target location (cpt-frontx-adr-composed-template-resolution)
+  // carries no separate target location (cpt-frontx-cli-adr-composed-template-resolution)
   it('referenced-template entry declaring only a well-formed reference → validated', () => {
     const raw = JSON.stringify({
       name: 'my-project',

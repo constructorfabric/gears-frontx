@@ -915,7 +915,7 @@ interface MfeLoaderConfig {
    */
   errorsHandlingStrategy: ErrorsHandlingStrategy;
   /**
-   * Byte budget for the realm shared-dep text cache (ADR-0035). The FIRST
+   * Byte budget for the realm shared-dep text cache (ADR-0019). The FIRST
    * handler to publish the realm entry sets it; later handlers adopt the
    * published cache unchanged.
    */
@@ -1057,7 +1057,7 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
     };
     // The realm byte budget comes from this handler's config only when
     // this copy publishes the realm entry first; later handlers adopt the
-    // published cache unchanged (ADR-0035).
+    // published cache unchanged (ADR-0019).
     this.sharedDepTextCache = RealmSharedDepTextCacheProvider.getCache(
       this.config.sharedDepTextCacheMaxBytes
     );

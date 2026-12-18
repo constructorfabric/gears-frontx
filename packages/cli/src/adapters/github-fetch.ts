@@ -159,7 +159,7 @@ function unpackGithubTarball(url: string, tarballBytes: Buffer): Record<string, 
 }
 
 // Inventory-root path resolution — the local inventory store root
-// (`cpt-frontx-adr-template-acquisition-and-location`) that
+// (`cpt-frontx-cli-adr-template-acquisition-and-location`) that
 // `resolveInstalledContentPath` (`fs-installed-content-path.ts`) resolves
 // every installed template's on-disk path relative to. Not itself a
 // CDSL-designated instruction (like `resolveInstalledContentPath`, it carries

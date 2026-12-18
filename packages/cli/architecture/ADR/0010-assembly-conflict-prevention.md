@@ -23,11 +23,11 @@ description: "Decides that assembly conflicts are prevented by a pre-flight inte
 
 <!-- /toc -->
 
-**ID**: `cpt-frontx-adr-assembly-conflict-prevention`
+**ID**: `cpt-frontx-cli-adr-assembly-conflict-prevention`
 
 ## Context and Problem Statement
 
-When a repository is assembled from more than one independently-applied template — several templates at seed time, a template added into an existing repository, or the templates a preset references — two of them can claim the same ground and, if both write, leave the repository corrupted or silently clobbered (`cpt-frontx-fr-cli-assembly-conflict-prevention`). Each template declares the boundaries of what it owns (`cpt-frontx-adr-template-ownership-boundary-declaration`), so the raw material to detect a clash exists. What mechanism should the CLI use to detect a conflicting assembly and prevent it, and at what point in the operation, so that no conflicting write ever reaches the repository and conflicting claims are never silently merged?
+When a repository is assembled from more than one independently-applied template — several templates at seed time, a template added into an existing repository, or the templates a preset references — two of them can claim the same ground and, if both write, leave the repository corrupted or silently clobbered (`cpt-frontx-fr-cli-assembly-conflict-prevention`). Each template declares the boundaries of what it owns (`cpt-frontx-cli-adr-template-ownership-boundary-declaration`), so the raw material to detect a clash exists. What mechanism should the CLI use to detect a conflicting assembly and prevent it, and at what point in the operation, so that no conflicting write ever reaches the repository and conflicting claims are never silently merged?
 
 ## Decision Drivers
 
@@ -45,7 +45,7 @@ When a repository is assembled from more than one independently-applied template
 
 ## Decision Outcome
 
-Chosen option: **Pre-flight intersection check over a staged change set, refuse-not-merge, plus a post-materialization boundary-honesty guard**, because it is the only option that guarantees no conflicting write reaches the repository while never silently merging conflicting claims. Before any file is written, the CLI stages the full change set the whole assembly intends — every applied template, including the templates a preset references, considered as one set — and runs a **pre-flight intersection check**: it compares the declared ownership boundaries (`cpt-frontx-adr-template-ownership-boundary-declaration`) of every pair of applied templates in which at least one side is a staged claim, and flags an intersection when two claim intersecting exclusive subtrees or the same shared-file region without a compatible declared merge. If any intersection is found, the CLI **refuses the whole assembly and reports the contesting templates and the contested ground before writing anything** — it does not merge, and it does not write a partial result.
+Chosen option: **Pre-flight intersection check over a staged change set, refuse-not-merge, plus a post-materialization boundary-honesty guard**, because it is the only option that guarantees no conflicting write reaches the repository while never silently merging conflicting claims. Before any file is written, the CLI stages the full change set the whole assembly intends — every applied template, including the templates a preset references, considered as one set — and runs a **pre-flight intersection check**: it compares the declared ownership boundaries (`cpt-frontx-cli-adr-template-ownership-boundary-declaration`) of every pair of applied templates in which at least one side is a staged claim, and flags an intersection when two claim intersecting exclusive subtrees or the same shared-file region without a compatible declared merge. If any intersection is found, the CLI **refuses the whole assembly and reports the contesting templates and the contested ground before writing anything** — it does not merge, and it does not write a partial result.
 
 Arbitration judges the incoming assembly against the state the repository already records, never two recorded boundaries against each other: an inconsistency between two templates already applied is one the incoming operation did not create and cannot repair, so refusing that operation would block unrelated work without resolving anything. The accepted cost is that such an overlap goes unreported. A boundary declaration is read from the installed template's current manifest rather than frozen when the template was applied, so reinstalling one at a widened version can make two recorded boundaries overlap after both were admitted, and no check reports it.
 
@@ -53,7 +53,7 @@ Two exclusive subtrees intersect when they address ground that cannot be held in
 
 Because a declared boundary is a claim a template could violate, the mechanism adds a **post-materialization boundary-honesty guard**: after the approved change set is written, the CLI verifies each template wrote only within the boundary it declared, so a template that writes outside its declaration is caught rather than trusted. The write-then-detect option is rejected because it lets a conflicting write land (even to a scratch copy) before detection and makes atomicity depend on rollback rather than on never writing a conflict; the last-writer-wins option is rejected outright because it is the silent merge the refuse-not-merge driver forbids.
 
-The scope of this decision is the conflict-detection mechanism and its placement (pre-flight over a staged change set, plus a post-materialization honesty guard) and the refuse-not-merge rule. It does not decide the shape of the boundary declaration it compares (`cpt-frontx-adr-template-ownership-boundary-declaration`), how a preset's references are resolved into the set being checked (`cpt-frontx-adr-composed-template-resolution`), or the manifest that carries the declarations (`cpt-frontx-adr-template-manifest-contract`).
+The scope of this decision is the conflict-detection mechanism and its placement (pre-flight over a staged change set, plus a post-materialization honesty guard) and the refuse-not-merge rule. It does not decide the shape of the boundary declaration it compares (`cpt-frontx-cli-adr-template-ownership-boundary-declaration`), how a preset's references are resolved into the set being checked (`cpt-frontx-cli-adr-composed-template-resolution`), or the manifest that carries the declarations (`cpt-frontx-cli-adr-template-manifest-contract`).
 
 ### Consequences
 
@@ -98,7 +98,7 @@ Templates apply in order; a later write overwrites an earlier one at the same gr
 
 ## More Information
 
-The declared ownership boundaries this check compares are decided in `cpt-frontx-adr-template-ownership-boundary-declaration`; the resolution that produces the set of templates for a preset is decided in `cpt-frontx-adr-composed-template-resolution`; the manifest carrying the declarations is decided in `cpt-frontx-adr-template-manifest-contract`; the uniform mechanism this check is part of is decided in `cpt-frontx-adr-template-classification`. These are non-binding pointers and do not form part of this decision's durable identity.
+The declared ownership boundaries this check compares are decided in `cpt-frontx-cli-adr-template-ownership-boundary-declaration`; the resolution that produces the set of templates for a preset is decided in `cpt-frontx-cli-adr-composed-template-resolution`; the manifest carrying the declarations is decided in `cpt-frontx-cli-adr-template-manifest-contract`; the uniform mechanism this check is part of is decided in `cpt-frontx-cli-adr-template-classification`. These are non-binding pointers and do not form part of this decision's durable identity.
 
 Reliability treatment (REL): the refuse-before-write rule is the mechanism's reliability design. **Failure modes** — an intersection between two templates' boundaries, or a preset reference that cannot be resolved, surfaces during the pre-flight check before any file is written; the repository is untouched. **Non-destructive** — nothing is written until the staged assembly passes the check; a refused assembly writes zero files. **Recovery** — a refused assembly leaves the repository exactly as it was, so there is nothing to roll back. **Operational readiness (REL-ADR-002)** — service-oriented items (deployment, monitoring, alerting, runbooks, SLA) are Not applicable, because this is a local command with no running service; the post-materialization guard is the recovery point for a template that violated its declaration.
 
@@ -106,11 +106,11 @@ Applicability of the remaining checklist categories: **PERF** — Not applicable
 
 ## Traceability
 
-- **PRD**: [PRD.md](../PRD.md)
-- **DESIGN**: [DESIGN.md](../DESIGN.md)
+- **PRD**: [PRD.md](../../../../architecture/PRD.md)
+- **DESIGN**: [DESIGN.md](../../../../architecture/DESIGN.md)
 
 This decision directly addresses the following requirements and design elements:
 
 * `cpt-frontx-fr-cli-assembly-conflict-prevention` — The pre-flight intersection check with the refuse-not-merge rule is the mechanism that detects two templates claiming the same ground and refuses the assembly before any files are written.
-* `cpt-frontx-adr-template-ownership-boundary-declaration` — This check compares the two-tier boundaries that decision defines to detect an intersection.
+* `cpt-frontx-cli-adr-template-ownership-boundary-declaration` — This check compares the two-tier boundaries that decision defines to detect an intersection.
 * `cpt-frontx-component-cli` — The CLI component owns the conflict-prevention mechanism; this decision constrains where in the operation the check runs and that it refuses rather than merges.

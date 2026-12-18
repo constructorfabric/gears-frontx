@@ -20,7 +20,7 @@ export type ApplyResult =
   // left partially upgraded, and `message` says so instead of "was restored".
   | { ok: false; message: string; unrestoredPaths?: readonly string[] };
 
-// Parses and validates the provenance SET shape (ADR-0019: one record per
+// Parses and validates the provenance SET shape (ADR-0005: one record per
 // applied template, never a single whole-repository record) against the raw
 // string `deps.readProjectFile` returns, using the shape guards shared with
 // `readProvenanceRecords` (adapters/provenance-io.ts) via `provenance/validate.ts`
@@ -181,12 +181,12 @@ export async function applyChangeSet(
     // @cpt-end:cpt-frontx-algo-upgrade-changeset-apply:p1:inst-app-for-each-entry
 
     // @cpt-begin:cpt-frontx-algo-upgrade-changeset-apply:p1:inst-app-update-prov
-    // Provenance is a SET — one record per applied template (ADR-0019) — never
+    // Provenance is a SET — one record per applied template (ADR-0005) — never
     // a single whole-repository record. `existingRecords`/`targetIndex` were
     // validated above, before any file was written (see the precondition
     // block for why validation stays outside this `try`). Only the record for
     // the template this upgrade targets changes; every other applied
-    // template's record is re-serialized untouched (ADR-0021 Confirmation
+    // template's record is re-serialized untouched (ADR-0007 Confirmation
     // (d): "the other applied template and its provenance record are
     // unaffected").
     //

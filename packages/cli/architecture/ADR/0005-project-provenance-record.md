@@ -23,7 +23,7 @@ description: "Decides that a project carries one in-project provenance record pe
 
 <!-- /toc -->
 
-**ID**: `cpt-frontx-adr-project-provenance-record`
+**ID**: `cpt-frontx-cli-adr-project-provenance-record`
 
 ## Context and Problem Statement
 
@@ -34,7 +34,7 @@ The CLI (`cpt-frontx-component-cli`, the `@gears-frontx/cli` package) assembles 
 * **One baseline per applied template** — each applied template upgrades independently, so each needs its own recorded origin to diff against; a single shared origin cannot describe a repository assembled from many templates.
 * **No single whole-repository origin** — a repository has no one originating template, so provenance must be a set of per-applied-template records, not one repository-wide record.
 * **Reproducible re-resolution** — each record must be sufficient to re-resolve the exact source its template was applied from, carrying the same versioned reference shape used to acquire templates (`cpt-frontx-contract-source-spec`).
-* **The boundary each template occupies** — because templates are arbitrated by the ground they own (`cpt-frontx-adr-template-ownership-boundary-declaration`), a record should capture the boundary its template occupies, so a per-template upgrade stays within that template's ground.
+* **The boundary each template occupies** — because templates are arbitrated by the ground they own (`cpt-frontx-cli-adr-template-ownership-boundary-declaration`), a record should capture the boundary its template occupies, so a per-template upgrade stays within that template's ground.
 * **Self-contained per repository** — the records describe one repository's assembly and must travel with it, so they belong inside the repository rather than in an external index the CLI would keep in sync.
 * **Minimal but sufficient** — each record should capture exactly what a per-template upgrade requires (which template, which version, which source, which boundary) and no more.
 
@@ -46,7 +46,7 @@ The CLI (`cpt-frontx-component-cli`, the `@gears-frontx/cli` package) assembles 
 
 ## Decision Outcome
 
-Chosen option: **A set of in-project per-applied-template records**, because it is the only option that gives each independently-applied template its own reliable, self-contained origin baseline. The repository carries **one provenance record per applied template**; each record captures the template's identity, the exact version it was applied from, the source-spec that re-resolves that origin (in the shape decided by `cpt-frontx-adr-source-spec-syntax`), and the ownership boundary the template occupies. A per-template upgrade reads the record for the template being upgraded to establish its diff baseline and applies the change within that template's boundary, leaving the other applied templates and their records untouched. There is **no single whole-repository origin**: a repository assembled from several templates carries several records, one per applied template.
+Chosen option: **A set of in-project per-applied-template records**, because it is the only option that gives each independently-applied template its own reliable, self-contained origin baseline. The repository carries **one provenance record per applied template**; each record captures the template's identity, the exact version it was applied from, the source-spec that re-resolves that origin (in the shape decided by `cpt-frontx-cli-adr-source-spec-syntax`), and the ownership boundary the template occupies. A per-template upgrade reads the record for the template being upgraded to establish its diff baseline and applies the change within that template's boundary, leaving the other applied templates and their records untouched. There is **no single whole-repository origin**: a repository assembled from several templates carries several records, one per applied template.
 
 The single-origin record is rejected because a repository assembled from many independently-applied templates has no one originating template, and a single origin cannot support per-template independent upgrades. The central-index option introduces an external store the CLI must keep consistent with every repository and that does not travel when a repository moves; storing the records inside the repository keeps provenance self-contained. The records are written at apply time — one per template as each is applied — and the matching record is read and updated at that template's upgrade time. Each record's exact field layout and storage are owned by the provenance FEATURE (`cpt-frontx-feature-composed-provenance`) per `cpt-frontx-adr-contract-schema-ownership`, not by this decision record or DESIGN; this decision fixes what each record captures (template id, version, source-spec, occupied boundary), that there is one record per applied template with no single whole-repository origin, where the records live (inside the repository), and their write-at-apply / read-and-update-at-upgrade lifecycle.
 
@@ -94,7 +94,7 @@ The CLI keeps one external index mapping each repository and applied template to
 
 ## More Information
 
-This decision fixes what each provenance record captures, that there is one per applied template, and where they live at decision altitude; the exact field layout and storage belong to the owning FEATURE `cpt-frontx-feature-composed-provenance`, per `cpt-frontx-adr-contract-schema-ownership`, and not to this decision record or DESIGN. The source-spec shape a record stores is decided in `cpt-frontx-adr-source-spec-syntax`; the ownership boundary a record captures is shaped by `cpt-frontx-adr-template-ownership-boundary-declaration`; the per-template upgrade that reads and updates a record is decided in `cpt-frontx-adr-project-upgrade-mechanism`. These are non-binding pointers and do not form part of this decision's durable identity.
+This decision fixes what each provenance record captures, that there is one per applied template, and where they live at decision altitude; the exact field layout and storage belong to the owning FEATURE `cpt-frontx-feature-composed-provenance`, per `cpt-frontx-adr-contract-schema-ownership`, and not to this decision record or DESIGN. The source-spec shape a record stores is decided in `cpt-frontx-cli-adr-source-spec-syntax`; the ownership boundary a record captures is shaped by `cpt-frontx-cli-adr-template-ownership-boundary-declaration`; the per-template upgrade that reads and updates a record is decided in `cpt-frontx-cli-adr-project-upgrade-mechanism`. These are non-binding pointers and do not form part of this decision's durable identity.
 
 Integration analysis (**INT**): provenance is a library-provided internal contract (`cpt-frontx-contract-project-provenance`) — one record written per applied template by the apply operation and read and updated by that template's upgrade operation, both within the CLI; it names no external party. Its producer is apply; its consumer is upgrade. Version-compatibility intent is forward-looking: provenance records remain readable across versions, and each record's shape evolves additively so that records written by an earlier apply remain readable by a later upgrade; any change to the shape that is not backward-compatible follows the platform evolvability requirement.
 
@@ -102,8 +102,8 @@ Applicability of the remaining checklist categories: **PERF** — Not applicable
 
 ## Traceability
 
-- **PRD**: [PRD.md](../PRD.md)
-- **DESIGN**: [DESIGN.md](../DESIGN.md)
+- **PRD**: [PRD.md](../../../../architecture/PRD.md)
+- **DESIGN**: [DESIGN.md](../../../../architecture/DESIGN.md)
 
 This decision directly addresses the following requirements and design elements:
 

@@ -4,7 +4,7 @@ import type { KitDefinition, KitManifest, KitResourceEntry, ResourceBodyReader, 
 
 // Two rule sets live in this file. FrontX-owned rules — the `frontx_` id prefix
 // (KIT-1), the KIT-4 public skill|rule restriction with applicability metadata,
-// and the solution-content scans (cpt-frontx-adr-solution-ai-content-placement)
+// and the solution-content scans (cpt-frontx-ai-tooling-adr-solution-ai-content-placement)
 // — are specified by this repository, and this file is their authoritative
 // implementation. Everything else (required fields, id pattern, type enum, path
 // containment, the base public/kind contract) is a SNAPSHOT of rules owned by
@@ -34,7 +34,7 @@ import type { KitDefinition, KitManifest, KitResourceEntry, ResourceBodyReader, 
 const FRAMEWORK_NAMES = ['react', 'vue', 'angular', 'svelte'];
 
 // Generic solution/template concept words that must not appear in a base-kit
-// resource `id` or `description` (cpt-frontx-adr-solution-ai-content-placement),
+// resource `id` or `description` (cpt-frontx-ai-tooling-adr-solution-ai-content-placement),
 // composed with the framework names above.
 //
 // Deliberately EXCLUDES "studio": the kit's own vendor substrate is named
@@ -47,9 +47,9 @@ const FRAMEWORK_NAMES = ['react', 'vue', 'angular', 'svelte'];
 const SOLUTION_TERMS = [...FRAMEWORK_NAMES, 'template', 'solution', 'screenset'];
 
 // A concrete template package name that must never appear in shipped
-// base-kit resource BODIES (cpt-frontx-adr-solution-ai-content-placement).
+// base-kit resource BODIES (cpt-frontx-ai-tooling-adr-solution-ai-content-placement).
 // This repository is deliberately unaware of what templates exist in the
-// templates repository (cpt-frontx-adr-template-acquisition-and-location), so
+// templates repository (cpt-frontx-cli-adr-template-acquisition-and-location), so
 // this cannot be a maintained list of known names — the check has to
 // recognize the SHAPE of a template package identity instead. Every template
 // package name follows the same shape: the word "template" hyphen-joined to
@@ -349,7 +349,7 @@ function checkSolutionContent(entry: unknown, prefix: string, violations: Valida
     violations.push({
       field: `${prefix}.id`,
       code: 'SOLUTION_SPECIFIC_CONTENT',
-      message: `resource id or description "${id}" appears to contain solution-specific content ("${found}"), which is prohibited by cpt-frontx-adr-solution-ai-content-placement`,
+      message: `resource id or description "${id}" appears to contain solution-specific content ("${found}"), which is prohibited by cpt-frontx-ai-tooling-adr-solution-ai-content-placement`,
     });
     // @cpt-end:cpt-frontx-algo-ai-kit-packaging-manifest-validation:p1:inst-record-solution-violation
   }
@@ -406,7 +406,7 @@ function checkResourceBodyContent(
       violations.push({
         field: `${prefix}.source`,
         code: 'SOLUTION_SPECIFIC_CONTENT',
-        message: `shipped body of resource "${e.id}" names a specific template, solution, or framework ("${found}"), which is prohibited by cpt-frontx-adr-solution-ai-content-placement`,
+        message: `shipped body of resource "${e.id}" names a specific template, solution, or framework ("${found}"), which is prohibited by cpt-frontx-ai-tooling-adr-solution-ai-content-placement`,
       });
       // @cpt-end:cpt-frontx-algo-ai-kit-packaging-manifest-validation:p1:inst-record-solution-violation
       break;

@@ -1,7 +1,7 @@
 /**
  * F16 — Template AI-Extension Contract & Discovery/Activation.
  *
- * Closed-set extension-bundle contract (cpt-frontx-adr-template-ai-extension-contract):
+ * Closed-set extension-bundle contract (cpt-frontx-ai-tooling-adr-template-ai-extension-contract):
  * a template's AI bundle conforms to a fixed set of named, typed slots. The
  * concrete field-level shape lives here (design altitude); the ADR only fixes
  * the existence of the contract and the admitted categories.
