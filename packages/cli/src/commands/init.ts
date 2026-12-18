@@ -1,3 +1,4 @@
+// @cpt-dod:cpt-frontx-dod-ai-content-install-init-command:p1
 // @cpt-state:cpt-frontx-state-ai-content-install-run:p2
 // `frontx init [dir] [--tool <key>]`: installs the AI tooling content bundled
 // into the CLI under `<dir>/.frontx/base/` and records what it wrote; run again
@@ -6,6 +7,8 @@ import path from 'node:path';
 
 import { applyBasePlan, planBaseFiles } from '../ai-content/plan-base-files';
 import { buildInstallRecord, readInstallRecord, writeInstallRecord } from '../ai-content/install-record';
+import { applyToolPlan, planToolFiles } from '../ai-content/plan-tool-files';
+import type { ToolPlan } from '../ai-content/plan-tool-files';
 import { readBundledManifest } from '../ai-content/read-bundled-manifest';
 import { TOOL_KEYS } from '../ai-content/types';
 import type { BasePlan } from '../ai-content/plan-base-files';
@@ -15,9 +18,9 @@ const USAGE = 'Usage: frontx init [dir] [--tool <key>]';
 
 export type InitResult =
   | { ok: true; message: string }
-  | { ok: false; reason: 'arguments' | 'target' | 'record'; message: string }
-  // The bundled manifest is not something the developer can correct.
-  | { ok: false; reason: 'manifest-invalid'; message: string };
+  | { ok: false; reason: 'arguments' | 'target' | 'record' | 'plan-refused'; message: string }
+  // The bundled manifest and skills are not something the developer can correct.
+  | { ok: false; reason: 'manifest-invalid' | 'content-invalid' | 'write-failed'; message: string };
 
 type ArgumentsResult =
   | { ok: true; target: string | undefined; tools: ToolKey[] }
@@ -114,7 +117,13 @@ export async function resolveInitTarget(target: string | undefined, deps: InitDe
   // @cpt-end:cpt-frontx-algo-ai-content-install-resolve-target:p1:inst-rt-return
 }
 
-function formatReport(projectDir: string, plan: BasePlan, earlier: InstallRecord | undefined, version: string): string {
+function formatReport(
+  projectDir: string,
+  plan: BasePlan,
+  toolPlan: ToolPlan,
+  earlier: InstallRecord | undefined,
+  version: string,
+): string {
   const { report } = plan;
   const lines = [`frontx init: AI tooling content ${version} installed under ${path.join(projectDir, '.frontx', 'base')}`];
   if (earlier !== undefined && earlier.installedVersion !== version) {
@@ -124,6 +133,14 @@ function formatReport(projectDir: string, plan: BasePlan, earlier: InstallRecord
     `Wrote ${report.created.length}, updated ${report.updated.length}, unchanged ${report.unchanged.length}, ` +
       `removed ${plan.removals.length}.`,
   );
+  const tools = toolPlan.report;
+  lines.push(
+    `Tool files: wrote ${tools.created.length}, updated ${tools.updated.length}, unchanged ${tools.unchanged.length}, ` +
+      `removed ${tools.removed.length}.`,
+  );
+  if (toolPlan.leftOut.length > 0) {
+    lines.push(`Not supported, no files written: ${toolPlan.leftOut.join(', ')}`);
+  }
   for (const file of report.leftAlone) {
     lines.push(`Left alone (edited, differs from what frontx init wrote): ${file}`);
   }
@@ -203,27 +220,61 @@ export async function initCommand(args: string[], deps: InitDeps): Promise<InitR
   const earlier = read.record;
   // @cpt-end:cpt-frontx-state-ai-content-install-run:p1:inst-st-req-validated
 
+  // @cpt-begin:cpt-frontx-flow-ai-content-install-init:p1:inst-init-plan
   const plan = await planBaseFiles({ files: manifest.files, record: earlier, projectDir, fs: deps.fs });
-  await applyBasePlan(plan, projectDir, deps.fs);
+  const toolResult = await planToolFiles({ tools: parsed.tools, files: manifest.files, record: earlier, projectDir, fs: deps.fs });
+  // @cpt-end:cpt-frontx-flow-ai-content-install-init:p1:inst-init-plan
+  // @cpt-begin:cpt-frontx-flow-ai-content-install-init:p1:inst-init-if-plan-refused
+  if (!toolResult.ok) {
+    // @cpt-begin:cpt-frontx-flow-ai-content-install-init:p1:inst-init-return-plan-refused
+    // @cpt-begin:cpt-frontx-state-ai-content-install-run:p1:inst-st-validated-refused
+    return { ok: false, reason: toolResult.reason === 'marker' ? 'plan-refused' : 'content-invalid', message: toolResult.message };
+    // @cpt-end:cpt-frontx-state-ai-content-install-run:p1:inst-st-validated-refused
+    // @cpt-end:cpt-frontx-flow-ai-content-install-init:p1:inst-init-return-plan-refused
+  }
+  // @cpt-end:cpt-frontx-flow-ai-content-install-init:p1:inst-init-if-plan-refused
+  const toolPlan = toolResult.plan;
+  // @cpt-begin:cpt-frontx-state-ai-content-install-run:p1:inst-st-validated-planned
+  // every write and removal is planned and the markers of every target file are valid.
+  // @cpt-end:cpt-frontx-state-ai-content-install-run:p1:inst-st-validated-planned
 
-  // Per-tool files are not generated yet, so the selected tools' earlier
-  // entries are carried over unchanged rather than dropped from the record.
-  const carried = (earlier?.files ?? []).filter((f) => f.owner !== 'base' && parsed.tools.includes(f.owner as ToolKey));
-  const carriedBlocks = (earlier?.blocks ?? []).filter((b) => b.owner !== 'base' && parsed.tools.includes(b.owner as ToolKey));
-  // @cpt-begin:cpt-frontx-flow-ai-content-install-init:p1:inst-init-write-record
-  const record = buildInstallRecord({
-    earlier,
-    baseFiles: plan.entries,
-    toolFiles: carried,
-    toolBlocks: carriedBlocks,
-    selectedTools: parsed.tools,
-    version: deps.version,
-  });
-  await writeInstallRecord(projectDir, record, deps.fs);
-  // @cpt-end:cpt-frontx-flow-ai-content-install-init:p1:inst-init-write-record
+  try {
+    // @cpt-begin:cpt-frontx-flow-ai-content-install-init:p1:inst-init-apply
+    // @cpt-begin:cpt-frontx-state-ai-content-install-run:p1:inst-st-planned-writing
+    await applyBasePlan(plan, projectDir, deps.fs);
+    // @cpt-end:cpt-frontx-state-ai-content-install-run:p1:inst-st-planned-writing
+    await applyToolPlan(toolPlan, projectDir, deps.fs);
+    // @cpt-end:cpt-frontx-flow-ai-content-install-init:p1:inst-init-apply
+
+    // @cpt-begin:cpt-frontx-flow-ai-content-install-init:p1:inst-init-write-record
+    const record = buildInstallRecord({
+      earlier,
+      baseFiles: plan.entries,
+      toolFiles: toolPlan.entries,
+      toolBlocks: toolPlan.blocks,
+      selectedTools: toolPlan.generatedTools,
+      rewrittenOwners: toolPlan.rewrittenOwners,
+      version: deps.version,
+    });
+    await writeInstallRecord(projectDir, record, deps.fs);
+    // @cpt-begin:cpt-frontx-state-ai-content-install-run:p1:inst-st-writing-recorded
+    // all base files, pointers, blocks and removals are done and the record has been written last.
+    // @cpt-end:cpt-frontx-state-ai-content-install-run:p1:inst-st-writing-recorded
+    // @cpt-end:cpt-frontx-flow-ai-content-install-init:p1:inst-init-write-record
+  } catch (error) {
+    // @cpt-begin:cpt-frontx-state-ai-content-install-run:p1:inst-st-writing-failed
+    return {
+      ok: false,
+      reason: 'write-failed',
+      message:
+        `A planned write failed: ${error instanceof Error ? error.message : String(error)}. ` +
+        'The install record was not rewritten; run frontx init again once the cause is fixed.',
+    };
+    // @cpt-end:cpt-frontx-state-ai-content-install-run:p1:inst-st-writing-failed
+  }
 
   // @cpt-begin:cpt-frontx-flow-ai-content-install-init:p1:inst-init-report
-  const message = formatReport(projectDir, plan, earlier, deps.version);
+  const message = formatReport(projectDir, plan, toolPlan, earlier, deps.version);
   // @cpt-end:cpt-frontx-flow-ai-content-install-init:p1:inst-init-report
   // @cpt-begin:cpt-frontx-flow-ai-content-install-init:p1:inst-init-return-done
   return { ok: true, message };

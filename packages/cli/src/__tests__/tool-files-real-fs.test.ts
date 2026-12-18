@@ -1,0 +1,144 @@
+// `frontx init` per-tool files against the real filesystem, in a temporary directory
+// (cpt-frontx-feature-ai-content-install: pointers and marked blocks).
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import { validateContentManifest } from '@gears-frontx/ai-tooling';
+import type { ContentManifest } from '@gears-frontx/ai-tooling';
+import { createFsAiContentFs } from '../adapters/fs-ai-content';
+import { beginMarker, endMarker } from '../ai-content/marked-block';
+import type { InitDeps, InstallRecord } from '../ai-content/types';
+import { initCommand } from '../commands/init';
+
+const created: string[] = [];
+afterEach(() => {
+  for (const dir of created.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
+});
+
+function tmp(): string {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'frontx-tools-'));
+  created.push(dir);
+  return dir;
+}
+
+function writeBundle(dir: string, withRules: boolean): void {
+  const resources = [
+    { id: 'frontx_skill', path: 'SKILL.md', kind: 'skill', entryPoint: true, userEditable: false },
+    { id: 'frontx_setup', path: 'skills/setup/SKILL.md', kind: 'skill', entryPoint: true, userEditable: false },
+    ...(withRules ? [{ id: 'frontx_agents', path: 'AGENTS.md', kind: 'rule', entryPoint: true, userEditable: false }] : []),
+  ];
+  fs.rmSync(dir, { recursive: true, force: true });
+  fs.mkdirSync(path.join(dir, 'skills', 'setup'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'frontx-content.json'), JSON.stringify({ manifestVersion: '1.0', resources }));
+  fs.writeFileSync(path.join(dir, 'SKILL.md'), '---\nname: ecosystem\ndescription: "Routes: a request"\n---\n\n# eco\n');
+  fs.writeFileSync(path.join(dir, 'skills', 'setup', 'SKILL.md'), '---\nname: setup\ndescription: Sets up\n---\n\n# setup\n');
+  if (withRules) fs.writeFileSync(path.join(dir, 'AGENTS.md'), 'rules\n');
+}
+
+function depsFor(project: string, bundle: string): InitDeps {
+  return {
+    fs: createFsAiContentFs(),
+    cwd: project,
+    version: '1.0.0',
+    bundledDir: bundle,
+    validateManifest: (manifest, contentRoot) => validateContentManifest(manifest as ContentManifest, { contentRoot }),
+  };
+}
+
+function tree(dir: string, base = dir): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      out[`${path.relative(base, full)}/`] = '';
+      Object.assign(out, tree(full, base));
+    } else {
+      out[path.relative(base, full)] = fs.readFileSync(full).toString('base64');
+    }
+  }
+  return out;
+}
+
+describe('frontx init per-tool files on the real filesystem', () => {
+  it('writes pointers and blocks, keeps user text, re-runs byte-identically and lists everything in the record', async () => {
+    const root = tmp();
+    const bundle = path.join(root, 'bundle');
+    const project = path.join(root, 'project');
+    fs.mkdirSync(project);
+    writeBundle(bundle, true);
+    const userTop = '# Mine\n\nmy rules\n';
+    fs.writeFileSync(path.join(project, 'AGENTS.md'), userTop);
+
+    const first = await initCommand([], depsFor(project, bundle));
+    expect(first.ok).toBe(true);
+    const afterFirst = tree(project);
+    const second = await initCommand([], depsFor(project, bundle));
+    expect(second.ok).toBe(true);
+    expect(tree(project)).toEqual(afterFirst);
+
+    expect(fs.readFileSync(path.join(project, 'AGENTS.md'), 'utf8').startsWith(`${userTop}\n${beginMarker('agents')}\n`)).toBe(true);
+    expect(fs.readFileSync(path.join(project, 'CLAUDE.md'), 'utf8')).toContain(endMarker('claude'));
+    const pointer = fs.readFileSync(path.join(project, '.agents', 'skills', 'frontx-ecosystem', 'SKILL.md'), 'utf8');
+    expect(pointer).toContain('name: frontx-ecosystem\ndescription: "Routes: a request"\n');
+
+    const record = JSON.parse(fs.readFileSync(path.join(project, '.frontx', 'base', 'install-record.json'), 'utf8')) as InstallRecord;
+    const listed = new Set(record.files.map((f) => f.path));
+    const onDisk = Object.keys(afterFirst).filter((k) => !k.endsWith('/') && k !== 'AGENTS.md');
+    for (const file of onDisk) expect(listed.has(file)).toBe(true);
+    expect(record.blocks.map((b) => `${b.path}:${b.owner}`)).toEqual(['AGENTS.md:agents', 'CLAUDE.md:claude']);
+    expect(listed.has('AGENTS.md')).toBe(false);
+  });
+
+  it('leaves the project directory byte-identical when CLAUDE.md holds a malformed marker', async () => {
+    const root = tmp();
+    const bundle = path.join(root, 'bundle');
+    const project = path.join(root, 'project');
+    fs.mkdirSync(project);
+    writeBundle(bundle, true);
+    fs.writeFileSync(path.join(project, 'CLAUDE.md'), `mine\n${beginMarker('claude')}\nunclosed\n`);
+    fs.writeFileSync(path.join(project, 'AGENTS.md'), 'fine\n');
+    const before = tree(project);
+    const result = await initCommand([], depsFor(project, bundle));
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.reason).toBe('plan-refused');
+      expect(result.message).toContain('line 2');
+    }
+    expect(tree(project)).toEqual(before);
+  });
+
+  it('removes a recorded block text only and keeps the file and the user text on a refresh without the rules document', async () => {
+    const root = tmp();
+    const bundle = path.join(root, 'bundle');
+    const project = path.join(root, 'project');
+    fs.mkdirSync(project);
+    writeBundle(bundle, true);
+    fs.writeFileSync(path.join(project, 'AGENTS.md'), 'top\n');
+    await initCommand([], depsFor(project, bundle));
+    writeBundle(bundle, false);
+    const result = await initCommand([], depsFor(project, bundle));
+    expect(result.ok).toBe(true);
+    expect(fs.readFileSync(path.join(project, 'AGENTS.md'), 'utf8')).toBe(`top\n\n${beginMarker('agents')}\n${endMarker('agents')}\n`);
+  });
+
+  it('removes a pointer folder with its pointer and leaves a user skill beside it', async () => {
+    const root = tmp();
+    const bundle = path.join(root, 'bundle');
+    const project = path.join(root, 'project');
+    fs.mkdirSync(project);
+    writeBundle(bundle, true);
+    await initCommand(['--tool', 'cursor'], depsFor(project, bundle));
+    fs.mkdirSync(path.join(project, '.agents', 'skills', 'mine'), { recursive: true });
+    fs.writeFileSync(path.join(project, '.agents', 'skills', 'mine', 'SKILL.md'), 'user');
+    const drop = JSON.parse(fs.readFileSync(path.join(bundle, 'frontx-content.json'), 'utf8')) as { resources: { id: string }[] };
+    drop.resources = drop.resources.filter((r) => r.id !== 'frontx_setup');
+    fs.writeFileSync(path.join(bundle, 'frontx-content.json'), JSON.stringify(drop));
+    fs.rmSync(path.join(bundle, 'skills'), { recursive: true });
+    const result = await initCommand(['--tool', 'cursor'], depsFor(project, bundle));
+    expect(result.ok).toBe(true);
+    expect(fs.existsSync(path.join(project, '.agents', 'skills', 'frontx-setup'))).toBe(false);
+    expect(fs.existsSync(path.join(project, '.agents', 'skills', 'frontx-ecosystem', 'SKILL.md'))).toBe(true);
+    expect(fs.readFileSync(path.join(project, '.agents', 'skills', 'mine', 'SKILL.md'), 'utf8')).toBe('user');
+  });
+});

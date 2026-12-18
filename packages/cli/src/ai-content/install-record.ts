@@ -80,11 +80,15 @@ async function firstUnsafePath(
     if (!isInside(projectDir, absolute) || !isInside(realProject, await fs.resolveReal(absolute))) {
       return { path: entry.path, reason: 'resolves outside the project directory' };
     }
-    // The CLI removes a base-owned file by this path, and writes only under the base directory.
-    if (entry.owner === 'base' && !entry.path.startsWith(`${BASE_DIR}/`)) {
-      return { path: entry.path, reason: `is owned by the base content but lies outside ${BASE_DIR}/` };
-    }
     // @cpt-end:cpt-frontx-algo-ai-content-install-read-record:p1:inst-rr-if-path-unsafe
+    // The CLI removes a base-owned file by this path, and writes only under the base directory.
+    // @cpt-begin:cpt-frontx-algo-ai-content-install-read-record:p1:inst-rr-if-base-outside
+    if (entry.owner === 'base' && !entry.path.startsWith(`${BASE_DIR}/`)) {
+      // @cpt-begin:cpt-frontx-algo-ai-content-install-read-record:p1:inst-rr-return-base-refused
+      return { path: entry.path, reason: `is owned by the base content but lies outside ${BASE_DIR}/` };
+      // @cpt-end:cpt-frontx-algo-ai-content-install-read-record:p1:inst-rr-return-base-refused
+    }
+    // @cpt-end:cpt-frontx-algo-ai-content-install-read-record:p1:inst-rr-if-base-outside
   }
   return undefined;
 }
@@ -161,6 +165,8 @@ export interface BuildRecordInput {
   toolFiles: RecordFile[];
   toolBlocks: RecordBlock[];
   selectedTools: readonly string[];
+  /** The owners whose earlier entries this run replaces; defaults to the selected tools. */
+  rewrittenOwners?: readonly string[];
   version: string;
 }
 
@@ -168,8 +174,9 @@ export interface BuildRecordInput {
 // @cpt-algo:cpt-frontx-algo-ai-content-install-write-record:p1
 export function buildInstallRecord(input: BuildRecordInput): InstallRecord {
   const { earlier, selectedTools } = input;
-  const keptFiles = (earlier?.files ?? []).filter((f) => f.owner !== 'base' && !selectedTools.includes(f.owner));
-  const keptBlocks = (earlier?.blocks ?? []).filter((b) => b.owner !== 'base' && !selectedTools.includes(b.owner));
+  const rewritten = input.rewrittenOwners ?? selectedTools;
+  const keptFiles = (earlier?.files ?? []).filter((f) => f.owner !== 'base' && !rewritten.includes(f.owner));
+  const keptBlocks = (earlier?.blocks ?? []).filter((b) => b.owner !== 'base' && !rewritten.includes(b.owner));
 
   // @cpt-begin:cpt-frontx-algo-ai-content-install-write-record:p1:inst-wr-build
   const files: RecordFile[] = [
