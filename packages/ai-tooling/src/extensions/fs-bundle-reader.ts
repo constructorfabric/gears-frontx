@@ -4,7 +4,7 @@ import type { BundleFsReader } from './fs-discovery.js';
 
 /**
  * Production `BundleFsReader`: reads the AI-extension bundle straight off
- * disk. Mirrors the kit's `createFsResourceBodyReader` DI shape so the fs
+ * disk. Mirrors the package's `createFsResourceBodyReader` DI shape so the fs
  * discovery algorithm (`discoverExtensionBundlesFromFs`) stays testable
  * without touching real disk in unit tests.
  */

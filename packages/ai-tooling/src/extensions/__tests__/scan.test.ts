@@ -37,7 +37,7 @@ describe('scanAndComposeExtensions', () => {
     expect(first.composed.get('skills')?.get('skill-1')).toEqual(second.composed.get('skills')?.get('skill-1'));
   });
 
-  it('template-contributed entries supersede base-kit entries for the same slot+id', () => {
+  it('template-contributed entries supersede base-content entries for the same slot+id', () => {
     const baseSkill: AiExtensionEntry = { id: 'shared-skill', category: 'skills', path: 'base/shared-skill.md' };
     const base: BaseCapabilities = new Map([
       ['skills', [baseSkill]],

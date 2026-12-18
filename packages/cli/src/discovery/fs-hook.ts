@@ -4,13 +4,13 @@
  * of the installed template's `.frontx/ai/` bundle, per the
  * template-ai-extensions FEATURE's §1.5 AI-Extension Bundle Convention.
  *
- * The CLI has ZERO compile-time dependency on the AI Tooling Framework's
- * kit package (CLI-1 spirit): `FsExtensionDiscovery` is a small structural
+ * The CLI has ZERO compile-time dependency on the AI Tooling Framework
+ * package (CLI-1 spirit): `FsExtensionDiscovery` is a small structural
  * interface the CLI defines for itself, exactly like `FetchFn` is defined
- * for the resolver. Whoever composes the CLI with the kit at the
+ * for the resolver. Whoever composes the CLI with the AI tooling at the
  * application level supplies a `FsExtensionDiscovery`-shaped object backed
- * by the kit's real `discoverAndActivateFromInstalledTemplateFs` — no import
- * of the kit package is required here or in `commands/install.ts`.
+ * by the AI tooling's real `discoverAndActivateFromInstalledTemplateFs` — no import
+ * of the AI tooling package is required here or in `commands/install.ts`.
  */
 import type { DiscoveryHookContext, DiscoveryHookResult, ExtensionDiscoveryHook } from './types';
 

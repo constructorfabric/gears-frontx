@@ -39,7 +39,7 @@ export interface ListEntry {
 }
 
 // The `--json` response envelope, owned by this feature's §1.5 because it is a
-// CROSS-BOUNDARY contract: the AI Tooling Framework's kit reads the selectable
+// CROSS-BOUNDARY contract: the AI Tooling Framework reads the selectable
 // set over this command surface without linking the CLI (DESIGN §3.4), so it
 // cannot discover the shape from these types and depends on the key names
 // themselves. Renaming `templates` is a breaking change no compile-time edge

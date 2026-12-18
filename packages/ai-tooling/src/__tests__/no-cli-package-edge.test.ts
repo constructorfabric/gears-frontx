@@ -5,7 +5,7 @@
 // ONLY over its command/invocation surface (DESIGN §3.4;
 // cpt-frontx-dod-ai-upgrade-orchestration-single-engine). This source-string
 // guard complements the dependency-cruiser rule
-// (`frontx-single-intra-ecosystem-edge-kit-standalone` in
+// (`frontx-single-intra-ecosystem-edge-ai-tooling-standalone` in
 // `.dependency-cruiser.cjs`) with a fast, package-local check.
 import { describe, it, expect } from 'vitest';
 import { readFileSync, readdirSync, lstatSync } from 'node:fs';
@@ -13,11 +13,11 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const SRC_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
-// Kit package root: src/__tests__/ -> src/ -> package root
-const KIT_ROOT = join(SRC_ROOT, '..');
+// Package root: src/__tests__/ -> src/ -> package root
+const PACKAGE_ROOT = join(SRC_ROOT, '..');
 
-// Never walked: build output and dependencies are not kit-authored content, and
-// `coverage/` embeds kit source inside generated HTML, which would match every
+// Never walked: build output and dependencies are not package-authored content, and
+// `coverage/` embeds package source inside generated HTML, which would match every
 // pattern below from a report rather than from a shipped document.
 const SKIPPED_DIRS = new Set(['node_modules', 'dist', 'coverage', '.git']);
 
@@ -26,8 +26,8 @@ function listFiles(dir: string, matches: (name: string) => boolean): string[] {
   for (const name of readdirSync(dir)) {
     if (SKIPPED_DIRS.has(name)) continue;
     const full = join(dir, name);
-    // lstat, not stat: a symlinked directory under the kit root would otherwise
-    // be walked as if it were part of the kit, taking the scan outside the root
+    // lstat, not stat: a symlinked directory under the package root would otherwise
+    // be walked as if it were part of the package, taking the scan outside the root
     // it is meant to cover or into an ELOOP cycle.
     const stat = lstatSync(full);
     if (stat.isSymbolicLink()) continue;
@@ -50,7 +50,7 @@ function listSourceFiles(dir: string): string[] {
 const CLI_IMPORT_PATTERN = /(?:from\s+|require\()\s*['"]@gears-frontx\/cli(?:\/[^'"]*)?['"]/;
 
 describe('no @gears-frontx/cli package edge (cpt-frontx-dod-ai-upgrade-orchestration-single-engine)', () => {
-  it('contains no import/require specifier naming @gears-frontx/cli anywhere in kit source', () => {
+  it('contains no import/require specifier naming @gears-frontx/cli anywhere in package source', () => {
     const selfPath = fileURLToPath(import.meta.url);
     const offenders: string[] = [];
     for (const file of listSourceFiles(SRC_ROOT)) {
@@ -62,7 +62,7 @@ describe('no @gears-frontx/cli package edge (cpt-frontx-dod-ai-upgrade-orchestra
   });
 });
 
-// The kit's entry points ship as DOCUMENTS, not modules, so the .ts scan above
+// The package's entry points ship as DOCUMENTS, not modules, so the .ts scan above
 // cannot see them: an instruction telling an agent to import the CLI package or
 // to read its inventory storage would be a real boundary breach that no
 // compiler, no dependency-cruiser rule, and no test reached
@@ -75,16 +75,16 @@ describe('no @gears-frontx/cli package edge (cpt-frontx-dod-ai-upgrade-orchestra
 // architecture tells them to do.
 const INVENTORY_STORAGE_PATTERN = /\.frontx[/\\]inventory|FRONTX_INVENTORY_ROOT/i;
 
-describe('shipped kit documents reach the CLI only over its command surface', () => {
-  // `.mjs` alongside `.md`: the kit now ships an executable resource as well as
+describe('shipped package documents reach the CLI only over its command surface', () => {
+  // `.mjs` alongside `.md`: the package now ships an executable resource as well as
   // documents, and a script is the one shipped surface that could carry a real
   // import of the CLI package rather than an instruction to run it. The `.ts`
   // scan above does not see it (it is not TypeScript) and the document scan did
   // not either until this predicate was widened.
-  const documents = () => listFiles(KIT_ROOT, (name) => name.endsWith('.md') || name.endsWith('.mjs'));
+  const documents = () => listFiles(PACKAGE_ROOT, (name) => name.endsWith('.md') || name.endsWith('.mjs'));
 
   it('walks the shipped documents and scripts, including the entry points outside src/', () => {
-    const found = documents().map((f) => f.slice(KIT_ROOT.length + 1));
+    const found = documents().map((f) => f.slice(PACKAGE_ROOT.length + 1));
 
     expect(found).toContain('SKILL.md');
     expect(found).toContain(join('skills', 'project-scaffolding', 'SKILL.md'));

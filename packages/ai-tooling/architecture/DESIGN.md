@@ -7,7 +7,7 @@ description: Technical design of the FrontX AI tooling package — content, a JS
 
 # Technical Design — AI Tooling
 
-- [ ] `p3` - **ID**: `cpt-frontx-ai-tooling-design-ai-tooling-kit`
+- [ ] `p3` - **ID**: `cpt-frontx-ai-tooling-design-ai-tooling`
 
 <!-- toc -->
 
@@ -79,14 +79,14 @@ The same posture governs how this package touches the rest of the ecosystem. It 
 
 ### 1.3 Architecture Layers
 
-- [x] `p3` - **ID**: `cpt-frontx-ai-tooling-tech-kit-stack`
+- [x] `p3` - **ID**: `cpt-frontx-ai-tooling-tech-stack`
 
 ```mermaid
 graph TD
-    CLI["frontx CLI (@gears-frontx/cli)"] -- "bundles at build time; imports manifest and session library; installs content" --> Kit[ai-tooling]
-    Kit --> Base[AI Base Content]
-    Kit --> Host[AI Extension Host]
-    Kit --> Upgrade[AI Upgrade Orchestration]
+    CLI["frontx CLI (@gears-frontx/cli)"] -- "bundles at build time; imports manifest and session library; installs content" --> AIT[ai-tooling]
+    AIT --> Base[AI Base Content]
+    AIT --> Host[AI Extension Host]
+    AIT --> Upgrade[AI Upgrade Orchestration]
     Base -- "manifest-declared skill/rule/knowledge resources, installed by frontx init" --> Agent[AI agent session]
     Host -- "scans and activates" --> Bundle[".frontx/ai/<template-identity>/ bundle (CLI-materialized)"]
     Host -- "composed capability set" --> Agent
@@ -332,28 +332,28 @@ None. `package.json` declares no intra-ecosystem package dependency, and its `de
 ```mermaid
 sequenceDiagram
     participant PDev as Project Developer
-    participant Kit as AI Tooling Framework (ai-tooling)
+    participant AIT as AI Tooling Framework (ai-tooling)
     participant Repo as Scaffolded project (.frontx/ai/)
     participant Base as AI Base Content
     participant Agent as AI agent host
-    PDev->>Kit: run AI tooling in the project
-    Kit->>Repo: scan each .frontx/ai/<template-identity>/ bundle
+    PDev->>AIT: run AI tooling in the project
+    AIT->>Repo: scan each .frontx/ai/<template-identity>/ bundle
     loop each named typed slot (skills, workflows, guidelines, reference_artifacts)
-        Kit->>Kit: identify entries targeting the current slot
+        AIT->>AIT: identify entries targeting the current slot
         alt entry conforms to slot's required shape
-            Kit->>Kit: add to discovered set for the slot
+            AIT->>AIT: add to discovered set for the slot
         else entry malformed or category outside closed set
-            Kit->>Kit: record structural error; mark REJECTED
+            AIT->>AIT: record structural error; mark REJECTED
         end
     end
-    Kit->>Base: read base content's capability set
-    Kit->>Kit: compose discovered entries with base set under explicit precedence
-    Kit-->>PDev: report structural errors, if any
-    Kit->>Agent: activate composed capability set
+    AIT->>Base: read base content's capability set
+    AIT->>AIT: compose discovered entries with base set under explicit precedence
+    AIT-->>PDev: report structural errors, if any
+    AIT->>Agent: activate composed capability set
     Agent-->>PDev: template-specific AI capabilities available alongside base capabilities
 ```
 
-**Description**: The portion of extension discovery and activation that runs entirely inside this package, on its own invocation, after the CLI has already materialized a template's bundle into the scaffolded project. The scan is parameterized by the closed-set extension contract rather than by any template's identity, so the same code path discovers any conforming template. A malformed entry is recorded as a structural error and excluded from composition without affecting its bundle's other, conforming entries. Composition resolves precedence explicitly - a template-contributed entry supersedes the base-kit entry with the same slot and identifier, and among template entries sharing slot and identifier the entry of the bundle whose template identity sorts last survives - so the result is deterministic. Nothing in this walk is a CLI call: the CLI's own materialization of the bundle, and the Template Developer's authoring and publication of it, are the cross-package legs of the full flow and are traced at ecosystem altitude in the root DESIGN's `cpt-frontx-seq-template-ai-extension-discovery-activation`.
+**Description**: The portion of extension discovery and activation that runs entirely inside this package, on its own invocation, after the CLI has already materialized a template's bundle into the scaffolded project. The scan is parameterized by the closed-set extension contract rather than by any template's identity, so the same code path discovers any conforming template. A malformed entry is recorded as a structural error and excluded from composition without affecting its bundle's other, conforming entries. Composition resolves precedence explicitly - a template-contributed entry supersedes the base-content entry with the same slot and identifier, and among template entries sharing slot and identifier the entry of the bundle whose template identity sorts last survives - so the result is deterministic. Nothing in this walk is a CLI call: the CLI's own materialization of the bundle, and the Template Developer's authoring and publication of it, are the cross-package legs of the full flow and are traced at ecosystem altitude in the root DESIGN's `cpt-frontx-seq-template-ai-extension-discovery-activation`.
 
 #### AI-driven template upgrade
 
@@ -401,19 +401,19 @@ sequenceDiagram
     participant PDev as Project Developer
     participant CLI as CLI (@gears-frontx/cli)
     participant Repo as Scaffolded project
-    participant Kit as AI Tooling Framework (ai-tooling)
+    participant AIT as AI Tooling Framework (ai-tooling)
     participant Agent as AI agent
     TDev->>GH: publish template with bundled AI extension (extension contract)
     PDev->>CLI: apply template into project
-    CLI->>Repo: materialize template incl. .frontx/ai/ bundle (no CLI→Kit signal)
-    PDev->>Kit: run AI tooling in the project
-    Kit->>Repo: scan .frontx/ai/ for bundled extension(s)
-    Kit->>Kit: validate discovered extension against contract
+    CLI->>Repo: materialize template incl. .frontx/ai/ bundle (no CLI→package signal)
+    PDev->>AIT: run AI tooling in the project
+    AIT->>Repo: scan .frontx/ai/ for bundled extension(s)
+    AIT->>AIT: validate discovered extension against contract
     alt extension conforms to contract
-        Kit->>Agent: activate extension capabilities (no manual wiring)
+        AIT->>Agent: activate extension capabilities (no manual wiring)
         Agent-->>PDev: template-specific AI capabilities available
     else extension malformed
-        Kit-->>PDev: report structural error; extension not activated
+        AIT-->>PDev: report structural error; extension not activated
     end
 ```
 

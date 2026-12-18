@@ -70,7 +70,7 @@ const CORE_PACKAGES = Object.freeze(
 
 // Projects-orchestration layer (DESIGN §1.3): units that act on a project's
 // lifecycle across the other layers — the lifecycle CLI and the AI Tooling
-// Framework kit that drives it. Directory names under `packages/`.
+// Framework package that drives it. Directory names under `packages/`.
 const PROJECTS_ORCHESTRATION_PACKAGES = Object.freeze(['cli', 'ai-tooling']);
 
 // Build internals (DESIGN §1.3): packages that exist only to configure the
@@ -205,12 +205,12 @@ const ALLOWED_ECOSYSTEM_EDGES = Object.freeze({
   // the AI upgrade orchestration
   // (`cpt-frontx-ai-tooling-adr-ai-driven-upgrade-orchestration`) invokes the
   // `frontx` CLI as a process, deliberately without depending on it. The
-  // import-graph side of that is `frontx-single-intra-ecosystem-edge-kit-standalone`
+  // import-graph side of that is `frontx-single-intra-ecosystem-edge-ai-tooling-standalone`
   // in the root `.dependency-cruiser.cjs`; listing `@gears-frontx/cli` here would
   // permit exactly the manifest edge the ADR forbids.
   'ai-tooling': Object.freeze({
     runtime: Object.freeze([]),
-    // Test-only path-containment helper, exercised by the kit's own test suite.
+    // Test-only path-containment helper, exercised by the package's own test suite.
     dev: Object.freeze(['@gears-frontx/test-support']),
   }),
 

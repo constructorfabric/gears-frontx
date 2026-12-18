@@ -282,7 +282,7 @@ function createInteractiveApproval(): PresentAndGetApprovalFn {
 
 // --- `--json` command-surface handshake (cpt-frontx-dod-ai-upgrade-orchestration-single-engine) ---
 //
-// The AI Tooling Framework's kit (`@gears-frontx/ai-tooling`)
+// The AI Tooling Framework (`@gears-frontx/ai-tooling`)
 // coordinates with this CLI over its COMMAND SURFACE only (DESIGN §3.4) — it
 // never imports this package. `frontx list --json` (dispatched above) answers
 // what is installed; the handshake below is the upgrade path's protocol, which
@@ -412,7 +412,7 @@ export async function runCommand(command: KnownCommand, args: string[], deps: Cl
       // @cpt-begin:cpt-frontx-flow-template-resolution-list:p1:inst-list-format-machine
       // ONE JSON line in the envelope F10 §1.5 fixes, matching the `frontx
       // upgrade --json` handshake's final result line, so the AI Tooling
-      // Framework's kit obtains the selectable set over the same command
+      // Framework obtains the selectable set over the same command
       // surface it already speaks (DESIGN §3.4) and never by reading this CLI's
       // inventory storage. An empty inventory is an empty `templates`
       // collection, not the human-facing message.

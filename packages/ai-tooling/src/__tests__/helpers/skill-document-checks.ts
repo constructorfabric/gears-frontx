@@ -1,4 +1,4 @@
-// Test support for the kit's self-validation suite: checks over the shipped skill
+// Test support for the package's self-validation suite: checks over the shipped skill
 // documents. A skill document is prose, so each check reads the document text and
 // answers whether a statement it is expected to make is there; a check shows that
 // a document says something, not that any code does it, and carries no

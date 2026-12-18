@@ -20,7 +20,7 @@
 //      engine writes no project files, and rejects with the review's error.
 //   3. The process writes a FINAL JSON line `{ ok, status, message? }` (to
 //      stdout on success/decline, to stderr on failure) which this adapter
-//      parses into the kit-local `UpgradeCommandJsonResult`.
+//      parses into the package-local `UpgradeCommandJsonResult`.
 import { spawn as nodeSpawn } from 'node:child_process';
 import type { ChildProcessWithoutNullStreams } from 'node:child_process';
 import type { ChangeSet, InvokeUpgradeCommandFn, ReviewDecision, UpgradeCommandJsonResult } from './types.js';

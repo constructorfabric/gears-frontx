@@ -13,7 +13,7 @@ import type {
 import { AiExtensionLifecycleState } from './types.js';
 import { isExtensionCategory, validateExtensionEntry } from './contract.js';
 
-/** Base kit capabilities, keyed by the named typed slot they contribute to. */
+/** Base content capabilities, keyed by the named typed slot they contribute to. */
 export type BaseCapabilities = Map<ExtensionCategory, AiExtensionEntry[]>;
 
 function declaredCategoryOf(raw: unknown): unknown {

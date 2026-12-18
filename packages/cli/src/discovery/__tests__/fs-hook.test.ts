@@ -43,9 +43,9 @@ describe('createFsBackedDiscoveryHook (CLI <-> fs-discovery wiring, zero compile
     const fetch = makeSuccessFetch();
 
     // A minimal in-process fs-shaped discovery: proves the hook's wiring
-    // contract works with any conforming implementation (e.g. the kit's
+    // contract works with any conforming implementation (e.g. the AI tooling's
     // real discoverAndActivateFromInstalledTemplateFs), without the CLI
-    // importing the kit package anywhere in this file.
+    // importing the AI tooling package anywhere in this file.
     const bundleAnchors: Record<string, { entries: unknown[] }> = {
       'installed-templates/widget-kit': { entries: [{ id: 'skill-1', category: 'skills', path: 'skills/skill-1' }] },
     };
