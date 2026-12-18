@@ -189,6 +189,52 @@ describe('seed into a project frontx init has set up', () => {
     expect(fs.existsSync(path.join(project, 'plain'))).toBe(false);
   });
 
+  it('ignores environment-owned files inside recorded directories, leaving them in place', async () => {
+    const { project, init } = workspace();
+    await init();
+    const finder = path.join(project, '.claude', 'skills', '.DS_Store');
+    const thumbs = path.join(project, '.frontx', 'base', 'Thumbs.db');
+    fs.mkdirSync(path.dirname(finder), { recursive: true });
+    fs.writeFileSync(finder, 'finder');
+    fs.writeFileSync(thumbs, 'thumbs');
+
+    const result = await seed(project, plain);
+
+    expect(result.ok).toBe(true);
+    expect(fs.readFileSync(finder, 'utf8')).toBe('finder');
+    expect(fs.readFileSync(thumbs, 'utf8')).toBe('thumbs');
+  });
+
+  it('still refuses and names a stray ordinary file beside environment-owned files', async () => {
+    const { project, init } = workspace();
+    await init();
+    fs.mkdirSync(path.join(project, '.claude', 'skills'), { recursive: true });
+    fs.writeFileSync(path.join(project, '.claude', 'skills', '.DS_Store'), 'finder');
+    fs.writeFileSync(path.join(project, '.frontx', 'base', 'Thumbs.db'), 'thumbs');
+    fs.writeFileSync(path.join(project, '.frontx', 'base', 'stray.md'), 'mine');
+
+    const result = await seed(project, plain);
+
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.message).toContain('.frontx/base/stray.md');
+    expect(result.message).not.toContain('.DS_Store');
+    expect(result.message).not.toContain('Thumbs.db');
+  });
+
+  it('skips a .git directory nested inside a recorded directory without walking it', async () => {
+    const { project, init } = workspace();
+    await init();
+    const nested = path.join(project, '.frontx', 'base', '.git', 'objects');
+    fs.mkdirSync(nested, { recursive: true });
+    fs.writeFileSync(path.join(nested, 'pack'), 'x');
+
+    const result = await seed(project, plain);
+
+    expect(result.ok).toBe(true);
+    expect(fs.existsSync(path.join(nested, 'pack'))).toBe(true);
+  });
+
   it('refuses a stray file in a tool folder beside a recorded pointer', async () => {
     const { project, init } = workspace();
     await init();
