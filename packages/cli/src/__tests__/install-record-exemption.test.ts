@@ -73,6 +73,7 @@ function workspace(): { project: string; init: (args?: string[]) => ReturnType<t
 const port: InstallRecordPort = {
   readRecord: (targetDir) => readInstallRecord(targetDir, createFsAiContentFs()),
   listEntryFiles: createFsListEntryFilesFn(),
+  readProjectFile: createFsReadProjectFileFn(),
 };
 
 const registry = new Map<string, ContentItem[]>();
@@ -93,6 +94,15 @@ const claimsRoot = template('claims-root', ['AGENTS.md', 'plain-two/'], [
   { path: 'AGENTS.md', content: 'template rules' },
   { path: 'plain-two/index.ts', content: 'export {};' },
 ]);
+const claimsClaude = template('claims-claude', ['CLAUDE.md', 'plain-three/'], [
+  { path: 'CLAUDE.md', content: '# template claude rules\n' },
+  { path: 'plain-three/index.ts', content: 'export {};' },
+]);
+const claimsMarker = template('claims-marker', ['AGENTS.md', 'plain-four/'], [
+  { path: 'AGENTS.md', content: 'template rules\n<!-- frontx:ai-content:agents begin -->\nmine\n' },
+  { path: 'plain-four/index.ts', content: 'export {};' },
+]);
+const claimsBase = template('claims-base', ['.frontx/base/'], [{ path: '.frontx/base/own.md', content: 'x' }]);
 const claimsSkills = template('claims-skills', ['.claude/skills/'], [{ path: '.claude/skills/own/SKILL.md', content: 'x' }]);
 
 function seed(project: string, entry: InventoryEntry) {
@@ -123,6 +133,13 @@ function add(project: string, entry: InventoryEntry) {
     createFsReadProjectFileFn(),
     port,
   );
+}
+
+/** The block of an owner as the file holds it: both markers and the text between them. */
+function blockOf(text: string, owner = 'agents'): string {
+  const begin = `<!-- frontx:ai-content:${owner} begin -->`;
+  const end = `<!-- frontx:ai-content:${owner} end -->`;
+  return text.slice(text.indexOf(begin), text.indexOf(end) + end.length);
 }
 
 function snapshot(dir: string, paths: string[]): Record<string, string> {
@@ -262,10 +279,65 @@ describe('seed into a project frontx init has set up', () => {
     expect(result.message).not.toContain('secret.txt');
   });
 
-  it('refuses a template declaring root AGENTS.md into an initialised folder, naming the path, writing nothing', async () => {
+  it('seeds a template declaring root AGENTS.md: its content, then exactly one block with the recorded text', async () => {
     const { project, init } = workspace();
     await init();
+    const before = snapshot(project, ['.frontx', '.claude', '.agents']);
     const agentsBefore = fs.readFileSync(path.join(project, 'AGENTS.md'), 'utf8');
+    const claudeBefore = fs.readFileSync(path.join(project, 'CLAUDE.md'), 'utf8');
+    const recorded = blockOf(agentsBefore);
+
+    const result = await seed(project, claimsRoot);
+
+    expect(result.ok).toBe(true);
+    const agentsAfter = fs.readFileSync(path.join(project, 'AGENTS.md'), 'utf8');
+    expect(agentsAfter.startsWith('template rules\n')).toBe(true);
+    expect(agentsAfter.split('<!-- frontx:ai-content:agents begin -->').length - 1).toBe(1);
+    expect(blockOf(agentsAfter)).toBe(recorded);
+    expect(fs.readFileSync(path.join(project, 'plain-two', 'index.ts'), 'utf8')).toBe('export {};');
+    expect(snapshot(project, ['.frontx/base', '.claude', '.agents'])).toEqual(before);
+    expect(fs.readFileSync(path.join(project, 'CLAUDE.md'), 'utf8')).toBe(claudeBefore);
+  });
+
+  it('reports the template-owned root files unchanged when init runs again, keeping the template text', async () => {
+    const { project, init } = workspace();
+    await init();
+    expect((await seed(project, claimsRoot)).ok).toBe(true);
+    const agentsAfterSeed = fs.readFileSync(path.join(project, 'AGENTS.md'), 'utf8');
+    const before = snapshot(project, ['.frontx', '.claude', '.agents']);
+
+    const again = await init();
+
+    expect(again.ok).toBe(true);
+    if (!again.ok) return;
+    expect(again.message).toMatch(/Wrote 0, updated 0, unchanged \d+, removed 0\./);
+    expect(again.message).toMatch(/Tool files: wrote 0, updated 0, unchanged \d+, removed 0\./);
+    expect(fs.readFileSync(path.join(project, 'AGENTS.md'), 'utf8')).toBe(agentsAfterSeed);
+    expect(snapshot(project, ['.frontx', '.claude', '.agents'])).toEqual(before);
+  });
+
+  it('seeds a template declaring root CLAUDE.md likewise', async () => {
+    const { project, init } = workspace();
+    await init();
+    const recorded = blockOf(fs.readFileSync(path.join(project, 'CLAUDE.md'), 'utf8'), 'claude');
+
+    const result = await seed(project, claimsClaude);
+
+    expect(result.ok).toBe(true);
+    const after = fs.readFileSync(path.join(project, 'CLAUDE.md'), 'utf8');
+    expect(after.startsWith('# template claude rules\n')).toBe(true);
+    expect(after.split('<!-- frontx:ai-content:claude begin -->').length - 1).toBe(1);
+    expect(blockOf(after, 'claude')).toBe(recorded);
+    expect((await init()).ok).toBe(true);
+    expect(fs.readFileSync(path.join(project, 'CLAUDE.md'), 'utf8')).toBe(after);
+  });
+
+  it('refuses a template declaring AGENTS.md when a person added text outside the block, naming the file, writing nothing', async () => {
+    const { project, init } = workspace();
+    await init();
+    const agentsPath = path.join(project, 'AGENTS.md');
+    fs.writeFileSync(agentsPath, `my own line\n${fs.readFileSync(agentsPath, 'utf8')}`);
+    const before = fs.readFileSync(agentsPath, 'utf8');
 
     const result = await seed(project, claimsRoot);
 
@@ -273,9 +345,38 @@ describe('seed into a project frontx init has set up', () => {
     if (result.ok) return;
     expect(result.reason).toBe('template-declares-recorded-path');
     expect(result.message).toContain('"AGENTS.md"');
-    expect(fs.readFileSync(path.join(project, 'AGENTS.md'), 'utf8')).toBe(agentsBefore);
+    expect(result.message).toContain('text outside the block');
+    expect(fs.readFileSync(agentsPath, 'utf8')).toBe(before);
     expect(fs.existsSync(path.join(project, 'plain-two'))).toBe(false);
     expect(fs.existsSync(path.join(project, '.frontx', 'provenance.json'))).toBe(false);
+  });
+
+  it('refuses a template whose AGENTS.md already holds the block marker, naming the template and the file, writing nothing', async () => {
+    const { project, init } = workspace();
+    await init();
+    const before = fs.readFileSync(path.join(project, 'AGENTS.md'), 'utf8');
+
+    const result = await seed(project, claimsMarker);
+
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.reason).toBe('template-declares-recorded-path');
+    expect(result.message).toContain('"claims-marker"');
+    expect(result.message).toContain('"AGENTS.md"');
+    expect(fs.readFileSync(path.join(project, 'AGENTS.md'), 'utf8')).toBe(before);
+    expect(fs.existsSync(path.join(project, 'plain-four'))).toBe(false);
+  });
+
+  it('still refuses a template declaring a path under .frontx/base/ (the reserved namespace), writing nothing', async () => {
+    const { project, init } = workspace();
+    await init();
+    const before = snapshot(project, ['.frontx']);
+
+    const result = await seed(project, claimsBase);
+
+    expect(result.ok).toBe(false);
+    expect(snapshot(project, ['.frontx'])).toEqual(before);
+    expect(fs.existsSync(path.join(project, '.frontx', 'base', 'own.md'))).toBe(false);
   });
 
   it('refuses a template whose subtree contains a recorded pointer, compared by whole segments', async () => {
@@ -286,6 +387,7 @@ describe('seed into a project frontx init has set up', () => {
     if (result.ok) return;
     expect(result.reason).toBe('template-declares-recorded-path');
     expect(result.message).toContain('.claude/skills/frontx-');
+    expect(result.message).toContain('lists as written by frontx init');
   });
 
   it('exempts nothing when the record is malformed: the seed is refused and nothing is written', async () => {
@@ -367,9 +469,30 @@ describe('add into a project frontx init has set up', () => {
     expect(fs.readFileSync(path.join(project, 'notes.txt'), 'utf8')).toBe('mine');
   });
 
-  it('refuses a template declaring a recorded path, naming the target and the path, writing nothing', async () => {
+  it('adds a template declaring AGENTS.md into a folder holding only what init wrote: its content, then the recorded block', async () => {
     const { project, init } = workspace();
     await init();
+    const recorded = blockOf(fs.readFileSync(path.join(project, 'AGENTS.md'), 'utf8'));
+    const before = snapshot(project, ['.frontx/base', '.claude', '.agents']);
+
+    const result = await add(project, claimsRoot);
+
+    expect(result.ok).toBe(true);
+    const after = fs.readFileSync(path.join(project, 'AGENTS.md'), 'utf8');
+    expect(after.startsWith('template rules\n')).toBe(true);
+    expect(after.split('<!-- frontx:ai-content:agents begin -->').length - 1).toBe(1);
+    expect(blockOf(after)).toBe(recorded);
+    expect(snapshot(project, ['.frontx/base', '.claude', '.agents'])).toEqual(before);
+    expect((await init()).ok).toBe(true);
+    expect(fs.readFileSync(path.join(project, 'AGENTS.md'), 'utf8')).toBe(after);
+  });
+
+  it('refuses a template declaring AGENTS.md at add when a person added text outside the block, writing nothing', async () => {
+    const { project, init } = workspace();
+    await init();
+    const agentsPath = path.join(project, 'AGENTS.md');
+    fs.writeFileSync(agentsPath, `${fs.readFileSync(agentsPath, 'utf8')}\nmy own line\n`);
+    const before = fs.readFileSync(agentsPath, 'utf8');
 
     const result = await add(project, claimsRoot);
 
@@ -378,7 +501,22 @@ describe('add into a project frontx init has set up', () => {
     expect(result.reason).toBe('template-declares-recorded-path');
     expect(result.message).toContain('"AGENTS.md"');
     expect(result.message).toContain(project);
+    expect(fs.readFileSync(agentsPath, 'utf8')).toBe(before);
     expect(fs.existsSync(path.join(project, 'plain-two'))).toBe(false);
+  });
+
+  it('refuses a template declaring a pointer path at add, naming the target and the path, writing nothing', async () => {
+    const { project, init } = workspace();
+    await init();
+
+    const result = await add(project, claimsSkills);
+
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.reason).toBe('template-declares-recorded-path');
+    expect(result.message).toContain('.claude/skills/frontx-');
+    expect(result.message).toContain(project);
+    expect(fs.existsSync(path.join(project, '.frontx', 'provenance.json'))).toBe(false);
   });
 
   it('refuses when the record is refused by its path guard', async () => {

@@ -255,6 +255,7 @@ function createInstallRecordPort(): InstallRecordPort {
   return {
     readRecord: (targetDir) => readInstallRecord(targetDir, aiFs),
     listEntryFiles: createFsListEntryFilesFn(),
+    readProjectFile: createFsReadProjectFileFn(),
   };
 }
 
