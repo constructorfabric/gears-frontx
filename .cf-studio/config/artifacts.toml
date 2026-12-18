@@ -25,7 +25,7 @@ reason = "Unmarked build/test tooling has no CDSL backing. Three CI guards added
 patterns = ["scripts/test-runner/*", "scripts/check-test-dependency-versions.mjs", "scripts/run-monorepo-unit-tests.mjs", "scripts/version-bump-on-change-check.mjs", "scripts/mfes-import-boundary-check.mjs", "packages/mfes/scripts/verify-dist-import-pragmas.mjs"]
 
 [[ignore]]
-reason = "A kit skill's helper script is tooling the kit installs for an agent to run, not ecosystem behaviour a numbered instruction specifies, so no marker has an instruction to point at. The registry already says as much: the kit's own registered codebase is packages/ai-tooling/src with .ts only (see its [[systems.children.codebase]] below), and these .mjs helpers reach the scan solely through the root system's packages/ + .mjs catch-all. Removal criterion: this entry is lifted once the kit registers a skills/ path in its own [[systems.children.codebase]] and a kit FEATURE gives the script numbered instructions to carry. NOT satisfied by adding skills/ to the root system's codebase - that is the catch-all this entry corrects. Scoped to skills/*/scripts/* rather than the package or all of skills/, so the kit's src/ stays scanned and its SKILL.md and checklist assets keep their current treatment."
+reason = "A skill's helper script is tooling the `frontx` CLI installs for an agent to run, not ecosystem behaviour a numbered instruction specifies, so no marker has an instruction to point at. The registry already says as much: the package's own registered codebase is packages/ai-tooling/src with .ts only (see its [[systems.children.codebase]] below), and these .mjs helpers reach the scan solely through the root system's packages/ + .mjs catch-all. Removal criterion: this entry is lifted once the package registers a skills/ path in its own [[systems.children.codebase]] and an ai-tooling FEATURE gives the script numbered instructions to carry. NOT satisfied by adding skills/ to the root system's codebase - that is the catch-all this entry corrects. Scoped to skills/*/scripts/* rather than the package or all of skills/, so the package's src/ stays scanned and its SKILL.md and checklist assets keep their current treatment."
 patterns = ["packages/ai-tooling/skills/*/scripts/*"]
 
 [[ignore]]
@@ -357,11 +357,11 @@ required = false
 path = "packages/cli/src"
 extensions = [".ts"]
 
-# The AI tooling kit owns the DESIGN and the three FEATUREs that describe AI-assisted
-# packaging, upgrade orchestration and template AI extensions, same shape and rationale
+# The AI tooling package (the content and library the `frontx` CLI bundles and installs)
+# owns the DESIGN and the FEATUREs that describe it, same shape and rationale
 # as gts-plugin above. The PRD owns the package's requirements per the 3-layer model.
 [[systems.children]]
-name = "FrontX AI Tooling Kit"
+name = "FrontX AI Tooling"
 slug = "ai-tooling"
 kit = "sdlc"
 artifacts_dir = "packages/ai-tooling/architecture"
@@ -386,7 +386,7 @@ pattern = "features/*/FEATURE.md"
 traceability = "FULL"
 required = true
 
-# The AI tooling kit's ADR folder holds six decisions numbered 0001-0006. Declared
+# The AI tooling package's ADR folder holds six decisions numbered 0001-0006. Declared
 # `required = false` because owning an ADR is a member's option, not its obligation.
 [systems.children.autodetect.artifacts.ADR]
 pattern = "ADR/**/*.md"

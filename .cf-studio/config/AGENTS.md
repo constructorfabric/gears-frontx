@@ -63,7 +63,7 @@ RULES:
 
 `architecture/` is the authority on what the system is and why: PRD for intent,
 DESIGN for structure and constraints, ADRs for decisions, and each FEATURE for
-the behaviour its numbered instructions specify. The kit guideline
+the behaviour its numbered instructions specify. The boundary guideline
 `packages/ai-tooling/guidelines/ecosystem-boundaries.md` condenses
 the per-package boundary constraints. The units below bind these sources into
 Constructor Studio code work; they route to them and enforce their workflow —
@@ -92,7 +92,7 @@ RULES:
   - ALWAYS read the named DESIGN constraint (MFES-*, GTS-PLUGIN-*, API-*, CLI-*, KIT-*) before editing code it governs; NEVER code from assumed rules
   - ALWAYS stop and ask when a change would cross a DESIGN §2.2 constraint or a package boundary from `ecosystem-boundaries.md`
   - ALWAYS stop and ask when no FEATURE covers behaviour the change introduces in ecosystem code; no ecosystem FEATURE covers template territory by decision, so template consumer-visible behaviour is governed by `cpt-frontx-adr-template-territory-traceability`
-  - NEVER restate architecture rules in artifacts or prompts; reference `architecture/DESIGN.md`, ADRs, and the kit guideline instead
+  - NEVER restate architecture rules in artifacts or prompts; reference `architecture/DESIGN.md`, ADRs, and the boundary guideline instead
 ```
 
 ```pdsl
