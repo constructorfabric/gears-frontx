@@ -3,6 +3,7 @@
 import { createHash } from 'node:crypto';
 import path from 'node:path';
 
+import { AGENTS_OWNER, CLAUDE_OWNER, INSTALL_SURFACE, ROOT_AGENTS_FILE, ROOT_CLAUDE_FILE } from './install-surface';
 import { BASE_DIR, INSTALL_RECORD_PATH, INSTALL_RECORD_VERSION } from './types';
 import type { AiContentFs, InstallRecord, RecordBlock, RecordFile } from './types';
 
@@ -55,6 +56,28 @@ function unsafeForm(recordedPath: string): string | undefined {
   return undefined;
 }
 
+/** The skills folder of each tool owner the install surface table names, and the owner's root rules file. */
+function toolOwnerLocations(): Map<string, { folder: string | undefined; rootFile: string | undefined }> {
+  const owners = new Map<string, { folder: string | undefined; rootFile: string | undefined }>();
+  for (const entry of Object.values(INSTALL_SURFACE)) {
+    if (entry.form === 'skills') owners.set(entry.owner, { folder: entry.folder, rootFile: undefined });
+  }
+  for (const [owner, rootFile] of [[AGENTS_OWNER, ROOT_AGENTS_FILE], [CLAUDE_OWNER, ROOT_CLAUDE_FILE]] as const) {
+    const known = owners.get(owner);
+    if (known !== undefined) known.rootFile = rootFile;
+  }
+  return owners;
+}
+
+/** Whether the path is `<folder>/frontx-<name>/SKILL.md` exactly. */
+function isPointerPath(folder: string, recordedPath: string): boolean {
+  const prefix = `${folder}/frontx-`;
+  const suffix = '/SKILL.md';
+  if (!recordedPath.startsWith(prefix) || !recordedPath.endsWith(suffix)) return false;
+  const name = recordedPath.slice(prefix.length, recordedPath.length - suffix.length);
+  return name !== '' && !name.includes('/');
+}
+
 function isInside(root: string, candidate: string): boolean {
   const relative = path.relative(root, candidate);
   return relative !== '' && !relative.startsWith('..') && !path.isAbsolute(relative);
@@ -71,7 +94,11 @@ async function firstUnsafePath(
   fs: AiContentFs,
 ): Promise<{ path: string; reason: string } | undefined> {
   const realProject = await fs.resolveReal(projectDir);
-  const entries: { path: string; owner: string }[] = [...record.files, ...record.blocks];
+  const entries: { path: string; owner: string; kind: 'file' | 'block' }[] = [
+    ...record.files.map((f) => ({ ...f, kind: 'file' as const })),
+    ...record.blocks.map((b) => ({ ...b, kind: 'block' as const })),
+  ];
+  const locations = toolOwnerLocations();
   for (const entry of entries) {
     // @cpt-begin:cpt-frontx-algo-ai-content-install-read-record:p1:inst-rr-if-path-unsafe
     const form = unsafeForm(entry.path);
@@ -89,6 +116,32 @@ async function firstUnsafePath(
       // @cpt-end:cpt-frontx-algo-ai-content-install-read-record:p1:inst-rr-return-base-refused
     }
     // @cpt-end:cpt-frontx-algo-ai-content-install-read-record:p1:inst-rr-if-base-outside
+    const location = locations.get(entry.owner);
+    // @cpt-begin:cpt-frontx-algo-ai-content-install-read-record:p1:inst-rr-if-owner-unknown
+    if (entry.kind === 'file' && entry.owner !== 'base' && location === undefined) {
+      // @cpt-begin:cpt-frontx-algo-ai-content-install-read-record:p1:inst-rr-return-owner-refused
+      return { path: entry.path, reason: `is listed with the owner "${entry.owner}", which names no files the CLI writes` };
+      // @cpt-end:cpt-frontx-algo-ai-content-install-read-record:p1:inst-rr-return-owner-refused
+    }
+    // @cpt-end:cpt-frontx-algo-ai-content-install-read-record:p1:inst-rr-if-owner-unknown
+    // @cpt-begin:cpt-frontx-algo-ai-content-install-read-record:p1:inst-rr-if-tool-foreign
+    if (entry.kind === 'file' && location !== undefined) {
+      const own =
+        (location.folder !== undefined && isPointerPath(location.folder, entry.path)) || entry.path === location.rootFile;
+      if (!own) {
+        // @cpt-begin:cpt-frontx-algo-ai-content-install-read-record:p1:inst-rr-return-tool-refused
+        return { path: entry.path, reason: `is owned by "${entry.owner}" but is not one of the files that owner writes` };
+        // @cpt-end:cpt-frontx-algo-ai-content-install-read-record:p1:inst-rr-return-tool-refused
+      }
+    }
+    // @cpt-end:cpt-frontx-algo-ai-content-install-read-record:p1:inst-rr-if-tool-foreign
+    // @cpt-begin:cpt-frontx-algo-ai-content-install-read-record:p1:inst-rr-if-block-foreign
+    if (entry.kind === 'block' && (location === undefined || entry.path !== location.rootFile)) {
+      // @cpt-begin:cpt-frontx-algo-ai-content-install-read-record:p1:inst-rr-return-block-refused
+      return { path: entry.path, reason: `is a block owned by "${entry.owner}" but is not that owner's root rules file` };
+      // @cpt-end:cpt-frontx-algo-ai-content-install-read-record:p1:inst-rr-return-block-refused
+    }
+    // @cpt-end:cpt-frontx-algo-ai-content-install-read-record:p1:inst-rr-if-block-foreign
   }
   return undefined;
 }

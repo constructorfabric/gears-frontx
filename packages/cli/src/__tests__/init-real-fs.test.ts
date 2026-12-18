@@ -150,4 +150,19 @@ describe('frontx init on the real filesystem', () => {
     expect(fs.readFileSync(path.join(outside, 'victim.txt'), 'utf8')).toBe('precious');
     expect(listAll(project)).toEqual(before);
   });
+
+  it('refuses a tool-owned record entry on a file of the project and keeps the file', async () => {
+    const project = tmp();
+    const bundle = path.join(tmp(), 'bundle');
+    writeBundle(bundle, { 'AGENTS.md': 'x' }, [R.agents]);
+    expect((await initCommand([], depsFor(project, bundle, '1.0.0'))).ok).toBe(true);
+    fs.writeFileSync(path.join(project, 'README.md'), 'mine');
+    const record = readRecord(project);
+    record.files.push({ path: 'README.md', owner: 'agents' });
+    fs.writeFileSync(path.join(project, '.frontx/base/install-record.json'), JSON.stringify(record));
+    const result = await initCommand([], depsFor(project, bundle, '1.0.0'));
+    expect(result).toMatchObject({ ok: false, reason: 'record' });
+    if (!result.ok) expect(result.message).toContain('README.md');
+    expect(fs.readFileSync(path.join(project, 'README.md'), 'utf8')).toBe('mine');
+  });
 });

@@ -221,6 +221,7 @@ export async function planToolFiles(input: PlanToolFilesInput): Promise<PlanTool
   // @cpt-begin:cpt-frontx-algo-ai-content-install-plan-tool-files:p1:inst-pt-foreach-stale-file
   for (const recorded of record?.files ?? []) {
     if (!owners.has(recorded.owner) || pointers.has(recorded.path) || blockPaths.has(recorded.path)) continue;
+    if (recorded.path === ROOT_AGENTS_FILE || recorded.path === ROOT_CLAUDE_FILE) continue;
     // @cpt-begin:cpt-frontx-algo-ai-content-install-plan-tool-files:p1:inst-pt-remove-stale-file
     plan.removals.push(recorded.path);
     plan.report.removed.push(recorded.path);

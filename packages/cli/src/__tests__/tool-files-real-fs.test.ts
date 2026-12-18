@@ -141,4 +141,23 @@ describe('frontx init per-tool files on the real filesystem', () => {
     expect(fs.existsSync(path.join(project, '.agents', 'skills', 'frontx-ecosystem', 'SKILL.md'))).toBe(true);
     expect(fs.readFileSync(path.join(project, '.agents', 'skills', 'mine', 'SKILL.md'), 'utf8')).toBe('user');
   });
+
+  it('never removes a recorded root rules file that init created and that becomes stale', async () => {
+    const root = tmp();
+    const bundle = path.join(root, 'bundle');
+    const project = path.join(root, 'project');
+    fs.mkdirSync(project);
+    writeBundle(bundle, true);
+    await initCommand([], depsFor(project, bundle));
+    expect(fs.existsSync(path.join(project, 'AGENTS.md'))).toBe(true);
+    const recordFile = path.join(project, '.frontx/base/install-record.json');
+    const record = JSON.parse(fs.readFileSync(recordFile, 'utf8')) as InstallRecord;
+    record.blocks = record.blocks.filter((b) => b.path !== 'AGENTS.md');
+    if (!record.files.some((f) => f.path === 'AGENTS.md')) record.files.push({ path: 'AGENTS.md', owner: 'agents' });
+    fs.writeFileSync(recordFile, JSON.stringify(record));
+    writeBundle(bundle, false);
+    const result = await initCommand([], depsFor(project, bundle));
+    expect(result.ok).toBe(true);
+    expect(fs.existsSync(path.join(project, 'AGENTS.md'))).toBe(true);
+  });
 });
