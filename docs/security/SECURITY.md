@@ -513,7 +513,7 @@ Multiple automated scanners and validators run on every push and pull request to
 | **MFE import boundary** | `policy:mfes-import-boundary` — no concrete `Default*` exports or deep imports past the `mfes` barrel | Every CI run |
 | **Version and pin policies** | `policy:version-bump-on-change` (PRs), `policy:ecosystem-pin-drift`, `policy:contracts` | Every CI run |
 | **Studio artifact validation** | Structural integrity and traceability of PRD, DESIGN, ADR, DECOMPOSITION, FEATURE documents (`studio.py validate`) | Every CI run |
-| **Studio kit validation** | Installed kit consistency (`studio.py validate-kits`) | Every CI run |
+| **Studio kit validation** | Consistency of the SDLC kit registered for this repository (`studio.py validate-kits`) | Every CI run |
 | **Spec coverage** | Minimum 38% `@cpt-*` traceability coverage and 0.60 granularity between specs and code | Every CI run |
 | **ESLint** | 100+ rules at error level, zero-warning policy, boundary enforcement | Every CI run |
 | **TypeScript compiler** | Full strict mode type checking across packages, tests and scripts | Every CI run |

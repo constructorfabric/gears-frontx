@@ -6,7 +6,7 @@ cf-studio-path = ".cf-studio"
 ALWAYS resolve and enforce prerequisites of skills/workflows/commands BEFORE applying user intent.
 <!-- /@cf:root-agents -->
 
-AI tooling and FrontX development guidelines are provided by the Constructor Studio kit under `.cf-studio/`.
+Constructor Studio and its SDLC kit under `.cf-studio/` provide this repository's development workflows. The FrontX boundary guideline is loaded by path from `packages/ai-tooling/guidelines/`.
 
 Treat `architecture/` as the authority on what the system is and why: PRD for intent, DESIGN for structure, ADRs for decisions, and each FEATURE for the behaviour its numbered instructions specify. Ecosystem code carries `@cpt-` markers back to those instructions; `cfs validate` checks that the chain holds. Template territory is a top-level directory carrying a `frontx-template.json` manifest, and none exists here: templates are published from a repository of their own and acquired by source-spec (`cpt-frontx-cli-adr-template-acquisition-and-location`). `@cpt-` markers found in template territory bind nothing, wherever it lives (`cpt-frontx-adr-template-territory-traceability`).
 

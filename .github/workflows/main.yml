@@ -210,7 +210,7 @@ jobs:
         run: python3 .cf-studio/.core/skills/studio/scripts/studio.py validate
 
   studio-validate-kits:
-    name: Studio Validate Kits
+    name: Studio Validate SDLC Kit
     runs-on: ubuntu-latest
     steps:
       - name: Checkout code
@@ -235,7 +235,7 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
         run: cfs update -y --no-interactive --with-kits yes --version ${{ steps.cfs-version.outputs.version }}
 
-      - name: Validate installed kits
+      - name: Validate the SDLC kit
         run: python3 .cf-studio/.core/skills/studio/scripts/studio.py validate-kits
 
   studio-spec-coverage:
