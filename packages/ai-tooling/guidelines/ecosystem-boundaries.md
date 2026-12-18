@@ -20,10 +20,10 @@ template territory and do NOT add solution-specific logic.
 > The CLI has zero dependency on any template. It resolves templates by source-spec
 > at runtime and bundles none.
 
-## Projects Orchestration — AI Tooling Kit (greenfield)
+## Projects Orchestration — AI Tooling Content (greenfield)
 
 `@gears-frontx/ai-tooling` must satisfy AIT-1:
-> Every resource identifier carries the `frontx_` prefix.
+> Every resource id in the manifest is unique within it.
 
 Base content is solution-agnostic. Template-specific AI extensions arrive via the
 extension contract defined in F16 (Phase 19).

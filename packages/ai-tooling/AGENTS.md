@@ -2,7 +2,7 @@
 description: "Agent navigation rules for FrontX ecosystem package boundaries, CLI, and MFEs, and the standing rules for how work in a FrontX project is searched for, built, and verified."
 ---
 
-# FrontX AI Tooling Kit — Agent Navigation Rules
+# FrontX AI Tooling Content — Agent Navigation Rules
 
 ## Package Boundaries (always enforce)
 
@@ -22,9 +22,9 @@ description: "Agent navigation rules for FrontX ecosystem package boundaries, CL
 
 ## When adding code to ecosystem packages
 
-- Check DESIGN.md for the relevant component boundary constraint (MFES-*, API-*, CLI-*, KIT-*)
+- Check DESIGN.md for the relevant component boundary constraint (MFES-*, API-*, CLI-*, AIT-*)
 - Run `npm run build` and `npm run test` inside the package before reporting done
-- All resource ids in kit manifests MUST begin with `frontx_` (AIT-1)
+- Every resource id in the content manifest MUST be unique (AIT-1)
 
 ## When implementing an action a user invokes
 
@@ -55,8 +55,8 @@ description: "Agent navigation rules for FrontX ecosystem package boundaries, CL
 
 ## When a request is to create or extend a project
 
-- Route it first — the routing section of this kit's `SKILL.md` maps each kind of request (create, apply a held reference, add a unit, upgrade, validate) to the capability or command that serves it. Read the routing table there; it is the only copy, and restating it here is how the two fall out of step
-- **This kit describes no procedure for adding a unit inside ground an applied template owns** — no MFE package, no screen. That template owns its scaffold, its naming and its registration steps, and states them in the skills it activated under `.frontx/ai/<template-identity>/`. Writing such a procedure here would put solution knowledge in the solution-agnostic base and go stale the moment the template changed
+- Route it first — the routing section of this content's `SKILL.md` maps each kind of request (create, apply a held reference, add a unit, upgrade, validate) to the capability or command that serves it. Read the routing table there; it is the only copy, and restating it here is how the two fall out of step
+- **This content describes no procedure for adding a unit inside ground an applied template owns** — no MFE package, no screen. That template owns its scaffold, its naming and its registration steps, and states them in the skills it activated under `.frontx/ai/<template-identity>/`. Writing such a procedure here would put solution knowledge in the solution-agnostic base and go stale the moment the template changed
 
 ## When working with MFEs
 
