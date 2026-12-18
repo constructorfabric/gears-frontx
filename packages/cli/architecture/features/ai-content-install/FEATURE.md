@@ -122,7 +122,7 @@ User-facing interactions that start with an actor and describe the end-to-end fl
 **Error Scenarios**:
 - The `--tool` value is not one of `windsurf`, `cursor`, `claude`, `copilot`, `openai`, `opencode`: the run is refused, naming the value and the six keys, with nothing written.
 - The target path does not exist or is not a directory: the run is refused, naming the resolved absolute path, with nothing written.
-- The install record names a path that is not relative, not normalised, holds a `..` segment, or resolves outside the project directory, or an entry owned by `base` whose path lies outside `.frontx/base/`: the run is refused, naming the path, with nothing deleted and nothing written.
+- The install record names a path that is not relative, not normalised, holds a `..` segment, or resolves outside the project directory, or an entry owned by `base` whose path lies outside `.frontx/base/`: the run is refused, naming the path, with nothing deleted and nothing written; the same holds for a `files` entry with an unknown owner or owned by `agents` or `claude` at a path that is neither one of that owner's pointer paths nor its root rules file, and for a `blocks` entry not at its tool owner's root rules file, naming the path and the owner.
 - A file that receives a marked block carries a malformed marker: the run is refused, naming the file and the marker's line number, before any file is written.
 - The bundled manifest fails validation, or a planned write fails unexpectedly: the run exits with the internal-error code.
 
@@ -221,6 +221,12 @@ Internal system functions and procedures called by actor flows above.
       1. [x] - `p1` - **RETURN** a refusal naming the offending path; nothing is deleted and nothing is written. The record is read before anything is removed, so a record edited by hand or by a hostile hand cannot direct a deletion or a write outside the project. - `inst-rr-return-path-refused`
    2. [x] - `p1` - **IF** the entry is owned by `base` and its path does not lie under `.frontx/base/` - `inst-rr-if-base-outside`
       1. [x] - `p1` - **RETURN** a refusal naming the path as owned by the base content but outside `.frontx/base/`; nothing is deleted and nothing is written, because the CLI removes a base-owned file by its recorded path and writes base files only under `.frontx/base/`. - `inst-rr-return-base-refused`
+   3. [x] - `p1` - **IF** a `files` entry's owner is neither `base` nor an owner the install surface table names - `inst-rr-if-owner-unknown`
+      1. [x] - `p1` - **RETURN** a refusal naming the path and the owner; nothing is deleted and nothing is written. - `inst-rr-return-owner-refused`
+   4. [x] - `p1` - **IF** a `files` entry is owned by an owner the install surface table names (`agents`, `claude`) and its path is neither a pointer path of that owner, that is `<that owner's skills location>/frontx-<name>/SKILL.md` exactly, nor that owner's root rules file (`AGENTS.md` for `agents`, `CLAUDE.md` for `claude`) - `inst-rr-if-tool-foreign`
+      1. [x] - `p1` - **RETURN** a refusal naming the path and the owner; nothing is deleted and nothing is written, because the CLI removes a tool-owned file by its recorded path and writes only those files. - `inst-rr-return-tool-refused`
+   5. [x] - `p1` - **IF** a `blocks` entry's owner is not an owner the install surface table names, or its path is not that owner's root rules file - `inst-rr-if-block-foreign`
+      1. [x] - `p1` - **RETURN** a refusal naming the path and the owner; nothing is deleted and nothing is written. Each of these refusals ends the run with the user-error code, like the other refusals of this guard. - `inst-rr-return-block-refused`
 5. [x] - `p1` - **RETURN** the parsed record. - `inst-rr-return`
 
 ### Plan the Base Files
@@ -274,7 +280,7 @@ Internal system functions and procedures called by actor flows above.
    2. [x] - `p1` - **IF** a marker is malformed - `inst-pt-if-marker-malformed`
       1. [x] - `p1` - **RETURN** a refusal naming the file, the marker's line number and which of the three it is — an unterminated begin marker, an orphaned end marker, or a second block of one owner; nothing is written. This validation of every target's markers completes before the first write, so one malformed file refuses the whole run. - `inst-pt-return-marker-refused`
 5. [x] - `p1` - **FOR EACH** `files` entry owned by a grouped owner that the new plan does not produce - `inst-pt-foreach-stale-file`
-   1. [x] - `p1` - Plan to remove the file, together with the folder it leaves empty when that folder was created for it; a file that holds a block is never removed. - `inst-pt-remove-stale-file`
+   1. [x] - `p1` - Plan to remove the file, together with the folder it leaves empty when that folder was created for it; a file that holds a block is never removed, and a root rules file (`AGENTS.md`, `CLAUDE.md`) is never removed: when a recorded root rules file is not produced by the new plan, only its block text is removed, as the stale-block instruction says, and the file stays. - `inst-pt-remove-stale-file`
 6. [x] - `p1` - **FOR EACH** `blocks` entry owned by a grouped owner that the new plan does not produce - `inst-pt-foreach-stale-block`
    1. [x] - `p1` - Plan to remove the text between the block's markers only, never the file, and to drop the entry from the record. - `inst-pt-remove-stale-block`
 7. [x] - `p1` - **RETURN** the plan. - `inst-pt-return`
@@ -363,7 +369,7 @@ The system **MUST** provide `frontx init [dir] [--tool <key>]` that copies exact
 
 - [x] `p1` - **ID**: `cpt-frontx-dod-ai-content-install-record-path-guard`
 
-The system **MUST** write the install record with the schema of the Install Record Schema section, and **MUST** refuse a record in which any path is not relative, not normalised, holds a `..` segment, or resolves outside the project directory, or in which an entry owned by `base` names a path outside `.frontx/base/` — naming the offending path and neither deleting nor writing anything — and **MUST** never remove a recorded user-editable file whose hash differs from the recorded hash, only report it (`target`).
+The system **MUST** write the install record with the schema of the Install Record Schema section, and **MUST** refuse a record in which any path is not relative, not normalised, holds a `..` segment, or resolves outside the project directory, or in which an entry owned by `base` names a path outside `.frontx/base/`, or a `files` entry has an owner that is neither `base` nor named by the install surface table, or a `files` entry owned by `agents` or `claude` names a path that is neither a pointer path of that owner nor its root rules file, or a `blocks` entry is not owned by a tool owner at that owner's root rules file — naming the offending path and neither deleting nor writing anything — and **MUST** never remove a recorded user-editable file whose hash differs from the recorded hash, only report it (`target`).
 
 **Implements**:
 - `cpt-frontx-algo-ai-content-install-read-record`
@@ -380,6 +386,8 @@ The system **MUST** write the install record with the schema of the Install Reco
 **Verifiable clauses**:
 - [x] A record path that is absolute, not normalised, containing `..`, or resolving outside the project directory is refused with the path named
 - [x] A record entry owned by `base` whose path lies outside `.frontx/base/` is refused with the path named
+- [x] A `files` entry with an owner that is neither `base` nor named by the install surface table, or owned by `agents` or `claude` with a path that is not a pointer path of that owner (`<skills location>/frontx-<name>/SKILL.md`) or its root rules file, and a `blocks` entry not at its tool owner's root rules file, is refused with the path and the owner named, with exit code 1
+- [x] A root rules file is never removed as a stale file; only its block text is removed
 - [x] A refused record leaves every file in the project untouched
 - [x] A recorded user-editable file whose hash differs is never removed
 
@@ -501,7 +509,7 @@ The system **MUST** expose the install record so that the seed and add flows tre
 - [ ] `frontx init` in a project with no record copies exactly the declared resources to `.frontx/base/`, generates the files for all six tools, writes `.frontx/base/install-record.json` last, reports what it wrote and exits 0. (`target`)
 - [ ] `frontx init --tool <key>` generates only that tool's files; a value outside windsurf, cursor, claude, copilot, openai, opencode is refused naming the value and the six keys with nothing written. (`target`)
 - [ ] The install record holds `recordVersion`, `installedVersion`, `tools`, `files` and `blocks`, a SHA-256 hash for each user-editable file as written, and lists every file and block written. (`target`)
-- [ ] A record containing a path that is not relative, not normalised, holds `..`, or resolves outside the project, or an entry owned by `base` outside `.frontx/base/`, is refused with the path named, deleting and writing nothing. (`target`)
+- [ ] A record containing a path that is not relative, not normalised, holds `..`, or resolves outside the project, or an entry owned by `base` outside `.frontx/base/`, or a `files` entry with an unknown owner or owned by `agents` or `claude` at a path that is neither that owner's pointer path nor its root rules file, or a `blocks` entry not at its tool owner's root rules file, is refused with the path (and the owner) named, deleting and writing nothing. (`target`)
 - [ ] A refresh updates an unedited user-editable file, leaves an edited one alone and reports it, never removes a recorded user-editable file whose hash differs, removes recorded files the new content does not have, and reports a version difference. (`target`)
 - [ ] Each pointer is in a folder `frontx-<skill>` with frontmatter `name` equal to that folder name and `description` copied unchanged; the root skill's pointer is `frontx-ecosystem`. (`target`)
 - [ ] The rules block is written in root `AGENTS.md` and, for Claude Code, `CLAUDE.md`; only text between the markers is rewritten, an absent file is created, a malformed marker in any target refuses the whole run before the first write, and removing a recorded block removes the text between the markers only. (`target`)

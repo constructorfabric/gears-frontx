@@ -198,6 +198,66 @@ describe('read-record (cpt-frontx-algo-ai-content-install-read-record)', () => {
     expect((await readInstallRecord(PROJECT, fs)).ok).toBe(false);
   });
 
+  describe('tool-owned entries (inst-rr-if-owner-unknown, inst-rr-if-tool-foreign, inst-rr-if-block-foreign)', () => {
+    const block = (p: string, owner: string): InstallRecord['blocks'][number] => ({ path: p, owner, begin: 'b', end: 'e' });
+    it.each([
+      ['agents owner on README.md', { path: 'README.md', owner: 'agents' }, 'agents'],
+      ['claude owner under .agents/skills', { path: '.agents/skills/frontx-x/SKILL.md', owner: 'claude' }, 'claude'],
+      ['agents owner under .claude/skills', { path: '.claude/skills/frontx-x/SKILL.md', owner: 'agents' }, 'agents'],
+      ['folder without the frontx- prefix', { path: '.claude/skills/other/SKILL.md', owner: 'claude' }, 'claude'],
+      ['extra file in a pointer folder', { path: '.claude/skills/frontx-x/extra.md', owner: 'claude' }, 'claude'],
+      ['nested pointer folder', { path: '.claude/skills/frontx-x/y/SKILL.md', owner: 'claude' }, 'claude'],
+      ['claude owner on AGENTS.md', { path: 'AGENTS.md', owner: 'claude' }, 'claude'],
+      ['unknown owner', { path: 'README.md', owner: 'mystery' }, 'mystery'],
+    ])('refuses a files entry: %s', async (_name, entry, owner) => {
+      const { fs } = makeDeps();
+      fs.put(recordPath, record([entry]));
+      const result = await readInstallRecord(PROJECT, fs);
+      expect(result.ok).toBe(false);
+      if (!result.ok) {
+        expect(result.message).toContain(`"${entry.path}"`);
+        expect(result.message).toContain(`"${owner}"`);
+        expect(result.message).toContain('Nothing was deleted or written');
+      }
+    });
+
+    it.each([
+      ['README.md', 'agents'],
+      ['AGENTS.md', 'claude'],
+      ['AGENTS.md', 'mystery'],
+    ])('refuses a blocks entry on %s owned by %s', async (p, owner) => {
+      const { fs } = makeDeps();
+      fs.put(recordPath, record([], [block(p, owner)]));
+      const result = await readInstallRecord(PROJECT, fs);
+      expect(result.ok).toBe(false);
+      if (!result.ok) expect(result.message).toContain(`"${p}"`);
+    });
+
+    it('passes a full legitimate record and calls no remove or write port on a refusal', async () => {
+      const { fs, deps } = makeDeps();
+      fs.put(
+        recordPath,
+        record(
+          [
+            { path: INSTALL_RECORD_PATH, owner: 'base' },
+            { path: '.claude/skills/frontx-setup/SKILL.md', owner: 'claude' },
+            { path: '.agents/skills/frontx-setup/SKILL.md', owner: 'agents' },
+            { path: 'AGENTS.md', owner: 'agents' },
+            { path: 'CLAUDE.md', owner: 'claude' },
+          ],
+          [block('AGENTS.md', 'agents'), block('CLAUDE.md', 'claude')],
+        ),
+      );
+      expect((await readInstallRecord(PROJECT, fs)).ok).toBe(true);
+      fs.put(path.join(PROJECT, 'README.md'), 'keep');
+      fs.put(recordPath, record([{ path: 'README.md', owner: 'agents' }]));
+      const before = new Map(fs.files);
+      const result = await initCommand([], deps);
+      expect(result).toMatchObject({ ok: false, reason: 'record' });
+      expect(new Map(fs.files)).toEqual(before);
+    });
+  });
+
   it('refuses a path that resolves outside the project through a symlink', async () => {
     const { fs } = makeDeps();
     fs.symlinks.set(path.join(PROJECT, '.frontx'), path.resolve('/elsewhere'));
@@ -433,12 +493,12 @@ describe('initCommand (cpt-frontx-flow-ai-content-install-init)', () => {
     const { fs, deps } = makeDeps();
     fs.put(recordPath, JSON.stringify({
       recordVersion: '1', installedVersion: '1.0.0', tools: ['cursor'], blocks: [],
-      files: [{ path: '.cursor/x.md', owner: 'cursor' }],
+      files: [{ path: '.agents/skills/frontx-x/SKILL.md', owner: 'agents' }],
     }));
     const result = await initCommand(['--tool', 'claude'], deps);
     expect(result.ok).toBe(true);
     const record = JSON.parse(fs.text(recordPath) as string) as InstallRecord;
-    expect(record.files).toContainEqual({ path: '.cursor/x.md', owner: 'cursor' });
+    expect(record.files).toContainEqual({ path: '.agents/skills/frontx-x/SKILL.md', owner: 'agents' });
     expect(record.tools).toEqual(['cursor', 'claude']);
     expect(fs.removals).toEqual([]);
   });
