@@ -235,34 +235,31 @@ module.exports = {
 
     // ============ AI TOOLING BOUNDARY ENFORCEMENT (Phase 20) ============
 
-    // @cpt-begin:cpt-frontx-ai-tooling-adr-ai-driven-upgrade-orchestration:p20:inst-dep-cruiser-rule
-    // DESIGN §3.4: "the inter-package dependency graph is intentionally
-    // minimal. The single intra-ecosystem package dependency is the MFE
-    // Runtime's consumption of the Type System plugin... The API Protocol
-    // Surface, the CLI, and the AI Tooling Framework hold no intra-ecosystem
-    // package dependencies. Coordination between the AI Tooling Framework
-    // and the CLI is an orchestration relationship over the CLI's command
-    // surface, not a compile-time package dependency." (ADR-0005
-    // cpt-frontx-ai-tooling-adr-ai-driven-upgrade-orchestration). These two rules
-    // together enforce that the ONLY intra-ecosystem package edge is
-    // @gears-frontx/mfes -> @gears-frontx/gts-plugin — in particular they
-    // forbid @gears-frontx/ai-tooling -> @gears-frontx/cli
-    // (reopened after a prior run shipped that edge).
+    // @cpt-begin:cpt-frontx-ai-tooling-adr-ai-tooling-framework-packaging:p20:inst-dep-cruiser-rule
+    // CLI DESIGN §3.4: the CLI's one intra-ecosystem package dependency is the
+    // build-time edge to @gears-frontx/ai-tooling, whose content, manifest and
+    // session library it bundles into its own distribution; the AI Tooling
+    // Framework holds no edge to the CLI and reaches it only over its command
+    // surface (cpt-frontx-ai-tooling-adr-ai-tooling-framework-packaging). The
+    // other package edge is @gears-frontx/mfes -> @gears-frontx/gts-plugin.
+    // These rules enforce both: they allow @gears-frontx/cli ->
+    // @gears-frontx/ai-tooling and forbid @gears-frontx/ai-tooling ->
+    // @gears-frontx/cli.
     {
       name: 'frontx-single-intra-ecosystem-edge-api-standalone',
       severity: 'error',
       from: { path: '^packages/api/src/' },
       to: { path: pkgTargets('mfes', 'gts-plugin', 'cli', 'ai-tooling', 'telemetry', 'routing', 'routing-tanstack', 'locale') },
       comment:
-        'cpt-frontx-ai-tooling-adr-ai-driven-upgrade-orchestration: @gears-frontx/api holds no intra-ecosystem package dependency.',
+        'cpt-frontx-ai-tooling-adr-ai-tooling-framework-packaging: @gears-frontx/api holds no intra-ecosystem package dependency.',
     },
     {
       name: 'frontx-single-intra-ecosystem-edge-cli-standalone',
       severity: 'error',
       from: { path: '^packages/cli/src/' },
-      to: { path: pkgTargets('mfes', 'gts-plugin', 'api', 'ai-tooling', 'telemetry', 'routing', 'routing-tanstack', 'locale') },
+      to: { path: pkgTargets('mfes', 'gts-plugin', 'api', 'telemetry', 'routing', 'routing-tanstack', 'locale') },
       comment:
-        'cpt-frontx-ai-tooling-adr-ai-driven-upgrade-orchestration: @gears-frontx/cli holds no intra-ecosystem package dependency.',
+        'cpt-frontx-ai-tooling-adr-ai-tooling-framework-packaging: @gears-frontx/cli holds no intra-ecosystem package dependency other than the build-time edge to @gears-frontx/ai-tooling.',
     },
     {
       name: 'frontx-single-intra-ecosystem-edge-kit-standalone',
@@ -270,7 +267,7 @@ module.exports = {
       from: { path: '^packages/ai-tooling/src/' },
       to: { path: pkgTargets('mfes', 'gts-plugin', 'api', 'cli', 'telemetry', 'routing', 'routing-tanstack', 'locale') },
       comment:
-        'cpt-frontx-ai-tooling-adr-ai-driven-upgrade-orchestration: @gears-frontx/ai-tooling holds no intra-ecosystem package dependency — in particular no @gears-frontx/cli edge; it coordinates with the CLI only over its command/invocation surface.',
+        'cpt-frontx-ai-tooling-adr-ai-tooling-framework-packaging: @gears-frontx/ai-tooling holds no intra-ecosystem package dependency — in particular no @gears-frontx/cli edge; it coordinates with the CLI only over its command/invocation surface.',
     },
     {
       name: 'frontx-single-intra-ecosystem-edge-mfes-gts-plugin-only',
@@ -278,9 +275,9 @@ module.exports = {
       from: { path: '^packages/mfes/src/' },
       to: { path: pkgTargets('api', 'cli', 'ai-tooling', 'telemetry', 'routing', 'routing-tanstack', 'locale') },
       comment:
-        'cpt-frontx-ai-tooling-adr-ai-driven-upgrade-orchestration: the only intra-ecosystem package edge is @gears-frontx/mfes -> @gears-frontx/gts-plugin (via the type-substrate port); @gears-frontx/mfes must not depend on @gears-frontx/api, @gears-frontx/cli, or @gears-frontx/ai-tooling.',
+        'cpt-frontx-ai-tooling-adr-ai-tooling-framework-packaging: @gears-frontx/mfes -> @gears-frontx/gts-plugin (via the type-substrate port) is the only intra-ecosystem package edge of @gears-frontx/mfes; @gears-frontx/mfes must not depend on @gears-frontx/api, @gears-frontx/cli, or @gears-frontx/ai-tooling.',
     },
-    // @cpt-end:cpt-frontx-ai-tooling-adr-ai-driven-upgrade-orchestration:p20:inst-dep-cruiser-rule
+    // @cpt-end:cpt-frontx-ai-tooling-adr-ai-tooling-framework-packaging:p20:inst-dep-cruiser-rule
 
     // Interim isolation while #495 defines UI Kit's architecture ownership and
     // dependency policy. Keep these rules outside CDSL markers: no accepted ADR
