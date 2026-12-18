@@ -12,7 +12,7 @@
 // process-boundary adapter (spawning the `frontx` CLI, parsing its JSON
 // output) would be wired without ever importing the CLI package.
 //
-// PHASE 8 — multi-record provenance SET: `readProvenance` now returns the
+// Multi-record provenance SET: `readProvenance` now returns the
 // project's FULL provenance record set (one record per applied template,
 // `cpt-frontx-contract-project-provenance`); orchestration selects the
 // NAMED applied template's record before invoking the command surface.

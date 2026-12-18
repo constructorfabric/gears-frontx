@@ -384,11 +384,11 @@ describe('dispatch: list (cpt-frontx-flow-template-resolution-list)', () => {
     expect(JSON.parse(outcome.stdout ?? '')).toEqual({ ok: true, templates: [] });
   });
 
-  // The envelope's KEY NAMES are the contract (F10 §1.5): the AI Tooling
-  // Framework reads this over a process boundary and cannot see these types, so
-  // renaming `templates` breaks it with no compile-time edge to report it.
-  // Asserting the keys is what makes that rename fail here instead of in the
-  // kit — the value-shape assertions above all survive it.
+  // The envelope's KEY NAMES are the contract (template-resolution FEATURE §1.5): the
+  // AI tooling content reads this over a process boundary and cannot see these
+  // types, so renaming `templates` breaks it with no compile-time edge to report
+  // it. Asserting the keys is what makes that rename fail here instead of in the
+  // installed skills — the value-shape assertions above all survive it.
   it('names the envelope keys the machine-readable contract fixes, so a rename fails here', async () => {
     const { deps, registerManifest } = makeDeps();
     registerManifest('github:acme/foo@v1.0.0', makeManifest('foo', '1.0.0', { description: 'Establishes a thing.' }));

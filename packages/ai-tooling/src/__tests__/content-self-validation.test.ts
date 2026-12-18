@@ -195,8 +195,8 @@ describe('content self-validation — shipped resource BODY scan (cpt-frontx-ai-
   });
 
   // inst-scan-solution-content / inst-if-solution-content / inst-record-solution-violation —
-  // regression test for the fixed ADR-0026 violation: AGENTS.md previously shipped with a body
-  // naming a concrete template package; manifest id/description alone never caught this. The
+  // regression test for a rules document whose body names a concrete template package (ADR-0004);
+  // manifest id/description alone never catch this. The
   // scan is structural (any `template-<flavor>` compound, cpt-frontx-ai-tooling-adr-solution-ai-content-placement)
   // rather than keyed to a maintained name list — this repository is deliberately unaware of what
   // templates the templates repository ships (cpt-frontx-cli-adr-template-acquisition-and-location), so the

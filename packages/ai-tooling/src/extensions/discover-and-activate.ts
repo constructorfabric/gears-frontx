@@ -50,7 +50,7 @@ export function validateBundleForPublish(bundle: AiExtensionBundle): PrePublishV
 /**
  * Install-discover-activate leg (Project Developer): invoked on the package's own
  * next run once an installed template's bundle is present on disk — a
- * filesystem handoff, no CLI-to-package signal (cross-package edge F16 <- F10).
+ * filesystem handoff, no CLI-to-package signal.
  * Runs the contract scan and composes the discovered conforming extensions
  * with the base content's capability set into the agent-visible activation
  * result.
