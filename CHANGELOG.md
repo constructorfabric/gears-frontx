@@ -23,6 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **`@gears-frontx/mfes`: the per-load shared-dependency diagnostic is written at `console.info` level instead of `console.warn`.**
 - **Breaking — manifest references entries (#716).** A manifest now names the entries it serves in `exposes[K].entries`, and the MFE loader finds the one registered manifest serving an entry by querying the registered manifests on every load. An entry no longer carries a manifest reference or any build output: `entry_mf.v1` holds no `exposeAssets`, `exposedModule` or manifest field, and `mf_manifest.v1` is closed to `shared`, a top-level `name`, `remoteEntry` and the other retired build-output fields.
 - **Breaking — `MfeHandlerMF` takes the manifest type.** The constructor is now `new MfeHandlerMF(entryBaseTypeId, manifestTypeId, config)`; the handler queries `${manifestTypeId}*` (a manifest type id ends with `~`). Every host that constructs the handler must pass the manifest type id.
 - **Breaking — older producers must upgrade.** The whole-package loading path is removed; manifests and entries built by producers that emit the retired shapes are refused and must be rebuilt with an upgraded producer. A manifest list that omits one of the exposed module's own chunks now fails the load.
