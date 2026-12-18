@@ -39,6 +39,8 @@ The CLI (`@gears-frontx/cli`) is the ecosystem's only place where a template's l
 
 Because independently authored templates share one repository, the CLI treats every multi-template operation as something that must be checked before it is trusted. A pre-flight conflict check compares declared boundaries and refuses a colliding assembly before a single file is written, never silently merging two templates' claims. The same discipline governs change over time: an applied template's upgrade is computed as a reviewable, approvable change set against that template's own provenance record, applied non-destructively, and left reversible — never a silent, destructive rewrite, and never a whole-repository operation forced on templates that were not asked to move. The result is a command surface that stays decoupled from the content it scaffolds while making every mutation to a repository something a developer can see, approve, and undo.
 
+The CLI also installs the ecosystem's AI tooling content into a project. That content is not a template: it is the FrontX-owned base content of the AI tooling package, which the published CLI bundles at build time, so a creator who has only the `frontx` CLI receives it. The CLI copies it to `.frontx/base/`, generates the files each supported coding tool reads, and records exactly what it wrote, so a later template application can tell the CLI's own files from template content without guessing.
+
 ### 1.2 Architecture Drivers
 
 #### Functional Drivers
@@ -54,6 +56,7 @@ Because independently authored templates share one repository, the CLI treats ev
 | `cpt-frontx-fr-cli-source-remove` | The template resolver de-registers the source, keeps and lists its templates, and uninstalls those the source registered and no other only when asked (`cpt-frontx-cli-interface-source-commands`). |
 | `cpt-frontx-fr-cli-template-update-local` | The template resolver re-fetches a named entry by its recorded source-spec and replaces its materialized content in the inventory store only, leaving every scaffolded project untouched. |
 | `cpt-frontx-fr-cli-template-validate-prepublish` | `cpt-frontx-component-cli-prepublish-validator` checks a candidate template's manifest and content against the manifest contract before publication, including that declared ownership boundaries are well-formed and self-contained. |
+| `cpt-frontx-fr-cli-ai-content-install` | `cpt-frontx-component-cli-ai-content-installer` copies the bundled AI tooling content to `.frontx/base/`, generates the files for the six supported coding tools (windsurf, cursor, claude, copilot, openai, opencode) or for one named tool, records the installed version, every file and block written and a hash of each user-editable file as written, and refreshes the installation when run again, leaving an edited user-editable file alone and reporting it (`cpt-frontx-usecase-install-ai-tooling-content`). |
 | `cpt-frontx-fr-cli-seed-repository` | `cpt-frontx-component-cli-assembler` applies a resolved template set to an empty target through the one uniform apply path, staging content before any write. |
 | `cpt-frontx-fr-cli-add-template-to-repository` | The assembler drives the same uniform apply path against a repository that already holds applied templates, checking the new template's declared boundaries against those already occupied before writing its contribution. |
 | `cpt-frontx-fr-cli-template-boundary-declaration` | The assembler and the conflict checker read a template's declared ownership boundaries — exclusive subtrees and shared-file regions with their merge strategy — from the manifest the resolver and the validator already read generically. |
@@ -69,7 +72,7 @@ Because independently authored templates share one repository, the CLI treats ev
 | NFR ID | NFR Summary | Allocated To | Design Response | Verification Approach |
 |--------|-------------|--------------|-----------------|-----------------------|
 | `cpt-frontx-nfr-evolvability` | Versioned releases without lockstep upgrades | `cpt-frontx-component-cli-change-set-engine` | The single authoritative change-set engine applies a template-version transition as a reviewed, approvable, non-destructive and reversible change set computed against that applied template's own provenance record, so each applied template in a repository adopts a newer version on its own cadence without a forced, destructive rewrite; the reviewed change equals the applied change. | End-to-end upgrade test asserting the applied file set equals the approved change set, that a declined upgrade writes nothing, and that an applied upgrade is reversible. |
-| `cpt-frontx-cli-nfr-no-ecosystem-coupling` | No intra-ecosystem edges; no bundled templates | The published package | The CLI's manifest declares no intra-ecosystem dependency, and every template is resolved from the source registry by versioned source-spec at runtime rather than bundled into the tool. | The boundary guards (`arch:edges`, `arch:deps`) hold the manifest and import graph to the orchestration layer's rules; template externalization is asserted by the resolution FEATURE's tests. |
+| `cpt-frontx-cli-nfr-no-ecosystem-coupling` | No intra-ecosystem edges; no bundled templates | The published package | The CLI declares no runtime dependency of any kind; its one dependency edge is a build-time edge to the AI tooling package, whose content and manifest and session library it bundles into its own distribution, and every template is resolved from the source registry by versioned source-spec at runtime rather than bundled into the tool. | The boundary guards (`arch:edges`, `arch:deps`) hold the manifest and import graph to the orchestration layer's rules, allowing the CLI-to-ai-tooling edge and forbidding the reverse; template externalization is asserted by the resolution FEATURE's tests. |
 
 **ADR coverage references:**
 
@@ -85,6 +88,7 @@ Because independently authored templates share one repository, the CLI treats ev
 - `cpt-frontx-cli-adr-template-classification`
 - `cpt-frontx-cli-adr-template-ownership-boundary-declaration`
 - `cpt-frontx-cli-adr-assembly-conflict-prevention`
+- `cpt-frontx-ai-tooling-adr-ai-tooling-framework-packaging`
 
 ### 1.3 Architecture Layers
 
@@ -98,19 +102,22 @@ graph TD
     CLI --- CHK[Conflict Checker]
     CLI --- PROV[Provenance Recorder]
     CLI --- ENG[Change-Set & Upgrade Engine]
+    CLI --- INST[AI Content Installer]
     VAL -.->|reads manifest, same as| RES
     RES -->|resolved template set| ASM
     ASM -->|stages assembly for| CHK
     ASM -->|invokes at apply| PROV
     ENG -->|reads baseline from| PROV
+    PKG[ai-tooling content, manifest and session library — bundled at build time] -->|supplies| INST
+    INST -->|install record read by| ASM
 ```
 
 | Layer | Responsibility | Technology |
 |-------|---------------|------------|
 | Public surface | The library entry point and the `frontx` executable bin, dispatching every command to the internal component that owns its behavior | TypeScript, single entry point + declared `bin` |
 | Command surface | Argv parsing, command dispatch, usage/help and version output, exit-code mapping | TypeScript, one dispatch path over any template |
-| Lifecycle components | Resolution, pre-publish validation, assembly, conflict checking, provenance, change-set & upgrade | TypeScript modules, each a single-responsibility internal component |
-| Local persistence | Tracked template inventory (installed entries and source registrations) and in-repository provenance records | Filesystem — inventory store and `.frontx/provenance.json` |
+| Lifecycle components | Resolution, pre-publish validation, assembly, conflict checking, provenance, change-set & upgrade, AI content installation | TypeScript modules, each a single-responsibility internal component |
+| Local persistence | Tracked template inventory (installed entries and source registrations), in-repository provenance records, and the installed AI content with its install record | Filesystem — inventory store, `.frontx/provenance.json` and `.frontx/base/` |
 
 ## 2. Principles & Constraints
 
@@ -227,6 +234,7 @@ Uninstall and the `source` commands are inventory operations. Each constraint ho
 | TemplateSource | A repository at a ref, written `host:owner/repo@ref`, registered in the local inventory, with the last commit its ref resolved to and the identities of the members found at that commit. Identified by `host:owner/repo`; one ref at a time; a tag or a commit is a valid ref. | Source registration held in the local inventory beside installed entries — role owned by this DESIGN, decision by [Template Acquisition and Location](ADR/0002-template-acquisition-and-location.md), reference form by [Source-Spec Syntax for Versioned Template References](ADR/0003-source-spec-syntax.md), concrete schema owned by [features/template-sources/FEATURE.md](features/template-sources/FEATURE.md) |
 | InstalledEntry | A template held in the local inventory: its identity, the address and ref it was registered from, its stored content, the source that registered it (none for a direct install or a locally updated entry) and its registration date. | Inventory index entry plus stored content — role owned by this DESIGN, decision by [Template Acquisition and Location](ADR/0002-template-acquisition-and-location.md), concrete schema owned by [features/template-resolution/FEATURE.md](features/template-resolution/FEATURE.md) |
 | ProjectProvenance | The set of records written into a repository — one per applied template — each capturing that template's identity, applied-from version, source-spec, and occupied boundary, so a later per-template upgrade can determine what to apply. | In-repository provenance records, one per applied template, at `.frontx/provenance.json` — role owned by this DESIGN, decision by [Per-Applied-Template Provenance for Independently Upgradeable Assembly](ADR/0005-project-provenance-record.md), concrete schema owned by [features/composed-provenance/FEATURE.md](features/composed-provenance/FEATURE.md) |
+| AIContentInstall | The AI tooling content the CLI has installed into one project: the copy under `.frontx/base/`, the per-tool files and marked blocks generated from it, and the install record that holds the installed version, the list of every file and block written and a hash of each user-editable file as written. The record is the only identification of CLI-written files; nothing is identified by pattern. | `.frontx/base/` and the per-tool files in the project — role owned by this DESIGN; the record's layout and the install behaviour are owned by `cpt-frontx-feature-ai-content-install` |
 
 **Relationships**:
 
@@ -238,6 +246,7 @@ Uninstall and the `source` commands are inventory operations. Each constraint ho
 - ProjectProvenance → Template: each provenance record names the template and applied-from version of one applied template.
 - TemplateSource → InstalledEntry: a source registers the entries a refresh adds; each entry records its registering source, and a direct install records none.
 - InstalledEntry → Template: an entry holds one installed template; it is independent of any project that applied the template.
+- AIContentInstall → Assembly: the files an install record lists are not template content; the seed and add guards read the record and never treat a listed file as a template's or as a conflict.
 
 ### 3.2 Component Model
 
@@ -253,8 +262,8 @@ Project Developers and the AI agents acting for them need to drive the full temp
 
 ##### Responsibility scope
 
-- Owns the command surface, organized by lifecycle capability — install / list / update / uninstall / validate a template; add / list / refresh / remove a template source; apply a template to seed a repository; add a template into an existing repository; assemble with a pre-flight conflict check; upgrade an applied template — dispatching each command to the owning internal component through one uniform mechanism that operates over any template ([Whether the Platform Classifies Templates or Applies Any Template Uniformly](ADR/0009-template-classification.md)).
-- Composes the internal components — template resolver, pre-publish validator, assembler, conflict checker, provenance recorder, and change-set-&-upgrade engine — into the lifecycle the command surface exposes.
+- Owns the command surface, organized by lifecycle capability — install / list / update / uninstall / validate a template; add / list / refresh / remove a template source; apply a template to seed a repository; add a template into an existing repository; assemble with a pre-flight conflict check; upgrade an applied template; install and refresh the AI tooling content in a project — dispatching each command to the owning internal component through one uniform mechanism that operates over any template ([Whether the Platform Classifies Templates or Applies Any Template Uniformly](ADR/0009-template-classification.md)).
+- Composes the internal components — template resolver, pre-publish validator, assembler, conflict checker, provenance recorder, change-set-&-upgrade engine, and AI content installer — into the lifecycle the command surface exposes.
 - Holds the package's template-independence guarantee: it resolves templates by versioned source-spec at runtime and bundles none (CLI-1).
 
 ##### Responsibility boundaries
@@ -262,7 +271,7 @@ Project Developers and the AI agents acting for them need to drive the full temp
 - Owns no lifecycle mechanism directly; acquisition, validation, assembly, conflict checking, provenance, and upgrade are each owned by the corresponding internal component below.
 - The command surface operates identically over any template through one uniform mechanism ([Whether the Platform Classifies Templates or Applies Any Template Uniformly](ADR/0009-template-classification.md)).
 - Does not own the runtime mechanisms an assembled application uses (registration, type validation, communication) — those belong to the published libraries.
-- Does not own AI-driven orchestration of upgrades; that is layered above the change-set engine by the AI Tooling kit and not duplicated here.
+- Does not own AI-driven orchestration of upgrades; that is layered above the change-set engine by the AI tooling package's upgrade-orchestration component and not duplicated here.
 
 ##### Related components (by ID)
 
@@ -272,7 +281,8 @@ Project Developers and the AI agents acting for them need to drive the full temp
 - `cpt-frontx-component-cli-conflict-checker` — composes (delegates pre-flight conflict checking and the boundary-honesty guard to).
 - `cpt-frontx-component-cli-provenance-recorder` — composes (delegates per-applied-template provenance write/read to).
 - `cpt-frontx-component-cli-change-set-engine` — composes (delegates per-applied-template upgrade computation and application to).
-- No intra-ecosystem package dependency. It operates on external templates that target the published libraries, with no compile-time coupling to any of them.
+- `cpt-frontx-component-cli-ai-content-installer` — composes (delegates AI content installation and refresh to).
+- One intra-ecosystem package dependency: the build-time edge to `@gears-frontx/ai-tooling`, whose content and manifest and session library it bundles. It operates on external templates that target the published libraries, with no compile-time coupling to any of them.
 
 #### CLI Template Resolver
 
@@ -342,6 +352,7 @@ The resolved set of templates must be materialized into a repository on disk —
 - Owns assembly and materialization of the resolved template set into a repository, seeding a new repository (`cpt-frontx-fr-cli-seed-repository`) or adding into an existing one (`cpt-frontx-fr-cli-add-template-to-repository`), composing a preset's referenced templates in one operation ([Multi-Template Assembly and Preset Reference Resolution](ADR/0006-composed-template-resolution.md), [Whether the Platform Classifies Templates or Applies Any Template Uniformly](ADR/0009-template-classification.md)).
 - Stages the assembly's intended writes for the conflict checker and, only after the check passes, materializes them and composes any shared files per their declared merges.
 - Triggers per-applied-template provenance recording as the final step of an apply.
+- Reads the install record of the AI content installer at the seed and add guards. The seed guard treats exactly the files the record lists as non-content, identified from the record and never by pattern, so a project holding only installed AI content is still an empty target; seed refuses a template that declares a path the record lists, naming the path in the refusal. The add guard, which probes each path the assembly owns rather than holding a set of non-content entries, reads the same record and refuses a template that declares a recorded path, naming the path.
 
 ##### Responsibility boundaries — CLI Assembler
 
@@ -355,6 +366,7 @@ The resolved set of templates must be materialized into a repository on disk —
 - `cpt-frontx-component-cli-template-resolver` — consumes the resolved template set from.
 - `cpt-frontx-component-cli-conflict-checker` — submits the staged assembly to before writing.
 - `cpt-frontx-component-cli-provenance-recorder` — invokes to record each applied template's origin at apply time.
+- `cpt-frontx-component-cli-ai-content-installer` — reads the install record of, at the seed and add guards.
 
 #### CLI Conflict Checker
 
@@ -424,13 +436,42 @@ Upgrading an applied template to a newer version must be reviewable and safe rat
 ##### Responsibility boundaries — CLI Change-Set & Upgrade Engine
 
 - Reads the provenance baseline from the provenance recorder; does not itself resolve or acquire templates (template resolver).
-- Contains no AI workflow logic; AI-driven review, change-impact, and downstream-effect analysis are layered above it by the AI Tooling kit's upgrade-orchestration component, which orchestrates and does not reimplement this engine (AIT-3).
+- Contains no AI workflow logic; AI-driven review, change-impact, and downstream-effect analysis are layered above it by the AI tooling package's upgrade-orchestration component, which orchestrates and does not reimplement this engine (AIT-3).
 
 ##### Related components (by ID) — CLI Change-Set & Upgrade Engine
 
 - `cpt-frontx-component-cli` — internal component of (composed by).
 - `cpt-frontx-component-cli-provenance-recorder` — reads the origin baseline from.
 - `cpt-frontx-component-ai-upgrade-orchestration` — orchestrated by (for AI-driven upgrades).
+
+#### CLI AI Content Installer
+
+- [ ] `p2` - **ID**: `cpt-frontx-component-cli-ai-content-installer`
+
+Internal component of `@gears-frontx/cli`.
+
+##### Why this component exists — CLI AI Content Installer
+
+A creator who has only the `frontx` CLI must receive the ecosystem's AI tooling in the coding tool they use, and must be able to refresh it with the same command, with no other tool installed (`cpt-frontx-fr-cli-ai-content-install`). The AI tooling package supplies the content and the manifest that declares it; something in the CLI must put that content into a project and into each tool's files. This component is that installer.
+
+##### Responsibility scope — CLI AI Content Installer
+
+- Owns `frontx init [dir] [--tool <key>]`: copying the bundled content to `.frontx/base/`, mirroring the content package layout; generating, for each of the six supported coding tools (windsurf, cursor, claude, copilot, openai, opencode) or for the one named, a pointer named `frontx-<skill>` where the tool has native skills and entries in the tool's rules file otherwise; and writing a marked block in the project's root `AGENTS.md`, and in `CLAUDE.md` for Claude Code, that points at `.frontx/base/AGENTS.md` and rewriting only the text between its markers on a refresh.
+- Owns the install record: the installed version, every file and block written, and a hash of each user-editable file as written. A refresh updates a file whose hash is unchanged, leaves a file whose hash differs alone and reports it, and reports a version difference.
+- Owns `.frontx/base/` as CLI-owned ground inside the reserved `.frontx/` namespace: a template may not declare a path under it, and a template declaring any path the install record lists is refused with that path named.
+- Reads and validates the content manifest through the manifest and session library imported from the AI tooling package (`cpt-frontx-ai-tooling-contract-content-installation`). It writes no ignore rules; `.frontx/base/` and the per-tool files are committed with the project.
+
+##### Responsibility boundaries — CLI AI Content Installer
+
+- Bundles the content at build time and keeps the CLI free of runtime dependencies; owns neither the content nor the manifest schema, which belong to the AI tooling package (`cpt-frontx-feature-ai-content-packaging`).
+- Applies no template and writes no provenance; the install record is separate from the provenance records, and the assembler reads it only to tell the CLI's own files from template content.
+- The install record's layout and the command's concrete behaviour are owned by `cpt-frontx-feature-ai-content-install`, per [Concrete Contract Schemas Left Unowned by Circular DESIGN-ADR Deferral](../../../architecture/ADR/0016-contract-schema-ownership.md).
+
+##### Related components (by ID) — CLI AI Content Installer
+
+- `cpt-frontx-component-cli` — internal component of (composed by).
+- `cpt-frontx-component-cli-assembler` — supplies the install record to, so that seed and add treat exactly the recorded files as non-content.
+- `cpt-frontx-ai-tooling-component-framework` — installs the content and uses the manifest and session library of.
 
 ### 3.3 API Contracts
 
@@ -448,6 +489,7 @@ Upgrading an applied template to a newer version must be reviewable and safe rat
 | `checkAssemblyConflicts`, `resolveComposition` | The pre-flight boundary-intersection check over a staged assembly, and preset (referenced-template) resolution. |
 | `writeProvenance`, `PROVENANCE_RELATIVE_PATH`, `provenancePath` | Per-applied-template provenance record write and the record's fixed repository location. |
 | `upgradeCommand`, `upgradeChangeSetReviewApproval`, `computeChangeSet`, `applyChangeSet`, `rollbackChangeSet` | The single change-set engine: compute a version-transition diff, gate it behind review and approval, apply it non-destructively, and roll it back. |
+| `frontx init [dir] [--tool <key>]` and its library counterpart | Installs the AI tooling content into a project and into each supported coding tool, or refreshes it, and records what it wrote; owned by the AI content installer. |
 | `frontx` (declared `bin`) | The executable entrypoint that parses `frontx <command> [args]` and dispatches to the library surface above through one uniform mechanism. |
 
 #### Inventory commands
@@ -462,7 +504,7 @@ Upgrading an applied template to a newer version must be reviewable and safe rat
 | `frontx list [--json]` | Lists the installed entries. Each machine-readable record carries, beside the entry's identity, ref, source and description, the registering source, absent for a template installed directly, and the registration date. |
 | `frontx uninstall <identity>` | Removes the entry and its stored content from the local inventory only; no project is read or written and applied projects are unaffected. An unknown identity is an error. The output names installed templates that reference the removed one, and the uninstall proceeds. |
 
-The record's concrete field names and shapes are owned by `cpt-frontx-feature-template-resolution`, per [Concrete Contract Schemas Left Unowned by Circular DESIGN-ADR Deferral](../../../architecture/ADR/0016-contract-schema-ownership.md). The registering source and the registration date are read across the command boundary by the AI Tooling Framework, which reaches the CLI only by running it.
+The record's concrete field names and shapes are owned by `cpt-frontx-feature-template-resolution`, per [Concrete Contract Schemas Left Unowned by Circular DESIGN-ADR Deferral](../../../architecture/ADR/0016-contract-schema-ownership.md). The registering source and the registration date are read across the command boundary by the AI tooling package, which reaches the CLI only by running it.
 
 **Ports with a delete capability.** The two ports the inventory depends on each have a delete operation: the content-store port removes a stored template's content, and the index port removes an entry. Uninstall and `source remove --with-templates` use them; no other component deletes inventory state.
 
@@ -490,11 +532,11 @@ No source is required, and `frontx install <spec>` registers a template directly
 
 ### 3.4 Internal Dependencies
 
-None. The package declares no runtime dependency in its manifest and imports no other package in this ecosystem — it operates on externally resolved template content that targets the published libraries, with no compile-time coupling to them ([Template Acquisition and Location](ADR/0002-template-acquisition-and-location.md)).
+The package declares no runtime dependency in its manifest. Its one intra-ecosystem dependency is a build-time edge to `@gears-frontx/ai-tooling`: the CLI imports that package's manifest and session library and bundles its content into the published distribution, so the published CLI stays free of runtime dependencies and carries one version for itself and the content. `@gears-frontx/ai-tooling` holds no edge to the CLI. The CLI otherwise operates on externally resolved template content that targets the published libraries, with no compile-time coupling to them ([Template Acquisition and Location](ADR/0002-template-acquisition-and-location.md), [AI Tooling Framework Packaging](../../ai-tooling/architecture/ADR/0001-ai-tooling-framework-packaging.md)).
 
 **Dependency Rules** (per project conventions):
-- No circular dependencies at the design level
-- No intra-ecosystem package import from this package's source
+- No circular dependencies at the design level: the CLI imports the AI tooling package and the AI tooling package never imports the CLI
+- No intra-ecosystem package import from this package's source other than `@gears-frontx/ai-tooling`
 - No import of any specific template's content
 
 ### 3.5 External Dependencies
@@ -507,7 +549,7 @@ None. The package declares no runtime dependency in its manifest and imports no 
 
 A configured GitHub token is sent as a bearer credential only on a request whose parsed address uses `https` and the host `api.github.com` exactly, whether it fetches content or looks up the commit a ref names; a request to any other host carries no credential (`cpt-frontx-algo-template-resolution-resolve-to-inventory`).
 
-This dependency is shared with the AI Tooling Framework, which resolves its own kit content from the same registry through the AI tooling CLI integration rather than through this package's source-spec mechanism; this package's ownership of the registry is limited to template resolution.
+The AI tooling package reaches template sources only by running this package's `frontx source` and `frontx install` commands; this package's ownership of the registry is limited to template resolution.
 
 #### npm package registry
 
@@ -583,7 +625,7 @@ sequenceDiagram
         alt boundaries do not intersect
             Chk-->>CLI: no conflict
             CLI->>Repo: materialize assembly (composing co-owned shared files from owned regions), incl. .frontx/ai/ bundles; write one provenance record per applied template
-            CLI-->>Dev: assembled repository (AI bundles discovered later by the Kit on its own invocation)
+            CLI-->>Dev: assembled repository (AI bundles discovered later by the AI tooling package on its own invocation)
         else two templates claim the same ground
             Chk-->>CLI: conflict (contesting templates + contested ground)
             CLI-->>Dev: report and refuse assembly; abort without writing files
@@ -640,11 +682,11 @@ sequenceDiagram
 
 ### 3.7 Database schemas & tables
 
-Not applicable. The package holds no database. Its persistence is entirely file-based: the tracked local template inventory the resolver materializes on disk — the index of installed entries (each recording its registering source and registration date), the stored content per entry, and the source registrations — and the per-applied-template provenance records at `.frontx/provenance.json` in a scaffolded repository — both documented as entities in §3.1. The installed entries take their concrete field-level schema from the template-resolution FEATURE, the source registrations from the template-sources FEATURE, and the provenance records from the composed-provenance FEATURE.
+Not applicable. The package holds no database. Its persistence is entirely file-based: the tracked local template inventory the resolver materializes on disk — the index of installed entries (each recording its registering source and registration date), the stored content per entry, and the source registrations — and the per-applied-template provenance records at `.frontx/provenance.json` in a scaffolded repository — both documented as entities in §3.1. The installed entries take their concrete field-level schema from the template-resolution FEATURE, the source registrations from the template-sources FEATURE, and the provenance records from the composed-provenance FEATURE. The AI content installed under `.frontx/base/` and its install record are file-based too, documented as an entity in §3.1; their layout comes from the AI content install FEATURE.
 
 ## 4. Additional context
 
-This package is the second member registered under the ecosystem's artifact-federation refactoring, and the largest by component count: its seven internal components — the anchor plus six single-responsibility internals — are all moved here verbatim from the root DESIGN, so their identifiers are unchanged and every existing citation from the root DECOMPOSITION and this package's own FEATUREs continues to resolve. The sequence authored first in this member stays entirely inside this package's own components; the restored assembly sequence records the CLI-owned portion of the cross-package flow while leaving AI extension activation to the kit member.
+This package is the largest ecosystem member by component count: its eight internal components — the anchor, six lifecycle internals and the AI content installer — carry the identifiers that the root DECOMPOSITION and this package's own FEATUREs cite. The first sequence stays entirely inside this package's own components; the assembly sequence records the CLI-owned portion of the cross-package flow while leaving AI extension activation to the AI tooling member.
 
 ## 5. Traceability
 
