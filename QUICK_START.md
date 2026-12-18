@@ -171,7 +171,7 @@ You consume these packages from within a template or an application built from o
 
 ## AI Tooling
 
-The AI tooling gives your coding tool (Claude Code, Cursor, Windsurf, GitHub Copilot, OpenAI Codex or OpenCode) the ecosystem knowledge and the ready-made skills it needs, from the first session. You install it with the `frontx` CLI; nothing else is required.
+The AI tooling gives your coding tool (Claude Code, Cursor (Grok Build), Windsurf (Devin Desktop), GitHub Copilot, OpenAI Codex or OpenCode) the ecosystem knowledge and the ready-made skills it needs, from the first session. You install it with the `frontx` CLI; nothing else is required.
 
 To set it up, install the `frontx` CLI (see "Install the CLI"), then run this in the folder where you work, and open your coding tool in that folder:
 
