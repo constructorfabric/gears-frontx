@@ -6,9 +6,15 @@ import { uniformApply } from '../scaffold/assembler';
 import { groupContributionsByPath } from '../scaffold/compose-shared-files';
 import { checkAssemblyConflicts } from '../scaffold/conflict';
 import { isUserFixableMaterializeFailure, materializeAssembly, occupiedBoundariesFromProvenance } from '../scaffold/materialize';
-import { findDeclaredRecordedPath, readRecordedPaths } from './install-record-guard';
+import {
+  checkDeclaredRecordedPaths,
+  describeRecordedPathRefusal,
+  findTemplateMarker,
+  readRecordedPaths,
+  withCarriedBlocks,
+} from './install-record-guard';
 import { summarizeEntries } from './summarize-entries';
-import type { InstallRecordPort } from './install-record-guard';
+import type { CarriedBlock, InstallRecordPort } from './install-record-guard';
 import type { CompositionEntry } from '../composition/types';
 import type { ReadProvenanceRecordsFn } from '../scaffold/materialize';
 import type { InventoryEntry } from '../inventory/types';
@@ -142,8 +148,8 @@ export async function addTemplate(
     };
   }
   const templateRefs = [...compositionResult.templates.keys()];
-  const recordRefusal = await refuseIfDeclaresRecordedPath(targetDir, compositionResult.templates.values(), installRecordPort);
-  if (recordRefusal) return recordRefusal;
+  const recorded = await checkRecordedPaths(targetDir, compositionResult.templates.values(), installRecordPort);
+  if ('refusal' in recorded) return recorded.refusal;
   // @cpt-end:cpt-frontx-flow-cli-scaffolding-add-template:p1:inst-add-resolve-set
 
   // @cpt-begin:cpt-frontx-flow-cli-scaffolding-add-template:p1:inst-add-stage
@@ -180,7 +186,9 @@ export async function addTemplate(
   // undeclared content is refused without the pairwise conflict check below
   // having to run at all.
   // @cpt-begin:cpt-frontx-flow-cli-scaffolding-add-template:p1:inst-add-check-ground-free
-  const preflight = await refuseUnlessGroundFree(applyResult.assembly, alreadyOccupied.occupied, targetDir, readTargetPathStateFn);
+  const markerRefusal = refuseIfTemplateHoldsMarker(targetDir, applyResult.assembly, recorded.carried);
+  if (markerRefusal) return markerRefusal;
+  const preflight = await refuseUnlessGroundFree(applyResult.assembly, alreadyOccupied.occupied, targetDir, readTargetPathStateFn, recorded.carried);
   // @cpt-end:cpt-frontx-flow-cli-scaffolding-add-template:p1:inst-add-check-ground-free
 
   // Both abort transitions leave RESOLVED through this one return; which of them
@@ -220,7 +228,12 @@ export async function addTemplate(
   // adding into a directory whose content no template recorded, which is not a
   // race.
   // @cpt-begin:cpt-frontx-flow-cli-scaffolding-add-template:p1:inst-add-recheck-ground
-  const recheck = await refuseUnlessGroundFree(applyResult.assembly, alreadyOccupied.occupied, targetDir, readTargetPathStateFn);
+  const recheckRecorded = await checkRecordedPaths(targetDir, compositionResult.templates.values(), installRecordPort);
+  const recheck =
+    'refusal' in recheckRecorded
+      ? recheckRecorded.refusal
+      : (refuseIfTemplateHoldsMarker(targetDir, applyResult.assembly, recheckRecorded.carried) ??
+        (await refuseUnlessGroundFree(applyResult.assembly, alreadyOccupied.occupied, targetDir, readTargetPathStateFn, recheckRecorded.carried)));
   // @cpt-end:cpt-frontx-flow-cli-scaffolding-add-template:p1:inst-add-recheck-ground
 
   // The same two refusals as the pre-flight return above, but reached from
@@ -229,8 +242,6 @@ export async function addTemplate(
   // @cpt-begin:cpt-frontx-state-cli-scaffolding-assembly-op:p2:inst-as-checked-aborted-target-not-directory
   // @cpt-begin:cpt-frontx-state-cli-scaffolding-assembly-op:p2:inst-as-checked-aborted-ground-occupied
   if (recheck) return recheck;
-  const recheckRecord = await refuseIfDeclaresRecordedPath(targetDir, compositionResult.templates.values(), installRecordPort);
-  if (recheckRecord) return recheckRecord;
   // @cpt-end:cpt-frontx-state-cli-scaffolding-assembly-op:p2:inst-as-checked-aborted-ground-occupied
   // @cpt-end:cpt-frontx-state-cli-scaffolding-assembly-op:p2:inst-as-checked-aborted-target-not-directory
 
@@ -240,7 +251,7 @@ export async function addTemplate(
     targetDir,
     existingProvenance,
     lookupFn,
-    writeFileFn,
+    withCarriedBlocks(writeFileFn, targetDir, 'carried' in recheckRecorded ? recheckRecorded.carried : []),
     provenanceWriteFn,
     readProjectFileFn,
   );
@@ -265,26 +276,36 @@ export async function addTemplate(
 }
 
 // Refuses a template in the set that declares a path the install record lists
-// (naming the target and the path), and a record its own path guard refuses.
+// (naming the target and the path), except a root rules file init created to
+// hold its block, which is carried; and a record its own path guard refuses.
 // A recorded path no template declares is never probed by the ground check
 // below, so it is not counted as content no provenance accounts for.
-async function refuseIfDeclaresRecordedPath(
+async function checkRecordedPaths(
   targetDir: string,
   templates: Iterable<CompositionEntry>,
   installRecordPort: InstallRecordPort | undefined,
-): Promise<AddTemplateResult | undefined> {
+): Promise<{ refusal: AddTemplateResult } | { carried: CarriedBlock[] }> {
   const recordedResult = await readRecordedPaths(targetDir, installRecordPort);
-  if (!recordedResult.ok) return { ok: false, reason: 'install-record-refused', message: recordedResult.message };
-  const declared = findDeclaredRecordedPath(templates, recordedResult.recorded);
-  if (declared === undefined) return undefined;
+  if (!recordedResult.ok) return { refusal: { ok: false, reason: 'install-record-refused', message: recordedResult.message } };
+  const verdict = await checkDeclaredRecordedPaths(templates, recordedResult.recorded, targetDir, installRecordPort?.readProjectFile);
+  if (verdict.ok) return { carried: verdict.carried };
   return {
-    ok: false,
-    reason: 'template-declares-recorded-path',
-    message:
-      `Apply refused — template "${declared.template}" declares "${declared.path}", a path the install record in ` +
-      `"${targetDir}" lists as written by frontx init, so no files were written. Adding would write over it. ` +
-      'Use a template that does not declare ground frontx init owns.',
+    refusal: {
+      ok: false,
+      reason: 'template-declares-recorded-path',
+      message: describeRecordedPathRefusal(verdict, targetDir, 'Adding'),
+    },
   };
+}
+
+function refuseIfTemplateHoldsMarker(
+  targetDir: string,
+  assembly: StagedAssembly,
+  carried: readonly CarriedBlock[],
+): AddTemplateResult | undefined {
+  const verdict = findTemplateMarker(assembly, carried);
+  if (verdict.ok) return undefined;
+  return { ok: false, reason: 'template-declares-recorded-path', message: describeRecordedPathRefusal(verdict, targetDir, 'Adding') };
 }
 
 // Refuses when the target is not a directory, or holds content at a path the
@@ -303,6 +324,7 @@ async function refuseUnlessGroundFree(
   occupied: OccupiedBoundaryEntry[],
   targetDir: string,
   readTargetPathStateFn: ReadTargetPathStateFn,
+  carried: readonly CarriedBlock[],
 ): Promise<AddTemplateResult | undefined> {
   // The P29 pre-flight conflict check cannot stand in for this. It arbitrates
   // between templates' DECLARED boundaries, and content that arrived by any
@@ -346,6 +368,8 @@ async function refuseUnlessGroundFree(
   // materialization composes from (`groupContributionsByPath`), so the guard
   // cannot check a set the writes then differ from.
   for (const [path, entries] of groupContributionsByPath(assembly)) {
+    // A carried root rules file holds nothing but the block init wrote: the write replaces it and re-applies the block.
+    if (carried.some((block) => block.path === path)) continue;
     const claimed = claimedGroundOf(entries.map((entry) => entry.templateName), declaredByContributor);
     // Exempt only the ground an incoming claim and a recorded claim hold in
     // COMMON — the same shared-file path, or the same exclusive subtree — which

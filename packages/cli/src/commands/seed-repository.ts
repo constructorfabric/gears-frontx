@@ -5,12 +5,20 @@ import { uniformApply } from '../scaffold/assembler';
 import { checkAssemblyConflicts } from '../scaffold/conflict';
 import { isUserFixableMaterializeFailure, materializeAssembly } from '../scaffold/materialize';
 import { RESERVED_ENVIRONMENT_ENTRIES } from '../manifest/validate-contract';
-import { findContentEntries, findDeclaredRecordedPath, readRecordedPaths } from './install-record-guard';
+import {
+  NOTHING_RECORDED,
+  checkDeclaredRecordedPaths,
+  describeRecordedPathRefusal,
+  findContentEntries,
+  findTemplateMarker,
+  readRecordedPaths,
+  withCarriedBlocks,
+} from './install-record-guard';
 import { summarizeEntries } from './summarize-entries';
-import type { InstallRecordPort, RecordedPaths } from './install-record-guard';
+import type { CarriedBlock, InstallRecordPort, RecordedPaths } from './install-record-guard';
 import type { CompositionEntry } from '../composition/types';
 import type { InventoryEntry } from '../inventory/types';
-import type { ReadContentItemsFn, ReadProjectFileFn, WriteFileFn } from '../scaffold/types';
+import type { ReadContentItemsFn, ReadProjectFileFn, StagedAssembly, WriteFileFn } from '../scaffold/types';
 import type { BoundaryConflictEntry } from '../scaffold/state';
 import type { ProvenanceWriteFn } from '../provenance/types';
 
@@ -159,8 +167,8 @@ export async function seedRepository(
     };
   }
   const templateRefs = [...compositionResult.templates.keys()];
-  const declaresRecorded = refuseIfDeclaresRecordedPath(targetDir, compositionResult.templates.values(), preflight.recorded);
-  if (declaresRecorded) return declaresRecorded;
+  const declaresRecorded = await checkRecordedPaths(targetDir, compositionResult.templates.values(), preflight.recorded, installRecordPort);
+  if ('refusal' in declaresRecorded) return declaresRecorded.refusal;
   // @cpt-end:cpt-frontx-flow-cli-scaffolding-seed-repository:p1:inst-seed-resolve-set
 
   // @cpt-begin:cpt-frontx-flow-cli-scaffolding-seed-repository:p1:inst-seed-stage
@@ -170,6 +178,9 @@ export async function seedRepository(
   if (!applyResult.ok) {
     return { ok: false, reason: applyResult.reason, message: `Apply aborted — ${applyResult.message}` };
   }
+
+  const markerRefusal = refuseIfTemplateHoldsMarker(targetDir, applyResult.assembly, declaresRecorded.carried);
+  if (markerRefusal) return markerRefusal;
 
   // @cpt-begin:cpt-frontx-flow-cli-scaffolding-seed-repository:p1:inst-seed-conflict-check
   const verdict = checkAssemblyConflicts(applyResult.assembly, []);
@@ -199,8 +210,10 @@ export async function seedRepository(
   // aiming at the wrong directory, which is not a race.
   const recheck = await inspectTarget(targetDir, templateRef, readTargetDirFn, installRecordPort);
   if ('refusal' in recheck) return recheck.refusal;
-  const recheckDeclares = refuseIfDeclaresRecordedPath(targetDir, compositionResult.templates.values(), recheck.recorded);
-  if (recheckDeclares) return recheckDeclares;
+  const recheckDeclares = await checkRecordedPaths(targetDir, compositionResult.templates.values(), recheck.recorded, installRecordPort);
+  if ('refusal' in recheckDeclares) return recheckDeclares.refusal;
+  const recheckMarker = refuseIfTemplateHoldsMarker(targetDir, applyResult.assembly, recheckDeclares.carried);
+  if (recheckMarker) return recheckMarker;
   // @cpt-end:cpt-frontx-flow-cli-scaffolding-seed-repository:p1:inst-seed-recheck-target
 
   // @cpt-begin:cpt-frontx-flow-cli-scaffolding-seed-repository:p1:inst-seed-materialize
@@ -209,7 +222,7 @@ export async function seedRepository(
     targetDir,
     [],
     lookupFn,
-    writeFileFn,
+    withCarriedBlocks(writeFileFn, targetDir, recheckDeclares.carried),
     provenanceWriteFn,
     readProjectFileFn,
   );
@@ -254,25 +267,35 @@ export async function seedRepository(
   // @cpt-end:cpt-frontx-flow-cli-scaffolding-seed-repository:p1:inst-seed-return-done
 }
 
-// Refuses a template in the set that declares a path the install record lists:
-// seeding would write over a file `frontx init` wrote. Pure over the record
-// already read, so the same answer holds at the pre-flight and the last-moment
-// recheck.
-function refuseIfDeclaresRecordedPath(
+// Reads what the templates declare against the install record already read:
+// refuses a template that declares a path it lists, except a root rules file
+// init created to hold its block, which is carried. The same answer holds at
+// the pre-flight and the last-moment recheck, because the file is read again.
+async function checkRecordedPaths(
   targetDir: string,
   templates: Iterable<CompositionEntry>,
   recorded: RecordedPaths,
-): SeedRepositoryResult | undefined {
-  const declared = findDeclaredRecordedPath(templates, recorded);
-  if (declared === undefined) return undefined;
+  installRecordPort: InstallRecordPort | undefined,
+): Promise<{ refusal: SeedRepositoryResult } | { carried: CarriedBlock[] }> {
+  const verdict = await checkDeclaredRecordedPaths(templates, recorded, targetDir, installRecordPort?.readProjectFile);
+  if (verdict.ok) return { carried: verdict.carried };
   return {
-    ok: false,
-    reason: 'template-declares-recorded-path',
-    message:
-      `Apply refused — template "${declared.template}" declares "${declared.path}", a path the install record in ` +
-      `"${targetDir}" lists as written by frontx init, so no files were written. Seeding would write over it. ` +
-      'Use a template that does not declare ground frontx init owns.',
+    refusal: {
+      ok: false,
+      reason: 'template-declares-recorded-path',
+      message: describeRecordedPathRefusal(verdict, targetDir, 'Seeding'),
+    },
   };
+}
+
+function refuseIfTemplateHoldsMarker(
+  targetDir: string,
+  assembly: StagedAssembly,
+  carried: readonly CarriedBlock[],
+): SeedRepositoryResult | undefined {
+  const verdict = findTemplateMarker(assembly, carried);
+  if (verdict.ok) return undefined;
+  return { ok: false, reason: 'template-declares-recorded-path', message: describeRecordedPathRefusal(verdict, targetDir, 'Seeding') };
 }
 
 // Refuses when `targetDir` is not seedable, or returns what the target's install
@@ -290,7 +313,6 @@ async function inspectTarget(
   readTargetDirFn: ReadTargetDirFn,
   installRecordPort: InstallRecordPort | undefined,
 ): Promise<{ refusal: SeedRepositoryResult } | { recorded: RecordedPaths }> {
-  const nothingRecorded: RecordedPaths = { files: new Set(), blocks: new Set() };
   // The P29 pre-flight conflict check cannot stand in for this. It arbitrates
   // between templates' DECLARED boundaries, and seeding passes it an empty
   // occupied set because no template has been applied here yet — so content that
@@ -321,7 +343,7 @@ async function inspectTarget(
   const candidateEntries =
     targetState === undefined ? [] : targetState.filter((entry) => !NON_CONTENT_ENTRIES.has(entry));
   // Nothing but the closed environment set: no record can be there, nothing to read.
-  if (candidateEntries.length === 0) return { recorded: nothingRecorded };
+  if (candidateEntries.length === 0) return { recorded: NOTHING_RECORDED };
 
   // What the install record lists is non-content too — exactly that, read under
   // the record's own path guard. A record the guard refuses refuses the seed.

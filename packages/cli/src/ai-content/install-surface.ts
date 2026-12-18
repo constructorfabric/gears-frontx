@@ -33,3 +33,9 @@ export const ROOT_AGENTS_FILE = 'AGENTS.md';
 export const ROOT_CLAUDE_FILE = 'CLAUDE.md';
 export const AGENTS_OWNER = 'agents';
 export const CLAUDE_OWNER = 'claude';
+
+/** Each root rules file and the owner of the block `frontx init` writes into it. */
+export const ROOT_RULES_FILE_OWNERS: ReadonlyMap<string, string> = new Map([
+  [ROOT_AGENTS_FILE, AGENTS_OWNER],
+  [ROOT_CLAUDE_FILE, CLAUDE_OWNER],
+]);

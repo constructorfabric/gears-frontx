@@ -489,7 +489,7 @@ The system **MUST**, when `frontx init --tool <key>` runs in a project already i
 
 - [x] `p1` - **ID**: `cpt-frontx-dod-ai-content-install-seed-add-exemption`
 
-The system **MUST** expose the install record so that the seed and add flows treat exactly the files it lists as non-content, identified from the record and never by pattern, and so that a template declaring a path the record lists is refused with the path named; those behaviours are specified in `cpt-frontx-feature-cli-scaffolding` (`cpt-frontx-dod-cli-scaffolding-seed-empty-target`, `cpt-frontx-dod-cli-scaffolding-add-undeclared-content`) and read the record through `cpt-frontx-algo-ai-content-install-read-record` (`target`).
+The system **MUST** expose the install record so that the seed and add flows treat exactly the files it lists as non-content, identified from the record and never by pattern, and so that a template declaring a path the record lists is refused with the path named, except a root rules file (`AGENTS.md`, `CLAUDE.md`) that `frontx init` created to hold its block and that holds nothing but the block and whitespace, which the template may own: seed and add write the template's content and re-apply the recorded block, and the record is not rewritten, so a later `frontx init` reports the file unchanged; those behaviours are specified in `cpt-frontx-feature-cli-scaffolding` (`cpt-frontx-dod-cli-scaffolding-seed-empty-target`, `cpt-frontx-dod-cli-scaffolding-add-undeclared-content`) and read the record through `cpt-frontx-algo-ai-content-install-read-record` (`target`).
 
 **Implements**:
 - `cpt-frontx-algo-ai-content-install-read-record`
@@ -503,6 +503,7 @@ The system **MUST** expose the install record so that the seed and add flows tre
 
 **Verifiable clauses**:
 - [x] The seed and add guards read the same record, under the same path guard, that `frontx init` writes
+- [x] A later `frontx init` on a project where a template owns a root rules file carrying the recorded block reports that file unchanged and keeps the template's text outside the markers
 
 ## 6. Acceptance Criteria
 
