@@ -81,17 +81,35 @@ directory that already holds records gets no seed - only further templates added
 **Absent provenance is not by itself a licence to seed.** Seeding writes a whole
 repository and the CLI refuses it against a target that already holds content, so
 also check what the path holds. Use exactly the CLI's own rule, so your plan and
-its answer cannot disagree:
+its answer cannot disagree.
 
-- **does not exist**, **exists and is empty**, or **holds only** the closed set
-  `.git`, `.DS_Store`, `Thumbs.db` - the plan begins with a seed. A freshly
+Read `<targetDir>/.frontx/base/install-record.json` when it exists. It is the list
+of every file `frontx init` wrote. A top-level entry of the target is **not
+content** when it is one of the closed set `.git`, `.DS_Store`, `Thumbs.db`, or a
+file the record's `files` lists, or a directory in which every file at any depth
+is listed in the record's `files`. Any other entry is content, including a
+directory holding even one file the record does not list. With no record, nothing
+beyond the closed set is exempt. The rule is the record's list, never a list of
+folder names.
+
+A folder that holds only what `frontx init` wrote is the normal starting point for
+a new project, and it is seedable.
+
+If the record exists but cannot be read as JSON, the CLI will refuse to seed. Tell
+the person so, ask them to run `frontx init` again or to repair the record, and
+stop.
+
+With that rule:
+
+- **does not exist**, **exists and is empty**, or **holds no content** (only the
+  closed set and what the record lists) - the plan begins with a seed. A freshly
   initialized repository holds exactly `.git` and is seedable; treating it as
   populated would refuse the most common way to start.
 - **exists and is not a directory** - a regular file at the target path. Neither
   seed nor add can use it. Report it and stop; do not offer add.
-- **holds any other entry, with no provenance** - this is someone's existing
+- **holds any content entry, with no provenance** - this is someone's existing
   work, not a project this flow started. Do not plan a seed against it. Report
-  what was found and put the choice to the developer: a fresh directory to seed
+  what was found, naming only the entries that are content, and put the choice to the developer: a fresh directory to seed
   into, or `frontx add` applied to the directory as it stands - saying, when you
   offer add, that it writes only the ground the template declares and refuses,
   naming the paths, if any of that ground already holds content, so the existing

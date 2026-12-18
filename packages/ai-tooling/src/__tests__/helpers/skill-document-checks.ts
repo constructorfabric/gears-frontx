@@ -263,6 +263,7 @@ export function checkSetupCommandSurface(document: string): CheckResult {
   };
 }
 
+const SCAF_TARGET_STATE = '## Step 2 - Read what the target directory already holds';
 const SCAF_STEP_LIST = '## Step 1 - Read the selectable set';
 const SCAF_HANDOVER = '### When selection finds nothing installed or nothing matched';
 const SCAF_PLAN = '## Step 4 - Present the plan before writing anything';
@@ -283,6 +284,15 @@ export function checkScaffoldingFlow(document: string): CheckResult {
   const report = sectionOf(document, SCAF_REPORT);
   const result: CheckResult = {};
   result['inst-sfi-read-inventory'] = has(list, 'frontx list --json', 'manifestUnreadable', 'This command is the only source for the selectable set');
+  result['inst-sfi-read-target-state'] = has(
+    sectionOf(document, SCAF_TARGET_STATE),
+    '.frontx/base/install-record.json',
+    'a file the record\'s `files` lists',
+    'every file at any depth is listed',
+    'With no record, nothing beyond the closed set is exempt',
+    'holds only what `frontx init` wrote is the normal starting point',
+    'cannot be read as JSON, the CLI will refuse to seed',
+  );
   result['inst-sfi-default-source-on-refusal'] = has(
     handover,
     'Two refusals hand over: nothing installed (item 1) and nothing matched (items 3 and 5)',
