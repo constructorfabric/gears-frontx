@@ -39,6 +39,7 @@ npm run dev:all
 
 Exact rules, each one checked:
 
+- Run the commands one at a time and stop at the first one that fails. `./my-app` must not exist yet: `frontx seed` refuses a directory that already holds a project, and the commands after it must not run against that project.
 - The part after `@` in `frontx install` is required: a branch, a tag or a commit. `main` is the current templates.
 - `frontx seed` and `frontx add` take the scoped names exactly as written above. Short names are not found.
 - Run `npm install` after `frontx add`, not before: `add` brings new workspace packages.
