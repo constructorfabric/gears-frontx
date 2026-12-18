@@ -305,15 +305,17 @@ export interface TableService<
   /**
    * The inline size the fixed layout's measured floor holds the table at: the visible columns'
    * definite pixel tracks (literal widths, measured `min-content` tracks, extra columns' plain px
-   * widths) plus the widthless columns' measured header-label widths, the label and the cell's
-   * padding together, whatever the container's width. Null when the sum does not account for
-   * every visible column (a percent, negative or otherwise non-px track on the column or on its
-   * lone `minWidth`/`maxWidth` alias; a `min-content` column whose measurement has not landed and
-   * that has no pixel alias; a widthless column with a custom header component; a widthless
+   * widths) plus the widthless columns' measured header-label widths, including cell padding,
+   * borders, and the end slot's width and inline-start margin, whatever the container's width.
+   * Null when the sum does not account for every visible column (a percent, negative or
+   * otherwise non-px track on the column or on its lone `minWidth`/`maxWidth` alias; a
+   * `min-content` column whose measurement has not landed and that has no pixel alias; a
+   * widthless column with a custom header component; a widthless
    * column with a wrapping label; a grid whose registered `header-cell-label` renderer is not the
    * kit's own; a widthless column whose label measurement
    * has not landed; a plugin extra column whose width is not a plain px length; a widthless
-   * column whose header renders inside a scaled ancestor; any column group)
+   * column whose label or end slot has a rendered width differing from its offsetWidth by at
+   * least 1 px; any column group)
    * and under `tableLayout="auto"`: the floor is not written then, and the table reads the
    * engine's own. See `computeTableMinInlineSize` and `DataGridTable`'s floor.
    */

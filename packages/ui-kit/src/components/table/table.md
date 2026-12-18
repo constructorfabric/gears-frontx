@@ -63,8 +63,8 @@ To measure the wrapper or drive its scroll position (scroll a row into view,
 read its `clientWidth`), pass `containerRef`: a ref object or a callback ref
 to the wrapper `div`. `ref` itself still lands on the `<table>`, like every
 other prop that is not a wrapper one. The wrapper takes no `dir` where
-`containerStyle` has a `direction`; else, where the table's `style` has a
-`direction`, its `ltr` or `rtl` and none for another value; else the `ltr`
+`containerStyle` has a non-empty `direction`; else, where the table's `style` has a
+non-empty `direction`, its `ltr` or `rtl` and none for another value; else the `ltr`
 or `rtl` of the `dir` of `Table` (see the `dir` row under "Props" below). The wrapper's `dir`
 belongs to `Table`: set the wrapper's direction through `dir` or through
 `direction` in `containerStyle`, since React writes the wrapper's `dir`
@@ -325,7 +325,7 @@ read the new width and set them again.
 | `containerClassName` | `string` - className for the scroll wrapper; give it a `max-height` to scroll the rows under a sticky header | - |
 | `containerStyle` | `CSSProperties` - inline style for the same wrapper, e.g. `{ maxHeight: 320 }` | - |
 | `containerRef` | `Ref<HTMLDivElement>` - ref to the scroll wrapper, not the `<table>` (`ref` still lands on the table) | - |
-| `dir` | `'ltr'` \| `'rtl'` \| `'auto'` - lands on the `<table>`; an `ltr` or `rtl` also lands on the scroll wrapper, unless `containerStyle` or `style` has a `direction` (see the scroll wrapper paragraph under resizing below) | - |
+| `dir` | `'ltr'` \| `'rtl'` \| `'auto'` - lands on the `<table>`; an `ltr` or `rtl` also lands on the scroll wrapper, unless `containerStyle` or `style` has a non-empty `direction` (see the scroll wrapper paragraph under resizing below) | - |
 | `stickyHeader` | `boolean` - pins the `TableHeader` cells (in the default variant; the collection variant pins every `TableHead`) to the top of the scroll wrapper on an opaque fill; needs a bounded wrapper height, and is independent of `variant` | `false` |
 
 `TableHead`:
@@ -458,9 +458,9 @@ a class decides its scrolling but not its `:dir()`, so the wrapper's inline
 scroll fade and the margin above key on the `dir` around it. The wrapper's
 `dir` is part of the rendered markup, the server markup included, and the
 kit writes no other direction on the wrapper or the table. So a `Table`
-whose wrapper takes its `dir` (no `direction` in `containerStyle`) and
-which is wider than the wrapper overflows toward its own end and opens
-scrolled to its start; with a `direction` in `containerStyle` the wrapper
+whose computed direction agrees with its wrapper's, with no consumer margin
+overriding it, and which is wider than the wrapper overflows toward its own end and opens
+scrolled to its start; with a non-empty `direction` in `containerStyle` the wrapper
 scrolls in that direction, so a wider table opens at the wrapper's start; in a right-to-left
 wrapper `scrollLeft` is 0 at the start and negative toward the end, the
 vertical scrollbar may show on the left, and an inline scroll fade on the
