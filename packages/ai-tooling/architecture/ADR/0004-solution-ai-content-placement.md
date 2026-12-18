@@ -66,7 +66,7 @@ The scope of this decision is the placement boundary between solution-agnostic a
 
 ### Confirmation
 
-Confirmed by review and by an automated admission check in continuous integration: the base framework's AI corpus is scanned for solution-specific content, and any solution-named resource present in the base fails the check (the same class of template-agnostic / `frontx_`-prefixed admission rule used for kit-resource packaging, KIT-1 `cpt-frontx-constraint-kit-prefixed-resource-ids`). A code review of any base-framework change additionally confirms that no solution-specific content has been introduced into the base, and that newly added solution content is carried in the relevant template bundle instead. For a base capability that acts on specific solutions, the same review confirms it reads what templates declare at invocation time and holds no built-in mapping from a request to a named template - the admission check catches the naming, and review catches a mechanism that would require it.
+Confirmed by review and by an automated admission check in continuous integration: the base framework's AI corpus is scanned for solution-specific content, and any solution-named resource present in the base fails the check (the same class of template-agnostic / `frontx_`-prefixed admission rule used for kit-resource packaging, AIT-1 `cpt-frontx-ai-tooling-constraint-resource-ids`). A code review of any base-framework change additionally confirms that no solution-specific content has been introduced into the base, and that newly added solution content is carried in the relevant template bundle instead. For a base capability that acts on specific solutions, the same review confirms it reads what templates declare at invocation time and holds no built-in mapping from a request to a named template - the admission check catches the naming, and review catches a mechanism that would require it.
 
 ## Pros and Cons of the Options
 
@@ -112,5 +112,5 @@ This decision directly addresses the following requirements and design elements:
 
 * `cpt-frontx-fr-ai-tooling-template-agnostic` — This decision fixes the placement boundary that keeps the base framework free of solution-specific content, with that content carried by the template's AI bundle.
 * `cpt-frontx-fr-ai-frontx-skills` — This decision scopes the base framework's corpus to ecosystem-wide AI capability, the portion delivered to agents at session start independent of any solution.
-* `cpt-frontx-component-ai-tooling-kit` — This decision constrains the AI Tooling Framework component to a solution-agnostic base surface.
+* `cpt-frontx-ai-tooling-component-framework` — This decision constrains the AI Tooling Framework component to a solution-agnostic base surface.
 * `cpt-frontx-component-cli` — This decision parallels the CLI's template independence (CLI-1), establishing the same agnostic posture for the AI base.

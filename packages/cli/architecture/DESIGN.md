@@ -424,7 +424,7 @@ Upgrading an applied template to a newer version must be reviewable and safe rat
 ##### Responsibility boundaries — CLI Change-Set & Upgrade Engine
 
 - Reads the provenance baseline from the provenance recorder; does not itself resolve or acquire templates (template resolver).
-- Contains no AI workflow logic; AI-driven review, change-impact, and downstream-effect analysis are layered above it by the AI Tooling kit's upgrade-orchestration component, which orchestrates and does not reimplement this engine (KIT-3).
+- Contains no AI workflow logic; AI-driven review, change-impact, and downstream-effect analysis are layered above it by the AI Tooling kit's upgrade-orchestration component, which orchestrates and does not reimplement this engine (AIT-3).
 
 ##### Related components (by ID) — CLI Change-Set & Upgrade Engine
 

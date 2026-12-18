@@ -24,7 +24,7 @@ description: "Agent navigation rules for FrontX ecosystem package boundaries, CL
 
 - Check DESIGN.md for the relevant component boundary constraint (MFES-*, API-*, CLI-*, KIT-*)
 - Run `npm run build` and `npm run test` inside the package before reporting done
-- All resource ids in kit manifests MUST begin with `frontx_` (KIT-1)
+- All resource ids in kit manifests MUST begin with `frontx_` (AIT-1)
 
 ## When implementing an action a user invokes
 

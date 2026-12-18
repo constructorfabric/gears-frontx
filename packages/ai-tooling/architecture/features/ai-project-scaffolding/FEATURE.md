@@ -57,13 +57,13 @@ Closes the selection gap between a developer's stated intent and the template re
 
 This feature realizes the selection mechanism the existing decisions already fix between them: `cpt-frontx-cli-adr-template-manifest-contract` makes the manifest's declared description the statement a caller chooses a template by, and `cpt-frontx-ai-tooling-adr-solution-ai-content-placement` requires a base capability that acts on solutions to read that declaration at invocation time rather than name templates. A template therefore declares what it is in prose the base kit matches an intent against, and the kit reads the installed set over the CLI command surface rather than classifying templates (`cpt-frontx-cli-adr-template-classification` leaves no template kinds to match against) or carrying a built-in map of template names (which `cpt-frontx-ai-tooling-adr-solution-ai-content-placement` forbids in the base kit). It extends the agent-facing capability set required by `cpt-frontx-fr-ai-frontx-skills` with the intent-to-application-plan capability, and delivers the AI-guided leg of `cpt-frontx-usecase-ai-driven-project-scaffolding` alongside the direct CLI path, never in place of it.
 
-The process boundary is the same one `cpt-frontx-ai-tooling-adr-ai-driven-upgrade-orchestration` established for upgrades and DESIGN §3.4 records as the kit's only coordination edge with the CLI: the kit drives the built `frontx` executable's command surface and neither links `@gears-frontx/cli` nor reproduces any part of what its commands do. Applying this to the assembler as well as the change-set engine is what `cpt-frontx-constraint-kit-orchestrates-not-reimplements` requires; the reporting leg reads the CLI-written provenance record set through the filesystem handoff DESIGN §3.4 already sanctions.
+The process boundary is the same one `cpt-frontx-ai-tooling-adr-ai-driven-upgrade-orchestration` established for upgrades and DESIGN §3.4 records as the kit's only coordination edge with the CLI: the kit drives the built `frontx` executable's command surface and neither links `@gears-frontx/cli` nor reproduces any part of what its commands do. Applying this to the assembler as well as the change-set engine is what `cpt-frontx-ai-tooling-constraint-orchestrates-not-reimplements` requires; the reporting leg reads the CLI-written provenance record set through the filesystem handoff DESIGN §3.4 already sanctions.
 
 **Requirements**: `cpt-frontx-fr-ai-frontx-skills`, `cpt-frontx-fr-ai-agent-skill-resources`
 
 **Principles**: `cpt-frontx-principle-template-agnostic-tooling` - the entry points name no template and gain their knowledge of the installed set at invocation time, so a newly installed conforming template becomes selectable without a kit change.
 
-**Components**: `cpt-frontx-component-ai-base-kit` (the internal sub-component these entry points ship in), within the package anchor `cpt-frontx-component-ai-tooling-kit`
+**Components**: `cpt-frontx-ai-tooling-component-base-content` (the internal sub-component these entry points ship in), within the package anchor `cpt-frontx-ai-tooling-component-framework`
 
 ### 1.3 Actors
 
@@ -78,7 +78,7 @@ The process boundary is the same one `cpt-frontx-ai-tooling-adr-ai-driven-upgrad
 - **Design**: [DESIGN.md](../../DESIGN.md)
 - **ADR**: `cpt-frontx-cli-adr-template-manifest-contract`, `cpt-frontx-ai-tooling-adr-solution-ai-content-placement`, `cpt-frontx-ai-tooling-adr-ai-driven-upgrade-orchestration`, `cpt-frontx-ai-tooling-adr-ai-tooling-framework-packaging`, `cpt-frontx-cli-adr-template-acquisition-and-location`
 - **Dependencies**:
-  - `cpt-frontx-feature-ai-kit-packaging` (F15) - the base kit these entry points ship inside, and the manifest-declaration rules they are declared under
+  - `cpt-frontx-feature-ai-content-packaging` (F15) - the base kit these entry points ship inside, and the manifest-declaration rules they are declared under
   - `cpt-frontx-feature-template-manifest` (F11) - owns the declared description this feature matches an intent against
   - `cpt-frontx-feature-template-resolution` (F10) - owns the installed-template inventory and the listing command this feature reads the selectable set from
   - `cpt-frontx-feature-cli-scaffolding` (F12) - owns the seed and add behavior this feature invokes without reimplementing
@@ -88,7 +88,7 @@ The process boundary is the same one `cpt-frontx-ai-tooling-adr-ai-driven-upgrad
 
 ### 1.5 Agent Entry-Point Surface
 
-This is the concrete declared shape of the four entry points, owned by this feature; the rules they satisfy are owned by `cpt-frontx-feature-ai-kit-packaging` (KIT-1 prefixing, KIT-4 declared-kind and applicability metadata) and the solution-agnostic admission check by `cpt-frontx-ai-tooling-adr-solution-ai-content-placement`. Each entry point is a `skill` resource declared in `.cf-studio-kit.toml` with a `frontx_`-prefixed identifier, `kind = "skill"`, `public = true`, a `source` and `install_path` that address a shipped document, `type = "file"`, and non-empty applicability metadata in its own document frontmatter. The frontmatter name of each document carries no `frontx-` prefix, so the generated skill is named `cf-frontx-<name>`.
+This is the concrete declared shape of the four entry points, owned by this feature; the rules they satisfy are owned by `cpt-frontx-feature-ai-content-packaging` (AIT-1 prefixing, AIT-4 declared-kind and applicability metadata) and the solution-agnostic admission check by `cpt-frontx-ai-tooling-adr-solution-ai-content-placement`. Each entry point is a `skill` resource declared in `.cf-studio-kit.toml` with a `frontx_`-prefixed identifier, `kind = "skill"`, `public = true`, a `source` and `install_path` that address a shipped document, `type = "file"`, and non-empty applicability metadata in its own document frontmatter. The frontmatter name of each document carries no `frontx-` prefix, so the generated skill is named `cf-frontx-<name>`.
 
 | Entry point | Resource identifier | Frontmatter name | Serves |
 |---|---|---|---|
@@ -109,7 +109,7 @@ This is the concrete declared shape of the four entry points, owned by this feat
 
 **Staged-step guideline** - the rule that governs the steps an applied bundle declares to run before a unit is realized (collection, provenance order, waiting and resuming, what a step may return) is stated once, in a guideline shipped in the declared `frontx_guidelines` directory resource. The routing document and the scaffolding document each cite that guideline and neither restates the rule, and the routing section holds no copy of it.
 
-Every entry-point document is a document, not a compiled module: the scaffolding flow is a sequence of one-shot command invocations with no mid-stream protocol to hold open, so it needs no in-kit module at the process boundary and adds none, and the setup flow is the same kind of sequence. The realization leg is documents for the same reason and a stronger one: it is carried out by following the instructions an applied template's own activated extension skill states. The base kit contributes the sequencing - which unit, in which order, how many - and the intent-specific content that only the stated intent can supply, and contributes none of the structure, naming, identifiers, or registration, every one of which the template's own skill states. KIT-3's invariant - that the framework holds no code path materializing or modifying a project file - therefore stands unweakened, because the framework ships no such code path on either leg.
+Every entry-point document is a document, not a compiled module: the scaffolding flow is a sequence of one-shot command invocations with no mid-stream protocol to hold open, so it needs no in-kit module at the process boundary and adds none, and the setup flow is the same kind of sequence. The realization leg is documents for the same reason and a stronger one: it is carried out by following the instructions an applied template's own activated extension skill states. The base kit contributes the sequencing - which unit, in which order, how many - and the intent-specific content that only the stated intent can supply, and contributes none of the structure, naming, identifiers, or registration, every one of which the template's own skill states. AIT-3's invariant - that the framework holds no code path materializing or modifying a project file - therefore stands unweakened, because the framework ships no such code path on either leg.
 
 ## 2. Actor Flows (CDSL)
 
@@ -423,10 +423,10 @@ The system **MUST** expose the top-level routing entry point (`frontx_skill`), t
 - `cpt-frontx-flow-ai-project-scaffolding-verify-interface`
 
 **Cites**:
-- `cpt-frontx-component-ai-base-kit`
-- `cpt-frontx-component-ai-tooling-kit`
+- `cpt-frontx-ai-tooling-component-base-content`
+- `cpt-frontx-ai-tooling-component-framework`
 
-**Constraints**: `cpt-frontx-constraint-kit-zero-solution-content` - the entry points carry the selection mechanism, and the installed templates carry the names it selects among.
+**Constraints**: `cpt-frontx-ai-tooling-constraint-zero-solution-content` - the entry points carry the selection mechanism, and the installed templates carry the names it selects among.
 
 **Touches**:
 - Entities: `Kit`
@@ -452,7 +452,7 @@ The system **MUST** select the templates to apply by matching the developer's st
 - `cpt-frontx-algo-ai-project-scaffolding-select-templates`
 
 **Cites**:
-- `cpt-frontx-component-ai-base-kit`
+- `cpt-frontx-ai-tooling-component-base-content`
 - `cpt-frontx-component-cli-template-resolver`
 
 **Constraints**: (none owned by this feature)
@@ -471,10 +471,10 @@ The system **MUST** apply every selected template by invoking the installed `fro
 - `cpt-frontx-flow-ai-project-scaffolding-scaffold-from-intent`
 
 **Cites**:
-- `cpt-frontx-component-ai-base-kit`
+- `cpt-frontx-ai-tooling-component-base-content`
 - `cpt-frontx-component-cli-assembler`
 
-**Constraints**: `cpt-frontx-constraint-kit-orchestrates-not-reimplements` - the rule that the framework orchestrates rather than reimplements a CLI engine applies to the assembler on this path exactly as it applies to the change-set engine on the upgrade path.
+**Constraints**: `cpt-frontx-ai-tooling-constraint-orchestrates-not-reimplements` - the rule that the framework orchestrates rather than reimplements a CLI engine applies to the assembler on this path exactly as it applies to the change-set engine on the upgrade path.
 
 **Touches**:
 - Entities: `Template`, `Assembly`
@@ -495,7 +495,7 @@ The at-most-once rule is per identity and never per unit, so it **MUST NOT** be 
 - `cpt-frontx-state-ai-project-scaffolding-plan-lifecycle`
 
 **Cites**:
-- `cpt-frontx-component-ai-base-kit`
+- `cpt-frontx-ai-tooling-component-base-content`
 - `cpt-frontx-component-ai-extension-host`
 - `cpt-frontx-component-cli-conflict-checker`
 
@@ -516,7 +516,7 @@ The system **MUST** report the applied set after applying by reading the target 
 - `cpt-frontx-algo-ai-project-scaffolding-report-provenance`
 
 **Cites**:
-- `cpt-frontx-component-ai-base-kit`
+- `cpt-frontx-ai-tooling-component-base-content`
 - `cpt-frontx-component-cli-provenance-recorder`
 
 **Constraints**: (none owned by this feature)
@@ -536,7 +536,7 @@ The system **MUST** leave the ecosystem in a state where the capability is reach
 - `cpt-frontx-flow-ai-project-scaffolding-scaffold-from-intent`
 
 **Cites**:
-- `cpt-frontx-component-ai-base-kit`
+- `cpt-frontx-ai-tooling-component-base-content`
 
 **Constraints**: (none owned by this feature)
 
@@ -561,10 +561,10 @@ The system **MUST** have the setup entry point check that the `frontx` executabl
 - `cpt-frontx-flow-ai-project-scaffolding-setup`
 
 **Cites**:
-- `cpt-frontx-component-ai-base-kit`
+- `cpt-frontx-ai-tooling-component-base-content`
 - `cpt-frontx-feature-template-resolution`
 
-**Constraints**: `cpt-frontx-constraint-kit-orchestrates-not-reimplements` - the kit runs the CLI and reproduces none of what its commands do.
+**Constraints**: `cpt-frontx-ai-tooling-constraint-orchestrates-not-reimplements` - the kit runs the CLI and reproduces none of what its commands do.
 
 **Touches**:
 - Entities: `Template`
@@ -589,9 +589,9 @@ The system **MUST** add and refresh the kit's default source when a project is r
 - `cpt-frontx-flow-ai-project-scaffolding-scaffold-from-intent`
 
 **Cites**:
-- `cpt-frontx-component-ai-base-kit`
+- `cpt-frontx-ai-tooling-component-base-content`
 
-**Constraints**: `cpt-frontx-constraint-kit-zero-solution-content` - the kit carries one source address as data and no template.
+**Constraints**: `cpt-frontx-ai-tooling-constraint-zero-solution-content` - the kit carries one source address as data and no template.
 
 **Touches**:
 - Entities: `Kit`, `Template`
@@ -612,7 +612,7 @@ The system **MUST** present each registered template leading with its descriptio
 - `cpt-frontx-algo-ai-project-scaffolding-present-registered-template`
 
 **Cites**:
-- `cpt-frontx-component-ai-base-kit`
+- `cpt-frontx-ai-tooling-component-base-content`
 - `cpt-frontx-feature-template-resolution`
 
 **Constraints**: (none owned by this feature)
@@ -631,7 +631,7 @@ The system **MUST** remove a template or a source only when the person's own req
 - `cpt-frontx-algo-ai-project-scaffolding-remove-on-request`
 
 **Cites**:
-- `cpt-frontx-component-ai-base-kit`
+- `cpt-frontx-ai-tooling-component-base-content`
 
 **Constraints**: (none owned by this feature)
 
@@ -650,10 +650,10 @@ The system **MUST** modify code only as guided by an applied template, inside gr
 - `cpt-frontx-flow-ai-project-scaffolding-scaffold-from-intent`
 
 **Cites**:
-- `cpt-frontx-component-ai-base-kit`
+- `cpt-frontx-ai-tooling-component-base-content`
 - `cpt-frontx-component-ai-extension-host`
 
-**Constraints**: `cpt-frontx-constraint-kit-orchestrates-not-reimplements`
+**Constraints**: `cpt-frontx-ai-tooling-constraint-orchestrates-not-reimplements`
 
 **Touches**:
 - Entities: `Template`, `AiExtension`
@@ -670,7 +670,7 @@ The system **MUST** state the staged-step rule (the steps an applied bundle decl
 - `cpt-frontx-flow-ai-project-scaffolding-scaffold-from-intent`
 
 **Cites**:
-- `cpt-frontx-component-ai-base-kit`
+- `cpt-frontx-ai-tooling-component-base-content`
 
 **Constraints**: (none owned by this feature)
 
@@ -693,7 +693,7 @@ The system **MUST** serve interface verification from its own entry point, which
 - `cpt-frontx-flow-ai-project-scaffolding-scaffold-from-intent`
 
 **Cites**:
-- `cpt-frontx-component-ai-base-kit`
+- `cpt-frontx-ai-tooling-component-base-content`
 
 **Constraints**: (none owned by this feature)
 

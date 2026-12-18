@@ -242,7 +242,7 @@ cfs kit install path/packages/ai-tooling
 cfs generate-agents
 ```
 
-On install, its `frontx_`-prefixed resources (KIT-1) register in the project's
+On install, its `frontx_`-prefixed resources (AIT-1) register in the project's
 `.cf-studio/config/core.toml`. Once `cfs generate-agents` has written the agent
 integrations, they are available to agents at session start — no training step.
 As shipped today the kit provides four capabilities:

@@ -43,7 +43,7 @@ Delivers the AI-guided upgrade path defined in `cpt-frontx-seq-ai-driven-templat
 
 **Requirements**: `cpt-frontx-fr-ai-upgrade-orchestration`
 
-**Components**: `cpt-frontx-component-ai-upgrade-orchestration` (the internal sub-component that owns this behavior), within the package anchor `cpt-frontx-component-ai-tooling-kit`
+**Components**: `cpt-frontx-component-ai-upgrade-orchestration` (the internal sub-component that owns this behavior), within the package anchor `cpt-frontx-ai-tooling-component-framework`
 
 ### 1.3 Actors
 
@@ -55,7 +55,7 @@ Delivers the AI-guided upgrade path defined in `cpt-frontx-seq-ai-driven-templat
 
 - **PRD**: [PRD.md](../../../../../architecture/PRD.md)
 - **Design**: [DESIGN.md](../../DESIGN.md)
-- **Dependencies**: `cpt-frontx-feature-upgrade-changeset` (F14 — the CLI change-set engine this feature orchestrates), `cpt-frontx-feature-ai-kit-packaging` (F15 — the base kit this workflow ships inside)
+- **Dependencies**: `cpt-frontx-feature-upgrade-changeset` (F14 — the CLI change-set engine this feature orchestrates), `cpt-frontx-feature-ai-content-packaging` (F15 — the base kit this workflow ships inside)
 
 ## 2. Actor Flows (CDSL)
 
@@ -151,7 +151,7 @@ The system **MUST** implement the AI-driven upgrade orchestration flow such that
 **Cites**:
 - `cpt-frontx-seq-ai-driven-template-upgrade`
 - `cpt-frontx-component-ai-upgrade-orchestration`
-- `cpt-frontx-component-ai-tooling-kit`
+- `cpt-frontx-ai-tooling-component-framework`
 
 **Touches**:
 - Entities: ProjectProvenance, AiExtension
@@ -168,7 +168,7 @@ The system **MUST** ensure that the engine apply step is never triggered without
 **Cites**:
 - `cpt-frontx-seq-ai-driven-template-upgrade`
 - `cpt-frontx-component-ai-upgrade-orchestration`
-- `cpt-frontx-component-ai-tooling-kit`
+- `cpt-frontx-ai-tooling-component-framework`
 
 **Touches**:
 - Entities: ProjectProvenance
@@ -185,7 +185,7 @@ The system **MUST** invoke only the CLI change-set engine (F14 — `cpt-frontx-f
 **Cites**:
 - `cpt-frontx-seq-ai-driven-template-upgrade`
 - `cpt-frontx-component-ai-upgrade-orchestration`
-- `cpt-frontx-component-ai-tooling-kit`
+- `cpt-frontx-ai-tooling-component-framework`
 
 **Touches**:
 - Entities: ProjectProvenance

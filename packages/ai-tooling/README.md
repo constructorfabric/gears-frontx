@@ -26,7 +26,7 @@ to npm.
 | `AGENTS.md` | `frontx_agents` | rule | Agent navigation and package-boundary rules |
 | `guidelines/` | `frontx_guidelines` | directory | Ecosystem guidelines (boundaries, constraints, the staged-step rule for extension work) |
 
-Every resource identifier carries the `frontx_` prefix (KIT-1) so the kit's
+Every resource identifier carries the `frontx_` prefix (AIT-1) so the kit's
 resources cannot collide with another kit installed in the same project.
 
 ## Install
@@ -84,7 +84,7 @@ accepts that format, so the migration is forward-compatibility rather than a
 compliance fix.
 
 The authoritative description of what this kit delivers is the architecture of
-record — the root `architecture/DECOMPOSITION.md` (`cpt-frontx-feature-ai-kit-packaging`)
-and this package's `architecture/features/ai-kit-packaging/FEATURE.md`. The resource table above
+record — the root `architecture/DECOMPOSITION.md` (`cpt-frontx-feature-ai-content-packaging`)
+and this package's `architecture/features/ai-content-packaging/FEATURE.md`. The resource table above
 states what the manifest declares today; where the two differ, the artifacts
 govern.

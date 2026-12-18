@@ -1,4 +1,4 @@
-// @cpt-dod:cpt-frontx-dod-ai-kit-packaging-default-source-resource:p1
+// @cpt-dod:cpt-frontx-dod-ai-content-packaging-default-source-resource:p1
 import type { KitManifest, KitResourceEntry, ValidationResult, ValidationViolation } from './types.js';
 import { findForbiddenSolutionName, findSolutionTerm } from './validate-manifest.js';
 
