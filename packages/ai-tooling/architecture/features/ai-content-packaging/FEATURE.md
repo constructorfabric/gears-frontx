@@ -26,10 +26,10 @@ description: Specifies packaging of the AI tooling framework as a Constructor St
 
 <!-- /toc -->
 
-- [x] `p1` - **ID**: `cpt-frontx-featstatus-ai-kit-packaging`
+- [x] `p1` - **ID**: `cpt-frontx-featstatus-ai-content-packaging`
 ## 1. Feature Context
 
-- [x] `p2` - `cpt-frontx-feature-ai-kit-packaging`
+- [x] `p2` - `cpt-frontx-feature-ai-content-packaging`
 
 ### 1.1 Overview
 
@@ -37,7 +37,7 @@ Ships the AI Tooling Framework as a Constructor Studio kit (`ai-tooling`) with a
 
 ### 1.2 Purpose
 
-The framework must reach consuming projects through the AI Tooling CLI so that AI agents working in those projects gain ecosystem-fluency skills, workflows, guidelines, and reference artifacts from the first session interaction. This feature realizes the kit-installation contract and enforces the template-agnostic base boundary mandated by the FRs and the KIT-1 constraint.
+The framework must reach consuming projects through the AI Tooling CLI so that AI agents working in those projects gain ecosystem-fluency skills, workflows, guidelines, and reference artifacts from the first session interaction. This feature realizes the kit-installation contract and enforces the template-agnostic base boundary mandated by the FRs and the AIT-1 constraint.
 
 **Requirements**: `cpt-frontx-fr-ai-session-start-knowledge`, `cpt-frontx-fr-ai-frontx-skills`, `cpt-frontx-fr-ai-tooling-template-agnostic`, `cpt-frontx-fr-ai-agent-skill-resources`
 
@@ -64,7 +64,7 @@ User-facing interactions that start with an actor (human or external system) and
 
 ### Kit Base-Capability Session Availability
 
-- [x] `p1` - **ID**: `cpt-frontx-flow-ai-kit-packaging-session-availability`
+- [x] `p1` - **ID**: `cpt-frontx-flow-ai-content-packaging-session-availability`
 
 **Actor**: `cpt-frontx-actor-ai-tooling-cli`
 
@@ -84,7 +84,7 @@ User-facing interactions that start with an actor (human or external system) and
    1. [x] - `p1` - Surface a diagnostic error indicating the kit is not installed; agent session proceeds without AI Tooling capabilities - `inst-no-registration-error`
    2. [x] - `p1` - **RETURN** partial-capability state, reported as `PACKAGED` — the kit is not installed - `inst-return-no-kit`
 4. [x] - `p1` - Read the kit's `.cf-studio-kit.toml` from the path recorded in `[kits.frontx].path` - `inst-read-manifest`
-5. [x] - `p1` - Invoke **Process**: `cpt-frontx-algo-ai-kit-packaging-manifest-validation` to validate the manifest and enforce `frontx_`-prefix and solution-agnostic-base rules - `inst-invoke-validation`
+5. [x] - `p1` - Invoke **Process**: `cpt-frontx-algo-ai-content-packaging-manifest-validation` to validate the manifest and enforce `frontx_`-prefix and solution-agnostic-base rules - `inst-invoke-validation`
 6. [x] - `p1` - **IF** manifest validation fails - `inst-if-manifest-invalid`
    1. [x] - `p1` - Surface validation errors; agent session proceeds without AI Tooling capabilities - `inst-manifest-invalid-error`
    2. [x] - `p1` - **RETURN** partial-capability state with validation errors - `inst-return-invalid`
@@ -104,7 +104,7 @@ Internal system functions and procedures that do not interact with actors direct
 
 ### Manifest Validation & Prefix Enforcement
 
-- [x] `p1` - **ID**: `cpt-frontx-algo-ai-kit-packaging-manifest-validation`
+- [x] `p1` - **ID**: `cpt-frontx-algo-ai-content-packaging-manifest-validation`
 
 **Input**: kit `.cf-studio-kit.toml` content (parsed as `{ manifest_version, kits[] }`) and optional presence flag indicating whether a no-solution-content scan is requested
 
@@ -117,7 +117,7 @@ Internal system functions and procedures that do not interact with actors direct
 4. [x] - `p1` - **FOR EACH** entry in the kit's `resources` - `inst-for-each-entry`
    1. [x] - `p1` - Confirm the entry has required fields: `id`, `source`, `install_path`, `type` - `inst-check-entry-required`
    2. [x] - `p1` - Confirm `id` matches the pattern `^[a-z][a-z0-9_]*$` (base schema requirement) - `inst-check-id-pattern`
-   3. [x] - `p1` - **[target]** Confirm `id` begins with literal prefix `frontx_` (KIT-1 enforcement specific to `ai-tooling`) - `inst-check-frontx-prefix`
+   3. [x] - `p1` - **[target]** Confirm `id` begins with literal prefix `frontx_` (AIT-1 enforcement specific to `ai-tooling`) - `inst-check-frontx-prefix`
    4. [x] - `p1` - **IF** the `frontx_` prefix check fails - `inst-if-prefix-fail`
       1. [x] - `p1` - Record violation: resource id `id` does not carry the required `frontx_` prefix - `inst-record-prefix-violation`
    5. [x] - `p1` - Confirm `type` is one of `file` or `directory` - `inst-check-type-enum`
@@ -125,10 +125,10 @@ Internal system functions and procedures that do not interact with actors direct
    7. [x] - `p1` - **IF** either path escapes the kit root - `inst-if-path-escapes`
       1. [x] - `p1` - Record violation: the path may resolve outside the kit directory, which the kit substrate refuses - `inst-record-path-escape`
    8. [x] - `p1` - **IF** `public` is present, confirm it is a boolean and, when true, that `kind` is one of `skill`, `agent`, or `rule` (the only kinds the kit substrate admits as public) - `inst-check-public-kind`
-   9. [x] - `p2` - **[target]** **IF** `public` is `true`, confirm `kind` is `skill` or `rule` (KIT-4 restricts public agent-facing entry points in `ai-tooling` to these two kinds; the kit declares no `agent`-kind resource) - `inst-check-public-kind-restricted`
-   10. [x] - `p2` - **IF** the KIT-4 public-kind check fails - `inst-if-public-kind-restricted-fail`
+   9. [x] - `p2` - **[target]** **IF** `public` is `true`, confirm `kind` is `skill` or `rule` (AIT-4 restricts public agent-facing entry points in `ai-tooling` to these two kinds; the kit declares no `agent`-kind resource) - `inst-check-public-kind-restricted`
+   10. [x] - `p2` - **IF** the AIT-4 public-kind check fails - `inst-if-public-kind-restricted-fail`
        1. [x] - `p2` - Record violation: resource `id` is declared `public` with a `kind` other than `skill` or `rule` - `inst-record-public-kind-violation`
-   11. [x] - `p2` - **[target]** **IF** `public` is `true`, confirm the resource's own document (the file at `source`, in its frontmatter or `description`) carries non-empty applicability metadata stating when the capability applies (KIT-4: applicability metadata lives in the resource document, not the manifest) - `inst-check-applicability-metadata`
+   11. [x] - `p2` - **[target]** **IF** `public` is `true`, confirm the resource's own document (the file at `source`, in its frontmatter or `description`) carries non-empty applicability metadata stating when the capability applies (AIT-4: applicability metadata lives in the resource document, not the manifest) - `inst-check-applicability-metadata`
    12. [x] - `p2` - **IF** the applicability-metadata check fails - `inst-if-applicability-metadata-fail`
        1. [x] - `p2` - Record violation: resource `id` is declared `public` without non-empty applicability metadata in its resource document - `inst-record-applicability-violation`
 5. [x] - `p1` - **[target]** Scan the manifest resource set for any entry whose `id` or `description` names a known solution or template-specific concept (solution-agnostic-base enforcement for `ai-tooling`) - `inst-scan-solution-content`
@@ -142,7 +142,7 @@ Internal system functions and procedures that do not interact with actors direct
 
 ### Kit Lifecycle State Machine
 
-- [x] `p1` - **ID**: `cpt-frontx-state-ai-kit-packaging-kit-lifecycle`
+- [x] `p1` - **ID**: `cpt-frontx-state-ai-content-packaging-kit-lifecycle`
 
 **States**: `PACKAGED`, `INSTALLED`, `SESSION_ACTIVE`
 
@@ -160,15 +160,15 @@ Transitions 1, 3, and 4 are performed outside this package: the AI Tooling CLI w
 
 ### Kit Installs and Activates Base Capabilities
 
-- [x] `p1` - **ID**: `cpt-frontx-dod-ai-kit-packaging-install-and-activate`
+- [x] `p1` - **ID**: `cpt-frontx-dod-ai-content-packaging-install-and-activate`
 
 The system **MUST** install `ai-tooling` through the AI Tooling CLI such that all `frontx_`-prefixed resources declared in the kit manifest are made available to AI agents at session start, the kit lifecycle reaches `SESSION_ACTIVE`, and the installed base carries no solution-specific content.
 
 **Implements**:
-- `cpt-frontx-flow-ai-kit-packaging-session-availability`
-- `cpt-frontx-algo-ai-kit-packaging-manifest-validation`
+- `cpt-frontx-flow-ai-content-packaging-session-availability`
+- `cpt-frontx-algo-ai-content-packaging-manifest-validation`
 
-**Constraints**: `cpt-frontx-constraint-kit-prefixed-resource-ids`
+**Constraints**: `cpt-frontx-ai-tooling-constraint-resource-ids`
 
 **Touches**:
 - Entities: `Kit`
@@ -178,14 +178,14 @@ The system **MUST** install `ai-tooling` through the AI Tooling CLI such that al
 
 ### Public Entry Points are Declared Skill/Rule Resources
 
-- [x] `p1` - **ID**: `cpt-frontx-dod-ai-kit-packaging-declared-resource-surface`
+- [x] `p1` - **ID**: `cpt-frontx-dod-ai-content-packaging-declared-resource-surface`
 
 The system **MUST** declare every public agent-facing entry point in the kit manifest as a resource of kind `skill` or `rule`, carry non-empty applicability metadata in each such resource document's frontmatter or description, and ship supporting knowledge content only as declared non-public resources — with the kit's test suite asserting all three.
 
 **Implements**:
-- `cpt-frontx-algo-ai-kit-packaging-manifest-validation`
+- `cpt-frontx-algo-ai-content-packaging-manifest-validation`
 
-**Constraints**: `cpt-frontx-constraint-kit-declared-skill-rule-resources`
+**Constraints**: `cpt-frontx-ai-tooling-constraint-declared-skill-rule-resources`
 
 **Touches**:
 - Entities: `Kit`
@@ -200,14 +200,14 @@ The system **MUST** declare every public agent-facing entry point in the kit man
 
 ### Default Source is a Declared Non-Public Data Resource
 
-- [x] `p1` - **ID**: `cpt-frontx-dod-ai-kit-packaging-default-source-resource`
+- [x] `p1` - **ID**: `cpt-frontx-dod-ai-content-packaging-default-source-resource`
 
 The system **MUST** carry the one default template source address as a single declared data resource, `frontx_default_source`, that is non-public and `user_modifiable = true`, so an organisation can replace the address without changing any skill; the base kit carries no template name or spec, and the manifest admission check keeps rejecting template names in resource bodies.
 
 **Implements**:
-- `cpt-frontx-algo-ai-kit-packaging-manifest-validation`
+- `cpt-frontx-algo-ai-content-packaging-manifest-validation`
 
-**Constraints**: `cpt-frontx-constraint-kit-prefixed-resource-ids`, `cpt-frontx-constraint-kit-zero-solution-content`
+**Constraints**: `cpt-frontx-ai-tooling-constraint-resource-ids`, `cpt-frontx-ai-tooling-constraint-zero-solution-content`
 
 **Touches**:
 - Entities: `Kit`
@@ -224,7 +224,7 @@ The system **MUST** carry the one default template source address as a single de
 ## 6. Acceptance Criteria
 
 - [x] `ai-tooling` installs through the Constructor Studio CLI and the kit registration appears at `[kits.frontx]` in `core.toml` with `format`, `path`, `install_mode`, and `version` fields
-- [x] Every resource `id` declared in the kit's `.cf-studio-kit.toml` begins with the literal prefix `frontx_` (KIT-1); the package test suite parses the shipped manifest from disk and asserts all ids match `^frontx_`
+- [x] Every resource `id` declared in the kit's `.cf-studio-kit.toml` begins with the literal prefix `frontx_` (AIT-1); the package test suite parses the shipped manifest from disk and asserts all ids match `^frontx_`
 - [x] The kit manifest validates against the canonical kit-manifest schema (`manifest_version` + non-empty `kits[]`, each kit carrying a non-empty `resources[]`; required fields present on every entry, `source`/`install_path` contained within the kit root, and `public` admitted only for `skill`/`agent`/`rule` kinds)
 - [x] No solution-specific content is present in the base kit manifest; the solution-agnostic-base admission check passes
 - [x] On agent session start in a project with the kit installed, all declared `frontx_`-prefixed resources are available to the agent; the kit lifecycle state is `SESSION_ACTIVE`

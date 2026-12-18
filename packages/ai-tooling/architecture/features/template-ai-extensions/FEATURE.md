@@ -53,7 +53,7 @@ This feature provides the mechanism by which template-specific AI expertise trav
 - **Design**: [DESIGN.md](../../DESIGN.md)
 - **Dependencies**:
   - `cpt-frontx-feature-template-resolution` (F10) — discovery reads what the CLI materialized: F10 (with `cpt-frontx-feature-cli-scaffolding`) writes each applied template's `.frontx/ai/<template-identity>/` bundle into the scaffolded project; this feature's scan reads every such bundle on the AI Tooling Framework's own invocation. The edge is a filesystem handoff via the project, not a CLI-to-Kit signal (root DESIGN §3.4).
-  - `cpt-frontx-feature-ai-kit-packaging` (F15) — bundled extensions activate into the base kit's capability set
+  - `cpt-frontx-feature-ai-content-packaging` (F15) — bundled extensions activate into the base kit's capability set
 
 ### 1.5 AI-Extension Bundle Convention
 
@@ -111,7 +111,7 @@ User-facing interactions that start with an actor (human or external system) and
 *Install, discover, and activate leg — Project Developer*
 
 5. [x] - `p1` - Project Developer applies the template into the project via the CLI (`cpt-frontx-feature-template-resolution`, `cpt-frontx-feature-cli-scaffolding`), which materializes the template's `.frontx/ai/<template-identity>/` bundle into the scaffolded project as owned content within its declared exclusive subtree — no CLI-to-Kit signal is sent (root DESIGN §3.4) - `inst-install-template`
-6. [x] - `p1` - On its own next invocation the AI Tooling Framework's extension-host component (`cpt-frontx-component-ai-extension-host`, within the package anchor `cpt-frontx-component-ai-tooling-kit`) initiates extension discovery by scanning each `.frontx/ai/<template-identity>/` bundle under the scaffolded project's `.frontx/ai/`, invoking the contract scan algorithm parameterized by the closed-set extension contract - `inst-initiate-discovery`
+6. [x] - `p1` - On its own next invocation the AI Tooling Framework's extension-host component (`cpt-frontx-component-ai-extension-host`, within the package anchor `cpt-frontx-ai-tooling-component-framework`) initiates extension discovery by scanning each `.frontx/ai/<template-identity>/` bundle under the scaffolded project's `.frontx/ai/`, invoking the contract scan algorithm parameterized by the closed-set extension contract - `inst-initiate-discovery`
 7. [x] - `p1` - **FOR EACH** named typed slot in the closed-set contract (skills, workflows, guidelines, reference artifacts) - `inst-scan-each-slot`
    1. [x] - `p1` - Scan the installed template's declared extension bundle for entries targeting the current slot - `inst-scan-slot-entries`
    2. [x] - `p1` - **IF** a located entry does not conform structurally to the contract's entry shape - a declared identifier, its slot, and a resolvable path that satisfies the entry-path rule of the bundle convention; the check is slot-generic, and per-slot format enforcement is recorded debt - `inst-check-slot-conformance`

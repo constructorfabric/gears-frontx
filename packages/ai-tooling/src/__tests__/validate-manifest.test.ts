@@ -1,4 +1,4 @@
-// @cpt-algo:cpt-frontx-algo-ai-kit-packaging-manifest-validation:p1
+// @cpt-algo:cpt-frontx-algo-ai-content-packaging-manifest-validation:p1
 import { describe, it, expect } from 'vitest';
 import { validateKitManifest } from '../validate-manifest.js';
 import type { KitDefinition, KitManifest, KitResourceEntry, ResourceBodyReader } from '../types.js';
@@ -145,7 +145,7 @@ describe('validateKitManifest', () => {
     expect(result.violations.some((v) => v.code === 'PUBLIC_KIND_NOT_ALLOWED')).toBe(true);
   });
 
-  // inst-check-public-kind-restricted — KIT-4 narrows public admission to skill|rule;
+  // inst-check-public-kind-restricted — AIT-4 narrows public admission to skill|rule;
   // no bodyReader is passed, so the applicability-metadata check (which requires one) does not fire.
   it.each(['skill', 'rule'])('public=true on kind "%s" (no bodyReader) → PASS', (kind) => {
     const m = validManifest({ resources: [resource({ kind, public: true })] });
@@ -155,7 +155,7 @@ describe('validateKitManifest', () => {
   });
 
   // inst-check-public-kind-restricted / inst-if-public-kind-restricted-fail / inst-record-public-kind-violation —
-  // "agent" is still admitted by the base PUBLIC_KINDS structural check (inst-check-public-kind) but KIT-4
+  // "agent" is still admitted by the base PUBLIC_KINDS structural check (inst-check-public-kind) but AIT-4
   // narrows public agent-facing entry points in this kit to skill|rule only; the kit declares no agent resource.
   it('public=true on kind "agent" → FAIL PUBLIC_KIND_RESTRICTED', () => {
     const m = validManifest({ resources: [resource({ kind: 'agent', public: true })] });

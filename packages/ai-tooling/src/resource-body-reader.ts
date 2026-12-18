@@ -1,9 +1,9 @@
-// @cpt-algo:cpt-frontx-algo-ai-kit-packaging-manifest-validation:p1
+// @cpt-algo:cpt-frontx-algo-ai-content-packaging-manifest-validation:p1
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import type { KitResourceEntry, ResourceBodyReader } from './types.js';
 
-// @cpt-begin:cpt-frontx-algo-ai-kit-packaging-manifest-validation:p1:inst-scan-solution-content
+// @cpt-begin:cpt-frontx-algo-ai-content-packaging-manifest-validation:p1:inst-scan-solution-content
 function collectFilesRecursive(dir: string): string[] {
   const out: string[] = [];
   for (const name of readdirSync(dir)) {
@@ -35,4 +35,4 @@ export function createFsResourceBodyReader(kitRoot: string): ResourceBodyReader 
     },
   };
 }
-// @cpt-end:cpt-frontx-algo-ai-kit-packaging-manifest-validation:p1:inst-scan-solution-content
+// @cpt-end:cpt-frontx-algo-ai-content-packaging-manifest-validation:p1:inst-scan-solution-content

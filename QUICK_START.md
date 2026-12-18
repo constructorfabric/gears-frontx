@@ -196,7 +196,7 @@ cfs generate-agents
 cfs kit update frontx
 ```
 
-Every resource the kit installs carries the `frontx_` prefix (KIT-1), so it
+Every resource the kit installs carries the `frontx_` prefix (AIT-1), so it
 cannot collide with other kits (e.g. the SDLC kit) installed in the same
 project. As shipped today the kit provides four concrete capabilities.
 

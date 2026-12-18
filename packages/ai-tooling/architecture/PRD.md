@@ -89,7 +89,7 @@ This PRD uses the root PRD's shared vocabulary ([root PRD §1.4](../../../archit
 
 **ID**: `cpt-frontx-ai-tooling-actor-ai-agent-host`
 
-**Role**: The coding-agent environment that discovers the framework's declared resources in a project and activates them for the agent. Third-party; honours the kit-installation contract (`cpt-frontx-contract-kit-installation`). The root PRD's AI Agent Host actor (`cpt-frontx-actor-ai-agent-host`).
+**Role**: The coding-agent environment that discovers the framework's declared resources in a project and activates them for the agent. Third-party; honours the kit-installation contract (`cpt-frontx-ai-tooling-contract-content-installation`). The root PRD's AI Agent Host actor (`cpt-frontx-actor-ai-agent-host`).
 
 #### AI Tooling CLI
 
@@ -144,7 +144,7 @@ The system **MUST** make this closed minimum baseline of FrontX-specific skills 
 
 - [x] `p1` - **ID**: `cpt-frontx-fr-ai-agent-skill-resources`
 
-Every capability the AI Tooling Framework offers to AI agents **MUST** carry a defined identity. Every capability **MUST** state when it applies. Each invocable entry point **MUST** be discoverable and invocable by any AI agent host honouring the kit-installation contract (`cpt-frontx-contract-kit-installation`), without per-host configuration by the developer.
+Every capability the AI Tooling Framework offers to AI agents **MUST** carry a defined identity. Every capability **MUST** state when it applies. Each invocable entry point **MUST** be discoverable and invocable by any AI agent host honouring the kit-installation contract (`cpt-frontx-ai-tooling-contract-content-installation`), without per-host configuration by the developer.
 
 If a host cannot discover or activate a declared applicable resource, the failure **MUST** be surfaced with the affected resource and obligation. The framework **MUST NOT** claim successful activation for that resource. The framework **MUST NOT** deliver into a consuming project any agent-facing capability the project cannot account for.
 
@@ -290,7 +290,7 @@ The root PRD's §6.2 exclusions (safety, privacy, accessibility, internationaliz
 
 #### Kit-installation contract
 
-- [ ] `p2` - **ID**: `cpt-frontx-contract-kit-installation`
+- [ ] `p2` - **ID**: `cpt-frontx-ai-tooling-contract-content-installation`
 
 **Direction**: required from client
 
@@ -388,7 +388,7 @@ The root PRD's §6.2 exclusions (safety, privacy, accessibility, internationaliz
 - [ ] FrontX-specific skills cover scaffolding a project from a stated intent, seeing which templates are registered, registering and refreshing a source of templates, removing a template or a source on explicit request, verifying a project's user interface in a browser, creating microfrontends, validating templates, generating type definitions, and orchestrating template upgrades — verifiable via `cpt-frontx-fr-ai-frontx-skills`.
 - [ ] Ecosystem-knowledge artifacts are available at session start with no training step — verifiable via `cpt-frontx-fr-ai-session-start-knowledge`.
 - [ ] Every agent-facing capability delivered into a project is declared with identity and applicability — verifiable via `cpt-frontx-fr-ai-agent-skill-resources`.
-- [ ] Host discovery or activation failure is surfaced with the affected resource and obligation, with no silent success claim — verifiable via `cpt-frontx-contract-kit-installation`.
+- [ ] Host discovery or activation failure is surfaced with the affected resource and obligation, with no silent success claim — verifiable via `cpt-frontx-ai-tooling-contract-content-installation`.
 - [ ] The framework ships zero template-specific content — verifiable via `cpt-frontx-fr-ai-tooling-template-agnostic`.
 - [ ] Resource discovery and usability satisfy `cpt-frontx-ai-tooling-nfr-resource-scale` and `cpt-frontx-ai-tooling-nfr-usability`.
 

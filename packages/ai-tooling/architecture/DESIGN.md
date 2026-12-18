@@ -47,19 +47,19 @@ The same posture governs how this package touches the rest of the ecosystem. It 
 
 | Requirement | Design Response |
 |-------------|------------------|
-| `cpt-frontx-fr-ai-session-start-knowledge` | `cpt-frontx-component-ai-base-kit` packages ecosystem-knowledge artifacts as a Constructor Studio kit resource set, made available to an agent as soon as its session starts in a project with the kit installed. |
-| `cpt-frontx-fr-ai-frontx-skills` | `cpt-frontx-component-ai-base-kit` delivers the base FrontX skills, kept solution-agnostic so the same skill set applies regardless of which templates a project has installed. |
-| `cpt-frontx-fr-ai-tooling-template-agnostic` | `cpt-frontx-component-ai-tooling-kit` ships zero solution-specific AI content of its own (KIT-2); solution-specific capability arrives exclusively through the extension host from installed-template bundles. |
-| `cpt-frontx-fr-ai-agent-skill-resources` | The kit manifest declares every public agent entry point as a resource of kind `skill` or `rule`, ships supporting knowledge content as declared non-public resources, and carries each capability's applicability metadata in the resource document itself, surfaced to any conforming agent host at install (KIT-4). |
+| `cpt-frontx-fr-ai-session-start-knowledge` | `cpt-frontx-ai-tooling-component-base-content` packages ecosystem-knowledge artifacts as a Constructor Studio kit resource set, made available to an agent as soon as its session starts in a project with the kit installed. |
+| `cpt-frontx-fr-ai-frontx-skills` | `cpt-frontx-ai-tooling-component-base-content` delivers the base FrontX skills, kept solution-agnostic so the same skill set applies regardless of which templates a project has installed. |
+| `cpt-frontx-fr-ai-tooling-template-agnostic` | `cpt-frontx-ai-tooling-component-framework` ships zero solution-specific AI content of its own (AIT-2); solution-specific capability arrives exclusively through the extension host from installed-template bundles. |
+| `cpt-frontx-fr-ai-agent-skill-resources` | The kit manifest declares every public agent entry point as a resource of kind `skill` or `rule`, ships supporting knowledge content as declared non-public resources, and carries each capability's applicability metadata in the resource document itself, surfaced to any conforming agent host at install (AIT-4). |
 | `cpt-frontx-fr-ai-template-bundle-extensions` | `cpt-frontx-component-ai-extension-host` recognizes the closed-set template AI-extension contract a template's bundled AI content conforms to. |
 | `cpt-frontx-fr-ai-extension-discovery-activation` | `cpt-frontx-component-ai-extension-host` scans an installed template's bundle on the kit's own invocation and activates conforming entries into the agent-visible capability set with no manual wiring. |
-| `cpt-frontx-fr-ai-upgrade-orchestration` | `cpt-frontx-component-ai-upgrade-orchestration` reads project provenance, drives the CLI's single change-set engine through its command surface, and enriches the result with change-impact analysis and downstream-effect assessment before a developer review gate (KIT-3). |
+| `cpt-frontx-fr-ai-upgrade-orchestration` | `cpt-frontx-component-ai-upgrade-orchestration` reads project provenance, drives the CLI's single change-set engine through its command surface, and enriches the result with change-impact analysis and downstream-effect assessment before a developer review gate (AIT-3). |
 
 #### NFR Allocation
 
 | NFR ID | NFR Summary | Allocated To | Design Response | Verification Approach |
 |--------|-------------|--------------|-----------------|----------------------|
-| `cpt-frontx-nfr-evolvability` | Versioned releases without lockstep upgrades | `cpt-frontx-component-ai-base-kit`, `cpt-frontx-component-ai-extension-host` | Template-sourced expertise plus automatic discovery-and-activation lets each template's AI capabilities evolve and ship on the template's own line while the base kit stays solution-agnostic, so agent capability tracks installed-template versions rather than a lockstep framework release. | Discovery test asserting a newly installed template version activates its bundled extension without a base-kit release, and that removing the template deactivates only its extension. |
+| `cpt-frontx-nfr-evolvability` | Versioned releases without lockstep upgrades | `cpt-frontx-ai-tooling-component-base-content`, `cpt-frontx-component-ai-extension-host` | Template-sourced expertise plus automatic discovery-and-activation lets each template's AI capabilities evolve and ship on the template's own line while the base kit stays solution-agnostic, so agent capability tracks installed-template versions rather than a lockstep framework release. | Discovery test asserting a newly installed template version activates its bundled extension without a base-kit release, and that removing the template deactivates only its extension. |
 | `cpt-frontx-ai-tooling-nfr-surface-only-integration` | No intra-ecosystem edges; CLI reached only over its command surface | The kit package | The kit's manifest declares no intra-ecosystem dependency; upgrade orchestration invokes the `frontx` CLI as a process, and template content and provenance are read from the consuming project's filesystem after the CLI has written them (`cpt-frontx-ai-tooling-principle-surface-only-integration`). | The boundary guards (`arch:edges`, `arch:deps`) hold the manifest and import graph to the orchestration layer's rules; the depcruise single-edge rule keeps the kit standalone. |
 
 **ADR coverage references:**
@@ -112,31 +112,31 @@ graph TD
 
 - [x] `p2` - **ID**: `cpt-frontx-ai-tooling-principle-surface-only-integration`
 
-This package has no compile-time dependency on any other ecosystem package and calls no internal API of another component. It interacts with the rest of the ecosystem in two ways only: it runs public commands, and it reads files another component has already written. The CLI has a single change-set engine; this package reaches it only by running `frontx upgrade` (KIT-3) and does not import the engine's functions or types. Its own types for the change set and the provenance record are defined locally and mirror the command's JSON output — they are not imports of the CLI package. It reads template-bundled AI content from `.frontx/ai/` and applied-template provenance from `.frontx/provenance.json` after the CLI has written them — on the upgrade path to select the applied template to upgrade, and on the scaffolding path to establish which templates a target directory already holds before planning an application and to report the applied set back to the developer afterwards; the CLI never calls or notifies this package. Everything this package learns about the CLI's own state — the installed template inventory included — reaches it as the output of an invoked command, never as a read of CLI-internal storage. Template sources follow the same rule: the base kit registers, refreshes, lists and removes template sources, and removes installed templates, only by running `frontx source` and `frontx uninstall`; it never reads or writes the CLI's source or inventory storage.
+This package has no compile-time dependency on any other ecosystem package and calls no internal API of another component. It interacts with the rest of the ecosystem in two ways only: it runs public commands, and it reads files another component has already written. The CLI has a single change-set engine; this package reaches it only by running `frontx upgrade` (AIT-3) and does not import the engine's functions or types. Its own types for the change set and the provenance record are defined locally and mirror the command's JSON output — they are not imports of the CLI package. It reads template-bundled AI content from `.frontx/ai/` and applied-template provenance from `.frontx/provenance.json` after the CLI has written them — on the upgrade path to select the applied template to upgrade, and on the scaffolding path to establish which templates a target directory already holds before planning an application and to report the applied set back to the developer afterwards; the CLI never calls or notifies this package. Everything this package learns about the CLI's own state — the installed template inventory included — reaches it as the output of an invoked command, never as a read of CLI-internal storage. Template sources follow the same rule: the base kit registers, refreshes, lists and removes template sources, and removes installed templates, only by running `frontx source` and `frontx uninstall`; it never reads or writes the CLI's source or inventory storage.
 
 Two checks enforce this. The package manifest declares no runtime dependency on another ecosystem package, and a source-string guard plus a dependency-cruiser rule fail the build if any import names the CLI package. A component that needs this package's cooperation has two options: write to a file this package reads, or expose a command this package can run.
 
 ### 2.2 Constraints
 
-#### KIT-1 — Prefixed resource identifiers in the AI Tooling kit
+#### AIT-1 — Prefixed resource identifiers in the AI Tooling kit
 
-- [x] `p2` - **ID**: `cpt-frontx-constraint-kit-prefixed-resource-ids`
+- [x] `p2` - **ID**: `cpt-frontx-ai-tooling-constraint-resource-ids`
 
 Every resource identifier in the AI Tooling kit (`ai-tooling`) carries the `frontx_` prefix, so the kit's contributed skills, workflows, and reference artifacts are unambiguously namespaced within a consuming project's Constructor Studio environment.
 
 **ADRs**: [AI Tooling Framework Packaging](ADR/0001-ai-tooling-framework-packaging.md)
 
-#### KIT-2 — Zero solution-specific AI content in the framework
+#### AIT-2 — Zero solution-specific AI content in the framework
 
-- [x] `p2` - **ID**: `cpt-frontx-constraint-kit-zero-solution-content`
+- [x] `p2` - **ID**: `cpt-frontx-ai-tooling-constraint-zero-solution-content`
 
 The AI Tooling Framework (`ai-tooling`) ships no solution-specific AI content of its own; its base kit carries only solution-agnostic ecosystem capabilities. The base kit carries no template name or spec; it may carry one default source address as organisation-replaceable data, in one declared non-public data resource that the organisation may modify. Solution-specific skills, workflows, guidelines, and reference artifacts enter a project exclusively as extensions bundled with installed templates, discovered and activated by the extension host. CI-enforceable invariant: the packaged base kit contains no template- or solution-named resource, and every solution-specific capability present in a project traces to an installed-template bundle.
 
 **ADRs**: [Placement of Solution-Specific AI Content](ADR/0004-solution-ai-content-placement.md), [Template Acquisition and Location](../../cli/architecture/ADR/0002-template-acquisition-and-location.md), [One Monolithic AI-Tooling Component Fuses Base Kit, Extension Host, and Upgrade Orchestration](ADR/0006-ai-tooling-internal-decomposition.md)
 
-#### KIT-3 — Orchestrates, does not reimplement, the CLI's engines
+#### AIT-3 — Orchestrates, does not reimplement, the CLI's engines
 
-- [x] `p2` - **ID**: `cpt-frontx-constraint-kit-orchestrates-not-reimplements`
+- [x] `p2` - **ID**: `cpt-frontx-ai-tooling-constraint-orchestrates-not-reimplements`
 
 The AI Tooling Framework's workflows orchestrate and enrich the CLI's engines; they contain no independent change-set, assembly, or project-mutation logic of their own. On the upgrade path the framework drives the single change-set engine and adds only review gating, change-impact analysis, and downstream-effect assessment on top of it; change computation and application remain owned by the CLI engine (cli DESIGN CLI-3). On the scaffolding path the framework chooses which templates to apply and drives the assembler to apply them; resolution, assembly, conflict checking, and provenance writing remain owned by the CLI (cli DESIGN CLI-2, CLI-5, CLI-6, CLI-7). Both paths reach the CLI over its command surface rather than by linking it. CI-enforceable invariant: the framework holds no code path that computes or applies project changes, or that materializes or modifies a project file, independently of the CLI engine that owns it.
 
@@ -144,11 +144,11 @@ The AI Tooling Framework's workflows orchestrate and enrich the CLI's engines; t
 
 **ADRs**: [AI-Driven Upgrade Orchestration over a Single CLI Change-Set Engine](ADR/0005-ai-driven-upgrade-orchestration.md), [One Monolithic AI-Tooling Component Fuses Base Kit, Extension Host, and Upgrade Orchestration](ADR/0006-ai-tooling-internal-decomposition.md)
 
-#### KIT-4 — Declared skill and rule resources in the AI Tooling kit
+#### AIT-4 — Declared skill and rule resources in the AI Tooling kit
 
-- [x] `p2` - **ID**: `cpt-frontx-constraint-kit-declared-skill-rule-resources`
+- [x] `p2` - **ID**: `cpt-frontx-ai-tooling-constraint-declared-skill-rule-resources`
 
-Every capability the AI Tooling kit (`ai-tooling`) exposes as a public agent entry point is declared in the kit manifest as a resource of kind `skill` (invocable agent entry points) or kind `rule` (always-loaded agent navigation rules). Supporting knowledge content — the guidelines directory, for example — ships as declared non-public resources of the kind that fits it, installed and readable in the project but not surfaced as an entry point of its own. Nothing agent-facing enters a consuming project undeclared. The applicability metadata that states when a capability applies lives in each resource document itself, in its frontmatter or description (for example the `description` field of `SKILL.md`), and is surfaced to agent hosts by the `generate-agents` step — not in manifest fields, which carry identity, kind, and install location. The kit contributes no `agent`-kind personas; introducing one requires revisiting KIT-4. This realizes `cpt-frontx-fr-ai-agent-skill-resources` and supports `cpt-frontx-fr-ai-session-start-knowledge`, since rule resources are what an agent host loads at session start. CI-enforceable invariant: every public agent entry point in the packaged kit traces to a manifest resource of kind `skill` or `rule`, and every such resource document carries non-empty applicability metadata. The kind-plus-metadata assertion is automated in the kit's own test suite (`validateKitManifest`'s public-kind-restricted and applicability-metadata checks, asserted against the real shipped manifest and resource files in `kit-self-validation.test.ts`), per [AI Tooling Framework Packaging](ADR/0001-ai-tooling-framework-packaging.md) Confirmation.
+Every capability the AI Tooling kit (`ai-tooling`) exposes as a public agent entry point is declared in the kit manifest as a resource of kind `skill` (invocable agent entry points) or kind `rule` (always-loaded agent navigation rules). Supporting knowledge content — the guidelines directory, for example — ships as declared non-public resources of the kind that fits it, installed and readable in the project but not surfaced as an entry point of its own. Nothing agent-facing enters a consuming project undeclared. The applicability metadata that states when a capability applies lives in each resource document itself, in its frontmatter or description (for example the `description` field of `SKILL.md`), and is surfaced to agent hosts by the `generate-agents` step — not in manifest fields, which carry identity, kind, and install location. The kit contributes no `agent`-kind personas; introducing one requires revisiting AIT-4. This realizes `cpt-frontx-fr-ai-agent-skill-resources` and supports `cpt-frontx-fr-ai-session-start-knowledge`, since rule resources are what an agent host loads at session start. CI-enforceable invariant: every public agent entry point in the packaged kit traces to a manifest resource of kind `skill` or `rule`, and every such resource document carries non-empty applicability metadata. The kind-plus-metadata assertion is automated in the kit's own test suite (`validateKitManifest`'s public-kind-restricted and applicability-metadata checks, asserted against the real shipped manifest and resource files in `kit-self-validation.test.ts`), per [AI Tooling Framework Packaging](ADR/0001-ai-tooling-framework-packaging.md) Confirmation.
 
 **ADRs**: [AI Tooling Framework Packaging](ADR/0001-ai-tooling-framework-packaging.md)
 
@@ -167,7 +167,7 @@ Every capability the AI Tooling kit (`ai-tooling`) exposes as a public agent ent
 
 #### AI Tooling Framework
 
-- [x] `p2` - **ID**: `cpt-frontx-component-ai-tooling-kit`
+- [x] `p2` - **ID**: `cpt-frontx-ai-tooling-component-framework`
 
 Concrete artifact: `ai-tooling` (a Constructor Studio kit).
 
@@ -179,25 +179,25 @@ This component is the package-level anchor for `ai-tooling`: it is the kit that 
 
 ##### Responsibility scope
 
-- Is the delivered Constructor Studio kit and installation unit; every contributed resource identifier carries the `frontx_` prefix (KIT-1, [AI Tooling Framework Packaging](ADR/0001-ai-tooling-framework-packaging.md)).
-- Declares every public agent entry point it exposes as a manifest resource of kind `skill` (invocable agent entry points) or kind `rule` (always-loaded agent navigation rules), ships supporting knowledge content as declared non-public resources, and carries each entry point's applicability metadata in the resource document itself, so any host honouring the kit-installation contract discovers and invokes them without bespoke wiring (KIT-4, `cpt-frontx-fr-ai-agent-skill-resources`).
+- Is the delivered Constructor Studio kit and installation unit; every contributed resource identifier carries the `frontx_` prefix (AIT-1, [AI Tooling Framework Packaging](ADR/0001-ai-tooling-framework-packaging.md)).
+- Declares every public agent entry point it exposes as a manifest resource of kind `skill` (invocable agent entry points) or kind `rule` (always-loaded agent navigation rules), ships supporting knowledge content as declared non-public resources, and carries each entry point's applicability metadata in the resource document itself, so any host honouring the kit-installation contract discovers and invokes them without bespoke wiring (AIT-4, `cpt-frontx-fr-ai-agent-skill-resources`).
 - Composes the internal components — base kit, extension host, and upgrade orchestration — into the framework's public surface.
 
 ##### Responsibility boundaries
 
 - Owns no capability directly; base capabilities, extension discovery/activation, and upgrade orchestration are each owned by the corresponding internal component below.
-- Ships zero solution-specific AI content; solution capabilities arrive exclusively through template bundles (KIT-2).
-- Does not own the upgrade change-set engine; the upgrade-orchestration component orchestrates and enriches the CLI's engine rather than reimplementing it (KIT-3).
+- Ships zero solution-specific AI content; solution capabilities arrive exclusively through template bundles (AIT-2).
+- Does not own the upgrade change-set engine; the upgrade-orchestration component orchestrates and enriches the CLI's engine rather than reimplementing it (AIT-3).
 
 ##### Related components (by ID)
 
-- `cpt-frontx-component-ai-base-kit` — composes (delegates base ecosystem capabilities to).
+- `cpt-frontx-ai-tooling-component-base-content` — composes (delegates base ecosystem capabilities to).
 - `cpt-frontx-component-ai-extension-host` — composes (delegates extension discovery and activation to).
 - `cpt-frontx-component-ai-upgrade-orchestration` — composes (delegates AI-driven upgrade workflows to).
 
 #### AI Base Kit
 
-- [x] `p2` - **ID**: `cpt-frontx-component-ai-base-kit`
+- [x] `p2` - **ID**: `cpt-frontx-ai-tooling-component-base-content`
 
 Internal component of `ai-tooling`.
 
@@ -207,16 +207,16 @@ AI agents working in a FrontX project need ecosystem fluency from session start,
 
 ##### Responsibility scope — AI Base Kit
 
-- Owns the base ecosystem AI capabilities — skills, workflows, guidelines, and reference artifacts — available to agents at session start, every resource identifier `frontx_`-prefixed (KIT-1).
+- Owns the base ecosystem AI capabilities — skills, workflows, guidelines, and reference artifacts — available to agents at session start, every resource identifier `frontx_`-prefixed (AIT-1).
 
 ##### Responsibility boundaries — AI Base Kit
 
-- Ships zero solution-specific AI content (KIT-2); solution-specific capabilities arrive only through the extension host from installed-template bundles.
+- Ships zero solution-specific AI content (AIT-2); solution-specific capabilities arrive only through the extension host from installed-template bundles.
 - Does not discover or activate template extensions (extension host) and does not orchestrate upgrades (upgrade orchestration).
 
 ##### Related components (by ID) — AI Base Kit
 
-- `cpt-frontx-component-ai-tooling-kit` — internal component of (composed by).
+- `cpt-frontx-ai-tooling-component-framework` — internal component of (composed by).
 - `cpt-frontx-component-ai-extension-host` — base capability set is extended by.
 
 #### AI Extension Host
@@ -241,8 +241,8 @@ Template-specific expertise must become agent-visible automatically when a templ
 
 ##### Related components (by ID) — AI Extension Host
 
-- `cpt-frontx-component-ai-tooling-kit` — internal component of (composed by).
-- `cpt-frontx-component-ai-base-kit` — activates discovered extensions into the base capability set of.
+- `cpt-frontx-ai-tooling-component-framework` — internal component of (composed by).
+- `cpt-frontx-ai-tooling-component-base-content` — activates discovered extensions into the base capability set of.
 
 #### AI Upgrade Orchestration
 
@@ -260,19 +260,19 @@ AI-driven upgrade workflows must add review gating, change-impact analysis, and 
 
 ##### Responsibility boundaries — AI Upgrade Orchestration
 
-- Orchestrates, and does not reimplement, the CLI change-set engine; it holds no independent change computation or project-mutation logic (KIT-3).
+- Orchestrates, and does not reimplement, the CLI change-set engine; it holds no independent change computation or project-mutation logic (AIT-3).
 - Owns no change-set engine of its own; change computation and application remain owned by `cpt-frontx-component-cli-change-set-engine`.
 
 ##### Related components (by ID) — AI Upgrade Orchestration
 
-- `cpt-frontx-component-ai-tooling-kit` — internal component of (composed by).
+- `cpt-frontx-ai-tooling-component-framework` — internal component of (composed by).
 - `cpt-frontx-component-cli-change-set-engine` — orchestrates and enriches (for AI-driven upgrades).
 
 ### 3.3 API Contracts
 
 - [x] `p2` - **ID**: `cpt-frontx-ai-tooling-interface-package-entry`
 
-- **Contracts**: `cpt-frontx-interface-ai-tooling-framework` (the ecosystem-level AI Tooling Framework interface this package realizes), `cpt-frontx-contract-kit-installation` (the installation path through the AI Tooling CLI integration)
+- **Contracts**: `cpt-frontx-interface-ai-tooling-framework` (the ecosystem-level AI Tooling Framework interface this package realizes), `cpt-frontx-ai-tooling-contract-content-installation` (the installation path through the AI Tooling CLI integration)
 - **Technology**: Dual surface — declarative kit resources (skills, rules, and supporting knowledge content installed and read by Constructor Studio) plus a TypeScript library entry point (manifest validation, session/lifecycle resolution, extension discovery and activation, upgrade enrichment)
 - **Location**: [.cf-studio-kit.toml](../.cf-studio-kit.toml) (kit manifest), [SKILL.md](../SKILL.md), [AGENTS.md](../AGENTS.md), [src/index.ts](../src/index.ts) (TypeScript entry point)
 
@@ -284,13 +284,13 @@ AI-driven upgrade workflows must add review gating, change-impact analysis, and 
 | `frontx_ui_verification` (`skills/ui-verification/SKILL.md`) | The declared `skill` resource — the verification entry point for checking a project's user interface. |
 | `frontx_default_source` | The declared non-public data resource, `user_modifiable = true`, carrying the one default source address; not surfaced as an entry point, and the only place the base kit names a source. |
 | `frontx_guidelines` (`guidelines/`) | A declared non-public `directory` resource carrying supporting ecosystem knowledge, installed and readable but not surfaced as its own entry point. |
-| `validateKitManifest`, `validateDefaultSourceResource`, `loadKitSession`, `createFsResourceBodyReader` | Manifest validation, the validation of the default source resource and its data file, and the session-lifecycle resolver that exposes a project's installed kit resources to an agent session (KIT-4 self-validation). |
+| `validateKitManifest`, `validateDefaultSourceResource`, `loadKitSession`, `createFsResourceBodyReader` | Manifest validation, the validation of the default source resource and its data file, and the session-lifecycle resolver that exposes a project's installed kit resources to an agent session (AIT-4 self-validation). |
 | `scanAndComposeExtensions`, `discoverExtensionBundlesFromFs`, `discoverAndActivateFromScaffoldedProject`, `runExtensionLifecycle` | The extension host's discovery scan, precedence composition, and BUNDLED→DISCOVERED→VALIDATED→ACTIVATED/REJECTED lifecycle over an installed template's `.frontx/ai/<template-identity>/` bundle. |
 | `orchestrateAiDrivenUpgrade`, `createInvokeUpgradeCommand`, `enrichUpgradeChangeSet`, `selectProvenanceRecord` | The upgrade-orchestration workflow: reads provenance, drives the CLI's engine through the `frontx upgrade` command surface, and enriches the result with change-impact and downstream-effect assessment ahead of the developer review gate. |
 
 **The AI-tooling contracts.** This package's artifacts own the two AI-tooling contracts; both moved here from the root DESIGN with roles unchanged. Per [Concrete Contract Schemas Left Unowned by Circular DESIGN-ADR Deferral](../../../architecture/ADR/0016-contract-schema-ownership.md), DESIGN owns each contract's role, the named ADR owns the decision rationale, and the named FEATURE owns the concrete schema where one exists.
 
-- **Kit-installation** (`cpt-frontx-contract-kit-installation`): the path by which the framework is installed into a consuming project through the AI Tooling CLI integration, making its skills and activated template extensions available to agents. Stability: compatible across minor and patch versions; breaking changes follow `cpt-frontx-nfr-evolvability`. **ADRs**: [AI Tooling Framework Packaging](ADR/0001-ai-tooling-framework-packaging.md).
+- **Kit-installation** (`cpt-frontx-ai-tooling-contract-content-installation`): the path by which the framework is installed into a consuming project through the AI Tooling CLI integration, making its skills and activated template extensions available to agents. Stability: compatible across minor and patch versions; breaking changes follow `cpt-frontx-nfr-evolvability`. **ADRs**: [AI Tooling Framework Packaging](ADR/0001-ai-tooling-framework-packaging.md).
 - **Template AI-extension** (`cpt-frontx-contract-template-ai-extension`): the conformance shape a template's bundled AI extension declares — the closed set of extension categories (skills, workflows, guidelines, reference artifacts) — produced by the Template Developer at authoring and consumed by the AI extension host at discovery and activation. Stability: additive changes within the contract preserve conforming templates; admitting or removing a category is a breaking change following `cpt-frontx-nfr-evolvability`. Concrete schema owned by `cpt-frontx-feature-template-ai-extensions`. **ADRs**: [Template AI-Extension Bundle Contract](ADR/0002-template-ai-extension-contract.md), [Discovery and Activation of Installed-Template AI Extensions](ADR/0003-extension-discovery-activation.md), [Concrete Contract Schemas Left Unowned by Circular DESIGN-ADR Deferral](../../../architecture/ADR/0016-contract-schema-ownership.md).
 
 ### 3.4 Internal Dependencies

@@ -1,9 +1,9 @@
-// @cpt-algo:cpt-frontx-algo-ai-kit-packaging-manifest-validation:p1
-// @cpt-dod:cpt-frontx-dod-ai-kit-packaging-declared-resource-surface:p1
+// @cpt-algo:cpt-frontx-algo-ai-content-packaging-manifest-validation:p1
+// @cpt-dod:cpt-frontx-dod-ai-content-packaging-declared-resource-surface:p1
 import type { KitDefinition, KitManifest, KitResourceEntry, ResourceBodyReader, ValidationResult, ValidationViolation } from './types.js';
 
 // Two rule sets live in this file. FrontX-owned rules — the `frontx_` id prefix
-// (KIT-1), the KIT-4 public skill|rule restriction with applicability metadata,
+// (AIT-1), the AIT-4 public skill|rule restriction with applicability metadata,
 // and the solution-content scans (cpt-frontx-ai-tooling-adr-solution-ai-content-placement)
 // — are specified by this repository, and this file is their authoritative
 // implementation. Everything else (required fields, id pattern, type enum, path
@@ -85,7 +85,7 @@ export const FORBIDDEN_BODY_PATTERNS: readonly RegExp[] = [
   ...FRAMEWORK_NAMES.map((name) => new RegExp(`(?<![a-z0-9])${name}(?![a-z0-9])`, 'i')),
 ];
 
-// @cpt-begin:cpt-frontx-algo-ai-kit-packaging-manifest-validation:p1:inst-check-required-fields
+// @cpt-begin:cpt-frontx-algo-ai-content-packaging-manifest-validation:p1:inst-check-required-fields
 function checkRequiredFields(manifest: unknown, violations: ValidationViolation[]): manifest is KitManifest {
   if (
     typeof manifest !== 'object' ||
@@ -106,9 +106,9 @@ function checkRequiredFields(manifest: unknown, violations: ValidationViolation[
   }
   return true;
 }
-// @cpt-end:cpt-frontx-algo-ai-kit-packaging-manifest-validation:p1:inst-check-required-fields
+// @cpt-end:cpt-frontx-algo-ai-content-packaging-manifest-validation:p1:inst-check-required-fields
 
-// @cpt-begin:cpt-frontx-algo-ai-kit-packaging-manifest-validation:p1:inst-check-version
+// @cpt-begin:cpt-frontx-algo-ai-content-packaging-manifest-validation:p1:inst-check-version
 function checkVersion(kit: KitDefinition, kitIndex: number, violations: ValidationViolation[]): void {
   if (!kit.version || typeof kit.version !== 'string' || !kit.version.trim()) {
     violations.push({ field: `kits[${kitIndex}].version`, code: 'MISSING_VERSION', message: 'kit version is required and must be non-empty' });
@@ -117,9 +117,9 @@ function checkVersion(kit: KitDefinition, kitIndex: number, violations: Validati
     violations.push({ field: `kits[${kitIndex}].slug`, code: 'MISSING_REQUIRED_FIELD', message: 'kit slug is required and must be non-empty' });
   }
 }
-// @cpt-end:cpt-frontx-algo-ai-kit-packaging-manifest-validation:p1:inst-check-version
+// @cpt-end:cpt-frontx-algo-ai-content-packaging-manifest-validation:p1:inst-check-version
 
-// @cpt-begin:cpt-frontx-algo-ai-kit-packaging-manifest-validation:p1:inst-check-resources-array
+// @cpt-begin:cpt-frontx-algo-ai-content-packaging-manifest-validation:p1:inst-check-resources-array
 function checkResourcesArray(resources: unknown, kitIndex: number, violations: ValidationViolation[]): resources is unknown[] {
   if (!Array.isArray(resources)) {
     violations.push({ field: `kits[${kitIndex}].resources`, code: 'MISSING_REQUIRED_FIELD', message: 'resources array is required' });
@@ -130,9 +130,9 @@ function checkResourcesArray(resources: unknown, kitIndex: number, violations: V
   }
   return true;
 }
-// @cpt-end:cpt-frontx-algo-ai-kit-packaging-manifest-validation:p1:inst-check-resources-array
+// @cpt-end:cpt-frontx-algo-ai-content-packaging-manifest-validation:p1:inst-check-resources-array
 
-// @cpt-begin:cpt-frontx-algo-ai-kit-packaging-manifest-validation:p1:inst-for-each-entry
+// @cpt-begin:cpt-frontx-algo-ai-content-packaging-manifest-validation:p1:inst-for-each-entry
 function checkEntry(entry: unknown, prefix: string, violations: ValidationViolation[]): void {
   if (typeof entry !== 'object' || entry === null) {
     violations.push({ field: prefix, code: 'INVALID_ENTRY', message: 'resource entry must be an object' });
@@ -140,52 +140,52 @@ function checkEntry(entry: unknown, prefix: string, violations: ValidationViolat
   }
   const e = entry as Record<string, unknown>;
 
-  // @cpt-begin:cpt-frontx-algo-ai-kit-packaging-manifest-validation:p1:inst-check-entry-required
+  // @cpt-begin:cpt-frontx-algo-ai-content-packaging-manifest-validation:p1:inst-check-entry-required
   for (const required of ['id', 'source', 'install_path', 'type']) {
     if (!e[required] || typeof e[required] !== 'string') {
       violations.push({ field: `${prefix}.${required}`, code: 'MISSING_REQUIRED_FIELD', message: `${required} is required` });
     }
   }
-  // @cpt-end:cpt-frontx-algo-ai-kit-packaging-manifest-validation:p1:inst-check-entry-required
+  // @cpt-end:cpt-frontx-algo-ai-content-packaging-manifest-validation:p1:inst-check-entry-required
 
   const id = typeof e.id === 'string' ? e.id : '';
 
-  // @cpt-begin:cpt-frontx-algo-ai-kit-packaging-manifest-validation:p1:inst-check-id-pattern
+  // @cpt-begin:cpt-frontx-algo-ai-content-packaging-manifest-validation:p1:inst-check-id-pattern
   if (id && !/^[a-z][a-z0-9_]*$/.test(id)) {
     violations.push({ field: `${prefix}.id`, code: 'INVALID_ID_PATTERN', message: `id "${id}" must match ^[a-z][a-z0-9_]*$` });
   }
-  // @cpt-end:cpt-frontx-algo-ai-kit-packaging-manifest-validation:p1:inst-check-id-pattern
+  // @cpt-end:cpt-frontx-algo-ai-content-packaging-manifest-validation:p1:inst-check-id-pattern
 
-  // @cpt-begin:cpt-frontx-algo-ai-kit-packaging-manifest-validation:p1:inst-check-frontx-prefix
+  // @cpt-begin:cpt-frontx-algo-ai-content-packaging-manifest-validation:p1:inst-check-frontx-prefix
   if (id && /^[a-z][a-z0-9_]*$/.test(id) && !id.startsWith('frontx_')) {
-    // @cpt-begin:cpt-frontx-algo-ai-kit-packaging-manifest-validation:p1:inst-if-prefix-fail
-    // @cpt-begin:cpt-frontx-algo-ai-kit-packaging-manifest-validation:p1:inst-record-prefix-violation
-    violations.push({ field: `${prefix}.id`, code: 'MISSING_FRONTX_PREFIX', message: `resource id "${id}" does not carry the required frontx_ prefix (KIT-1)` });
-    // @cpt-end:cpt-frontx-algo-ai-kit-packaging-manifest-validation:p1:inst-record-prefix-violation
-    // @cpt-end:cpt-frontx-algo-ai-kit-packaging-manifest-validation:p1:inst-if-prefix-fail
+    // @cpt-begin:cpt-frontx-algo-ai-content-packaging-manifest-validation:p1:inst-if-prefix-fail
+    // @cpt-begin:cpt-frontx-algo-ai-content-packaging-manifest-validation:p1:inst-record-prefix-violation
+    violations.push({ field: `${prefix}.id`, code: 'MISSING_FRONTX_PREFIX', message: `resource id "${id}" does not carry the required frontx_ prefix (AIT-1)` });
+    // @cpt-end:cpt-frontx-algo-ai-content-packaging-manifest-validation:p1:inst-record-prefix-violation
+    // @cpt-end:cpt-frontx-algo-ai-content-packaging-manifest-validation:p1:inst-if-prefix-fail
   }
-  // @cpt-end:cpt-frontx-algo-ai-kit-packaging-manifest-validation:p1:inst-check-frontx-prefix
+  // @cpt-end:cpt-frontx-algo-ai-content-packaging-manifest-validation:p1:inst-check-frontx-prefix
 
-  // @cpt-begin:cpt-frontx-algo-ai-kit-packaging-manifest-validation:p1:inst-check-type-enum
+  // @cpt-begin:cpt-frontx-algo-ai-content-packaging-manifest-validation:p1:inst-check-type-enum
   if (e.type && e.type !== 'file' && e.type !== 'directory') {
     violations.push({ field: `${prefix}.type`, code: 'INVALID_TYPE', message: `type must be "file" or "directory", got "${e.type}"` });
   }
-  // @cpt-end:cpt-frontx-algo-ai-kit-packaging-manifest-validation:p1:inst-check-type-enum
+  // @cpt-end:cpt-frontx-algo-ai-content-packaging-manifest-validation:p1:inst-check-type-enum
 
-  // @cpt-begin:cpt-frontx-algo-ai-kit-packaging-manifest-validation:p1:inst-check-contained-paths
+  // @cpt-begin:cpt-frontx-algo-ai-content-packaging-manifest-validation:p1:inst-check-contained-paths
   checkContainedPath(e, 'source', prefix, violations);
   checkContainedPath(e, 'install_path', prefix, violations);
-  // @cpt-end:cpt-frontx-algo-ai-kit-packaging-manifest-validation:p1:inst-check-contained-paths
+  // @cpt-end:cpt-frontx-algo-ai-content-packaging-manifest-validation:p1:inst-check-contained-paths
 
-  // @cpt-begin:cpt-frontx-algo-ai-kit-packaging-manifest-validation:p1:inst-check-public-kind
+  // @cpt-begin:cpt-frontx-algo-ai-content-packaging-manifest-validation:p1:inst-check-public-kind
   checkPublicKindContract(e, prefix, violations);
-  // @cpt-end:cpt-frontx-algo-ai-kit-packaging-manifest-validation:p1:inst-check-public-kind
+  // @cpt-end:cpt-frontx-algo-ai-content-packaging-manifest-validation:p1:inst-check-public-kind
 
-  // @cpt-begin:cpt-frontx-algo-ai-kit-packaging-manifest-validation:p2:inst-check-public-kind-restricted
+  // @cpt-begin:cpt-frontx-algo-ai-content-packaging-manifest-validation:p2:inst-check-public-kind-restricted
   checkPublicKindRestricted(e, id, prefix, violations);
-  // @cpt-end:cpt-frontx-algo-ai-kit-packaging-manifest-validation:p2:inst-check-public-kind-restricted
+  // @cpt-end:cpt-frontx-algo-ai-content-packaging-manifest-validation:p2:inst-check-public-kind-restricted
 }
-// @cpt-end:cpt-frontx-algo-ai-kit-packaging-manifest-validation:p1:inst-for-each-entry
+// @cpt-end:cpt-frontx-algo-ai-content-packaging-manifest-validation:p1:inst-for-each-entry
 
 // Studio refuses a kit whose `source` or `install_path` leaves the kit root
 // (`_validate_install_path` / source guard in the engine's kit model). Without
@@ -203,17 +203,17 @@ function checkContainedPath(
   // Normalize Windows separators before splitting so `..\..` is caught too.
   const parts = value.replace(/\\/g, '/').split('/');
   const absolute = value.startsWith('/') || /^[a-zA-Z]:/.test(value);
-  // @cpt-begin:cpt-frontx-algo-ai-kit-packaging-manifest-validation:p1:inst-if-path-escapes
+  // @cpt-begin:cpt-frontx-algo-ai-content-packaging-manifest-validation:p1:inst-if-path-escapes
   if (absolute || parts.includes('..')) {
-    // @cpt-begin:cpt-frontx-algo-ai-kit-packaging-manifest-validation:p1:inst-record-path-escape
+    // @cpt-begin:cpt-frontx-algo-ai-content-packaging-manifest-validation:p1:inst-record-path-escape
     violations.push({
       field: `${prefix}.${field}`,
       code: 'PATH_ESCAPES_KIT_ROOT',
       message: `${field} "${value}" must be a relative path contained within the kit root (no leading "/" and no ".." segments)`,
     });
-    // @cpt-end:cpt-frontx-algo-ai-kit-packaging-manifest-validation:p1:inst-record-path-escape
+    // @cpt-end:cpt-frontx-algo-ai-content-packaging-manifest-validation:p1:inst-record-path-escape
   }
-  // @cpt-end:cpt-frontx-algo-ai-kit-packaging-manifest-validation:p1:inst-if-path-escapes
+  // @cpt-end:cpt-frontx-algo-ai-content-packaging-manifest-validation:p1:inst-if-path-escapes
 }
 
 // Studio admits `public = true` only for the `skill`, `agent`, and `rule` kinds
@@ -245,13 +245,13 @@ function checkPublicKindContract(
   }
 }
 
-// KIT-4 narrows public agent-facing entry points in ai-tooling to
+// AIT-4 narrows public agent-facing entry points in ai-tooling to
 // skill|rule: the base structural check above (checkPublicKindContract) still
 // admits `agent` because that is what the Studio substrate itself allows, but
 // this kit declares no agent-kind resource and must not ship one as public.
 const PUBLIC_KINDS_RESTRICTED: readonly string[] = ['skill', 'rule'];
 
-// @cpt-begin:cpt-frontx-algo-ai-kit-packaging-manifest-validation:p2:inst-check-public-kind-restricted
+// @cpt-begin:cpt-frontx-algo-ai-content-packaging-manifest-validation:p2:inst-check-public-kind-restricted
 function checkPublicKindRestricted(
   e: Record<string, unknown>,
   id: string,
@@ -260,20 +260,20 @@ function checkPublicKindRestricted(
 ): void {
   const kind = typeof e.kind === 'string' ? e.kind : '';
   if (e.public === true && !PUBLIC_KINDS_RESTRICTED.includes(kind)) {
-    // @cpt-begin:cpt-frontx-algo-ai-kit-packaging-manifest-validation:p2:inst-if-public-kind-restricted-fail
-    // @cpt-begin:cpt-frontx-algo-ai-kit-packaging-manifest-validation:p2:inst-record-public-kind-violation
+    // @cpt-begin:cpt-frontx-algo-ai-content-packaging-manifest-validation:p2:inst-if-public-kind-restricted-fail
+    // @cpt-begin:cpt-frontx-algo-ai-content-packaging-manifest-validation:p2:inst-record-public-kind-violation
     violations.push({
       field: `${prefix}.public`,
       code: 'PUBLIC_KIND_RESTRICTED',
-      message: `resource "${id || prefix}" is declared public with kind "${kind}", which KIT-4 restricts to skill or rule`,
+      message: `resource "${id || prefix}" is declared public with kind "${kind}", which AIT-4 restricts to skill or rule`,
     });
-    // @cpt-end:cpt-frontx-algo-ai-kit-packaging-manifest-validation:p2:inst-record-public-kind-violation
-    // @cpt-end:cpt-frontx-algo-ai-kit-packaging-manifest-validation:p2:inst-if-public-kind-restricted-fail
+    // @cpt-end:cpt-frontx-algo-ai-content-packaging-manifest-validation:p2:inst-record-public-kind-violation
+    // @cpt-end:cpt-frontx-algo-ai-content-packaging-manifest-validation:p2:inst-if-public-kind-restricted-fail
   }
 }
-// @cpt-end:cpt-frontx-algo-ai-kit-packaging-manifest-validation:p2:inst-check-public-kind-restricted
+// @cpt-end:cpt-frontx-algo-ai-content-packaging-manifest-validation:p2:inst-check-public-kind-restricted
 
-// Frontmatter is the applicability-metadata channel KIT-4 mandates: an agent
+// Frontmatter is the applicability-metadata channel AIT-4 mandates: an agent
 // host reads a public resource's OWN document to learn when the capability
 // applies, without needing to cross-reference the manifest. Only the
 // `description` field is load-bearing here (see FEATURE DoD clause b); the
@@ -308,23 +308,23 @@ function checkApplicabilityMetadata(
     return;
   }
 
-  // @cpt-begin:cpt-frontx-algo-ai-kit-packaging-manifest-validation:p2:inst-check-applicability-metadata
+  // @cpt-begin:cpt-frontx-algo-ai-content-packaging-manifest-validation:p2:inst-check-applicability-metadata
   const description = extractFrontmatterDescription(bodies[0] ?? '');
-  // @cpt-end:cpt-frontx-algo-ai-kit-packaging-manifest-validation:p2:inst-check-applicability-metadata
-  // @cpt-begin:cpt-frontx-algo-ai-kit-packaging-manifest-validation:p2:inst-if-applicability-metadata-fail
+  // @cpt-end:cpt-frontx-algo-ai-content-packaging-manifest-validation:p2:inst-check-applicability-metadata
+  // @cpt-begin:cpt-frontx-algo-ai-content-packaging-manifest-validation:p2:inst-if-applicability-metadata-fail
   if (!description) {
-    // @cpt-begin:cpt-frontx-algo-ai-kit-packaging-manifest-validation:p2:inst-record-applicability-violation
+    // @cpt-begin:cpt-frontx-algo-ai-content-packaging-manifest-validation:p2:inst-record-applicability-violation
     violations.push({
       field: `${prefix}.source`,
       code: 'MISSING_APPLICABILITY_METADATA',
       message: `public resource "${e.id}" is missing non-empty applicability metadata (frontmatter description) in its document at "${e.source}"`,
     });
-    // @cpt-end:cpt-frontx-algo-ai-kit-packaging-manifest-validation:p2:inst-record-applicability-violation
+    // @cpt-end:cpt-frontx-algo-ai-content-packaging-manifest-validation:p2:inst-record-applicability-violation
   }
-  // @cpt-end:cpt-frontx-algo-ai-kit-packaging-manifest-validation:p2:inst-if-applicability-metadata-fail
+  // @cpt-end:cpt-frontx-algo-ai-content-packaging-manifest-validation:p2:inst-if-applicability-metadata-fail
 }
 
-// @cpt-begin:cpt-frontx-algo-ai-kit-packaging-manifest-validation:p1:inst-scan-solution-content
+// @cpt-begin:cpt-frontx-algo-ai-content-packaging-manifest-validation:p1:inst-scan-solution-content
 /**
  * The solution or template concept word a manifest `id` or `description` carries,
  * as a whole word and case-insensitively, or `undefined` when it carries none.
@@ -343,21 +343,21 @@ function checkSolutionContent(entry: unknown, prefix: string, violations: Valida
   const id = typeof e.id === 'string' ? e.id : '';
   const description = typeof e.description === 'string' ? e.description : '';
   const found = findSolutionTerm(`${id} ${description}`.toLowerCase());
-  // @cpt-begin:cpt-frontx-algo-ai-kit-packaging-manifest-validation:p1:inst-if-solution-content
+  // @cpt-begin:cpt-frontx-algo-ai-content-packaging-manifest-validation:p1:inst-if-solution-content
   if (found) {
-    // @cpt-begin:cpt-frontx-algo-ai-kit-packaging-manifest-validation:p1:inst-record-solution-violation
+    // @cpt-begin:cpt-frontx-algo-ai-content-packaging-manifest-validation:p1:inst-record-solution-violation
     violations.push({
       field: `${prefix}.id`,
       code: 'SOLUTION_SPECIFIC_CONTENT',
       message: `resource id or description "${id}" appears to contain solution-specific content ("${found}"), which is prohibited by cpt-frontx-ai-tooling-adr-solution-ai-content-placement`,
     });
-    // @cpt-end:cpt-frontx-algo-ai-kit-packaging-manifest-validation:p1:inst-record-solution-violation
+    // @cpt-end:cpt-frontx-algo-ai-content-packaging-manifest-validation:p1:inst-record-solution-violation
   }
-  // @cpt-end:cpt-frontx-algo-ai-kit-packaging-manifest-validation:p1:inst-if-solution-content
+  // @cpt-end:cpt-frontx-algo-ai-content-packaging-manifest-validation:p1:inst-if-solution-content
 }
-// @cpt-end:cpt-frontx-algo-ai-kit-packaging-manifest-validation:p1:inst-scan-solution-content
+// @cpt-end:cpt-frontx-algo-ai-content-packaging-manifest-validation:p1:inst-scan-solution-content
 
-// @cpt-begin:cpt-frontx-algo-ai-kit-packaging-manifest-validation:p1:inst-scan-solution-content
+// @cpt-begin:cpt-frontx-algo-ai-content-packaging-manifest-validation:p1:inst-scan-solution-content
 /**
  * The name a shipped resource body carries that base-kit content may not name,
  * or `undefined` when it carries none. The single authority for both the list
@@ -398,33 +398,33 @@ function checkResourceBodyContent(
     return;
   }
 
-  // @cpt-begin:cpt-frontx-algo-ai-kit-packaging-manifest-validation:p1:inst-if-solution-content
+  // @cpt-begin:cpt-frontx-algo-ai-content-packaging-manifest-validation:p1:inst-if-solution-content
   for (const body of bodies) {
     const found = findForbiddenSolutionName(body);
     if (found) {
-      // @cpt-begin:cpt-frontx-algo-ai-kit-packaging-manifest-validation:p1:inst-record-solution-violation
+      // @cpt-begin:cpt-frontx-algo-ai-content-packaging-manifest-validation:p1:inst-record-solution-violation
       violations.push({
         field: `${prefix}.source`,
         code: 'SOLUTION_SPECIFIC_CONTENT',
         message: `shipped body of resource "${e.id}" names a specific template, solution, or framework ("${found}"), which is prohibited by cpt-frontx-ai-tooling-adr-solution-ai-content-placement`,
       });
-      // @cpt-end:cpt-frontx-algo-ai-kit-packaging-manifest-validation:p1:inst-record-solution-violation
+      // @cpt-end:cpt-frontx-algo-ai-content-packaging-manifest-validation:p1:inst-record-solution-violation
       break;
     }
   }
-  // @cpt-end:cpt-frontx-algo-ai-kit-packaging-manifest-validation:p1:inst-if-solution-content
+  // @cpt-end:cpt-frontx-algo-ai-content-packaging-manifest-validation:p1:inst-if-solution-content
 }
-// @cpt-end:cpt-frontx-algo-ai-kit-packaging-manifest-validation:p1:inst-scan-solution-content
+// @cpt-end:cpt-frontx-algo-ai-content-packaging-manifest-validation:p1:inst-scan-solution-content
 
 export function validateKitManifest(manifest: unknown, bodyReader?: ResourceBodyReader): ValidationResult {
   const violations: ValidationViolation[] = [];
 
   if (!checkRequiredFields(manifest, violations)) {
-    // @cpt-begin:cpt-frontx-algo-ai-kit-packaging-manifest-validation:p1:inst-if-violations
-    // @cpt-begin:cpt-frontx-algo-ai-kit-packaging-manifest-validation:p1:inst-return-fail
+    // @cpt-begin:cpt-frontx-algo-ai-content-packaging-manifest-validation:p1:inst-if-violations
+    // @cpt-begin:cpt-frontx-algo-ai-content-packaging-manifest-validation:p1:inst-return-fail
     return { status: 'FAIL', violations };
-    // @cpt-end:cpt-frontx-algo-ai-kit-packaging-manifest-validation:p1:inst-return-fail
-    // @cpt-end:cpt-frontx-algo-ai-kit-packaging-manifest-validation:p1:inst-if-violations
+    // @cpt-end:cpt-frontx-algo-ai-content-packaging-manifest-validation:p1:inst-return-fail
+    // @cpt-end:cpt-frontx-algo-ai-content-packaging-manifest-validation:p1:inst-if-violations
   }
 
   const m = manifest as KitManifest;
@@ -448,15 +448,15 @@ export function validateKitManifest(manifest: unknown, bodyReader?: ResourceBody
     }
   }
 
-  // @cpt-begin:cpt-frontx-algo-ai-kit-packaging-manifest-validation:p1:inst-if-violations
+  // @cpt-begin:cpt-frontx-algo-ai-content-packaging-manifest-validation:p1:inst-if-violations
   if (violations.length > 0) {
-    // @cpt-begin:cpt-frontx-algo-ai-kit-packaging-manifest-validation:p1:inst-return-fail
+    // @cpt-begin:cpt-frontx-algo-ai-content-packaging-manifest-validation:p1:inst-return-fail
     return { status: 'FAIL', violations };
-    // @cpt-end:cpt-frontx-algo-ai-kit-packaging-manifest-validation:p1:inst-return-fail
+    // @cpt-end:cpt-frontx-algo-ai-content-packaging-manifest-validation:p1:inst-return-fail
   }
-  // @cpt-end:cpt-frontx-algo-ai-kit-packaging-manifest-validation:p1:inst-if-violations
+  // @cpt-end:cpt-frontx-algo-ai-content-packaging-manifest-validation:p1:inst-if-violations
 
-  // @cpt-begin:cpt-frontx-algo-ai-kit-packaging-manifest-validation:p1:inst-return-pass
+  // @cpt-begin:cpt-frontx-algo-ai-content-packaging-manifest-validation:p1:inst-return-pass
   return { status: 'PASS', violations: [] };
-  // @cpt-end:cpt-frontx-algo-ai-kit-packaging-manifest-validation:p1:inst-return-pass
+  // @cpt-end:cpt-frontx-algo-ai-content-packaging-manifest-validation:p1:inst-return-pass
 }

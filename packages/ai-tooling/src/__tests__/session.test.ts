@@ -1,6 +1,6 @@
-// @cpt-flow:cpt-frontx-flow-ai-kit-packaging-session-availability:p1
-// @cpt-state:cpt-frontx-state-ai-kit-packaging-kit-lifecycle:p1
-// @cpt-dod:cpt-frontx-dod-ai-kit-packaging-install-and-activate:p1
+// @cpt-flow:cpt-frontx-flow-ai-content-packaging-session-availability:p1
+// @cpt-state:cpt-frontx-state-ai-content-packaging-kit-lifecycle:p1
+// @cpt-dod:cpt-frontx-dod-ai-content-packaging-install-and-activate:p1
 import { describe, it, expect } from 'vitest';
 import { loadKitSession, KitLifecycleState } from '../session.js';
 import type { KitRegistration } from '../types.js';

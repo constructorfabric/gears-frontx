@@ -22,7 +22,7 @@ template territory and do NOT add solution-specific logic.
 
 ## Projects Orchestration — AI Tooling Kit (greenfield)
 
-`@gears-frontx/ai-tooling` must satisfy KIT-1:
+`@gears-frontx/ai-tooling` must satisfy AIT-1:
 > Every resource identifier carries the `frontx_` prefix.
 
 Base content is solution-agnostic. Template-specific AI extensions arrive via the

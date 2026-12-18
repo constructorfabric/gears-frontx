@@ -53,7 +53,7 @@ does not replace that route or precede it. That rule is stated once, in
 ## Architecture Principles
 
 - **CLI-1**: CLI has zero dependency on any template; resolves by source-spec at runtime.
-- **KIT-1**: All resource identifiers in this kit carry the `frontx_` prefix.
+- **AIT-1**: All resource identifiers in this kit carry the `frontx_` prefix.
 - **MFES-2 / MFES-3**: MFE packages do not depend on template packages.
 - **API-1**: API package is handler-agnostic; mocks are template territory.
 - **GTS-PLUGIN-2**: GTS plugin ships no solution schemas; schemas are template territory.

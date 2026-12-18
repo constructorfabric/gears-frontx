@@ -1,4 +1,4 @@
-// @cpt-algo:cpt-frontx-algo-ai-kit-packaging-manifest-validation:p1
+// @cpt-algo:cpt-frontx-algo-ai-content-packaging-manifest-validation:p1
 import { describe, it, expect, afterEach } from 'vitest';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -68,10 +68,10 @@ function loadShippedManifest(): KitManifest {
 }
 
 // cpt-frontx-ai-tooling-adr-ai-tooling-framework-packaging mandates a check asserting that
-// every resource identifier in the shipped manifest matches ^frontx_ (KIT-1).
+// every resource identifier in the shipped manifest matches ^frontx_ (AIT-1).
 // The ADR claimed this existed; it did not. These assertions are that check,
 // and they read the real file rather than a transcription of it.
-describe('shipped manifest on disk — canonical shape and KIT-1 prefix', () => {
+describe('shipped manifest on disk — canonical shape and AIT-1 prefix', () => {
   it('.cf-studio-kit.toml exists and parses as TOML', () => {
     expect(fs.existsSync(manifestPath)).toBe(true);
     const shippedManifest = loadShippedManifest();
@@ -84,7 +84,7 @@ describe('shipped manifest on disk — canonical shape and KIT-1 prefix', () => 
     expect(fs.existsSync(path.join(kitRoot, 'manifest.toml'))).toBe(false);
   });
 
-  it('every resource id in the shipped manifest matches ^frontx_ (KIT-1)', () => {
+  it('every resource id in the shipped manifest matches ^frontx_ (AIT-1)', () => {
     const ids = loadShippedManifest().kits.flatMap((kit) => kit.resources.map((r) => r.id));
     expect(ids.length).toBeGreaterThan(0);
     for (const id of ids) {
@@ -306,7 +306,7 @@ describe('kit self-validation — shipped resource BODY scan (cpt-frontx-ai-tool
 // DoD's own verifiable clause (d) and cpt-frontx-ai-tooling-adr-ai-tooling-framework-packaging Confirmation.
 // Traceability marker for this DoD lives in validate-manifest.ts, the production
 // code that enforces it (test files are excluded from marker scanning).
-describe('kit self-validation — declared public resource surface (cpt-frontx-dod-ai-kit-packaging-declared-resource-surface)', () => {
+describe('kit self-validation — declared public resource surface (cpt-frontx-dod-ai-content-packaging-declared-resource-surface)', () => {
   const publicResources = () => loadShippedManifest().kits.flatMap((kit) => kit.resources.filter((r) => r.public === true));
   const nonPublicResources = () => loadShippedManifest().kits.flatMap((kit) => kit.resources.filter((r) => r.public !== true));
 
@@ -2338,7 +2338,7 @@ process.exit(0);
 });
 
 // The setup entry point and the default source resource
-// (cpt-frontx-flow-ai-project-scaffolding-setup, cpt-frontx-dod-ai-kit-packaging-default-source-resource).
+// (cpt-frontx-flow-ai-project-scaffolding-setup, cpt-frontx-dod-ai-content-packaging-default-source-resource).
 // Both are shipped documents. The document checks in ./helpers/skill-document-checks.ts
 // read the shipped skill text, over the real files and over degraded copies to prove
 // each check can fail; the default source resource is validated by
