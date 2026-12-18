@@ -1,309 +1,289 @@
 // @cpt-algo:cpt-frontx-algo-ai-content-packaging-manifest-validation:p1
-import { describe, it, expect } from 'vitest';
-import { validateKitManifest } from '../validate-manifest.js';
-import type { KitDefinition, KitManifest, KitResourceEntry, ResourceBodyReader } from '../types.js';
+// @cpt-algo:cpt-frontx-algo-ai-content-packaging-declared-set:p1
+import { afterEach, describe, it, expect } from 'vitest';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { validateContentManifest } from '../validate-content-manifest.js';
+import type { ContentManifest, ContentResource, ResourceBodyReader } from '../types.js';
 
-function resource(overrides: Partial<KitResourceEntry> = {}): KitResourceEntry {
+function resource(overrides: Partial<ContentResource> = {}): ContentResource {
   return {
     id: 'frontx_skill',
+    path: 'SKILL.md',
     kind: 'skill',
-    source: 'SKILL.md',
-    install_path: 'SKILL.md',
-    type: 'file',
-    user_modifiable: false,
+    entryPoint: false,
+    userEditable: false,
     ...overrides,
   };
 }
 
-function validManifest(kitOverrides: Partial<KitDefinition> = {}): KitManifest {
-  const kit: KitDefinition = {
-    slug: 'frontx',
-    name: 'FrontX AI Tooling Kit',
-    version: '0.3.0-alpha.0',
-    resources: [resource()],
-    ...kitOverrides,
-  };
-  return { manifest_version: '1.0', kits: [kit] };
+function validManifest(overrides: Partial<ContentManifest> = {}): ContentManifest {
+  return { manifestVersion: '1.0', resources: [resource()], ...overrides };
 }
 
-describe('validateKitManifest', () => {
+const cleanups: (() => void)[] = [];
+afterEach(() => {
+  while (cleanups.length > 0) cleanups.pop()?.();
+});
+
+// Builds a content root holding exactly the given files, each with the given body.
+function contentRoot(files: Record<string, string>): string {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'content-root-'));
+  cleanups.push(() => fs.rmSync(dir, { recursive: true, force: true }));
+  for (const [relative, body] of Object.entries(files)) {
+    fs.mkdirSync(path.dirname(path.join(dir, relative)), { recursive: true });
+    fs.writeFileSync(path.join(dir, relative), body);
+  }
+  return dir;
+}
+
+describe('validateContentManifest', () => {
   // inst-check-required-fields
-  it('missing manifest_version → FAIL required-fields violation', () => {
-    const result = validateKitManifest({ kits: [] } as unknown as KitManifest);
+  it('missing manifestVersion → FAIL required-fields violation', () => {
+    const result = validateContentManifest({ resources: [] });
     expect(result.status).toBe('FAIL');
-    expect(result.violations.some((v) => v.field === 'manifest_version')).toBe(true);
+    expect(result.violations.some((v) => v.field === 'manifestVersion')).toBe(true);
   });
 
-  // inst-check-required-fields — kits array absent
-  it('missing kits array → FAIL required-fields violation', () => {
-    const result = validateKitManifest({ manifest_version: '1.0' } as unknown as KitManifest);
+  it('empty manifestVersion → FAIL required-fields violation', () => {
+    const result = validateContentManifest(validManifest({ manifestVersion: '' }));
     expect(result.status).toBe('FAIL');
-    expect(result.violations.some((v) => v.field === 'kits')).toBe(true);
+    expect(result.violations.some((v) => v.field === 'manifestVersion')).toBe(true);
   });
 
-  // inst-check-required-fields — kits present but empty
-  it('empty kits array → FAIL EMPTY_KITS violation', () => {
-    const result = validateKitManifest({ manifest_version: '1.0', kits: [] });
+  // inst-check-required-fields — resources field absent
+  it('missing resources field → FAIL required-fields violation', () => {
+    const result = validateContentManifest({ manifestVersion: '1.0' });
     expect(result.status).toBe('FAIL');
-    expect(result.violations.some((v) => v.code === 'EMPTY_KITS')).toBe(true);
+    expect(result.violations.some((v) => v.field === 'resources')).toBe(true);
   });
 
-  // inst-check-version
-  it('missing kit version → FAIL version violation', () => {
-    const m = validManifest({ version: '' });
-    const result = validateKitManifest(m);
-    expect(result.status).toBe('FAIL');
-    expect(result.violations.some((v) => v.field === 'kits[0].version')).toBe(true);
-  });
-
-  // inst-check-version — slug is the canonical kit identity
-  it('missing kit slug → FAIL required-fields violation', () => {
-    const m = validManifest({ slug: '' });
-    const result = validateKitManifest(m);
-    expect(result.status).toBe('FAIL');
-    expect(result.violations.some((v) => v.field === 'kits[0].slug')).toBe(true);
+  it.each([[null], ['text'], [[]], [42]])('a manifest that is not a JSON object (%j) → FAIL', (manifest) => {
+    expect(validateContentManifest(manifest).status).toBe('FAIL');
   });
 
   // inst-check-resources-array
-  it('empty resources array → FAIL resources-array violation', () => {
-    const result = validateKitManifest(validManifest({ resources: [] }));
+  it('resources that is not an array → FAIL resources-array violation', () => {
+    const result = validateContentManifest({ manifestVersion: '1.0', resources: {} });
     expect(result.status).toBe('FAIL');
-    expect(result.violations.some((v) => v.field === 'kits[0].resources')).toBe(true);
+    expect(result.violations.some((v) => v.field === 'resources')).toBe(true);
   });
 
-  // inst-check-entry-required — missing id
-  it('resource entry missing id → FAIL entry-required violation', () => {
+  it('empty resources array → FAIL EMPTY_RESOURCES violation', () => {
+    const result = validateContentManifest(validManifest({ resources: [] }));
+    expect(result.status).toBe('FAIL');
+    expect(result.violations.some((v) => v.code === 'EMPTY_RESOURCES')).toBe(true);
+  });
+
+  // inst-for-each-entry
+  it('a resource entry that is not an object → FAIL INVALID_ENTRY', () => {
+    const result = validateContentManifest({ manifestVersion: '1.0', resources: ['frontx_skill'] });
+    expect(result.status).toBe('FAIL');
+    expect(result.violations.some((v) => v.code === 'INVALID_ENTRY' && v.field === 'resources[0]')).toBe(true);
+  });
+
+  // inst-check-entry-required
+  it.each(['id', 'path', 'kind', 'entryPoint', 'userEditable'])('resource entry missing %s → FAIL entry-required violation', (field) => {
     const entry = resource();
-    delete (entry as Partial<KitResourceEntry>).id;
-    const result = validateKitManifest(validManifest({ resources: [entry] }));
+    delete (entry as unknown as Record<string, unknown>)[field];
+    const result = validateContentManifest(validManifest({ resources: [entry] }));
     expect(result.status).toBe('FAIL');
-    expect(result.violations.some((v) => v.field === 'kits[0].resources[0].id')).toBe(true);
+    expect(result.violations.some((v) => v.field === `resources[0].${field}` && v.code === 'MISSING_REQUIRED_FIELD')).toBe(true);
   });
 
-  // inst-check-entry-required — install_path replaces the legacy default_path field
-  it('resource entry missing install_path → FAIL entry-required violation', () => {
-    const entry = resource();
-    delete (entry as Partial<KitResourceEntry>).install_path;
-    const result = validateKitManifest(validManifest({ resources: [entry] }));
+  it.each(['entryPoint', 'userEditable'])('%s that is not a boolean is rejected, never coerced', (field) => {
+    const result = validateContentManifest(validManifest({ resources: [resource({ [field]: 'true' } as Partial<ContentResource>)] }));
     expect(result.status).toBe('FAIL');
-    expect(result.violations.some((v) => v.field === 'kits[0].resources[0].install_path')).toBe(true);
+    expect(result.violations.some((v) => v.field === `resources[0].${field}`)).toBe(true);
   });
 
-  // inst-check-frontx-prefix / inst-if-prefix-fail / inst-record-prefix-violation
-  it('resource id without frontx_ prefix → FAIL prefix violation', () => {
-    const m = validManifest({ resources: [resource({ id: 'skills_main' })] });
-    const result = validateKitManifest(m);
+  // inst-check-id-pattern
+  it.each(['Frontx_skill', '1skill', 'skill-main', 'skill.main'])('id "%s" off the pattern → FAIL INVALID_ID_PATTERN', (id) => {
+    const result = validateContentManifest(validManifest({ resources: [resource({ id })] }));
     expect(result.status).toBe('FAIL');
-    expect(
-      result.violations.some((v) => v.field === 'kits[0].resources[0].id' && v.code === 'MISSING_FRONTX_PREFIX'),
-    ).toBe(true);
+    expect(result.violations.some((v) => v.code === 'INVALID_ID_PATTERN' && v.field === 'resources[0].id')).toBe(true);
   });
 
-  // inst-check-type-enum
-  it('resource type not file or directory → FAIL type-enum violation', () => {
-    const m = validManifest({ resources: [resource({ type: 'link' as 'file' })] });
-    const result = validateKitManifest(m);
-    expect(result.status).toBe('FAIL');
-    expect(result.violations.some((v) => v.field === 'kits[0].resources[0].type')).toBe(true);
-  });
-
-  // inst-for-each-entry — parity with the Studio engine, which refuses a kit whose
-  // source/install_path leaves the kit root (`_validate_install_path`). Without
-  // these, validateKitManifest would pass a manifest `cfs` rejects.
+  // inst-check-contained-paths / inst-if-path-escapes / inst-record-path-escape
   it.each([
-    ['install_path', '../../etc/passwd'],
-    ['install_path', 'nested/../../escape.md'],
-    ['install_path', '/absolute/path.md'],
-    ['install_path', '..\\..\\windows.md'],
-    ['source', '../outside.md'],
-  ])('%s "%s" escaping the kit root → FAIL PATH_ESCAPES_KIT_ROOT', (field, value) => {
-    const m = validManifest({ resources: [resource({ [field]: value })] });
-    const result = validateKitManifest(m);
+    ['../outside.md'],
+    ['nested/../../escape.md'],
+    ['/absolute/path.md'],
+    ['..\\..\\windows.md'],
+    ['\\absolute\\windows.md'],
+    ['C:\\drive.md'],
+  ])('path "%s" escaping the content root → FAIL PATH_ESCAPES_CONTENT_ROOT', (value) => {
+    const result = validateContentManifest(validManifest({ resources: [resource({ path: value })] }));
     expect(result.status).toBe('FAIL');
-    expect(
-      result.violations.some(
-        (v) => v.code === 'PATH_ESCAPES_KIT_ROOT' && v.field === `kits[0].resources[0].${field}`,
-      ),
-    ).toBe(true);
+    expect(result.violations.some((v) => v.code === 'PATH_ESCAPES_CONTENT_ROOT' && v.field === 'resources[0].path')).toBe(true);
   });
 
-  it('install_path in a nested subdirectory that stays inside the kit → PASS', () => {
-    const m = validManifest({ resources: [resource({ install_path: 'nested/deep/SKILL.md' })] });
-    const result = validateKitManifest(m);
+  it('a path escaping the content root is reported and never probed on disk', () => {
+    const root = contentRoot({ 'SKILL.md': '' });
+    const result = validateContentManifest(validManifest({ resources: [resource({ path: '../outside.md' })] }), { contentRoot: root });
+    expect(result.violations.map((v) => v.code)).not.toContain('PATH_MISSING');
+    expect(result.violations.some((v) => v.code === 'PATH_ESCAPES_CONTENT_ROOT')).toBe(true);
+  });
+
+  it('a path in a nested subdirectory that stays inside the content root → PASS', () => {
+    const result = validateContentManifest(validManifest({ resources: [resource({ path: 'nested/deep/SKILL.md' })] }));
     expect(result.violations).toEqual([]);
     expect(result.status).toBe('PASS');
   });
 
-  // inst-for-each-entry — Studio admits public=true only for skill/agent/rule and
-  // raises a hard error otherwise; the validator must not be laxer than the CLI.
-  it('public=true on a non-public kind → FAIL PUBLIC_KIND_NOT_ALLOWED', () => {
-    const m = validManifest({
-      resources: [resource({ id: 'frontx_guidelines', kind: 'directory', type: 'directory', public: true })],
-    });
-    const result = validateKitManifest(m);
-    expect(result.status).toBe('FAIL');
-    expect(result.violations.some((v) => v.code === 'PUBLIC_KIND_NOT_ALLOWED')).toBe(true);
-  });
-
-  // inst-check-public-kind-restricted — AIT-4 narrows public admission to skill|rule;
+  // inst-check-public-kind-restricted / inst-if-public-kind-restricted-fail /
+  // inst-record-public-kind-violation — AIT-4 admits an entry point only for skill|rule;
   // no bodyReader is passed, so the applicability-metadata check (which requires one) does not fire.
-  it.each(['skill', 'rule'])('public=true on kind "%s" (no bodyReader) → PASS', (kind) => {
-    const m = validManifest({ resources: [resource({ kind, public: true })] });
-    const result = validateKitManifest(m);
+  it.each(['skill', 'rule'])('entryPoint on kind "%s" (no bodyReader) → PASS', (kind) => {
+    const result = validateContentManifest(validManifest({ resources: [resource({ kind: kind as ContentResource['kind'], entryPoint: true })] }));
     expect(result.violations).toEqual([]);
     expect(result.status).toBe('PASS');
   });
 
-  // inst-check-public-kind-restricted / inst-if-public-kind-restricted-fail / inst-record-public-kind-violation —
-  // "agent" is still admitted by the base PUBLIC_KINDS structural check (inst-check-public-kind) but AIT-4
-  // narrows public agent-facing entry points in this kit to skill|rule only; the kit declares no agent resource.
-  it('public=true on kind "agent" → FAIL PUBLIC_KIND_RESTRICTED', () => {
-    const m = validManifest({ resources: [resource({ kind: 'agent', public: true })] });
-    const result = validateKitManifest(m);
+  it.each(['checklist', 'script', 'data', 'directory'])('entryPoint on kind "%s" → FAIL ENTRY_POINT_KIND_RESTRICTED', (kind) => {
+    const result = validateContentManifest(validManifest({ resources: [resource({ kind: kind as ContentResource['kind'], entryPoint: true })] }));
     expect(result.status).toBe('FAIL');
-    expect(result.violations.some((v) => v.code === 'PUBLIC_KIND_RESTRICTED')).toBe(true);
+    expect(result.violations.some((v) => v.code === 'ENTRY_POINT_KIND_RESTRICTED')).toBe(true);
   });
 
-  it('non-boolean public → FAIL INVALID_PUBLIC', () => {
-    const m = validManifest({
-      resources: [resource({ public: 'true' as unknown as boolean })],
-    });
-    const result = validateKitManifest(m);
+  it('entryPoint on kind "agent" → FAIL ENTRY_POINT_KIND_RESTRICTED (the content declares no agent-kind resource)', () => {
+    const result = validateContentManifest(validManifest({ resources: [resource({ kind: 'agent' as ContentResource['kind'], entryPoint: true })] }));
     expect(result.status).toBe('FAIL');
-    expect(result.violations.some((v) => v.code === 'INVALID_PUBLIC')).toBe(true);
+    expect(result.violations.some((v) => v.code === 'ENTRY_POINT_KIND_RESTRICTED')).toBe(true);
   });
 
-  it('omitted public on a non-public kind → PASS (the shipped guidelines shape)', () => {
-    const m = validManifest({
-      resources: [resource({ id: 'frontx_guidelines', kind: 'directory', type: 'directory' })],
-    });
-    const result = validateKitManifest(m);
+  it('a non-entry-point directory resource → PASS (the shipped guidelines shape)', () => {
+    const result = validateContentManifest(validManifest({ resources: [resource({ id: 'frontx_guidelines', kind: 'directory', path: 'guidelines/' })] }));
     expect(result.violations).toEqual([]);
     expect(result.status).toBe('PASS');
   });
 
   // inst-scan-solution-content / inst-if-solution-content / inst-record-solution-violation
   it('resource id naming solution-specific concept → FAIL solution-content violation', () => {
-    const m = validManifest({ resources: [resource({ id: 'frontx_react_template_skill' })] });
-    const result = validateKitManifest(m);
+    const result = validateContentManifest(validManifest({ resources: [resource({ id: 'frontx_react_template_skill' })] }));
     expect(result.status).toBe('FAIL');
     expect(result.violations.some((v) => v.code === 'SOLUTION_SPECIFIC_CONTENT')).toBe(true);
   });
 
-  // inst-scan-solution-content — naming the vendor toolchain is NOT solution-specific
-  // content. "Constructor Studio" is the substrate that installs this kit, not a
-  // FrontX solution, so the scan must not flag a description that mentions it.
-  it('resource description naming the Constructor Studio toolchain → PASS', () => {
-    const m = validManifest({
-      resources: [resource({ description: 'Installed by the Constructor Studio CLI (cfs)' })],
-    });
-    const result = validateKitManifest(m);
-    expect(result.violations).toEqual([]);
-    expect(result.status).toBe('PASS');
-  });
-
   // inst-check-applicability-metadata / inst-if-applicability-metadata-fail /
   // inst-record-applicability-violation
-  it('public resource whose document has no frontmatter description → FAIL MISSING_APPLICABILITY_METADATA', () => {
-    const noDescriptionReader: ResourceBodyReader = {
-      read(): string[] {
-        return ['# FrontX Skill\n\nNo frontmatter here at all.'];
-      },
-    };
-    const m = validManifest({ resources: [resource({ public: true })] });
-    const result = validateKitManifest(m, noDescriptionReader);
+  it('entry point whose document has no frontmatter description → FAIL MISSING_APPLICABILITY_METADATA', () => {
+    const noDescriptionReader: ResourceBodyReader = { read: () => ['# FrontX Skill\n\nNo frontmatter here at all.'] };
+    const result = validateContentManifest(validManifest({ resources: [resource({ entryPoint: true })] }), { bodyReader: noDescriptionReader });
     expect(result.status).toBe('FAIL');
     expect(result.violations.some((v) => v.code === 'MISSING_APPLICABILITY_METADATA')).toBe(true);
   });
 
-  it('public resource whose frontmatter description is empty → FAIL MISSING_APPLICABILITY_METADATA', () => {
-    const emptyDescriptionReader: ResourceBodyReader = {
-      read(): string[] {
-        return ['---\ndescription: ""\n---\n\n# FrontX Skill'];
-      },
-    };
-    const m = validManifest({ resources: [resource({ public: true })] });
-    const result = validateKitManifest(m, emptyDescriptionReader);
+  it('entry point whose frontmatter description is empty → FAIL MISSING_APPLICABILITY_METADATA', () => {
+    const emptyDescriptionReader: ResourceBodyReader = { read: () => ['---\ndescription: ""\n---\n\n# FrontX Skill'] };
+    const result = validateContentManifest(validManifest({ resources: [resource({ entryPoint: true })] }), { bodyReader: emptyDescriptionReader });
     expect(result.status).toBe('FAIL');
     expect(result.violations.some((v) => v.code === 'MISSING_APPLICABILITY_METADATA')).toBe(true);
   });
 
-  it('public resource whose document carries non-empty frontmatter description → PASS', () => {
-    const describedReader: ResourceBodyReader = {
-      read(): string[] {
-        return ['---\ndescription: "Applies when working on FrontX skills."\n---\n\n# FrontX Skill'];
-      },
-    };
-    const m = validManifest({ resources: [resource({ public: true })] });
-    const result = validateKitManifest(m, describedReader);
+  it('entry point whose document carries non-empty frontmatter description → PASS', () => {
+    const describedReader: ResourceBodyReader = { read: () => ['---\ndescription: "Applies when working on FrontX skills."\n---\n\n# FrontX Skill'] };
+    const result = validateContentManifest(validManifest({ resources: [resource({ entryPoint: true })] }), { bodyReader: describedReader });
     expect(result.violations).toEqual([]);
     expect(result.status).toBe('PASS');
   });
 
-  it('non-public directory resource without any frontmatter → PASS (metadata only required for public resources)', () => {
-    const noFrontmatterReader: ResourceBodyReader = {
-      read(): string[] {
-        return ['plain guideline content, no frontmatter'];
-      },
-    };
-    const m = validManifest({
-      resources: [resource({ id: 'frontx_guidelines', kind: 'directory', type: 'directory' })],
-    });
-    const result = validateKitManifest(m, noFrontmatterReader);
+  it('non-entry-point directory resource without any frontmatter → PASS (metadata only required for entry points)', () => {
+    const noFrontmatterReader: ResourceBodyReader = { read: () => ['plain guideline content, no frontmatter'] };
+    const result = validateContentManifest(
+      validManifest({ resources: [resource({ id: 'frontx_guidelines', kind: 'directory', path: 'guidelines/' })] }),
+      { bodyReader: noFrontmatterReader },
+    );
     expect(result.violations).toEqual([]);
     expect(result.status).toBe('PASS');
   });
 
   // inst-return-pass
-  it('valid manifest with frontx_ prefix → PASS', () => {
-    const result = validateKitManifest(validManifest());
+  it('valid manifest → PASS', () => {
+    const result = validateContentManifest(validManifest());
     expect(result.status).toBe('PASS');
     expect(result.violations).toHaveLength(0);
   });
 
-  it('multiple valid frontx_ resources → PASS', () => {
-    const m = validManifest({
-      resources: [
-        resource({ id: 'frontx_skill', kind: 'skill', source: 'SKILL.md', install_path: 'SKILL.md' }),
-        resource({ id: 'frontx_agents', kind: 'rule', source: 'AGENTS.md', install_path: 'AGENTS.md' }),
-        resource({
-          id: 'frontx_guidelines',
-          kind: 'directory',
-          source: 'guidelines/',
-          install_path: 'guidelines/',
-          type: 'directory',
-          user_modifiable: true,
-        }),
-      ],
-    });
-    const result = validateKitManifest(m);
+  it('multiple valid resources of different kinds → PASS', () => {
+    const result = validateContentManifest(
+      validManifest({
+        resources: [
+          resource({ id: 'frontx_skill', kind: 'skill', path: 'SKILL.md', entryPoint: true }),
+          resource({ id: 'frontx_agents', kind: 'rule', path: 'AGENTS.md', entryPoint: true }),
+          resource({ id: 'frontx_default_source', kind: 'data', path: 'sources/default-source.json', userEditable: true }),
+          resource({ id: 'frontx_guidelines', kind: 'directory', path: 'guidelines/' }),
+        ],
+      }),
+    );
     expect(result.status).toBe('PASS');
   });
 
-  // inst-if-violations / inst-return-fail — multiple violations collected
+  // inst-if-violations / inst-return-fail — every violation is reported, not only the first
   it('multiple violations → FAIL with all violations reported', () => {
-    const m = validManifest({
-      resources: [resource({ id: 'bad_id' }), resource({ id: 'also_bad' })],
-    });
-    const result = validateKitManifest(m);
+    const result = validateContentManifest(validManifest({ resources: [resource({ id: 'Bad_id' }), resource({ id: 'Also-bad' })] }));
     expect(result.status).toBe('FAIL');
-    expect(result.violations.length).toBeGreaterThanOrEqual(2);
+    expect(result.violations.filter((v) => v.code === 'INVALID_ID_PATTERN')).toHaveLength(2);
   });
 
-  // multi-kit documents are valid canonical manifests; violations must be
-  // attributed to the kit they came from
-  it('violation in the second kit is reported under kits[1]', () => {
-    const m: KitManifest = {
-      manifest_version: '1.0',
-      kits: [
-        { slug: 'a', version: '1.0.0', resources: [resource()] },
-        { slug: 'b', version: '1.0.0', resources: [resource({ id: 'nope_bad' })] },
-      ],
-    };
-    const result = validateKitManifest(m);
+  // The declared-set checks (cpt-frontx-algo-ai-content-packaging-declared-set)
+  // inst-ds-check-id-unique / inst-ds-record-id-duplicate
+  it('an id declared twice → FAIL DUPLICATE_ID at the second declaration', () => {
+    const result = validateContentManifest(validManifest({ resources: [resource(), resource({ path: 'OTHER.md' })] }));
     expect(result.status).toBe('FAIL');
-    expect(
-      result.violations.some((v) => v.field === 'kits[1].resources[0].id' && v.code === 'MISSING_FRONTX_PREFIX'),
-    ).toBe(true);
+    expect(result.violations.filter((v) => v.code === 'DUPLICATE_ID').map((v) => v.field)).toEqual(['resources[1].id']);
+  });
+
+  // inst-ds-check-kind-enum / inst-ds-record-kind-violation
+  it.each(['other', 'template', 'link'])('kind "%s" outside the six admitted kinds → FAIL UNKNOWN_KIND', (kind) => {
+    const result = validateContentManifest(validManifest({ resources: [resource({ kind: kind as ContentResource['kind'] })] }));
+    expect(result.status).toBe('FAIL');
+    expect(result.violations.some((v) => v.code === 'UNKNOWN_KIND' && v.field === 'resources[0].kind')).toBe(true);
+  });
+
+  it.each(['skill', 'rule', 'checklist', 'script', 'data', 'directory'])('kind "%s" is admitted', (kind) => {
+    const result = validateContentManifest(validManifest({ resources: [resource({ kind: kind as ContentResource['kind'] })] }));
+    expect(result.violations).toEqual([]);
+  });
+
+  // inst-ds-check-path-exists / inst-ds-record-path-missing / inst-ds-return
+  it('a declared path absent from the content root → FAIL PATH_MISSING', () => {
+    const root = contentRoot({ 'OTHER.md': '' });
+    const result = validateContentManifest(validManifest(), { contentRoot: root });
+    expect(result.status).toBe('FAIL');
+    expect(result.violations.some((v) => v.code === 'PATH_MISSING' && v.field === 'resources[0].path')).toBe(true);
+  });
+
+  it('without a content root the file-system checks do not run', () => {
+    const result = validateContentManifest(validManifest());
+    expect(result.status).toBe('PASS');
+  });
+
+  // inst-ds-check-exactly-declared / inst-ds-record-undeclared-file
+  it('a file under the content root that no resource declares → FAIL UNDECLARED_FILE', () => {
+    const root = contentRoot({ 'SKILL.md': '', 'stray.md': '', 'frontx-content.json': '{}' });
+    const result = validateContentManifest(validManifest(), { contentRoot: root });
+    expect(result.status).toBe('FAIL');
+    expect(result.violations.filter((v) => v.code === 'UNDECLARED_FILE').map((v) => v.message)).toEqual([expect.stringContaining('"stray.md"')]);
+  });
+
+  it('the manifest file itself, declared files and files inside a declared directory resource are not undeclared', () => {
+    const root = contentRoot({ 'SKILL.md': '', 'guidelines/a.md': '', 'guidelines/deep/b.md': '', 'frontx-content.json': '{}' });
+    const result = validateContentManifest(
+      validManifest({ resources: [resource(), resource({ id: 'frontx_guidelines', kind: 'directory', path: 'guidelines/' })] }),
+      { contentRoot: root },
+    );
+    expect(result.violations).toEqual([]);
+    expect(result.status).toBe('PASS');
+  });
+
+  it('a file beside a declared directory with a shared name prefix is undeclared', () => {
+    const root = contentRoot({ 'guidelines/a.md': '', 'guidelines-extra/b.md': '' });
+    const result = validateContentManifest(
+      validManifest({ resources: [resource({ id: 'frontx_guidelines', kind: 'directory', path: 'guidelines/' })] }),
+      { contentRoot: root },
+    );
+    expect(result.violations.map((v) => v.code)).toEqual(['UNDECLARED_FILE']);
   });
 });

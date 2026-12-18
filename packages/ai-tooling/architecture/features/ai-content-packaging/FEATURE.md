@@ -28,7 +28,7 @@ description: Specifies packaging of the AI tooling content with a JSON manifest 
 
 <!-- /toc -->
 
-- [ ] `p1` - **ID**: `cpt-frontx-featstatus-ai-content-packaging`
+- [x] `p1` - **ID**: `cpt-frontx-featstatus-ai-content-packaging`
 ## 1. Feature Context
 
 - [x] `p2` - `cpt-frontx-feature-ai-content-packaging`
@@ -157,28 +157,28 @@ The package declares these resources:
 
 ### Declared-Set Checks
 
-- [ ] `p1` - **ID**: `cpt-frontx-algo-ai-content-packaging-declared-set`
+- [x] `p1` - **ID**: `cpt-frontx-algo-ai-content-packaging-declared-set`
 
 **Input**: the manifest entries, the content root they describe, and the violation list of the manifest validation
 
 **Output**: the violation list extended with every declared-set violation found
 
 **Steps**:
-1. [ ] - `p1` - **FOR EACH** entry, confirm `id` is unique within the manifest (AIT-1) - `inst-ds-check-id-unique`
-   1. [ ] - `p1` - **IF** the id is declared more than once, record violation: resource id `id` is declared more than once - `inst-ds-record-id-duplicate`
-2. [ ] - `p1` - **FOR EACH** entry, confirm `kind` is one of `skill`, `rule`, `checklist`, `script`, `data`, `directory` - `inst-ds-check-kind-enum`
-   1. [ ] - `p1` - **IF** the kind is not one of them, record violation: resource `id` declares an unknown kind - `inst-ds-record-kind-violation`
-3. [ ] - `p1` - **FOR EACH** entry, confirm the file or directory at `path` exists under the content root - `inst-ds-check-path-exists`
-   1. [ ] - `p1` - **IF** it does not exist, record violation: resource `id` declares a path that does not exist - `inst-ds-record-path-missing`
-4. [ ] - `p1` - Confirm the content root holds exactly the declared resources: every file the package ships lies at a declared `path` or inside a declared directory resource, apart from the manifest file itself - `inst-ds-check-exactly-declared`
-   1. [ ] - `p1` - **IF** a shipped file is declared by no resource, record violation: the file is shipped without being declared, and nothing agent-facing ships undeclared - `inst-ds-record-undeclared-file`
-5. [ ] - `p1` - **RETURN** the extended violation list - `inst-ds-return`
+1. [x] - `p1` - **FOR EACH** entry, confirm `id` is unique within the manifest (AIT-1) - `inst-ds-check-id-unique`
+   1. [x] - `p1` - **IF** the id is declared more than once, record violation: resource id `id` is declared more than once - `inst-ds-record-id-duplicate`
+2. [x] - `p1` - **FOR EACH** entry, confirm `kind` is one of `skill`, `rule`, `checklist`, `script`, `data`, `directory` - `inst-ds-check-kind-enum`
+   1. [x] - `p1` - **IF** the kind is not one of them, record violation: resource `id` declares an unknown kind - `inst-ds-record-kind-violation`
+3. [x] - `p1` - **FOR EACH** entry, confirm the file or directory at `path` exists under the content root - `inst-ds-check-path-exists`
+   1. [x] - `p1` - **IF** it does not exist, record violation: resource `id` declares a path that does not exist - `inst-ds-record-path-missing`
+4. [x] - `p1` - Confirm the content root holds exactly the declared resources: every file the package ships lies at a declared `path` or inside a declared directory resource, apart from the manifest file itself - `inst-ds-check-exactly-declared`
+   1. [x] - `p1` - **IF** a shipped file is declared by no resource, record violation: the file is shipped without being declared, and nothing agent-facing ships undeclared - `inst-ds-record-undeclared-file`
+5. [x] - `p1` - **RETURN** the extended violation list - `inst-ds-return`
 
 ## 4. States (CDSL)
 
 ### Content Lifecycle State Machine
 
-- [x] `p1` - **ID**: `cpt-frontx-state-ai-content-packaging-kit-lifecycle`
+- [x] `p1` - **ID**: `cpt-frontx-state-ai-content-packaging-content-lifecycle`
 
 **States**: `PACKAGED`, `INSTALLED`, `SESSION_ACTIVE`
 
@@ -228,11 +228,11 @@ The system **MUST** declare every public agent-facing entry point in the manifes
 - No API surface; no persistent database
 
 **Verifiable clauses**:
-- [ ] Every manifest resource with `entryPoint` set to `true` has `kind` equal to `skill` or `rule`
-- [ ] Each such resource's document (the file at `path`) carries non-empty applicability metadata in its frontmatter or `description`
-- [ ] Supporting knowledge content (for example the guidelines directory) ships as declared resources with `entryPoint` set to `false`, of the kind that fits it
-- [ ] Every file the package ships lies at a declared `path` or inside a declared directory resource
-- [ ] The package's test suite asserts the four clauses above, per `cpt-frontx-ai-tooling-adr-ai-tooling-framework-packaging` Confirmation
+- [x] Every manifest resource with `entryPoint` set to `true` has `kind` equal to `skill` or `rule`
+- [x] Each such resource's document (the file at `path`) carries non-empty applicability metadata in its frontmatter or `description`
+- [x] Supporting knowledge content (for example the guidelines directory) ships as declared resources with `entryPoint` set to `false`, of the kind that fits it
+- [x] Every file the package ships lies at a declared `path` or inside a declared directory resource
+- [x] The package's test suite asserts the four clauses above, per `cpt-frontx-ai-tooling-adr-ai-tooling-framework-packaging` Confirmation
 
 ### Default Source is a Declared User-Editable Data Resource
 
@@ -251,23 +251,23 @@ The system **MUST** carry the one default template source address as a single de
 - No API surface; no persistent database
 
 **Verifiable clauses**:
-- [ ] The resource id begins with `frontx_` and contains none of the words `template`, `solution` or `screenset` (nor a framework name), because the manifest id scan rejects each of them as a whole word, case-insensitively
-- [ ] The entry declares `entryPoint` as `false`, since an entry point is admitted only for the `skill` and `rule` kinds
-- [ ] The entry declares `userEditable` as `true`, so the document can be replaced by an organisation and is not overwritten once its installed hash differs from the one recorded
-- [ ] The document carries a source address only: the resource body scan rejects the structural shape of a template package name (the word `template` hyphen-joined to a flavor word, optionally prefixed `frontx-`, excluding `template-specific` and a leading `<` placeholder) and the framework names, and the default address does not match that shape
-- [ ] The package's test suite asserts the first three clauses and runs the body scan over the shipped document
+- [x] The resource id begins with `frontx_` and contains none of the words `template`, `solution` or `screenset` (nor a framework name), because the manifest id scan rejects each of them as a whole word, case-insensitively
+- [x] The entry declares `entryPoint` as `false`, since an entry point is admitted only for the `skill` and `rule` kinds
+- [x] The entry declares `userEditable` as `true`, so the document can be replaced by an organisation and is not overwritten once its installed hash differs from the one recorded
+- [x] The document carries a source address only: the resource body scan rejects the structural shape of a template package name (the word `template` hyphen-joined to a flavor word, optionally prefixed `frontx-`, excluding `template-specific` and a leading `<` placeholder) and the framework names, and the default address does not match that shape
+- [x] The package's test suite asserts the first three clauses and runs the body scan over the shipped document
 
 ## 6. Acceptance Criteria
 
-- [ ] The package ships the manifest `frontx-content.json` at its root, a JSON object with `manifestVersion` and a non-empty `resources` array whose entries each carry `id`, `path`, `kind`, `entryPoint` and `userEditable`
-- [ ] The manifest declares exactly the nine resources of the schema table above under their existing `frontx_` ids; the package test suite parses the shipped manifest from disk and asserts every id is unique and matches `^[a-z][a-z0-9_]*$`
-- [ ] The manifest validates against the schema: required fields present on every entry, `path` contained within the content root and existing, `kind` one of the six admitted kinds, and `entryPoint` admitted only for the `skill` and `rule` kinds
-- [ ] A file the package ships that no resource declares fails validation; exactly the declared resources ship
-- [ ] No solution-specific content is present in the base content; the solution-agnostic-base admission check passes
-- [ ] On agent session start in a project with the content installed, all declared resources are available to the agent; the content lifecycle state is `SESSION_ACTIVE`
-- [ ] When the installed content root is missing, the agent session starts without AI tooling capabilities and a diagnostic error is surfaced
-- [ ] When the installed manifest is absent or malformed, the agent session starts without AI tooling capabilities and a diagnostic error is surfaced
-- [ ] When an installed resource file is missing, the agent session starts with partial capabilities and a diagnostic warning is surfaced listing unavailable resources
-- [ ] The state machine covers all three lifecycle states (`PACKAGED` → `INSTALLED` → `SESSION_ACTIVE`) with defined FROM/TO/WHEN transitions
-- [ ] Every manifest resource with `entryPoint` set to `true` has `kind` `skill` or `rule`, each such resource's document carries non-empty applicability metadata in its frontmatter or `description`, supporting knowledge content ships only as declared resources that are not entry points, and the package test suite asserts all of it
-- [ ] The manifest declares exactly one default-source data resource, `frontx_default_source`, not an entry point and `userEditable` `true`, whose id passes the id scan, and the validation still rejects a template name in any resource body
+- [x] The package ships the manifest `frontx-content.json` at its root, a JSON object with `manifestVersion` and a non-empty `resources` array whose entries each carry `id`, `path`, `kind`, `entryPoint` and `userEditable`
+- [x] The manifest declares exactly the nine resources of the schema table above under their existing `frontx_` ids; the package test suite parses the shipped manifest from disk and asserts every id is unique and matches `^[a-z][a-z0-9_]*$`
+- [x] The manifest validates against the schema: required fields present on every entry, `path` contained within the content root and existing, `kind` one of the six admitted kinds, and `entryPoint` admitted only for the `skill` and `rule` kinds
+- [x] A file the package ships that no resource declares fails validation; exactly the declared resources ship
+- [x] No solution-specific content is present in the base content; the solution-agnostic-base admission check passes
+- [x] On agent session start in a project with the content installed, all declared resources are available to the agent; the content lifecycle state is `SESSION_ACTIVE`
+- [x] When the installed content root is missing, the agent session starts without AI tooling capabilities and a diagnostic error is surfaced
+- [x] When the installed manifest is absent or malformed, the agent session starts without AI tooling capabilities and a diagnostic error is surfaced
+- [x] When an installed resource file is missing, the agent session starts with partial capabilities and a diagnostic warning is surfaced listing unavailable resources
+- [x] The state machine covers all three lifecycle states (`PACKAGED` → `INSTALLED` → `SESSION_ACTIVE`) with defined FROM/TO/WHEN transitions
+- [x] Every manifest resource with `entryPoint` set to `true` has `kind` `skill` or `rule`, each such resource's document carries non-empty applicability metadata in its frontmatter or `description`, supporting knowledge content ships only as declared resources that are not entry points, and the package test suite asserts all of it
+- [x] The manifest declares exactly one default-source data resource, `frontx_default_source`, not an entry point and `userEditable` `true`, whose id passes the id scan, and the validation still rejects a template name in any resource body

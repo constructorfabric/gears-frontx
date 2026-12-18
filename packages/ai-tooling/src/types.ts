@@ -1,31 +1,27 @@
-export interface KitResourceEntry {
+export const CONTENT_KINDS = ['skill', 'rule', 'checklist', 'script', 'data', 'directory'] as const;
+
+/** The manifest file at the root of the content package and of the installed content root. */
+export const CONTENT_MANIFEST_FILE = 'frontx-content.json';
+
+export type ContentKind = (typeof CONTENT_KINDS)[number];
+
+/** One resource the content package declares in `frontx-content.json`. */
+export interface ContentResource {
+  /** Unique within the manifest; matches `^[a-z][a-z0-9_]*$`. */
   id: string;
-  /** Canonical resource taxonomy slot (skill, rule, template, script, ...). */
-  kind?: string;
-  source: string;
-  install_path: string;
-  type: 'file' | 'directory';
-  user_modifiable?: boolean;
-  /** Whether `generate-agents` surfaces this resource to agent hosts. */
-  public?: boolean;
-  description?: string;
+  /** Relative to the content root; a trailing `/` addresses a directory resource shipped whole. */
+  path: string;
+  kind: ContentKind;
+  /** A public agent entry point that `frontx init` surfaces into each supported coding tool. */
+  entryPoint: boolean;
+  /** The installed copy may be edited by the user and is never overwritten once its hash differs. */
+  userEditable: boolean;
 }
 
-export interface KitDefinition {
-  slug: string;
-  name?: string;
-  version: string;
-  resources: KitResourceEntry[];
-}
-
-/**
- * Canonical Constructor Studio kit manifest (`.cf-studio-kit.toml`). Replaces
- * the legacy Cypilot `manifest.toml` model, which used a single `[manifest]`
- * table plus a flat `[[resources]]` array keyed on `default_path`.
- */
-export interface KitManifest {
-  manifest_version: string;
-  kits: KitDefinition[];
+/** The content manifest, `frontx-content.json`. */
+export interface ContentManifest {
+  manifestVersion: string;
+  resources: ContentResource[];
 }
 
 export interface ValidationViolation {
@@ -38,34 +34,25 @@ export type ValidationResult =
   | { status: 'PASS'; violations: [] }
   | { status: 'FAIL'; violations: ValidationViolation[] };
 
-export interface KitRegistration {
-  format: string;
-  path: string;
-  version: string;
-  source: string;
-  /** `register` reads the kit in place; `copy` materializes resources at their install paths. */
-  install_mode: 'register' | 'copy';
-}
-
-export interface KitCapability {
+export interface ContentCapability {
   id: string;
   path: string;
-  type: 'file' | 'directory';
+  kind: ContentKind;
 }
 
-export interface KitSessionResult {
+export interface ContentSessionResult {
   state: 'PACKAGED' | 'INSTALLED' | 'SESSION_ACTIVE';
-  capabilities: KitCapability[];
+  capabilities: ContentCapability[];
   errors: string[];
   warnings: string[];
 }
 
 /**
- * Reads the actual shipped body text of a declared kit resource
+ * Reads the actual shipped body text of a declared resource
  * (cpt-frontx-ai-tooling-adr-solution-ai-content-placement self-validation). For a
  * `directory` resource, returns one string per file found recursively under
- * the resource's source path.
+ * the resource's path.
  */
 export interface ResourceBodyReader {
-  read(entry: KitResourceEntry): string[];
+  read(entry: ContentResource): string[];
 }

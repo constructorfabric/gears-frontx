@@ -24,8 +24,5 @@
     "ai-kit",
     "ecosystem"
   ],
-  "license": "MIT",
-  "dependencies": {
-    "smol-toml": "1.7.2"
-  }
+  "license": "MIT"
 }
