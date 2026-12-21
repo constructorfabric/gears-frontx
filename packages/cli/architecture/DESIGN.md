@@ -37,7 +37,7 @@ description: Technical design of the template lifecycle CLI (@gears-frontx/cli) 
 
 The CLI (`@gears-frontx/cli`) is the ecosystem's only place where a template's lifecycle happens, and it is deliberately built to know nothing about any specific template. It bundles zero template content: every template it installs, applies, or upgrades is resolved at runtime from an external source by a versioned reference, through exactly one shared resolver that every command reuses rather than reimplements. What a template is, allowed to be, and permitted to own is entirely declared — a template's manifest states its identity, its version, and the ownership boundaries it claims, and the CLI reads those declarations generically instead of special-casing any template's shape.
 
-Because independently authored templates share one repository, the CLI treats every multi-template operation as something that must be checked before it is trusted. A pre-flight conflict check compares declared boundaries and refuses a colliding assembly before a single file is written, never silently merging two templates' claims. The same discipline governs change over time: an applied template's upgrade is computed as a reviewable, approvable change set against that template's own provenance record, applied non-destructively, and left reversible — never a silent, destructive rewrite, and never a whole-repository operation forced on templates that were not asked to move. The result is a command surface that stays decoupled from the content it scaffolds while making every mutation to a repository something a developer can see, approve, and undo.
+Because independently authored templates share one repository, the CLI treats every multi-template operation as something that must be checked before it is trusted. A pre-flight conflict check compares declared boundaries and refuses a colliding assembly before a single file is written, never silently merging two templates' claims. The same discipline governs change over time: an applied template's upgrade is computed as a reviewable, approvable change set against that template's own provenance record, applied non-destructively, and left reversible — never a silent, destructive rewrite, and never a whole-repository operation forced on templates that were not asked to move. The result is a command surface that stays decoupled from the content it scaffolds while making every mutation of template content in a repository something a developer can see, approve, and undo.
 
 The CLI also installs the ecosystem's AI tooling content into a project. That content is not a template: it is the FrontX-owned base content of the AI tooling package, which the published CLI bundles at build time, so a creator who has only the `frontx` CLI receives it. The CLI copies it to `.frontx/base/`, generates the files each supported coding tool reads, and records exactly what it wrote, so a later template application can tell the CLI's own files from template content without guessing.
 
@@ -55,8 +55,8 @@ The CLI also installs the ecosystem's AI tooling content into a project. That co
 | `cpt-frontx-fr-cli-source-refresh` | The template resolver resolves the source's ref to a commit, registers each manifest-carrying directory at that commit through the one resolution path, skips and reports what it must not replace, and does nothing when the commit is unchanged and every template found at it is in the inventory (`cpt-frontx-cli-seq-source-refresh`). |
 | `cpt-frontx-fr-cli-source-remove` | The template resolver de-registers the source, keeps and lists its templates, and uninstalls those the source registered and no other only when asked (`cpt-frontx-cli-interface-source-commands`). |
 | `cpt-frontx-fr-cli-template-update-local` | The template resolver re-fetches a named entry by its recorded source-spec and replaces its materialized content in the inventory store only, leaving every scaffolded project untouched. |
-| `cpt-frontx-fr-cli-template-validate-prepublish` | `cpt-frontx-component-cli-prepublish-validator` checks a candidate template's manifest and content against the manifest contract before publication, including that declared ownership boundaries are well-formed and self-contained. |
-| `cpt-frontx-fr-cli-ai-content-install` | `cpt-frontx-component-cli-ai-content-installer` copies the bundled AI tooling content to `.frontx/base/`, generates the files for the six supported coding tools (windsurf, cursor, claude, copilot, openai, opencode) or for one named tool, records the installed version, every file and block written and a hash of each user-editable file as written, and refreshes the installation when run again, leaving an edited user-editable file alone and reporting it (`cpt-frontx-usecase-install-ai-tooling-content`). |
+| `cpt-frontx-fr-cli-template-validate-prepublish` | `cpt-frontx-component-cli-prepublish-validator` checks a candidate template's manifest and content against the manifest contract before publication, including that declared ownership boundaries are well-formed and self-contained and that root rules files are not declared (`cpt-frontx-contract-template-manifest`). |
+| `cpt-frontx-fr-cli-ai-content-install` | `cpt-frontx-component-cli-ai-content-installer` copies the bundled AI tooling content to `.frontx/base/`, generates the files for the six supported coding tools (windsurf, cursor, claude, copilot, openai, opencode) or for one named tool, records the installed version, every file and block written and a hash of each user-editable file as written, and refreshes the installation when run again, leaving an edited user-editable file alone and reporting it (`cpt-frontx-usecase-install-ai-tooling-content`); the installer keeps the bundle list of applied templates in the block of each root rules file, and the template-manifest contract (`cpt-frontx-contract-template-manifest`) reserves those files from template declaration. |
 | `cpt-frontx-fr-cli-seed-repository` | `cpt-frontx-component-cli-assembler` applies a resolved template set to an empty target through the one uniform apply path, staging content before any write. |
 | `cpt-frontx-fr-cli-add-template-to-repository` | The assembler drives the same uniform apply path against a repository that already holds applied templates, checking the new template's declared boundaries against those already occupied before writing its contribution. |
 | `cpt-frontx-fr-cli-template-boundary-declaration` | The assembler and the conflict checker read a template's declared ownership boundaries — exclusive subtrees and shared-file regions with their merge strategy — from the manifest the resolver and the validator already read generically. |
@@ -71,8 +71,8 @@ The CLI also installs the ecosystem's AI tooling content into a project. That co
 
 | NFR ID | NFR Summary | Allocated To | Design Response | Verification Approach |
 |--------|-------------|--------------|-----------------|-----------------------|
-| `cpt-frontx-nfr-evolvability` | Versioned releases without lockstep upgrades | `cpt-frontx-component-cli-change-set-engine` | The single authoritative change-set engine applies a template-version transition as a reviewed, approvable, non-destructive and reversible change set computed against that applied template's own provenance record, so each applied template in a repository adopts a newer version on its own cadence without a forced, destructive rewrite; the reviewed change equals the applied change. | End-to-end upgrade test asserting the applied file set equals the approved change set, that a declined upgrade writes nothing, and that an applied upgrade is reversible. |
-| `cpt-frontx-cli-nfr-no-ecosystem-coupling` | No intra-ecosystem edges; no bundled templates | The published package | The CLI declares no runtime dependency of any kind; its one dependency edge is a build-time edge to the AI tooling package, whose content and manifest and session library it bundles into its own distribution, and every template is resolved from the source registry by versioned source-spec at runtime rather than bundled into the tool. | The boundary guards (`arch:edges`, `arch:deps`) hold the manifest and import graph to the orchestration layer's rules, allowing the CLI-to-ai-tooling edge and forbidding the reverse; template externalization is asserted by the resolution FEATURE's tests. |
+| `cpt-frontx-nfr-evolvability` | Versioned releases without lockstep upgrades | `cpt-frontx-component-cli-change-set-engine` | The single authoritative change-set engine applies a template-version transition as a reviewed, approvable, non-destructive and reversible change set computed against that applied template's own provenance record, so each applied template in a repository adopts a newer version on its own cadence without a forced, destructive rewrite; for template content the reviewed change equals the applied change (CLI-3). | End-to-end upgrade test asserting the applied template-content file set equals the approved change set, that a declined upgrade writes nothing, and that an applied upgrade is reversible to the pre-upgrade template content. |
+| `cpt-frontx-cli-nfr-no-ecosystem-coupling` | One build-time intra-ecosystem edge; no bundled templates | The published package | The CLI declares no runtime dependency of any kind; its one dependency edge is a build-time edge to the AI tooling package, whose content and manifest and session library it bundles into its own distribution, and every template is resolved from the source registry by versioned source-spec at runtime rather than bundled into the tool. | The boundary guards (`arch:edges`, `arch:deps`) hold the manifest and import graph to the orchestration layer's rules, allowing the CLI-to-ai-tooling edge and forbidding the reverse; template externalization is asserted by the resolution FEATURE's tests. |
 
 **ADR coverage references:**
 
@@ -109,7 +109,10 @@ graph TD
     ASM -->|invokes at apply| PROV
     ENG -->|reads baseline from| PROV
     PKG[ai-tooling content, manifest and session library — bundled at build time] -->|supplies| INST
-    INST -->|install record read by| ASM
+    ASM -->|applies manifest contract validation of| VAL
+    ASM -->|reads install record of, invokes block rewrite of| INST
+    ENG -->|invokes block rewrite| INST
+    INST -->|reads| PROV
 ```
 
 | Layer | Responsibility | Technology |
@@ -171,7 +174,7 @@ The CLI resolves templates through exactly one resolver, shared across every tem
 
 - [ ] `p2` - **ID**: `cpt-frontx-constraint-cli-authoritative-change-set`
 
-Every applied-template upgrade is computed and applied by exactly one change-set engine; there is no second path that mutates a repository. The set of changes a developer reviews and approves is identical to the set the engine applies — the reviewed change equals the applied change. CI-enforceable invariant: an upgrade test asserts the applied file set equals the approved change set, with no mutation reaching the repository outside the engine.
+Every applied-template upgrade is computed and applied by exactly one change-set engine; there is no second path that mutates template content in a repository. For template content, the set of changes a developer reviews and approves is identical to the set the engine applies — the reviewed change equals the applied change — and CLI-4's reversibility holds for the same content. The bundle list in the block of a root rules file is derived content the CLI regenerates from the provenance records, outside the reviewed change set and the pre-upgrade snapshot; the engine invokes the AI content installer to rewrite it when the set of applied templates with a bundle changed. CI-enforceable invariant: an upgrade test asserts the applied template-content file set equals the approved change set, with no template-content mutation reaching the repository outside the engine.
 
 **ADRs**: [The Per-Applied-Template Upgrade Mechanism](ADR/0007-project-upgrade-mechanism.md), [One Monolithic CLI Component Fuses Six Distinct Lifecycle Responsibilities](ADR/0008-cli-internal-decomposition.md)
 
@@ -179,7 +182,7 @@ Every applied-template upgrade is computed and applied by exactly one change-set
 
 - [ ] `p2` - **ID**: `cpt-frontx-constraint-cli-non-destructive-upgrade`
 
-An approved upgrade is applied non-destructively and can be reversed; a declined upgrade writes nothing and leaves the repository unchanged. The engine never performs an in-place destructive rewrite that a developer cannot undo. CI-enforceable invariant: an end-to-end test asserts a declined upgrade produces no file changes and an applied upgrade is reversible to the pre-upgrade state.
+An approved upgrade is applied non-destructively and can be reversed; a declined upgrade writes nothing and leaves the repository unchanged. The engine never performs an in-place destructive rewrite that a developer cannot undo. Reversal restores template content; the bundle list is outside the snapshot (CLI-3). CI-enforceable invariant: an end-to-end test asserts a declined upgrade produces no file changes and an applied upgrade is reversible to the pre-upgrade template content.
 
 **ADRs**: [The Per-Applied-Template Upgrade Mechanism](ADR/0007-project-upgrade-mechanism.md)
 
@@ -203,7 +206,7 @@ When one or more templates are applied to a repository, a pre-flight intersectio
 
 - [ ] `p2` - **ID**: `cpt-frontx-constraint-cli-per-template-provenance`
 
-A repository carries one provenance record per applied template, each capturing that template's identity, applied-from version, source-spec, and occupied boundary; there is no single whole-repository origin record. A per-template upgrade reads and updates only the record of the template it upgrades. CI-enforceable invariant: assembling from N templates writes N provenance records, and upgrading one applied template updates only its own record while the others are unchanged.
+A repository carries one provenance record per applied template, each capturing that template's identity, applied-from version, source-spec, and occupied boundary; there is no single whole-repository origin record. A per-template upgrade reads and updates only the record of the template it upgrades; the AI content installer, which the engine invokes when the set of applied templates with a bundle changed, reads every record and writes none. CI-enforceable invariant: assembling from N templates writes N provenance records, and upgrading one applied template updates only its own record while the others are unchanged.
 
 **ADRs**: [Per-Applied-Template Provenance for Independently Upgradeable Assembly](ADR/0005-project-provenance-record.md)
 
@@ -215,7 +218,7 @@ Uninstall and the `source` commands are inventory operations. Each constraint ho
 |------------|--------------|
 | CLI-1 | A source is an address the person registers and the CLI stores as inventory state; the CLI bundles no source and no template and depends on none. Every template a refresh registers is fetched at runtime. |
 | CLI-2 | Registering a source, refreshing it and registering each member go through the one template resolver; a member is registered by the same resolution path as a direct install, and no command carries a second one. |
-| CLI-3 | Uninstall, source registration, refresh and source removal never compute or apply a repository change; the change-set engine stays the only path that mutates a repository. |
+| CLI-3 | Uninstall, source registration, refresh and source removal never compute or apply a repository change; the change-set engine stays the only path that mutates template content in a repository. |
 | CLI-4 | These operations write nothing into a repository, so no upgrade is affected. A project's upgrade re-resolves its baseline from its own provenance, never from the inventory, so uninstalling a template or removing a source leaves every applied template upgradeable. |
 | CLI-5 | A refresh reads each member's manifest through the manifest reading the resolver already has; the declaration of ownership boundaries is unchanged, and a directory without a manifest is ignored without error. |
 | CLI-6 | Assembly and its pre-flight conflict check are untouched; a template a refresh registers is checked at apply time like any installed template. |
@@ -233,7 +236,7 @@ Uninstall and the `source` commands are inventory operations. Each constraint ho
 | Assembly | A repository composed from one or more independently-applied templates, including a preset's transitively-referenced templates, whose declared boundaries are checked for intersection before any files are written. | Materialized repository content; assembled per [Multi-Template Assembly and Preset Reference Resolution](ADR/0006-composed-template-resolution.md) and [Detecting and Preventing Conflicting Assembly Before Any Files Are Written](ADR/0010-assembly-conflict-prevention.md) |
 | TemplateSource | A repository at a ref, written `host:owner/repo@ref`, registered in the local inventory, with the last commit its ref resolved to and the identities of the members found at that commit. Identified by `host:owner/repo`; one ref at a time; a tag or a commit is a valid ref. | Source registration held in the local inventory beside installed entries — role owned by this DESIGN, decision by [Template Acquisition and Location](ADR/0002-template-acquisition-and-location.md), reference form by [Source-Spec Syntax for Versioned Template References](ADR/0003-source-spec-syntax.md), concrete schema owned by [features/template-sources/FEATURE.md](features/template-sources/FEATURE.md) |
 | InstalledEntry | A template held in the local inventory: its identity, the address and ref it was registered from, its stored content, the source that registered it (none for a direct install or a locally updated entry) and its registration date. | Inventory index entry plus stored content — role owned by this DESIGN, decision by [Template Acquisition and Location](ADR/0002-template-acquisition-and-location.md), concrete schema owned by [features/template-resolution/FEATURE.md](features/template-resolution/FEATURE.md) |
-| ProjectProvenance | The set of records written into a repository — one per applied template — each capturing that template's identity, applied-from version, source-spec, and occupied boundary, so a later per-template upgrade can determine what to apply. | In-repository provenance records, one per applied template, at `.frontx/provenance.json` — role owned by this DESIGN, decision by [Per-Applied-Template Provenance for Independently Upgradeable Assembly](ADR/0005-project-provenance-record.md), concrete schema owned by [features/composed-provenance/FEATURE.md](features/composed-provenance/FEATURE.md) |
+| ProjectProvenance | The set of records written into a repository — one per applied template — each capturing that template's identity, applied-from version, source-spec, and occupied boundary (its declared ownership boundary, exclusive subtrees and shared-file regions, as recorded at apply time), so a later per-template upgrade can determine what to apply. | In-repository provenance records, one per applied template, at `.frontx/provenance.json` — role owned by this DESIGN, decision by [Per-Applied-Template Provenance for Independently Upgradeable Assembly](ADR/0005-project-provenance-record.md), concrete schema owned by [features/composed-provenance/FEATURE.md](features/composed-provenance/FEATURE.md) |
 | AIContentInstall | The AI tooling content the CLI has installed into one project: the copy under `.frontx/base/`, the per-tool files and marked blocks generated from it, and the install record that holds the installed version, the list of every file and block written and a hash of each user-editable file as written. The record is the only identification of CLI-written files; nothing is identified by pattern. | `.frontx/base/` and the per-tool files in the project — role owned by this DESIGN; the record's layout and the install behaviour are owned by `cpt-frontx-feature-ai-content-install` |
 
 **Relationships**:
@@ -246,7 +249,7 @@ Uninstall and the `source` commands are inventory operations. Each constraint ho
 - ProjectProvenance → Template: each provenance record names the template and applied-from version of one applied template.
 - TemplateSource → InstalledEntry: a source registers the entries a refresh adds; each entry records its registering source, and a direct install records none.
 - InstalledEntry → Template: an entry holds one installed template; it is independent of any project that applied the template.
-- AIContentInstall → Assembly: the files an install record lists are not template content; the seed and add guards read the record and never treat a listed file as a template's or as a conflict. The one file a template may own is a root rules file holding nothing but the block `frontx init` wrote, which the assembly writes and then re-applies the recorded block to.
+- AIContentInstall → Assembly: the files an install record lists are not template content; the seed and add guards read the record and never treat a listed file as a template's or as a conflict. Root rules files are reserved by the template-manifest contract. The assembler invokes the AI content installer to rewrite the bundle list when the set of applied templates with a bundle changed.
 
 ### 3.2 Component Model
 
@@ -325,7 +328,7 @@ A template must be checked against the manifest publication contract before it i
 
 ##### Responsibility scope — CLI Pre-Publish Validator
 
-- Owns pre-publish template-structure validation against the template-manifest contract (`cpt-frontx-contract-template-manifest`), including that the template's declared ownership boundaries are well-formed and that the content those boundaries own is self-contained (no detected reference in registered, structurally parsed carriers resolving outside the template root), producing a structural pass/fail conformance result ([Template Manifest as the Published Conformance Contract](ADR/0004-template-manifest-contract.md), [How a Template Declares the Boundaries of What It Owns](ADR/0001-template-ownership-boundary-declaration.md)).
+- Owns pre-publish template-structure validation against the template-manifest contract (`cpt-frontx-contract-template-manifest`), including that the template's declared ownership boundaries are well-formed, that the content those boundaries own is self-contained (no detected reference in registered, structurally parsed carriers resolving outside the template root), and that the manifest respects the contract's reservation of root rules files, producing a structural pass/fail conformance result ([Template Manifest as the Published Conformance Contract](ADR/0004-template-manifest-contract.md), [How a Template Declares the Boundaries of What It Owns](ADR/0001-template-ownership-boundary-declaration.md)).
 
 ##### Responsibility boundaries — CLI Pre-Publish Validator
 
@@ -336,6 +339,7 @@ A template must be checked against the manifest publication contract before it i
 
 - `cpt-frontx-component-cli` — internal component of (composed by).
 - `cpt-frontx-component-cli-template-resolver` — shares template-manifest reading with.
+- `cpt-frontx-component-cli-assembler` — has its manifest contract validation applied by, at seed and add.
 
 #### CLI Assembler
 
@@ -351,8 +355,10 @@ The resolved set of templates must be materialized into a repository on disk —
 
 - Owns assembly and materialization of the resolved template set into a repository, seeding a new repository (`cpt-frontx-fr-cli-seed-repository`) or adding into an existing one (`cpt-frontx-fr-cli-add-template-to-repository`), composing a preset's referenced templates in one operation ([Multi-Template Assembly and Preset Reference Resolution](ADR/0006-composed-template-resolution.md), [Whether the Platform Classifies Templates or Applies Any Template Uniformly](ADR/0009-template-classification.md)).
 - Stages the assembly's intended writes for the conflict checker and, only after the check passes, materializes them and composes any shared files per their declared merges.
-- Triggers per-applied-template provenance recording as the final step of an apply.
-- Reads the install record of the AI content installer at the seed and add guards. The seed guard treats exactly the files the record lists as non-content, identified from the record and never by pattern, so a project holding only installed AI content is still an empty target; seed refuses a template that declares a path the record lists, naming the path in the refusal, except a root rules file (`AGENTS.md`, `CLAUDE.md`) in which `frontx init` wrote its block and that holds nothing but the block and whitespace: the assembler writes the template's content for that file and re-applies the recorded block, through the same marked-block code `frontx init` uses, in the one write of the file; a file holding other text, or a template whose own content carries the block's markers, is refused with the file named. The add guard, which probes each path the assembly owns rather than holding a set of non-content entries, reads the same record, applies the same rule, and does not probe a carried file.
+- Triggers per-applied-template provenance recording as the last write of template application.
+- Reads the install record of the AI content installer at the seed and add guards. The seed guard treats exactly the files the record lists as non-content, identified from the record and never by pattern, so a project holding only installed AI content is still an empty target; seed refuses a template that declares a path the record lists, naming the path in the refusal. The add guard, which probes each path the assembly owns rather than holding a set of non-content entries, reads the same record and applies the same rule.
+- Applies the pre-publish validator's manifest contract validation, including its reservation of root rules files, to every template in the resolved set at seed and add.
+- Invokes the AI content installer to rewrite the bundle list when the set of applied templates with a bundle changed; it writes no root rules file itself.
 
 ##### Responsibility boundaries — CLI Assembler
 
@@ -364,9 +370,10 @@ The resolved set of templates must be materialized into a repository on disk —
 
 - `cpt-frontx-component-cli` — internal component of (composed by).
 - `cpt-frontx-component-cli-template-resolver` — consumes the resolved template set from.
+- `cpt-frontx-component-cli-prepublish-validator` — applies the manifest contract validation of, at seed and add.
 - `cpt-frontx-component-cli-conflict-checker` — submits the staged assembly to before writing.
 - `cpt-frontx-component-cli-provenance-recorder` — invokes to record each applied template's origin at apply time.
-- `cpt-frontx-component-cli-ai-content-installer` — reads the install record of, at the seed and add guards.
+- `cpt-frontx-component-cli-ai-content-installer` — reads the install record of, at the seed and add guards; invokes after a seed or add, to rewrite the block's bundle list.
 
 #### CLI Conflict Checker
 
@@ -405,7 +412,7 @@ A per-template upgrade needs a self-contained origin baseline that travels with 
 
 ##### Responsibility scope — CLI Provenance Recorder
 
-- Owns writing one in-repository provenance record per applied template (`cpt-frontx-contract-project-provenance`) at apply time and reading and updating the matching record at that template's upgrade time as the diff baseline ([Per-Applied-Template Provenance for Independently Upgradeable Assembly](ADR/0005-project-provenance-record.md)).
+- Owns writing one in-repository provenance record per applied template (`cpt-frontx-contract-project-provenance`) at apply time and reading and updating the matching record at that template's upgrade time as the diff baseline, while the AI content installer reads all records to generate the bundle list ([Per-Applied-Template Provenance for Independently Upgradeable Assembly](ADR/0005-project-provenance-record.md)).
 
 ##### Responsibility boundaries — CLI Provenance Recorder
 
@@ -417,6 +424,7 @@ A per-template upgrade needs a self-contained origin baseline that travels with 
 - `cpt-frontx-component-cli` — internal component of (composed by).
 - `cpt-frontx-component-cli-assembler` — invoked by at apply time to record each applied template's origin.
 - `cpt-frontx-component-cli-change-set-engine` — supplies the matching origin baseline to.
+- `cpt-frontx-component-cli-ai-content-installer` — has its records read by, to generate the block's bundle list.
 
 #### CLI Change-Set & Upgrade Engine
 
@@ -431,7 +439,8 @@ Upgrading an applied template to a newer version must be reviewable and safe rat
 ##### Responsibility scope — CLI Change-Set & Upgrade Engine
 
 - Owns computing the change set for one applied template's version transition against that template's recorded provenance baseline, gating application behind explicit review and approval, and applying the approved set non-destructively and reversibly within that template's boundary, leaving the other applied templates unchanged ([The Per-Applied-Template Upgrade Mechanism](ADR/0007-project-upgrade-mechanism.md)).
-- Is the one authoritative change-set engine in the ecosystem; the reviewed change equals the applied change (CLI-3, CLI-4).
+- Is the one authoritative change-set engine in the ecosystem; for template content the reviewed change equals the applied change (CLI-3, CLI-4).
+- Invokes the AI content installer after an applied upgrade and after a rollback, when the set of applied templates with a bundle changed (CLI-3).
 
 ##### Responsibility boundaries — CLI Change-Set & Upgrade Engine
 
@@ -442,6 +451,7 @@ Upgrading an applied template to a newer version must be reviewable and safe rat
 
 - `cpt-frontx-component-cli` — internal component of (composed by).
 - `cpt-frontx-component-cli-provenance-recorder` — reads the origin baseline from.
+- `cpt-frontx-component-cli-ai-content-installer` — invokes after an applied upgrade or a rollback, to rewrite the block's bundle list.
 - `cpt-frontx-component-ai-upgrade-orchestration` — orchestrated by (for AI-driven upgrades).
 
 #### CLI AI Content Installer
@@ -456,21 +466,25 @@ A creator who has only the `frontx` CLI must receive the ecosystem's AI tooling 
 
 ##### Responsibility scope — CLI AI Content Installer
 
-- Owns `frontx init [dir] [--tool <key>]`: copying the bundled content to `.frontx/base/`, mirroring the content package layout; generating, for each of the six supported coding tools (windsurf, cursor, claude, copilot, openai, opencode) or for the one named, a pointer named `frontx-<skill>` where the tool has native skills and entries in the tool's rules file otherwise; and writing a marked block in the project's root `AGENTS.md`, and in `CLAUDE.md` for Claude Code, that points at `.frontx/base/AGENTS.md` and rewriting only the text between its markers on a refresh.
+- Owns `frontx init [dir] [--tool <key>]`: copying the bundled content to `.frontx/base/`, mirroring the content package layout; generating, for each of the six supported coding tools (windsurf, cursor, claude, copilot, openai, opencode) or for the one named, a pointer named `frontx-<skill>` where the tool has native skills and entries in the tool's rules file otherwise; and writing a marked block in the project's root `AGENTS.md` (owner `agents`), and in `CLAUDE.md` for Claude Code (owner `claude`), that points at `.frontx/base/AGENTS.md` and lists, by its `.frontx/ai/<template-identity>/` path, the bundle of each applied template that has one; it rewrites only the text between its markers on a refresh, and every byte outside the markers stays the person's.
+- Owns the text of that block, including the bundle list, which it generates from the CLI's own provenance records of the applied templates; templates contribute no text to a root rules file. A template has a bundle when the occupied boundary recorded in its provenance record holds an exclusive subtree equal to `.frontx/ai/<template-identity>/`, compared by whole path segments, with no probe of the disk. The list is written when `frontx init` writes the block. The assembler invokes the rewrite after a seed or add, and the change-set engine after an applied upgrade and after a rollback, each time after the provenance records are written, when the set of applied templates with a bundle changed, and only in a root rules file for which the install record lists a block. A project with no applied template has a block holding only the pointer at the installed rules.
+- When a root rules file is missing, its markers are missing or malformed, or its write fails, the installer leaves that file unchanged and names it in a warning; the seed, add, upgrade or rollback that invoked it stands and reports success with the warning, and the next `frontx init` restores the block and its list.
 - Owns the install record: the installed version, every file and block written, and a hash of each user-editable file as written. A refresh updates a file whose hash is unchanged, leaves a file whose hash differs alone and reports it, and reports a version difference.
-- Owns `.frontx/base/` as CLI-owned ground inside the reserved `.frontx/` namespace: a template may not declare a path under it, and a template declaring any path the install record lists is refused with that path named, except a root rules file holding nothing but its recorded block.
+- Owns `.frontx/base/` as CLI-owned ground inside the reserved `.frontx/` namespace: a template may not declare a path under it, and a template declaring any path the install record lists is refused with that path named. Root rules files are reserved by the template-manifest contract. A template's guidance for agents travels only in its own `.frontx/ai/<template-identity>/` bundle, outside `.frontx/base/`.
 - Reads and validates the content manifest through the manifest and session library imported from the AI tooling package (`cpt-frontx-ai-tooling-contract-content-installation`). It writes no ignore rules; `.frontx/base/` and the per-tool files are committed with the project.
 
 ##### Responsibility boundaries — CLI AI Content Installer
 
 - Bundles the content at build time and keeps the CLI free of runtime dependencies; owns neither the content nor the manifest schema, which belong to the AI tooling package (`cpt-frontx-feature-ai-content-packaging`).
-- Applies no template and writes no provenance; the install record is separate from the provenance records, and the assembler reads it only to tell the CLI's own files from template content.
+- Applies no template and writes no provenance; the install record is separate from the provenance records, which the installer only reads. The assembler reads the install record at the seed and add guards to tell the CLI's own files from template content.
 - The install record's layout and the command's concrete behaviour are owned by `cpt-frontx-feature-ai-content-install`, per [Concrete Contract Schemas Left Unowned by Circular DESIGN-ADR Deferral](../../../architecture/ADR/0016-contract-schema-ownership.md).
 
 ##### Related components (by ID) — CLI AI Content Installer
 
 - `cpt-frontx-component-cli` — internal component of (composed by).
-- `cpt-frontx-component-cli-assembler` — supplies the install record to, so that seed and add treat exactly the recorded files as non-content.
+- `cpt-frontx-component-cli-assembler` — supplies the install record to, so that seed and add treat exactly the recorded files as non-content; invoked by after a seed or add, to rewrite the block's bundle list.
+- `cpt-frontx-component-cli-change-set-engine` — invoked by after an applied upgrade or a rollback, to rewrite the block's bundle list.
+- `cpt-frontx-component-cli-provenance-recorder` — reads the provenance records written by, to generate the block's bundle list.
 - `cpt-frontx-ai-tooling-component-framework` — installs the content and uses the manifest and session library of.
 
 ### 3.3 API Contracts
@@ -488,7 +502,7 @@ A creator who has only the `frontx` CLI must receive the ecosystem's AI tooling 
 | `seedRepository`, `addTemplate`, `scaffoldComposedProject`, `uniformApply`, `runAssemblyOp`, `materializeAssembly`, `composeSharedFiles` | The one uniform apply path — seeding a repository or adding a template into an existing one — including shared-file region composition from owned regions. |
 | `checkAssemblyConflicts`, `resolveComposition` | The pre-flight boundary-intersection check over a staged assembly, and preset (referenced-template) resolution. |
 | `writeProvenance`, `PROVENANCE_RELATIVE_PATH`, `provenancePath` | Per-applied-template provenance record write and the record's fixed repository location. |
-| `upgradeCommand`, `upgradeChangeSetReviewApproval`, `computeChangeSet`, `applyChangeSet`, `rollbackChangeSet` | The single change-set engine: compute a version-transition diff, gate it behind review and approval, apply it non-destructively, and roll it back. |
+| `upgradeCommand`, `upgradeChangeSetReviewApproval`, `computeChangeSet`, `applyChangeSet`, `rollbackChangeSet` | The single change-set engine: compute a version-transition diff, gate it behind review and approval, apply it non-destructively, and roll it back; after a rollback, when the set of applied templates with a bundle changed, the AI content installer regenerates the bundle list. |
 | `frontx init [dir] [--tool <key>]` and its library counterpart | Installs the AI tooling content into a project and into each supported coding tool, or refreshes it, and records what it wrote; owned by the AI content installer. |
 | `frontx` (declared `bin`) | The executable entrypoint that parses `frontx <command> [args]` and dispatches to the library surface above through one uniform mechanism. |
 
@@ -527,7 +541,7 @@ No source is required, and `frontx install <spec>` registers a template directly
 **The contract to templates.** This package's artifacts own the ecosystem's contract to templates; the three contracts moved here from the root DESIGN with roles unchanged. Per [Concrete Contract Schemas Left Unowned by Circular DESIGN-ADR Deferral](../../../architecture/ADR/0016-contract-schema-ownership.md), DESIGN owns each contract's role, the named ADR owns the decision rationale, and — where the contract carries a concrete field-level schema — the named FEATURE owns that schema.
 
 - **Source-spec** (`cpt-frontx-contract-source-spec`): a versioned reference that identifies a template on the source registry, resolved generically without prescribing a fixed syntax at requirement altitude. Stability: compatible across minor and patch versions; breaking changes follow `cpt-frontx-nfr-evolvability`. **ADRs**: [Template Acquisition and Location](ADR/0002-template-acquisition-and-location.md), [Source-Spec Syntax for Versioned Template References](ADR/0003-source-spec-syntax.md).
-- **Template manifest** (`cpt-frontx-contract-template-manifest`): the descriptor every template publishes in a defined shape — its identity, version, declared ownership boundaries, and referenced templates — produced when a template is validated for publication (pre-publish validator) and consumed when it is installed, applied, or assembled (template resolver, assembler, conflict checker). Stability: versioned with the platform; non-backward-compatible changes follow `cpt-frontx-nfr-evolvability`. Concrete schema owned by `cpt-frontx-feature-template-manifest`. **ADRs**: [Template Manifest as the Published Conformance Contract](ADR/0004-template-manifest-contract.md), [How a Template Declares the Boundaries of What It Owns](ADR/0001-template-ownership-boundary-declaration.md), [Concrete Contract Schemas Left Unowned by Circular DESIGN-ADR Deferral](../../../architecture/ADR/0016-contract-schema-ownership.md).
+- **Template manifest** (`cpt-frontx-contract-template-manifest`): the descriptor every template publishes in a defined shape — its identity, version, declared ownership boundaries, and referenced templates — produced when a template is validated for publication (pre-publish validator) and consumed when it is installed, applied, or assembled (template resolver, assembler, conflict checker). A manifest declares neither root rules file, `AGENTS.md` or `CLAUDE.md` at the project root, as a shared file or as an exclusive subtree entry that is or contains it; such a declaration fails the contract at `frontx validate`, seed and add, for every template in the resolved set, whether or not `frontx init` has run. Stability: versioned with the platform; non-backward-compatible changes follow `cpt-frontx-nfr-evolvability`. Concrete schema owned by `cpt-frontx-feature-template-manifest`. **ADRs**: [Template Manifest as the Published Conformance Contract](ADR/0004-template-manifest-contract.md), [How a Template Declares the Boundaries of What It Owns](ADR/0001-template-ownership-boundary-declaration.md), [Concrete Contract Schemas Left Unowned by Circular DESIGN-ADR Deferral](../../../architecture/ADR/0016-contract-schema-ownership.md).
 - **Project provenance** (`cpt-frontx-contract-project-provenance`): the set of records written into a repository (provenance recorder), one per applied template, each capturing that template's identity, applied-from version, source-spec, and occupied boundary so a later per-template upgrade (change-set engine) can determine what to apply; there is no single whole-repository origin. Stability: readable across versions; non-backward-compatible changes follow `cpt-frontx-nfr-evolvability`. Concrete schema owned by `cpt-frontx-feature-composed-provenance`. **ADRs**: [Per-Applied-Template Provenance for Independently Upgradeable Assembly](ADR/0005-project-provenance-record.md), [Concrete Contract Schemas Left Unowned by Circular DESIGN-ADR Deferral](../../../architecture/ADR/0016-contract-schema-ownership.md).
 
 ### 3.4 Internal Dependencies
@@ -579,6 +593,7 @@ sequenceDiagram
     participant Eng as Change-Set & Upgrade Engine
     participant Prov as Provenance Recorder
     participant Res as Template Resolver
+    participant Inst as AI Content Installer
     Dev->>Eng: upgrade <applied template> [--to <version>]
     Eng->>Prov: read provenance record (identity, baseline version, source-spec, boundary)
     Prov-->>Eng: provenance record
@@ -592,6 +607,11 @@ sequenceDiagram
         Dev->>Eng: approve
         Eng->>Eng: snapshot pre-upgrade state; apply entries within boundary
         Eng->>Prov: update record to new version
+        opt set of applied templates with a bundle changed
+            Eng->>Inst: rewrite bundle list
+            Inst->>Prov: read provenance records
+            Inst->>Inst: rewrite the list in each root rules file whose block the install record lists
+        end
         Eng-->>Dev: applied; rollback retained
     else developer declines
         Dev->>Eng: decline
@@ -599,7 +619,7 @@ sequenceDiagram
     end
 ```
 
-**Description**: The engine never mutates a repository as a side effect of being invoked. It first re-resolves both the recorded baseline and the requested target version through the same shared resolver the rest of the package uses — never from the local inventory, which retains only one version per entry — and computes a diff scoped to the selected template's own occupied boundary, flagging any file the developer has locally modified as a conflict rather than silently overwriting it. Only after the developer approves does it snapshot the pre-upgrade state, apply the approved entries, and update that template's provenance record; a decline leaves the repository byte-for-byte unchanged, and an applied upgrade remains reversible from the retained snapshot. The other applied templates in the repository are never read or touched by this path.
+**Description**: The engine never mutates a repository as a side effect of being invoked. It first re-resolves both the recorded baseline and the requested target version through the same shared resolver the rest of the package uses — never from the local inventory, which retains only one version per entry — and computes a diff scoped to the selected template's own occupied boundary, flagging any file the developer has locally modified as a conflict rather than silently overwriting it. Only after the developer approves does it snapshot the pre-upgrade state, apply the approved entries, and update that template's provenance record; a decline leaves the repository byte-for-byte unchanged, and an applied upgrade remains reversible from the retained snapshot. After an applied upgrade and after a rollback, the engine invokes the AI content installer to rewrite the bundle list when the set of applied templates with a bundle changed (CLI-3). The other applied templates' content and records are never touched by this path; the installer only reads their records.
 
 #### Multi-template assembly with pre-flight conflict check
 
@@ -616,6 +636,7 @@ sequenceDiagram
     participant GH as GitHub source registry
     participant Chk as Conflict checker
     participant Repo as Repository
+    participant Inst as AI Content Installer
     Dev->>CLI: install + apply template(s) / preset (versioned source-spec)
     CLI->>GH: resolve template(s) + a preset's referenced templates by reference
     alt registry reachable and references resolvable
@@ -625,6 +646,10 @@ sequenceDiagram
         alt boundaries do not intersect
             Chk-->>CLI: no conflict
             CLI->>Repo: materialize assembly (composing co-owned shared files from owned regions), incl. .frontx/ai/ bundles; write one provenance record per applied template
+            opt set of applied templates with a bundle changed
+                CLI->>Inst: rewrite bundle list
+                Inst->>Repo: read provenance records, rewrite the list in each root rules file whose block the install record lists
+            end
             CLI-->>Dev: assembled repository (AI bundles discovered later by the AI tooling package on its own invocation)
         else two templates claim the same ground
             Chk-->>CLI: conflict (contesting templates + contested ground)
@@ -636,7 +661,7 @@ sequenceDiagram
     end
 ```
 
-**Description**: The CLI installs and applies one or more templates by versioned source-spec, resolving a preset's referenced templates transitively in one operation with cycle detection; it stages the whole assembly and runs a pre-flight intersection check comparing the applied templates' declared ownership boundaries before writing anything. Only if no two templates claim the same ground does it materialize the assembly — composing any shared file co-owned by more than one template from each template's disjoint owned regions, located by identity-scoped region markers — write one provenance record per applied template, and write each template's `.frontx/ai/<template-identity>/` extension bundle into the project as owned content ([Template Acquisition and Location](ADR/0002-template-acquisition-and-location.md), [Source-Spec Syntax for Versioned Template References](ADR/0003-source-spec-syntax.md), [Multi-Template Assembly and Preset Reference Resolution](ADR/0006-composed-template-resolution.md), [Detecting and Preventing Conflicting Assembly Before Any Files Are Written](ADR/0010-assembly-conflict-prevention.md), [Per-Applied-Template Provenance for Independently Upgradeable Assembly](ADR/0005-project-provenance-record.md), [How a Template Declares the Boundaries of What It Owns](ADR/0001-template-ownership-boundary-declaration.md)). Activation is out of band: the AI Tooling Framework discovers and activates those bundles on its own invocation by scanning `.frontx/ai/` (§3.4, [Discovery and Activation of Installed-Template AI Extensions](../../ai-tooling/architecture/ADR/0003-extension-discovery-activation.md)), so the CLI sends it no signal. The concrete region-addressing and merge-strategy schema is owned by the CLI FEATUREs, not by DESIGN. If the source registry is unreachable, a reference is unresolvable, or the conflict check detects an intersection, the CLI reports the failure and refuses the assembly before writing any files, never silently merging.
+**Description**: The CLI installs and applies one or more templates by versioned source-spec, resolving a preset's referenced templates transitively in one operation with cycle detection; it stages the whole assembly and runs a pre-flight intersection check comparing the applied templates' declared ownership boundaries before writing anything. Only if no two templates claim the same ground does it materialize the assembly — composing any shared file co-owned by more than one template from each template's disjoint owned regions, located by identity-scoped region markers — write one provenance record per applied template, and write each template's `.frontx/ai/<template-identity>/` extension bundle into the project as owned content, then invoke the AI content installer to rewrite the bundle list when the set of applied templates with a bundle changed ([Template Acquisition and Location](ADR/0002-template-acquisition-and-location.md), [Source-Spec Syntax for Versioned Template References](ADR/0003-source-spec-syntax.md), [Multi-Template Assembly and Preset Reference Resolution](ADR/0006-composed-template-resolution.md), [Detecting and Preventing Conflicting Assembly Before Any Files Are Written](ADR/0010-assembly-conflict-prevention.md), [Per-Applied-Template Provenance for Independently Upgradeable Assembly](ADR/0005-project-provenance-record.md), [How a Template Declares the Boundaries of What It Owns](ADR/0001-template-ownership-boundary-declaration.md)). Activation is out of band: the AI Tooling Framework discovers and activates those bundles on its own invocation by scanning `.frontx/ai/` (§3.4, [Discovery and Activation of Installed-Template AI Extensions](../../ai-tooling/architecture/ADR/0003-extension-discovery-activation.md)), so the CLI sends it no signal; the bundle list in a root rules file is a file the CLI writes, not a signal. The concrete region-addressing and merge-strategy schema is owned by the CLI FEATUREs, not by DESIGN. If the source registry is unreachable, a reference is unresolvable, or the conflict check detects an intersection, the CLI reports the failure and refuses the assembly before writing any files, never silently merging.
 
 #### Source refresh
 
