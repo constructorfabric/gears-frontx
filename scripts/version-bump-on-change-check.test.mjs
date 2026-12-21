@@ -9,6 +9,7 @@ import {
   discoverPackageRoots,
   groupChangedFilesByPackageRoot,
   isDocsOnlyPath,
+  resolveShippedPaths,
   runCli,
 } from './version-bump-on-change-check.mjs';
 
@@ -369,6 +370,278 @@ describe('hasSubstantiveChange + versionAt (via runCli)', () => {
     });
     expect(exitCode).toBe(1);
     expect(lines.join('\n')).toContain('origin/does-not-exist');
+  });
+});
+
+/** The manifest shape the shipped-content rule reads, as in `packages/ai-tooling/frontx-content.json`. */
+const SHIPPED_MANIFEST = {
+  manifestVersion: '1.0',
+  resources: [
+    { id: 'skill', path: 'skills/setup/SKILL.md' },
+    { id: 'old', path: 'skills/old/SKILL.md' },
+    { id: 'guidelines', path: 'guidelines/' },
+  ],
+};
+
+/**
+ * Baseline plus the private `ai-tooling` package and a governed `cli` package
+ * whose build bundles the ai-tooling content.
+ * @param {string} root
+ * @param {unknown} [manifest] `null` writes no manifest at all
+ */
+async function writeShippedFixture(root, manifest = SHIPPED_MANIFEST) {
+  await writeBaselineFixture(root);
+  await writeJson(path.join(root, 'packages', 'cli', 'package.json'), { name: '@gears-frontx/cli', version: '0.3.5' });
+  await writeJson(path.join(root, 'packages', 'cli', 'src', 'index.js'), 'export {};\n');
+  await writeJson(path.join(root, 'packages', 'ai-tooling', 'package.json'), {
+    name: '@gears-frontx/ai-tooling',
+    version: '0.1.0',
+    private: true,
+  });
+  if (manifest !== null) await writeJson(path.join(root, 'packages', 'ai-tooling', 'frontx-content.json'), manifest);
+  for (const file of ['skills/setup/SKILL.md', 'skills/old/SKILL.md', 'guidelines/deep/rule.md', 'src/validate-content-manifest.ts', 'src/__tests__/x.test.ts']) {
+    await mkdir(path.dirname(path.join(root, 'packages', 'ai-tooling', file)), { recursive: true });
+    await writeFile(path.join(root, 'packages', 'ai-tooling', file), 'one\n');
+  }
+}
+
+/**
+ * @param {string} root
+ * @param {string} file path relative to packages/ai-tooling
+ */
+async function touchAiTooling(root, file) {
+  await mkdir(path.dirname(path.join(root, 'packages', 'ai-tooling', file)), { recursive: true });
+  await writeFile(path.join(root, 'packages', 'ai-tooling', file), `changed ${Math.random()}\n`);
+}
+
+/**
+ * @param {string} root
+ * @param {unknown} [manifest] `null` writes no manifest at all
+ */
+async function startShippedBranch(root, manifest = SHIPPED_MANIFEST) {
+  await writeShippedFixture(root, manifest);
+  commitAll(root, 'base');
+  git(root, ['checkout', '-q', '-b', 'feature']);
+}
+
+/** @param {string} root */
+async function bumpCli(root) {
+  await writeJson(path.join(root, 'packages', 'cli', 'package.json'), { name: '@gears-frontx/cli', version: '0.3.6' });
+}
+
+describe('shipped content of packages/ai-tooling counts as a change of packages/cli', () => {
+  it('fails, naming the file and the CLI, when a shipped skill is edited without a CLI bump', async () => {
+    const root = await makeRepo();
+    await startShippedBranch(root);
+    await touchAiTooling(root, 'skills/setup/SKILL.md');
+    commitAll(root, 'edit skill');
+
+    const { exitCode, output } = run(root);
+    expect(exitCode).toBe(1);
+    expect(output).toContain('packages/cli');
+    expect(output).toContain('ships packages/ai-tooling content');
+    expect(output).toContain('packages/ai-tooling/skills/setup/SKILL.md');
+    expect(output).toContain('packages/cli/package.json');
+  });
+
+  it('passes when the shipped skill is edited and the CLI version is bumped', async () => {
+    const root = await makeRepo();
+    await startShippedBranch(root);
+    await touchAiTooling(root, 'skills/setup/SKILL.md');
+    await bumpCli(root);
+    commitAll(root, 'edit skill and bump cli');
+
+    expect(run(root).exitCode).toBe(0);
+  });
+
+  it('requires a CLI bump when the inlined validator source is edited', async () => {
+    const root = await makeRepo();
+    await startShippedBranch(root);
+    await touchAiTooling(root, 'src/validate-content-manifest.ts');
+    commitAll(root, 'edit validator');
+
+    const { exitCode, output } = run(root);
+    expect(exitCode).toBe(1);
+    expect(output).toContain('packages/ai-tooling/src/validate-content-manifest.ts');
+  });
+
+  it('does not require a bump for a test-only edit under ai-tooling src', async () => {
+    const root = await makeRepo();
+    await startShippedBranch(root);
+    await touchAiTooling(root, 'src/__tests__/x.test.ts');
+    await touchAiTooling(root, 'src/other.test.ts');
+    commitAll(root, 'edit tests');
+
+    expect(run(root).exitCode).toBe(0);
+  });
+
+  it('does not exempt docs under ai-tooling src from the pure-docs rule', async () => {
+    const root = await makeRepo();
+    await startShippedBranch(root);
+    await touchAiTooling(root, 'src/notes.md');
+    commitAll(root, 'docs in src');
+
+    expect(run(root).exitCode).toBe(0);
+  });
+
+  it.each([
+    ['package.json scripts', 'package.json'],
+    ['architecture doc', 'architecture/DESIGN.md'],
+    ['README', 'README.md'],
+    ['undeclared skill', 'skills/undeclared/SKILL.md'],
+  ])('does not require a bump for an undeclared file outside src (%s)', async (_label, file) => {
+    const root = await makeRepo();
+    await startShippedBranch(root);
+    if (file === 'package.json') {
+      await writeJson(path.join(root, 'packages', 'ai-tooling', file), {
+        name: '@gears-frontx/ai-tooling',
+        version: '0.1.0',
+        private: true,
+        scripts: { build: 'tsc' },
+      });
+    } else {
+      await touchAiTooling(root, file);
+    }
+    commitAll(root, 'edit undeclared file');
+
+    expect(run(root).exitCode).toBe(0);
+  });
+
+  it('requires a CLI bump when the content manifest itself is edited', async () => {
+    const root = await makeRepo();
+    await startShippedBranch(root);
+    await writeJson(path.join(root, 'packages', 'ai-tooling', 'frontx-content.json'), {
+      ...SHIPPED_MANIFEST,
+      manifestVersion: '1.1',
+    });
+    commitAll(root, 'edit manifest');
+
+    const { exitCode, output } = run(root);
+    expect(exitCode).toBe(1);
+    expect(output).toContain('packages/ai-tooling/frontx-content.json');
+  });
+
+  it('requires a CLI bump when a resource is removed from the manifest and its file deleted', async () => {
+    const root = await makeRepo();
+    await startShippedBranch(root);
+    await rm(path.join(root, 'packages', 'ai-tooling', 'skills', 'old'), { recursive: true });
+    await writeJson(path.join(root, 'packages', 'ai-tooling', 'frontx-content.json'), {
+      ...SHIPPED_MANIFEST,
+      resources: SHIPPED_MANIFEST.resources.filter((resource) => resource.id !== 'old'),
+    });
+    commitAll(root, 'remove resource');
+
+    const { exitCode, output } = run(root);
+    expect(exitCode).toBe(1);
+    expect(output).toContain('packages/ai-tooling/skills/old/SKILL.md');
+  });
+
+  it('requires a CLI bump when a declared file is deleted and the manifest still declares it', async () => {
+    const root = await makeRepo();
+    await startShippedBranch(root);
+    await rm(path.join(root, 'packages', 'ai-tooling', 'skills', 'old'), { recursive: true });
+    commitAll(root, 'delete the file only');
+
+    expect(run(root).exitCode).toBe(1);
+  });
+
+  it('requires a CLI bump when a file nested under a directory resource is edited', async () => {
+    const root = await makeRepo();
+    await startShippedBranch(root);
+    await touchAiTooling(root, 'guidelines/deep/rule.md');
+    commitAll(root, 'edit nested guideline');
+
+    const { exitCode, output } = run(root);
+    expect(exitCode).toBe(1);
+    expect(output).toContain('packages/ai-tooling/guidelines/deep/rule.md');
+  });
+
+  it('fails closed, naming the manifest, when it is unparsable at HEAD', async () => {
+    const root = await makeRepo();
+    await startShippedBranch(root);
+    await writeFile(path.join(root, 'packages', 'ai-tooling', 'frontx-content.json'), '{ not json');
+    commitAll(root, 'break manifest');
+
+    const { exitCode, output } = run(root);
+    expect(exitCode).toBe(1);
+    expect(output).toContain('packages/ai-tooling/frontx-content.json');
+  });
+
+  it('fails closed, naming the manifest, when it declares no resources array at HEAD', async () => {
+    const root = await makeRepo();
+    await startShippedBranch(root);
+    await touchAiTooling(root, 'skills/setup/SKILL.md');
+    await writeJson(path.join(root, 'packages', 'ai-tooling', 'frontx-content.json'), { manifestVersion: '1.0' });
+    commitAll(root, 'manifest without resources');
+
+    const { exitCode, output } = run(root);
+    expect(exitCode).toBe(1);
+    expect(output).toContain('packages/ai-tooling/frontx-content.json');
+  });
+
+  it('treats the base set as empty when the manifest is introduced by the PR', async () => {
+    const root = await makeRepo();
+    await startShippedBranch(root, null);
+    await writeJson(path.join(root, 'packages', 'ai-tooling', 'frontx-content.json'), SHIPPED_MANIFEST);
+    commitAll(root, 'introduce manifest');
+
+    const { exitCode, output } = run(root);
+    expect(exitCode).toBe(1);
+    expect(output).toContain('packages/ai-tooling/frontx-content.json');
+  });
+
+  it('still behaves as before for a PR touching only packages/cli/src', async () => {
+    const root = await makeRepo();
+    await startShippedBranch(root);
+    await writeJson(path.join(root, 'packages', 'cli', 'src', 'index.js'), 'export const y = 1;\n');
+    commitAll(root, 'cli src only');
+
+    const { exitCode, output } = run(root);
+    expect(exitCode).toBe(1);
+    expect(output).toContain('packages/cli is still at 0.3.5');
+    expect(output).not.toContain('ships packages/ai-tooling');
+  });
+
+  it('does not read the manifest when nothing under ai-tooling changed', async () => {
+    const root = await makeRepo();
+    await startShippedBranch(root);
+    await writeFile(path.join(root, 'packages', 'ai-tooling', 'frontx-content.json'), '{ not json');
+    commitAll(root, 'break manifest');
+    git(root, ['checkout', '-q', '-b', 'feature2']);
+    await writeFile(path.join(root, 'README.md'), '# x\n');
+    commitAll(root, 'root docs');
+
+    expect(runCli({ rootDir: root, baseRef: 'feature', log: () => {}, logError: () => {} })).toBe(0);
+  });
+});
+
+describe('resolveShippedPaths', () => {
+  const entry = {
+    packageRoot: 'packages/cli',
+    sourceRoot: 'packages/ai-tooling',
+    manifestPath: 'packages/ai-tooling/frontx-content.json',
+  };
+
+  /** @param {Record<string, string | null>} blobs keyed by `ref:path` */
+  const reader = (blobs) => ({
+    mergeBase: () => 'base',
+    listChangedFiles: () => [],
+    /**
+     * @param {string} ref
+     * @param {string} filePath
+     */
+    readTextAtRef: (ref, filePath) => blobs[`${ref}:${filePath}`] ?? null,
+  });
+
+  it('returns the declared files and directories of HEAD and base, manifest-relative to the source root', () => {
+    const git = reader({
+      [`HEAD:${entry.manifestPath}`]: JSON.stringify({ resources: [{ path: 'A.md' }, { path: 'dir/' }] }),
+      [`base:${entry.manifestPath}`]: JSON.stringify({ resources: [{ path: 'B.md' }] }),
+    });
+    expect(resolveShippedPaths(entry, 'base', git)).toEqual({
+      files: ['packages/ai-tooling/A.md', 'packages/ai-tooling/B.md'],
+      directories: ['packages/ai-tooling/dir/'],
+    });
   });
 });
 
