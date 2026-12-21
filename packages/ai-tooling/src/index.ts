@@ -1,5 +1,5 @@
 export { validateContentManifest } from './validate-content-manifest.js';
-export type { ValidateContentManifestOptions } from './validate-content-manifest.js';
+export type { ContentRootKind, ValidateContentManifestOptions } from './validate-content-manifest.js';
 export { validateDefaultSourceResource, DEFAULT_SOURCE_RESOURCE_ID } from './validate-default-source.js';
 export { loadContentSession, ContentLifecycleState, INSTALLED_CONTENT_ROOT } from './session.js';
 export type { ReadManifestFn, ResourceExistsFn } from './session.js';

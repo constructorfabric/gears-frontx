@@ -132,7 +132,7 @@ User-facing interactions that start with an actor and describe the end-to-end fl
 
 ### Install or Refresh the AI Tooling Content
 
-- [ ] `p1` - **ID**: `cpt-frontx-flow-ai-content-install-init`
+- [x] `p1` - **ID**: `cpt-frontx-flow-ai-content-install-init`
 
 **Actor**: `cpt-frontx-actor-project-developer`
 
@@ -167,8 +167,8 @@ User-facing interactions that start with an actor and describe the end-to-end fl
 9. [x] - `p1` - **IF** the record is refused - `inst-init-if-record-refused`
    1. [x] - `p1` - **RETURN** the refusal names the offending path or the unreadable record and the process exits with the user-error code; nothing is deleted and nothing is written. - `inst-init-return-record-refused`
 10. [x] - `p1` - The CLI plans every write and removal of the run: the base files (`cpt-frontx-algo-ai-content-install-plan-base-files`) and the files and blocks of each selected tool (`cpt-frontx-algo-ai-content-install-plan-tool-files`). - `inst-init-plan`
-11. [ ] - `p1` - **IF** the plan is refused because a marker is malformed or because the provenance records cannot be read - `inst-init-if-plan-refused`
-    1. [ ] - `p1` - **RETURN** the refusal names the file, and for a marker the marker's line number, and the process exits with the user-error code; nothing is written, because the markers of every target are validated and the provenance records read before the first write. - `inst-init-return-plan-refused`
+11. [x] - `p1` - **IF** the plan is refused because a marker is malformed or because the provenance records cannot be read - `inst-init-if-plan-refused`
+    1. [x] - `p1` - **RETURN** the refusal names the file, and for a marker the marker's line number, and the process exits with the user-error code; nothing is written, because the markers of every target are validated and the provenance records read before the first write. - `inst-init-return-plan-refused`
 12. [x] - `p1` - The CLI performs the planned writes and removals: the base files first, then each tool's files and blocks (`cpt-frontx-algo-ai-content-install-apply-marked-block` for every block). - `inst-init-apply`
 13. [x] - `p1` - The CLI writes the install record last, merged with the entries of tools not selected in this run (`cpt-frontx-algo-ai-content-install-write-record`). - `inst-init-write-record`
 14. [x] - `p1` - The CLI reports what it wrote, updated, removed and left alone, each left-alone user-editable file by path, and the version difference when the installed version changed. - `inst-init-report`
@@ -215,7 +215,7 @@ Internal system functions and procedures called by actor flows above.
 
 ### Bundle the Content into the CLI Build
 
-- [ ] `p1` - **ID**: `cpt-frontx-algo-ai-content-install-bundle-content`
+- [x] `p1` - **ID**: `cpt-frontx-algo-ai-content-install-bundle-content`
 
 This runs when the CLI is built, not at `frontx init`: it produces the bundled content that `cpt-frontx-algo-ai-content-install-read-manifest` reads.
 
@@ -224,20 +224,20 @@ This runs when the CLI is built, not at `frontx init`: it produces the bundled c
 **Output**: The bundled content directory of the CLI distribution, or a build failure.
 
 **Steps**:
-1. [ ] - `p1` - Read the content manifest from the content package (`cpt-frontx-algo-ai-content-packaging-manifest-validation` owns its schema). - `inst-bc-read`
-2. [ ] - `p1` - Copy the manifest to the root of the bundled content directory. - `inst-bc-copy-manifest`
-3. [ ] - `p1` - **FOR EACH** resource the manifest declares; only declared paths are visited, so no undeclared file is copied - `inst-bc-foreach-resource`
-   1. [ ] - `p1` - **IF** the declared path does not exist in the content package - `inst-bc-if-missing`
-      1. [ ] - `p1` - **RETURN** a build failure naming the resource and its path. - `inst-bc-return-missing`
-   2. [ ] - `p1` - Copy the file or directory at the declared path to the same relative path under the bundled content directory, preserving the content package layout; inside a directory resource, no entry of the closed environment set of `cpt-frontx-algo-ai-content-packaging-declared-set` (`.git`, `.DS_Store`, `Thumbs.db`), at any depth, is copied, nor anything inside a directory so named. - `inst-bc-copy-resource`
-4. [ ] - `p1` - Validate the bundled content directory with `cpt-frontx-algo-ai-content-packaging-manifest-validation`, supplying it as a package content root. - `inst-bc-validate`
-5. [ ] - `p1` - **IF** validation fails - `inst-bc-if-invalid`
-   1. [ ] - `p1` - **RETURN** a build failure with the violation list. - `inst-bc-return-invalid`
-6. [ ] - `p1` - **RETURN** the bundled content directory. - `inst-bc-return`
+1. [x] - `p1` - Read the content manifest from the content package (`cpt-frontx-algo-ai-content-packaging-manifest-validation` owns its schema). - `inst-bc-read`
+2. [x] - `p1` - Copy the manifest to the root of the bundled content directory. - `inst-bc-copy-manifest`
+3. [x] - `p1` - **FOR EACH** resource the manifest declares; only declared paths are visited, so no undeclared file is copied - `inst-bc-foreach-resource`
+   1. [x] - `p1` - **IF** the declared path does not exist in the content package - `inst-bc-if-missing`
+      1. [x] - `p1` - **RETURN** a build failure naming the resource and its path. - `inst-bc-return-missing`
+   2. [x] - `p1` - Copy the file or directory at the declared path to the same relative path under the bundled content directory, preserving the content package layout; inside a directory resource, no entry of the closed environment set of `cpt-frontx-algo-ai-content-packaging-declared-set` (`.git`, `.DS_Store`, `Thumbs.db`), at any depth, is copied, nor anything inside a directory so named. - `inst-bc-copy-resource`
+4. [x] - `p1` - Validate the bundled content directory with `cpt-frontx-algo-ai-content-packaging-manifest-validation`, supplying it as a package content root. - `inst-bc-validate`
+5. [x] - `p1` - **IF** validation fails - `inst-bc-if-invalid`
+   1. [x] - `p1` - **RETURN** a build failure with the violation list. - `inst-bc-return-invalid`
+6. [x] - `p1` - **RETURN** the bundled content directory. - `inst-bc-return`
 
 ### Read and Validate the Bundled Manifest
 
-- [ ] `p1` - **ID**: `cpt-frontx-algo-ai-content-install-read-manifest`
+- [x] `p1` - **ID**: `cpt-frontx-algo-ai-content-install-read-manifest`
 
 **Input**: The AI tooling content bundled into the published CLI.
 
@@ -245,7 +245,7 @@ This runs when the CLI is built, not at `frontx init`: it produces the bundled c
 
 **Steps**:
 1. [x] - `p1` - Read the manifest `frontx-content.json` from the bundled content (`cpt-frontx-algo-ai-content-packaging-manifest-validation` owns its schema). - `inst-rm-read`
-2. [ ] - `p1` - Validate it with `cpt-frontx-algo-ai-content-packaging-manifest-validation`, supplying the bundled content directory as an installed content root: every declared path must exist, and a file the manifest does not declare is not a violation. - `inst-rm-validate`
+2. [x] - `p1` - Validate it with `cpt-frontx-algo-ai-content-packaging-manifest-validation`, supplying the bundled content directory as an installed content root: every declared path must exist, and a file the manifest does not declare is not a violation. - `inst-rm-validate`
 3. [x] - `p1` - **IF** validation fails - `inst-rm-if-invalid`
    1. [x] - `p1` - **RETURN** FAIL with the violation list. - `inst-rm-return-fail`
 4. [x] - `p1` - **RETURN** the resources in manifest order, each with its id, path, kind, entry-point flag and user-editable flag; a directory resource is expanded to the files it holds. - `inst-rm-return`
@@ -279,7 +279,7 @@ This runs when the CLI is built, not at `frontx init`: it produces the bundled c
 
 ### Plan the Base Files
 
-- [ ] `p1` - **ID**: `cpt-frontx-algo-ai-content-install-plan-base-files`
+- [x] `p1` - **ID**: `cpt-frontx-algo-ai-content-install-plan-base-files`
 
 **Input**: The validated resource set, the record or none, and the project directory.
 
@@ -291,19 +291,19 @@ This runs when the CLI is built, not at `frontx init`: it produces the bundled c
       1. [x] - `p1` - Plan to write the file, replacing the file on disk when one exists, since the CLI owns it. - `inst-pb-write-own`
    2. [x] - `p1` - **ELSE IF** no file exists on disk at the path - `inst-pb-if-user-absent`
       1. [x] - `p1` - Plan to write the file and to record the SHA-256 digest of the bytes written. - `inst-pb-write-user-new`
-   3. [ ] - `p1` - **ELSE IF** the bytes on disk equal the bytes the CLI would write, whether or not the record lists the path, or the record holds a digest for the path and the digest of the file on disk equals it - `inst-pb-if-user-unedited`
-      1. [ ] - `p1` - Plan to write the new content and to record the digest of the bundled bytes; when the bytes on disk already equal them, plan no rewrite and report the file unchanged. A file the record did not list is thereby recorded as the CLI's own and is updated by a later refresh like any unedited file. - `inst-pb-write-user-update`
-   4. [ ] - `p1` - **ELSE** the bytes on disk differ from the bundled bytes, and the record holds no digest for the path or the digest of the file on disk differs from the recorded digest - `inst-pb-else-user-edited`
-      1. [ ] - `p1` - Plan to leave the file untouched, to report its path as edited, and to keep it listed in the record as a `base` file: with its recorded digest unchanged when the record holds one, and otherwise with the digest of the bundled bytes, which the file on disk does not match, so a later refresh finds it edited again and seed and add treat it as non-content. - `inst-pb-leave-user-edited`
+   3. [x] - `p1` - **ELSE IF** the bytes on disk equal the bytes the CLI would write, whether or not the record lists the path, or the record holds a digest for the path and the digest of the file on disk equals it - `inst-pb-if-user-unedited`
+      1. [x] - `p1` - Plan to write the new content and to record the digest of the bundled bytes; when the bytes on disk already equal them, plan no rewrite and report the file unchanged. A file the record did not list is thereby recorded as the CLI's own and is updated by a later refresh like any unedited file. - `inst-pb-write-user-update`
+   4. [x] - `p1` - **ELSE** the bytes on disk differ from the bundled bytes, and the record holds no digest for the path or the digest of the file on disk differs from the recorded digest - `inst-pb-else-user-edited`
+      1. [x] - `p1` - Plan to leave the file untouched, to report its path as edited, and to keep it listed in the record as a `base` file: with its recorded digest unchanged when the record holds one, and otherwise with the digest of the bundled bytes, which the file on disk does not match, so a later refresh finds it edited again and seed and add treat it as non-content. - `inst-pb-leave-user-edited`
 2. [x] - `p1` - **FOR EACH** `base`-owned path the record lists that the resource set does not produce - `inst-pb-foreach-stale`
    1. [x] - `p1` - **IF** the path is a user-editable file whose digest on disk differs from the recorded digest - `inst-pb-if-stale-edited`
-      1. [ ] - `p1` - Plan to leave the file in place, to report it, and to keep its entry in the record with its recorded digest; a recorded user-editable file whose digest differs is never removed and stays listed while it differs. - `inst-pb-leave-stale-edited`
+      1. [x] - `p1` - Plan to leave the file in place, to report it, and to keep its entry in the record with its recorded digest; a recorded user-editable file whose digest differs is never removed and stays listed while it differs. - `inst-pb-leave-stale-edited`
    2. [x] - `p1` - **ELSE** plan to remove the file, together with any directory under `.frontx/base/` the removal leaves empty. - `inst-pb-remove-stale`
 3. [x] - `p1` - **RETURN** the plan. - `inst-pb-return`
 
 ### Plan the Per-Tool Files and Blocks
 
-- [ ] `p1` - **ID**: `cpt-frontx-algo-ai-content-install-plan-tool-files`
+- [x] `p1` - **ID**: `cpt-frontx-algo-ai-content-install-plan-tool-files`
 
 **Input**: The selected tool keys, the validated resource set, the record or none, the install surface table, and the project directory.
 
@@ -320,10 +320,10 @@ This runs when the CLI is built, not at `frontx init`: it produces the bundled c
       3. [x] - `p1` - Plan to write, at the location recorded for that tool in the install surface table, a pointer in a folder named `frontx-<skill>`, where `<skill>` is the source skill's frontmatter `name` (`ecosystem`, `setup`, `project-scaffolding`, `ui-verification`; the root skill's pointer is `frontx-ecosystem`). The pointer's frontmatter `name` equals that folder name and its `description` is copied unchanged from the source skill. Its body is the fixed header — follow the steps in order, stop where the skill says stop, load the real skill from `.frontx/base/` — followed by the path of the source skill under `.frontx/base/`. - `inst-pt-write-pointer`
 2. [x] - `p1` - Group the selected tools that have a recorded location by the owner their table row names: the pointers and the block owned by `agents` are planned once when at least one of `windsurf`, `cursor`, `copilot`, `openai` and `opencode` is selected, and those of every owner that no selected tool's row names, with their record entries, are left unchanged. - `inst-pt-group-owners`
 3. [x] - `p1` - **IF** the resource set holds the rules document `frontx_agents` and at least one selected tool has a recorded location - `inst-pt-if-rules`
-   1. [ ] - `p1` - Derive the bundle list with `cpt-frontx-algo-ai-content-install-derive-bundle-list`. - `inst-pt-derive-bundle-list`
-   2. [ ] - `p1` - **IF** the provenance records cannot be read - `inst-pt-if-provenance-unreadable`
-      1. [ ] - `p1` - **RETURN** a refusal naming `.frontx/provenance.json` as a file that cannot be read as the provenance records; nothing is written. Like the marker validation, this completes before the first write. - `inst-pt-return-provenance-refused`
-   3. [ ] - `p1` - Plan a marked block of owner `agents` in the project's root `AGENTS.md` when the owner `agents` is among the grouped owners, and one of owner `claude` in `CLAUDE.md` when `claude` is among the selected tools, each holding the text of the Root Rules Block Text section: the pointer at `.frontx/base/AGENTS.md`, followed by the derived bundle list when it is not empty. - `inst-pt-plan-rules-blocks`
+   1. [x] - `p1` - Derive the bundle list with `cpt-frontx-algo-ai-content-install-derive-bundle-list`. - `inst-pt-derive-bundle-list`
+   2. [x] - `p1` - **IF** the provenance records cannot be read - `inst-pt-if-provenance-unreadable`
+      1. [x] - `p1` - **RETURN** a refusal naming `.frontx/provenance.json` as a file that cannot be read as the provenance records; nothing is written. Like the marker validation, this completes before the first write. - `inst-pt-return-provenance-refused`
+   3. [x] - `p1` - Plan a marked block of owner `agents` in the project's root `AGENTS.md` when the owner `agents` is among the grouped owners, and one of owner `claude` in `CLAUDE.md` when `claude` is among the selected tools, each holding the text of the Root Rules Block Text section: the pointer at `.frontx/base/AGENTS.md`, followed by the derived bundle list when it is not empty. - `inst-pt-plan-rules-blocks`
 4. [x] - `p1` - **FOR EACH** file that receives a marked block or loses one - `inst-pt-foreach-block-file`
    1. [x] - `p1` - Validate its markers: every begin marker is closed by one end marker of the same owner after it, no end marker stands without a begin marker before it, and the file holds at most one block for each owner. - `inst-pt-validate-markers`
    2. [x] - `p1` - **IF** a marker is malformed - `inst-pt-if-marker-malformed`
@@ -336,23 +336,23 @@ This runs when the CLI is built, not at `frontx init`: it produces the bundled c
 
 ### Derive the Bundle List
 
-- [ ] `p1` - **ID**: `cpt-frontx-algo-ai-content-install-derive-bundle-list`
+- [x] `p1` - **ID**: `cpt-frontx-algo-ai-content-install-derive-bundle-list`
 
 **Input**: The project directory.
 
 **Output**: The bundle paths of the applied templates that have a bundle, in order, or a failure naming the provenance file.
 
 **Steps**:
-1. [ ] - `p1` - **IF** `.frontx/provenance.json` does not exist in the project directory - `inst-db-if-absent`
-   1. [ ] - `p1` - **RETURN** an empty list; a project with no applied template has a block holding only the pointer. - `inst-db-return-empty`
-2. [ ] - `p1` - Read the provenance records (`cpt-frontx-contract-project-provenance`), taking from each record only its template identity and its occupied ownership boundary, the boundary read with `cpt-frontx-algo-composed-provenance-occupied-boundary-read`; no record is written. - `inst-db-read`
-3. [ ] - `p1` - **IF** the file cannot be read or is not a valid set of provenance records, including when the boundary read reports a record invalid - `inst-db-if-unreadable`
-   1. [ ] - `p1` - **RETURN** a failure naming `.frontx/provenance.json`. - `inst-db-return-unreadable`
-4. [ ] - `p1` - **FOR EACH** provenance record - `inst-db-foreach-record`
-   1. [ ] - `p1` - **IF** the record's occupied ownership boundary is recorded and holds an exclusive subtree equal to `.frontx/ai/<template-identity>/` for the record's template identity, compared by whole path segments, so that a subtree such as `.frontx/ai/` or `.frontx/ai/<template-identity>-extra/`, or a shared file beneath the bundle path, does not count, and a record whose boundary is not recorded has no bundle - `inst-db-if-bundle`
-      1. [ ] - `p1` - Add `.frontx/ai/<template-identity>/` to the list. The disk is not probed: whether the folder exists or what it holds does not decide whether the template has a bundle. - `inst-db-add-bundle`
-5. [ ] - `p1` - Order the list in ascending order of template identity, compared character by character by code point, and keep each bundle once. - `inst-db-order`
-6. [ ] - `p1` - **RETURN** the list. - `inst-db-return`
+1. [x] - `p1` - **IF** `.frontx/provenance.json` does not exist in the project directory - `inst-db-if-absent`
+   1. [x] - `p1` - **RETURN** an empty list; a project with no applied template has a block holding only the pointer. - `inst-db-return-empty`
+2. [x] - `p1` - Read the provenance records (`cpt-frontx-contract-project-provenance`), taking from each record only its template identity and its occupied ownership boundary, the boundary read with `cpt-frontx-algo-composed-provenance-occupied-boundary-read`; no record is written. - `inst-db-read`
+3. [x] - `p1` - **IF** the file cannot be read or is not a valid set of provenance records, including when the boundary read reports a record invalid - `inst-db-if-unreadable`
+   1. [x] - `p1` - **RETURN** a failure naming `.frontx/provenance.json`. - `inst-db-return-unreadable`
+4. [x] - `p1` - **FOR EACH** provenance record - `inst-db-foreach-record`
+   1. [x] - `p1` - **IF** the record's occupied ownership boundary is recorded and holds an exclusive subtree equal to `.frontx/ai/<template-identity>/` for the record's template identity, compared by whole path segments, so that a subtree such as `.frontx/ai/` or `.frontx/ai/<template-identity>-extra/`, or a shared file beneath the bundle path, does not count, and a record whose boundary is not recorded has no bundle - `inst-db-if-bundle`
+      1. [x] - `p1` - Add `.frontx/ai/<template-identity>/` to the list. The disk is not probed: whether the folder exists or what it holds does not decide whether the template has a bundle. - `inst-db-add-bundle`
+5. [x] - `p1` - Order the list in ascending order of template identity, compared character by character by code point, and keep each bundle once. - `inst-db-order`
+6. [x] - `p1` - **RETURN** the list. - `inst-db-return`
 
 ### Apply a Marked Block
 
@@ -373,14 +373,14 @@ This runs when the CLI is built, not at `frontx init`: it produces the bundled c
 
 ### Write the Install Record
 
-- [ ] `p1` - **ID**: `cpt-frontx-algo-ai-content-install-write-record`
+- [x] `p1` - **ID**: `cpt-frontx-algo-ai-content-install-write-record`
 
 **Input**: The record read at the start or none, the entries produced by this run, the selected tool keys, and the installed version.
 
 **Output**: The install record written to `.frontx/base/install-record.json`.
 
 **Steps**:
-1. [ ] - `p1` - Build the new record's `files` and `blocks` from the base entries and the selected tools' entries produced by this run, each user-editable base file carrying the digest its plan gives: the digest of the bundled bytes when it was written or found equal to them, its unchanged recorded digest when it was left alone with one, and the digest of the bundled bytes when it was left alone with none. Every user-editable base file the run declares, written or left alone, is listed, and so is every recorded one the new content no longer declares that the run kept as edited. - `inst-wr-build`
+1. [x] - `p1` - Build the new record's `files` and `blocks` from the base entries and the selected tools' entries produced by this run, each user-editable base file carrying the digest its plan gives: the digest of the bundled bytes when it was written or found equal to them, its unchanged recorded digest when it was left alone with one, and the digest of the bundled bytes when it was left alone with none. Every user-editable base file the run declares, written or left alone, is listed, and so is every recorded one the new content no longer declares that the run kept as edited. - `inst-wr-build`
 2. [x] - `p1` - Keep, unchanged, every entry of the earlier record owned by an owner this run does not rewrite — an owner no selected tool's table row names — and keep the keys of the tools not selected in `tools`; a run with `--tool <key>` therefore removes no other tool's file, and a run selecting only `claude` leaves every entry owned by `agents` as it was. - `inst-wr-merge`
 3. [x] - `p1` - Set `installedVersion` to the version of the running CLI and `tools` to the union of the earlier keys and the selected keys that have a recorded location. - `inst-wr-version`
 4. [x] - `p1` - Write the file as the last write of the run, after every base file, pointer, block and removal has completed, so a run that fails earlier leaves the earlier record, which still describes what is on disk, in place. - `inst-wr-last`
@@ -388,7 +388,7 @@ This runs when the CLI is built, not at `frontx init`: it produces the bundled c
 
 ### Rewrite the Bundle List
 
-- [ ] `p1` - **ID**: `cpt-frontx-algo-ai-content-install-rewrite-bundle-list`
+- [x] `p1` - **ID**: `cpt-frontx-algo-ai-content-install-rewrite-bundle-list`
 
 This is the AI content installer's entry point for other components. The assembler invokes it after a seed or add (`cpt-frontx-feature-cli-scaffolding`), and the change-set engine after an applied upgrade and after a rollback (`cpt-frontx-feature-upgrade-changeset`), each time after the provenance records are written and when the set of applied templates with a bundle changed. `frontx init` does not invoke it: it plans the same block text through `cpt-frontx-algo-ai-content-install-plan-tool-files`.
 
@@ -397,32 +397,32 @@ This is the AI content installer's entry point for other components. The assembl
 **Output**: The root rules files rewritten, and a warning naming each file left unchanged because of a failure.
 
 **Steps**:
-1. [ ] - `p1` - Read the install record with `cpt-frontx-algo-ai-content-install-read-record`, under its path guard. - `inst-rb-read-record`
-2. [ ] - `p1` - **IF** the record is refused - `inst-rb-if-record-refused`
-   1. [ ] - `p1` - **RETURN** no file rewritten and one warning carrying the refusal, which names the record or the offending path. - `inst-rb-return-record-refused`
-3. [ ] - `p1` - **IF** no record exists or the record lists no block - `inst-rb-if-no-block`
-   1. [ ] - `p1` - **RETURN** no file rewritten and no warning; a root rules file holds a list only where `frontx init` recorded a block. - `inst-rb-return-no-block`
-4. [ ] - `p1` - Derive the bundle list with `cpt-frontx-algo-ai-content-install-derive-bundle-list`. - `inst-rb-derive`
-5. [ ] - `p1` - **IF** the provenance records cannot be read - `inst-rb-if-provenance-unreadable`
-   1. [ ] - `p1` - **RETURN** no file rewritten and a warning naming `.frontx/provenance.json`. - `inst-rb-return-provenance-unreadable`
-6. [ ] - `p1` - Compose the block text of the Root Rules Block Text section from the pointer and the derived list. - `inst-rb-compose`
-7. [ ] - `p1` - **FOR EACH** `blocks` entry of the record, which names a root rules file and the owner of its block - `inst-rb-foreach-block`
-   1. [ ] - `p1` - **IF** the file does not exist - `inst-rb-if-file-missing`
-      1. [ ] - `p1` - Leave it absent, creating nothing, add a warning naming the file, and continue with the next entry. - `inst-rb-warn-file-missing`
-   2. [ ] - `p1` - **ELSE IF** the file holds no block of the entry's owner, or its markers fail the validation that `cpt-frontx-algo-ai-content-install-plan-tool-files` applies before a write (an unterminated begin marker, an orphaned end marker, or a second block of one owner) - `inst-rb-if-markers-unusable`
-      1. [ ] - `p1` - Leave the file unchanged, add a warning naming the file and, for a malformed marker, its line number, and continue with the next entry. - `inst-rb-warn-markers-unusable`
-   3. [ ] - `p1` - **ELSE IF** the text between the block's markers already equals the composed text - `inst-rb-if-unchanged`
-      1. [ ] - `p1` - Leave the file unchanged, with no warning. - `inst-rb-leave-unchanged`
-   4. [ ] - `p1` - **ELSE** rewrite only the text between that block's two markers with the composed text, keeping every byte outside them, as `cpt-frontx-algo-ai-content-install-apply-marked-block` does for a file holding a block of the same owner but recording nothing; the file is replaced whole, so a write that fails leaves its earlier content. - `inst-rb-rewrite`
-      1. [ ] - `p1` - **IF** the write fails - `inst-rb-if-write-failed`
-         1. [ ] - `p1` - Add a warning naming the file and the failure, and continue with the next entry. - `inst-rb-warn-write-failed`
-8. [ ] - `p1` - **RETURN** the files rewritten and the warnings. No install record is written and no other file is changed. A warning does not fail the caller: the invoking seed, add, upgrade or rollback stands and reports success with each warning, and the next `frontx init` restores the block and its list. - `inst-rb-return`
+1. [x] - `p1` - Read the install record with `cpt-frontx-algo-ai-content-install-read-record`, under its path guard. - `inst-rb-read-record`
+2. [x] - `p1` - **IF** the record is refused - `inst-rb-if-record-refused`
+   1. [x] - `p1` - **RETURN** no file rewritten and one warning carrying the refusal, which names the record or the offending path. - `inst-rb-return-record-refused`
+3. [x] - `p1` - **IF** no record exists or the record lists no block - `inst-rb-if-no-block`
+   1. [x] - `p1` - **RETURN** no file rewritten and no warning; a root rules file holds a list only where `frontx init` recorded a block. - `inst-rb-return-no-block`
+4. [x] - `p1` - Derive the bundle list with `cpt-frontx-algo-ai-content-install-derive-bundle-list`. - `inst-rb-derive`
+5. [x] - `p1` - **IF** the provenance records cannot be read - `inst-rb-if-provenance-unreadable`
+   1. [x] - `p1` - **RETURN** no file rewritten and a warning naming `.frontx/provenance.json`. - `inst-rb-return-provenance-unreadable`
+6. [x] - `p1` - Compose the block text of the Root Rules Block Text section from the pointer and the derived list. - `inst-rb-compose`
+7. [x] - `p1` - **FOR EACH** `blocks` entry of the record, which names a root rules file and the owner of its block - `inst-rb-foreach-block`
+   1. [x] - `p1` - **IF** the file does not exist - `inst-rb-if-file-missing`
+      1. [x] - `p1` - Leave it absent, creating nothing, add a warning naming the file, and continue with the next entry. - `inst-rb-warn-file-missing`
+   2. [x] - `p1` - **ELSE IF** the file holds no block of the entry's owner, or its markers fail the validation that `cpt-frontx-algo-ai-content-install-plan-tool-files` applies before a write (an unterminated begin marker, an orphaned end marker, or a second block of one owner) - `inst-rb-if-markers-unusable`
+      1. [x] - `p1` - Leave the file unchanged, add a warning naming the file and, for a malformed marker, its line number, and continue with the next entry. - `inst-rb-warn-markers-unusable`
+   3. [x] - `p1` - **ELSE IF** the text between the block's markers already equals the composed text - `inst-rb-if-unchanged`
+      1. [x] - `p1` - Leave the file unchanged, with no warning. - `inst-rb-leave-unchanged`
+   4. [x] - `p1` - **ELSE** rewrite only the text between that block's two markers with the composed text, keeping every byte outside them, as `cpt-frontx-algo-ai-content-install-apply-marked-block` does for a file holding a block of the same owner but recording nothing; the file is replaced whole, so a write that fails leaves its earlier content. - `inst-rb-rewrite`
+      1. [x] - `p1` - **IF** the write fails - `inst-rb-if-write-failed`
+         1. [x] - `p1` - Add a warning naming the file and the failure, and continue with the next entry. - `inst-rb-warn-write-failed`
+8. [x] - `p1` - **RETURN** the files rewritten and the warnings. No install record is written and no other file is changed. A warning does not fail the caller: the invoking seed, add, upgrade or rollback stands and reports success with each warning, and the next `frontx init` restores the block and its list. - `inst-rb-return`
 
 ## 4. States (CDSL)
 
 ### Install Run State Machine
 
-- [ ] `p2` - **ID**: `cpt-frontx-state-ai-content-install-run`
+- [x] `p2` - **ID**: `cpt-frontx-state-ai-content-install-run`
 
 **States**: REQUESTED, VALIDATED, PLANNED, WRITING, RECORDED, REFUSED, FAILED
 
@@ -433,7 +433,7 @@ This is the AI content installer's entry point for other components. The assembl
 2. [x] - `p1` - **FROM** REQUESTED **TO** REFUSED **WHEN** the arguments, the target or the install record are refused; nothing is written or deleted. - `inst-st-req-refused`
 3. [x] - `p1` - **FROM** REQUESTED **TO** FAILED **WHEN** the bundled manifest fails validation; nothing is written. - `inst-st-req-failed`
 4. [x] - `p1` - **FROM** VALIDATED **TO** PLANNED **WHEN** every write and removal is planned and the markers of every target file are valid. - `inst-st-validated-planned`
-5. [ ] - `p1` - **FROM** VALIDATED **TO** REFUSED **WHEN** a marker of a target file is malformed or the provenance records cannot be read; nothing is written. - `inst-st-validated-refused`
+5. [x] - `p1` - **FROM** VALIDATED **TO** REFUSED **WHEN** a marker of a target file is malformed or the provenance records cannot be read; nothing is written. - `inst-st-validated-refused`
 6. [x] - `p1` - **FROM** PLANNED **TO** WRITING **WHEN** the first planned write begins. - `inst-st-planned-writing`
 7. [x] - `p1` - **FROM** WRITING **TO** RECORDED **WHEN** all base files, pointers, blocks and removals are done and the install record has been written last. - `inst-st-writing-recorded`
 8. [x] - `p1` - **FROM** WRITING **TO** FAILED **WHEN** a planned write fails unexpectedly; the install record is not rewritten. - `inst-st-writing-failed`
@@ -494,7 +494,7 @@ The system **MUST** write the install record with the schema of the Install Reco
 
 ### Refresh Protects Edits and Reports Differences
 
-- [ ] `p1` - **ID**: `cpt-frontx-dod-ai-content-install-refresh`
+- [x] `p1` - **ID**: `cpt-frontx-dod-ai-content-install-refresh`
 
 The system **MUST**, on a run that finds the content already on disk, rewrite the CLI's own files; update an unedited user-editable file; take as its own a user-editable file whose bytes equal the bundled bytes, recording its hash whether or not the record lists it; leave alone, report and keep listed in the record a user-editable file whose bytes differ from the bundled bytes and from what the record shows the CLI wrote, or that the record holds no hash for; keep, report and keep listed a recorded edited user-editable file the new content no longer declares; remove files the record lists that the new content does not have; and report the version difference when the installed version changes (`target`).
 
@@ -512,10 +512,10 @@ The system **MUST**, on a run that finds the content already on disk, rewrite th
 
 **Verifiable clauses**:
 - [x] An unedited user-editable file is updated and its new hash recorded
-- [ ] A user-editable file whose bytes equal the bundled bytes is not rewritten, is reported unchanged and is recorded with its hash, whether or not the record listed it
-- [ ] An edited user-editable file is left unchanged, reported by path, and stays listed in the record: with its recorded hash, or with the hash of the bundled bytes when the record did not list it
-- [ ] A recorded user-editable file the new content no longer declares and whose hash differs is kept, reported, and stays listed in the record with its recorded hash
-- [ ] After the install record is deleted, `frontx init` records each user-editable file whose bytes equal the bundled bytes as the CLI's own and keeps each differing one listed, so a later refresh still reports the differing file as edited and seed and add treat both as non-content
+- [x] A user-editable file whose bytes equal the bundled bytes is not rewritten, is reported unchanged and is recorded with its hash, whether or not the record listed it
+- [x] An edited user-editable file is left unchanged, reported by path, and stays listed in the record: with its recorded hash, or with the hash of the bundled bytes when the record did not list it
+- [x] A recorded user-editable file the new content no longer declares and whose hash differs is kept, reported, and stays listed in the record with its recorded hash
+- [x] After the install record is deleted, `frontx init` records each user-editable file whose bytes equal the bundled bytes as the CLI's own and keeps each differing one listed, so a later refresh still reports the differing file as edited and seed and add treat both as non-content
 - [x] A recorded own file the new content does not have is removed with the folder it leaves empty under `.frontx/base/`
 - [x] The report states the earlier and the new installed version when they differ
 
@@ -631,22 +631,22 @@ The system **MUST** write in the block of each root rules file, after the pointe
 - Entities: `AIContentInstall`, `ProjectProvenance`, `OwnershipBoundary`
 
 **Verifiable clauses**:
-- [ ] `frontx init` in a project whose provenance records hold applied templates with a bundle writes, in each block it writes, the pointer followed by one list item `.frontx/ai/<template-identity>/` per such template, in ascending order of template identity
-- [ ] A template whose occupied ownership boundary holds no exclusive subtree equal to its `.frontx/ai/<template-identity>/` path by whole segments, such as one holding only `.frontx/ai/` or `.frontx/ai/<template-identity>-extra/`, is not listed, whatever the disk holds; a template whose boundary holds that subtree is listed even when the folder is absent
-- [ ] With no `.frontx/provenance.json`, or with no applied template that has a bundle, the block holds the pointer only
-- [ ] A `.frontx/provenance.json` that cannot be read as the provenance records refuses `frontx init` with that file named and nothing written, and makes the rewrite return a warning naming it with no file changed
-- [ ] The rewrite changes only the text between the markers of each block the install record lists; every byte outside them is unchanged, and a block already holding the current text leaves its file unchanged
-- [ ] The rewrite with no install record, or with a record that lists no block, writes nothing and returns no warning
-- [ ] The rewrite writes no install record, no provenance record and no file other than the root rules files the record lists a block for
+- [x] `frontx init` in a project whose provenance records hold applied templates with a bundle writes, in each block it writes, the pointer followed by one list item `.frontx/ai/<template-identity>/` per such template, in ascending order of template identity
+- [x] A template whose occupied ownership boundary holds no exclusive subtree equal to its `.frontx/ai/<template-identity>/` path by whole segments, such as one holding only `.frontx/ai/` or `.frontx/ai/<template-identity>-extra/`, is not listed, whatever the disk holds; a template whose boundary holds that subtree is listed even when the folder is absent
+- [x] With no `.frontx/provenance.json`, or with no applied template that has a bundle, the block holds the pointer only
+- [x] A `.frontx/provenance.json` that cannot be read as the provenance records refuses `frontx init` with that file named and nothing written, and makes the rewrite return a warning naming it with no file changed
+- [x] The rewrite changes only the text between the markers of each block the install record lists; every byte outside them is unchanged, and a block already holding the current text leaves its file unchanged
+- [x] The rewrite with no install record, or with a record that lists no block, writes nothing and returns no warning
+- [x] The rewrite writes no install record, no provenance record and no file other than the root rules files the record lists a block for
 - [ ] A missing root rules file the record lists a block for is left absent, and a warning names it; the invoking apply stands and reports success with the warning
 - [ ] A root rules file whose block of the recorded owner is missing, or whose markers are malformed, is left unchanged, and a warning names it; the invoking apply stands and reports success with the warning
 - [ ] A root rules file whose write fails keeps its earlier content, and a warning names it; the invoking apply stands and reports success with the warning
-- [ ] The next `frontx init` after a warned rewrite writes the block with its current list in each root rules file it plans a block for, once any malformed marker, which `frontx init` refuses naming its line, is repaired
+- [x] The next `frontx init` after a warned rewrite writes the block with its current list in each root rules file it plans a block for, once any malformed marker, which `frontx init` refuses naming its line, is repaired
 - [ ] The rewrite after a seed or add, and after an applied upgrade or a rollback, after the provenance records are written and when the set of applied templates with a bundle changed, is specified by the invoking features `cpt-frontx-feature-cli-scaffolding` and `cpt-frontx-feature-upgrade-changeset`
 
 ### The CLI Build Bundles Exactly the Declared Content
 
-- [ ] `p1` - **ID**: `cpt-frontx-dod-ai-content-install-build-bundle`
+- [x] `p1` - **ID**: `cpt-frontx-dod-ai-content-install-build-bundle`
 
 The system **MUST**, when the CLI is built, copy the content manifest and every resource it declares into the bundled content directory of the CLI distribution, preserving the content package layout and copying no other file; **MUST** leave out of the copy of a directory resource every entry of the closed environment set (`.git`, `.DS_Store`, `Thumbs.db`) at any depth; **MUST** fail the build when a declared path is missing; and **MUST** validate the copied directory as a package content root with `cpt-frontx-algo-ai-content-packaging-manifest-validation`, failing the build when validation fails (`target`).
 
@@ -661,25 +661,25 @@ The system **MUST**, when the CLI is built, copy the content manifest and every 
 - Entities: the content manifest (owned by `cpt-frontx-feature-ai-content-packaging`)
 
 **Verifiable clauses**:
-- [ ] After a build, the bundled content directory holds the manifest and every declared resource at its declared path, and no other file
-- [ ] An entry named `.git`, `.DS_Store` or `Thumbs.db` inside a declared directory resource, at any depth, is absent from the bundled content directory
-- [ ] A content manifest declaring a path that does not exist fails the build, naming the path
-- [ ] A copied directory that fails validation as a package content root fails the build with the violations
+- [x] After a build, the bundled content directory holds the manifest and every declared resource at its declared path, and no other file
+- [x] An entry named `.git`, `.DS_Store` or `Thumbs.db` inside a declared directory resource, at any depth, is absent from the bundled content directory
+- [x] A content manifest declaring a path that does not exist fails the build, naming the path
+- [x] A copied directory that fails validation as a package content root fails the build with the violations
 
 ## 6. Acceptance Criteria
 
 - [x] `frontx init` in a project with no record copies exactly the declared resources to `.frontx/base/`, generates the files for all six tools, writes `.frontx/base/install-record.json` last, reports what it wrote and exits 0. (`target`)
 - [x] `frontx init --tool <key>` generates only that tool's files; a value outside windsurf, cursor, claude, copilot, openai, opencode is refused naming the value and the six keys with nothing written. (`target`)
-- [ ] The install record holds `recordVersion`, `installedVersion`, `tools`, `files` and `blocks`, lists every file and block written and every user-editable base file left alone, and carries for each user-editable base file the SHA-256 hash the Install Record Schema section defines. (`target`)
+- [x] The install record holds `recordVersion`, `installedVersion`, `tools`, `files` and `blocks`, lists every file and block written and every user-editable base file left alone, and carries for each user-editable base file the SHA-256 hash the Install Record Schema section defines. (`target`)
 - [x] A record containing a path that is not relative, not normalised, holds `..`, or resolves outside the project, or an entry owned by `base` outside `.frontx/base/`, or a `files` entry with an unknown owner or owned by `agents` or `claude` at a path that is neither that owner's pointer path nor its root rules file, or a `blocks` entry not at its tool owner's root rules file, is refused with the path (and the owner) named, deleting and writing nothing. (`target`)
-- [ ] A refresh updates an unedited user-editable file, takes as its own one whose bytes equal the bundled bytes whether or not the record lists it, leaves an edited one alone, reports it and keeps it listed in the record, never removes a recorded user-editable file whose hash differs and keeps it listed, removes recorded files the new content does not have, and reports a version difference. (`target`)
+- [x] A refresh updates an unedited user-editable file, takes as its own one whose bytes equal the bundled bytes whether or not the record lists it, leaves an edited one alone, reports it and keeps it listed in the record, never removes a recorded user-editable file whose hash differs and keeps it listed, removes recorded files the new content does not have, and reports a version difference. (`target`)
 - [x] Each pointer is in a folder `frontx-<skill>` with frontmatter `name` equal to that folder name and `description` copied unchanged; the root skill's pointer is `frontx-ecosystem`. (`target`)
-- [ ] Every supported tool is served by pointers in a skills folder; no tool is served by entries in a rules file. (`target`)
+- [x] Every supported tool is served by pointers in a skills folder; no tool is served by entries in a rules file. (`target`)
 - [x] The rules block is written in root `AGENTS.md` and, for Claude Code, `CLAUDE.md`; only text between the markers is rewritten, an absent file is created, a malformed marker in any target refuses the whole run before the first write, and removing a recorded block removes the text between the markers only. (`target`)
-- [ ] The block in each root rules file holds the pointer at `.frontx/base/AGENTS.md` followed by the bundle list, one `.frontx/ai/<template-identity>/` path per applied template whose recorded occupied ownership boundary holds that exclusive subtree, in ascending order of template identity, and the pointer only when no applied template has a bundle; an unreadable `.frontx/provenance.json` refuses `frontx init` with the file named and nothing written. (`target`)
+- [x] The block in each root rules file holds the pointer at `.frontx/base/AGENTS.md` followed by the bundle list, one `.frontx/ai/<template-identity>/` path per applied template whose recorded occupied ownership boundary holds that exclusive subtree, in ascending order of template identity, and the pointer only when no applied template has a bundle; an unreadable `.frontx/provenance.json` refuses `frontx init` with the file named and nothing written. (`target`)
 - [ ] The bundle list rewrite changes only the text between the markers of each block the install record lists, writes nothing where the record lists no block, writes no install record, and leaves a missing root rules file, one with missing or malformed markers, and one whose write fails unchanged with a warning naming it, while the invoking seed, add, upgrade or rollback stands and reports success with the warning. (`target`)
 - [ ] Seed and add treat exactly the files the install record lists as non-content, refuse a template declaring any of them with the path named, and write no template content into a root rules file. (`target`)
 - [x] `frontx init --tool <key>` in a project already initialised for other tools keeps the other tools' entries in the record and removes none of their files. (`target`)
 - [x] The install surface table has one row for each of the six tools with its confirmed location, form and evidence, and a tool with no recorded location is reported and left out. (`target`)
 - [x] `frontx init` writes no ignore rules and modifies no file outside the record's lists. (`target`)
-- [ ] Building the CLI copies the content manifest and exactly the resources it declares into the bundled content directory, preserving the layout and leaving out `.git`, `.DS_Store` and `Thumbs.db` entries inside a directory resource; a declared path that is missing, or a copied directory that fails validation as a package content root, fails the build. (`target`)
+- [x] Building the CLI copies the content manifest and exactly the resources it declares into the bundled content directory, preserving the layout and leaving out `.git`, `.DS_Store` and `Thumbs.db` entries inside a directory resource; a declared path that is missing, or a copied directory that fails validation as a package content root, fails the build. (`target`)

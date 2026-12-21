@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { validateContentManifest } from '@gears-frontx/ai-tooling';
 import type { ContentManifest } from '@gears-frontx/ai-tooling';
 import { createFsAiContentFs } from '../adapters/fs-ai-content';
+import { readProvenanceRecords } from '../adapters/provenance-io';
 import { beginMarker, endMarker } from '../ai-content/marked-block';
 import type { InitDeps, InstallRecord } from '../ai-content/types';
 import { initCommand } from '../commands/init';
@@ -42,7 +43,8 @@ function depsFor(project: string, bundle: string): InitDeps {
     cwd: project,
     version: '1.0.0',
     bundledDir: bundle,
-    validateManifest: (manifest, contentRoot) => validateContentManifest(manifest as ContentManifest, { contentRoot }),
+    validateManifest: (manifest, contentRoot) => validateContentManifest(manifest as ContentManifest, { contentRoot, contentRootKind: 'installed' }),
+    readProvenanceRecords,
   };
 }
 

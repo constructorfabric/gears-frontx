@@ -1,0 +1,184 @@
+// Unit tests of cpt-frontx-algo-ai-content-install-rewrite-bundle-list: one test per branch.
+import path from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { composeBlockText } from '../bundle-list';
+import { beginMarker, endMarker } from '../marked-block';
+import { rewriteBundleList } from '../rewrite-bundle-list';
+import { INSTALL_RECORD_PATH } from '../types';
+import type { InstallRecord } from '../types';
+import { MemoryAiContentFs, memoryProvenanceReader } from '../../__tests__/helpers/memory-ai-content-fs';
+
+const PROJECT = path.resolve('/work/project');
+const abs = (rel: string): string => path.join(PROJECT, ...rel.split('/'));
+const POINTER = 'FrontX rules for this project: read `.frontx/base/AGENTS.md` and follow it.';
+
+const provenance = (...identities: string[]): string =>
+  JSON.stringify(
+    identities.map((id) => ({
+      templateIdentity: id,
+      scaffoldedFromVersion: '1.0.0',
+      sourceSpec: 'github:x/y',
+      occupiedOwnershipBoundary: { exclusiveSubtrees: [`.frontx/ai/${id}/`], sharedFiles: [] },
+    })),
+  );
+
+const record = (blocks: { path: string; owner: string }[]): InstallRecord => ({
+  recordVersion: '1',
+  installedVersion: '1.0.0',
+  tools: ['claude'],
+  files: [{ path: INSTALL_RECORD_PATH, owner: 'base' }],
+  blocks: blocks.map((b) => ({ ...b, begin: beginMarker(b.owner), end: endMarker(b.owner) })),
+});
+
+const blockFile = (owner: string, inner: string, eol = '\n', before = 'user text above\n', after = 'user text below\n'): string =>
+  `${before}${beginMarker(owner)}${eol}${inner.split('\n').join(eol)}${eol}${endMarker(owner)}${eol}${after}`;
+
+function setup(options: { blocks?: { path: string; owner: string }[]; provenance?: string; withRecord?: boolean } = {}) {
+  const fs = new MemoryAiContentFs([PROJECT]);
+  if (options.withRecord !== false) {
+    fs.put(abs(INSTALL_RECORD_PATH), JSON.stringify(record(options.blocks ?? [{ path: 'AGENTS.md', owner: 'agents' }, { path: 'CLAUDE.md', owner: 'claude' }])));
+  }
+  if (options.provenance !== undefined) fs.put(abs('.frontx/provenance.json'), options.provenance);
+  const run = () => rewriteBundleList(PROJECT, { fs, readProvenanceRecords: memoryProvenanceReader(fs) });
+  return { fs, run };
+}
+
+describe('rewrite-bundle-list (cpt-frontx-algo-ai-content-install-rewrite-bundle-list)', () => {
+  it('rewrites only the text between the markers of each recorded block and writes nothing else', async () => {
+    const { fs, run } = setup({ provenance: provenance('beta', 'alpha') });
+    fs.put(abs('AGENTS.md'), blockFile('agents', 'stale'));
+    fs.put(abs('CLAUDE.md'), blockFile('claude', 'stale'));
+    const recordBefore = fs.text(abs(INSTALL_RECORD_PATH));
+    const result = await run();
+    const text = composeBlockText(['.frontx/ai/alpha/', '.frontx/ai/beta/']);
+    expect(result).toEqual({ rewritten: ['AGENTS.md', 'CLAUDE.md'], warnings: [] });
+    expect(fs.text(abs('AGENTS.md'))).toBe(blockFile('agents', text));
+    expect(fs.text(abs('CLAUDE.md'))).toBe(blockFile('claude', text));
+    expect(fs.writes.sort()).toEqual([abs('AGENTS.md'), abs('CLAUDE.md')]);
+    expect(fs.text(abs(INSTALL_RECORD_PATH))).toBe(recordBefore);
+    expect(fs.removals).toEqual([]);
+  });
+
+  it('removes a list that is no longer current down to the pointer only', async () => {
+    const { fs, run } = setup({ blocks: [{ path: 'AGENTS.md', owner: 'agents' }], provenance: '[]' });
+    fs.put(abs('AGENTS.md'), blockFile('agents', composeBlockText(['.frontx/ai/gone/'])));
+    expect((await run()).rewritten).toEqual(['AGENTS.md']);
+    expect(fs.text(abs('AGENTS.md'))).toBe(blockFile('agents', POINTER));
+  });
+
+  it('is idempotent: a second run rewrites nothing and warns of nothing', async () => {
+    const { fs, run } = setup({ provenance: provenance('alpha') });
+    fs.put(abs('AGENTS.md'), blockFile('agents', 'stale'));
+    fs.put(abs('CLAUDE.md'), blockFile('claude', 'stale'));
+    await run();
+    fs.writes.length = 0;
+    expect(await run()).toEqual({ rewritten: [], warnings: [] });
+    expect(fs.writes).toEqual([]);
+  });
+
+  it('keeps CRLF between the markers of a CRLF file and does not rewrite it once current', async () => {
+    const { fs, run } = setup({ blocks: [{ path: 'AGENTS.md', owner: 'agents' }], provenance: provenance('alpha') });
+    fs.put(abs('AGENTS.md'), blockFile('agents', 'stale', '\r\n', 'above\r\n', 'below\r\n'));
+    expect((await run()).rewritten).toEqual(['AGENTS.md']);
+    const written = fs.text(abs('AGENTS.md')) as string;
+    expect(written).toBe(blockFile('agents', composeBlockText(['.frontx/ai/alpha/']), '\r\n', 'above\r\n', 'below\r\n'));
+    expect(written.replace(/\r\n/g, '')).not.toContain('\n');
+    fs.writes.length = 0;
+    expect(await run()).toEqual({ rewritten: [], warnings: [] });
+    expect(fs.writes).toEqual([]);
+  });
+
+  it('is refused with one warning carrying the guard message when the record is refused', async () => {
+    const { fs, run } = setup({ withRecord: false });
+    fs.put(abs(INSTALL_RECORD_PATH), JSON.stringify({ ...record([]), files: [{ path: '../escape', owner: 'base' }] }));
+    fs.put(abs('AGENTS.md'), blockFile('agents', 'stale'));
+    const result = await run();
+    expect(result.rewritten).toEqual([]);
+    expect(result.warnings).toHaveLength(1);
+    expect(result.warnings[0]).toContain('../escape');
+    expect(fs.writes).toEqual([]);
+  });
+
+  it('writes nothing and warns nothing when there is no install record', async () => {
+    const { fs, run } = setup({ withRecord: false, provenance: provenance('alpha') });
+    fs.put(abs('AGENTS.md'), blockFile('agents', 'stale'));
+    expect(await run()).toEqual({ rewritten: [], warnings: [] });
+    expect(fs.writes).toEqual([]);
+  });
+
+  it('writes nothing and warns nothing when the record lists no block', async () => {
+    const { fs, run } = setup({ blocks: [], provenance: provenance('alpha') });
+    fs.put(abs('AGENTS.md'), blockFile('agents', 'stale'));
+    expect(await run()).toEqual({ rewritten: [], warnings: [] });
+    expect(fs.writes).toEqual([]);
+  });
+
+  it('writes nothing and warns naming .frontx/provenance.json when the provenance cannot be read', async () => {
+    const { fs, run } = setup({ provenance: '{ not json' });
+    fs.put(abs('AGENTS.md'), blockFile('agents', 'stale'));
+    const result = await run();
+    expect(result.rewritten).toEqual([]);
+    expect(result.warnings).toHaveLength(1);
+    expect(result.warnings[0]).toContain('.frontx/provenance.json');
+    expect(fs.writes).toEqual([]);
+  });
+
+  it('leaves a missing root rules file absent and warns naming it, then goes on with the next one', async () => {
+    const { fs, run } = setup({ provenance: provenance('alpha') });
+    fs.put(abs('CLAUDE.md'), blockFile('claude', 'stale'));
+    const result = await run();
+    expect(fs.files.has(abs('AGENTS.md'))).toBe(false);
+    expect(result.rewritten).toEqual(['CLAUDE.md']);
+    expect(result.warnings).toHaveLength(1);
+    expect(result.warnings[0]).toContain('AGENTS.md');
+  });
+
+  it('leaves a file with no block of the recorded owner unchanged and warns naming it', async () => {
+    const { fs, run } = setup({ blocks: [{ path: 'AGENTS.md', owner: 'agents' }], provenance: provenance('alpha') });
+    const original = `just user text\n${beginMarker('claude')}\nx\n${endMarker('claude')}\n`;
+    fs.put(abs('AGENTS.md'), original);
+    const result = await run();
+    expect(fs.text(abs('AGENTS.md'))).toBe(original);
+    expect(result.rewritten).toEqual([]);
+    expect(result.warnings).toHaveLength(1);
+    expect(result.warnings[0]).toContain('AGENTS.md');
+  });
+
+  it.each([
+    ['an unterminated begin marker', (o: string) => `a\n${beginMarker(o)}\ntext\n`, 2],
+    ['an orphaned end marker', (o: string) => `a\ntext\n${endMarker(o)}\n`, 3],
+    ['a second block of one owner', (o: string) => `${blockFile(o, 'x', '\n', '', '')}${blockFile(o, 'y', '\n', '', '')}`, 4],
+  ])('leaves a file with %s unchanged and warns naming it and the line', async (_name, make, line) => {
+    const { fs, run } = setup({ blocks: [{ path: 'AGENTS.md', owner: 'agents' }], provenance: provenance('alpha') });
+    const original = make('agents');
+    fs.put(abs('AGENTS.md'), original);
+    const result = await run();
+    expect(fs.text(abs('AGENTS.md'))).toBe(original);
+    expect(result.warnings).toHaveLength(1);
+    expect(result.warnings[0]).toContain('AGENTS.md');
+    expect(result.warnings[0]).toContain(`line ${line}`);
+  });
+
+  it('keeps the earlier content of a file whose write fails and warns naming it and the failure', async () => {
+    const { fs, run } = setup({ provenance: provenance('alpha') });
+    const original = blockFile('agents', 'stale');
+    fs.put(abs('AGENTS.md'), original);
+    fs.put(abs('CLAUDE.md'), blockFile('claude', 'stale'));
+    fs.failingWrites.add(abs('AGENTS.md'));
+    const result = await run();
+    expect(fs.text(abs('AGENTS.md'))).toBe(original);
+    expect(result.rewritten).toEqual(['CLAUDE.md']);
+    expect(result.warnings).toHaveLength(1);
+    expect(result.warnings[0]).toContain('AGENTS.md');
+    expect(result.warnings[0]).toContain('disk full');
+  });
+
+  it('preserves every byte outside the markers, including a file without a final line break', async () => {
+    const { fs, run } = setup({ blocks: [{ path: 'AGENTS.md', owner: 'agents' }], provenance: provenance('alpha') });
+    fs.put(abs('AGENTS.md'), blockFile('agents', 'stale', '\n', '# Mine\n\n\ttabbed  \n', 'tail without newline'));
+    await run();
+    expect(fs.text(abs('AGENTS.md'))).toBe(
+      blockFile('agents', composeBlockText(['.frontx/ai/alpha/']), '\n', '# Mine\n\n\ttabbed  \n', 'tail without newline'),
+    );
+  });
+});

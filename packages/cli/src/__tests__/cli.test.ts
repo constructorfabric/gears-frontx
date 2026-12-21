@@ -108,6 +108,7 @@ function makeDeps(overrides: Partial<CliDeps> = {}): DepsFixture {
       version: '0.0.0',
       bundledDir: '/notional-bundle',
       validateManifest: () => ({ status: 'PASS', violations: [] }),
+      readProvenanceRecords: async () => [],
     },
     ...overrides,
   };
@@ -253,6 +254,7 @@ describe('dispatch: init (cpt-frontx-flow-ai-content-install-init)', () => {
         version: '1.0.0',
         bundledDir: '/notional-bundle',
         validateManifest: () => ({ status: 'FAIL', violations: [{ field: 'f', code: 'c', message: 'broken' }] }),
+        readProvenanceRecords: async () => [],
       },
     });
     const outcome = await run(['init'], deps);
@@ -264,11 +266,34 @@ describe('dispatch: init (cpt-frontx-flow-ai-content-install-init)', () => {
     const fs = new MemoryAiContentFs(['/notional']);
     fs.put('/notional-bundle/frontx-content.json', JSON.stringify({ manifestVersion: '1.0', resources: [] }));
     const { deps } = makeDeps({
-      initDeps: { fs, cwd: '/notional', version: '1.0.0', bundledDir: '/notional-bundle', validateManifest: () => ({ status: 'PASS', violations: [] }) },
+      initDeps: { fs, cwd: '/notional', version: '1.0.0', bundledDir: '/notional-bundle', validateManifest: () => ({ status: 'PASS', violations: [] }), readProvenanceRecords: async () => [] },
     });
     const outcome = await run(['init', '.'], deps);
     expect(outcome.exitCode).toBe(EXIT_SUCCESS);
     expect(outcome.stdout).toContain('1.0.0');
+  });
+
+  // inst-init-return-plan-refused: the developer can repair the provenance file, so it is a user error.
+  it('exits user-error naming .frontx/provenance.json when the provenance cannot be read, writing nothing', async () => {
+    const fs = new MemoryAiContentFs(['/notional']);
+    fs.put('/notional-bundle/frontx-content.json', JSON.stringify({ manifestVersion: '1.0', resources: [{ id: 'frontx_agents', path: 'AGENTS.md', kind: 'rule', entryPoint: true, userEditable: false }] }));
+    fs.put('/notional-bundle/AGENTS.md', 'rules');
+    const { deps } = makeDeps({
+      initDeps: {
+        fs,
+        cwd: '/notional',
+        version: '1.0.0',
+        bundledDir: '/notional-bundle',
+        validateManifest: () => ({ status: 'PASS', violations: [] }),
+        readProvenanceRecords: async () => {
+          throw new Error('Provenance file is not an array');
+        },
+      },
+    });
+    const outcome = await run(['init', '.'], deps);
+    expect(outcome.exitCode).toBe(EXIT_USER_ERROR);
+    expect(outcome.stderr).toContain('.frontx/provenance.json');
+    expect(fs.writes).toEqual([]);
   });
 });
 
@@ -742,7 +767,7 @@ describe('dispatch: add (cpt-frontx-flow-cli-scaffolding-add-template)', () => {
       templateIdentity: 'bar',
       scaffoldedFromVersion: '1.0.0',
       sourceSpec: 'github:acme/bar@v1.0.0',
-      occupiedOwnershipBoundary: 'bar/',
+      occupiedOwnershipBoundary: { exclusiveSubtrees: ['bar'], sharedFiles: [] },
     };
     const { deps, registerManifest, registerContent } = makeDeps({
       readProvenanceRecordsFn: vi.fn(async () => [provenanceRecord]),

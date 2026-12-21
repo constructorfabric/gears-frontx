@@ -292,7 +292,7 @@ describe('scaffoldComposedProject', () => {
     expect(record).toHaveProperty('templateIdentity');
     expect(record).toHaveProperty('scaffoldedFromVersion');
     expect(record).toHaveProperty('sourceSpec');
-    expect(record).toHaveProperty('occupiedOwnershipBoundary');
+    expect(record['occupiedOwnershipBoundary']).toEqual({ exclusiveSubtrees: ['index.ts'], sharedFiles: [] });
     expect(record['templateIdentity']).toBe('simple-project');
     expect(record['scaffoldedFromVersion']).toBe('2.1.0');
   });

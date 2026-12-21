@@ -12,7 +12,7 @@ import type { InstallSurface } from '../ai-content/install-surface';
 import { TOOL_KEYS } from '../ai-content/types';
 import type { InitDeps, InstallRecord } from '../ai-content/types';
 import { initCommand } from '../commands/init';
-import { MemoryAiContentFs } from './helpers/memory-ai-content-fs';
+import { MemoryAiContentFs, memoryProvenanceReader } from './helpers/memory-ai-content-fs';
 
 const PROJECT = path.resolve('/work/project');
 const BUNDLE = path.resolve('/bundle');
@@ -61,7 +61,14 @@ const WITHOUT_RULES: Content = {
 function makeDeps(content: Content = ALL_SKILLS, version = '1.0.0') {
   const fs = new MemoryAiContentFs([PROJECT]);
   setBundle(fs, content);
-  const deps: InitDeps = { fs, cwd: PROJECT, version, bundledDir: BUNDLE, validateManifest: () => ({ status: 'PASS', violations: [] }) };
+  const deps: InitDeps = {
+    fs,
+    cwd: PROJECT,
+    version,
+    bundledDir: BUNDLE,
+    validateManifest: () => ({ status: 'PASS', violations: [] }),
+    readProvenanceRecords: memoryProvenanceReader(fs),
+  };
   return { fs, deps };
 }
 
@@ -322,11 +329,11 @@ describe('plan-tool-files with an injected install surface', () => {
     const { fs, deps } = makeDeps(content);
     const manifest = await readBundledManifest(BUNDLE, fs, deps.validateManifest);
     if (!manifest.ok) throw new Error('manifest');
-    return planToolFiles({ tools, files: manifest.files, record: undefined, projectDir: PROJECT, fs, surface });
+    return planToolFiles({ tools, files: manifest.files, record: undefined, projectDir: PROJECT, fs, surface, readProvenanceRecords: deps.readProvenanceRecords });
   }
 
   it('reports a tool with no recorded location as left out and writes none of its files', async () => {
-    const result = await plan({ cursor: { form: 'skills', owner: 'agents', folder: '.agents/skills' } }, ['cursor', 'windsurf']);
+    const result = await plan({ cursor: { owner: 'agents', folder: '.agents/skills' } }, ['cursor', 'windsurf']);
     expect(result.ok).toBe(true);
     if (result.ok) {
       expect(result.plan.leftOut).toEqual(['windsurf']);
@@ -341,22 +348,21 @@ describe('plan-tool-files with an injected install surface', () => {
     expect(result.ok && result.plan.blockFiles).toEqual([]);
   });
 
-  it('plans one entry per skill inside the tool\'s marked block for a tool without native skills', async () => {
-    const result = await plan({ cursor: { form: 'rules-file', owner: 'cursor', file: '.cursorrules' } }, ['cursor']);
+  it('serves every tool by pointers: no rules-file entries are planned for any tool, injected surface or not', async () => {
+    const result = await plan({ cursor: { owner: 'agents', folder: '.agents/skills' } }, ['cursor']);
     expect(result.ok).toBe(true);
     if (result.ok) {
-      expect(result.plan.writes).toEqual([]);
-      expect(result.plan.blocks).toEqual([{ path: '.cursorrules', owner: 'cursor', begin: beginMarker('cursor'), end: endMarker('cursor') }]);
+      expect(result.plan.writes.every((w) => w.path.endsWith('/SKILL.md'))).toBe(true);
+      expect(result.plan.blocks.map((b) => b.path)).toEqual(['AGENTS.md']);
+      expect(result.plan.blockFiles.map((b) => b.path)).toEqual(['AGENTS.md']);
       const text = new TextDecoder().decode(result.plan.blockFiles[0].bytes);
-      expect(text).toContain('frontx-ecosystem: Routes: a "request" to a capability');
-      expect(text).toContain('.frontx/base/skills/setup/SKILL.md');
-      expect(result.plan.entries).toEqual([{ path: '.cursorrules', owner: 'cursor' }]);
+      expect(text).not.toContain('frontx-ecosystem:');
     }
   });
 
   it('returns an internal error naming the resource when a skill has no description', async () => {
     const broken: Content = { ...ALL_SKILLS, files: { ...ALL_SKILLS.files, 'skills/setup/SKILL.md': '---\nname: setup\n---\n' } };
-    const result = await plan({ cursor: { form: 'skills', owner: 'agents', folder: '.agents/skills' } }, ['cursor'], broken);
+    const result = await plan({ cursor: { owner: 'agents', folder: '.agents/skills' } }, ['cursor'], broken);
     expect(result.ok).toBe(false);
     if (!result.ok) {
       expect(result.reason).toBe('content-invalid');
@@ -365,7 +371,7 @@ describe('plan-tool-files with an injected install surface', () => {
   });
 
   it('plans no rules block when the content has no rules document', async () => {
-    const result = await plan({ claude: { form: 'skills', owner: 'claude', folder: '.claude/skills' } }, ['claude'], WITHOUT_RULES);
+    const result = await plan({ claude: { owner: 'claude', folder: '.claude/skills' } }, ['claude'], WITHOUT_RULES);
     expect(result.ok && result.plan.blocks).toEqual([]);
   });
 });

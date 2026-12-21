@@ -60,7 +60,7 @@ function unsafeForm(recordedPath: string): string | undefined {
 function toolOwnerLocations(): Map<string, { folder: string | undefined; rootFile: string | undefined }> {
   const owners = new Map<string, { folder: string | undefined; rootFile: string | undefined }>();
   for (const entry of Object.values(INSTALL_SURFACE)) {
-    if (entry.form === 'skills') owners.set(entry.owner, { folder: entry.folder, rootFile: undefined });
+    owners.set(entry.owner, { folder: entry.folder, rootFile: undefined });
   }
   for (const [owner, rootFile] of [[AGENTS_OWNER, ROOT_AGENTS_FILE], [CLAUDE_OWNER, ROOT_CLAUDE_FILE]] as const) {
     const known = owners.get(owner);

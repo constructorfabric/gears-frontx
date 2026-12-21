@@ -244,7 +244,8 @@ export function createRealDeps(): CliDeps {
       version: readCliVersion(),
       bundledDir: bundledContentDir(),
       validateManifest: (manifest, contentRoot) =>
-        validateContentManifest(manifest as ContentManifest, { contentRoot }),
+        validateContentManifest(manifest as ContentManifest, { contentRoot, contentRootKind: 'installed' }),
+      readProvenanceRecords,
     },
   };
 }

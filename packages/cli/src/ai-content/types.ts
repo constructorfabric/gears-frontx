@@ -2,6 +2,8 @@
 // install record, the filesystem ports and the dependency bag the command takes.
 import type { ContentKind, ValidationResult } from '@gears-frontx/ai-tooling';
 
+import type { ProvenanceRecord } from '../provenance/types';
+
 /** The six coding tools `--tool` accepts. */
 export const TOOL_KEYS = ['windsurf', 'cursor', 'claude', 'copilot', 'openai', 'opencode'] as const;
 export type ToolKey = (typeof TOOL_KEYS)[number];
@@ -59,7 +61,24 @@ export interface AiContentFs {
   resolveReal(absolutePath: string): Promise<string>;
 }
 
+/**
+ * Validates the bundled manifest against the bundled directory. The directory
+ * is an INSTALLED content root: every declared path must exist, and a file the
+ * manifest does not declare is not a violation
+ * (`cpt-frontx-algo-ai-content-install-read-manifest`). The real validator is
+ * wired in `createRealDeps` with `contentRootKind: 'installed'`; the build
+ * validates its copy as a package content root instead.
+ */
 export type ManifestValidator = (manifest: unknown, contentRoot: string) => ValidationResult;
+
+/**
+ * Reads the provenance records of a project (`.frontx/provenance.json`). The
+ * set is empty when the file does not exist; the port throws when the file
+ * cannot be read as the provenance records, a record whose occupied ownership
+ * boundary reads as invalid included. The real implementation is
+ * `readProvenanceRecords` in `adapters/provenance-io.ts`.
+ */
+export type ProvenanceReader = (projectDir: string) => Promise<ProvenanceRecord[]>;
 
 export interface InitDeps {
   fs: AiContentFs;
@@ -70,6 +89,8 @@ export interface InitDeps {
   /** The directory holding the bundled manifest and the declared resources. */
   bundledDir: string;
   validateManifest: ManifestValidator;
+  /** Reads the provenance records the bundle list is derived from. */
+  readProvenanceRecords: ProvenanceReader;
 }
 
 /** One file of the validated resource set, with the bytes the package ships. */

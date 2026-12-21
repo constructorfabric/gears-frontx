@@ -7,7 +7,7 @@ import { readBundledManifest } from '../ai-content/read-bundled-manifest';
 import { INSTALL_RECORD_PATH, TOOL_KEYS } from '../ai-content/types';
 import type { InitDeps, InstallRecord } from '../ai-content/types';
 import { initCommand, resolveInitTarget, validateInitArguments } from '../commands/init';
-import { MemoryAiContentFs } from './helpers/memory-ai-content-fs';
+import { MemoryAiContentFs, memoryProvenanceReader } from './helpers/memory-ai-content-fs';
 
 const PROJECT = path.resolve('/work/project');
 const BUNDLE = path.resolve('/bundle');
@@ -50,6 +50,7 @@ function makeDeps(content: Content = V1, version = '1.0.0', cwd = PROJECT) {
     version,
     bundledDir: BUNDLE,
     validateManifest: () => ({ status: 'PASS', violations: [] }),
+    readProvenanceRecords: memoryProvenanceReader(fs),
   };
   return { fs, deps };
 }
@@ -299,12 +300,12 @@ describe('plan-base-files (cpt-frontx-algo-ai-content-install-plan-base-files)',
     expect(plan.entries.find((e) => e.path === target)?.hash).toBe(sha256Hex(enc('{"v":0}')));
   });
 
-  it('treats a user-editable file the record does not list as edited', async () => {
+  it('treats a user-editable file the record does not list as edited, listing it with the digest of the bundled bytes', async () => {
     const { fs } = makeDeps();
     fs.put(base('sources/default-source.json'), 'mine');
     const plan = await planOver(fs, undefined);
     expect(plan.report.leftAlone).toEqual(['.frontx/base/sources/default-source.json']);
-    expect(plan.entries.find((e) => e.path.endsWith('default-source.json'))).toBeUndefined();
+    expect(plan.entries.find((e) => e.path.endsWith('default-source.json'))?.hash).toBe(sha256Hex(enc('{"v":1}')));
   });
 
   it('updates an unedited user-editable file and records the new hash', async () => {
@@ -337,7 +338,7 @@ describe('plan-base-files (cpt-frontx-algo-ai-content-install-plan-base-files)',
     expect(plan.removals).toEqual(['.frontx/base/old/gone.md']);
   });
 
-  it('keeps and reports a stale user-editable file whose hash differs, and drops it from the record', async () => {
+  it('keeps and reports a stale user-editable file whose hash differs, and keeps it in the record with its recorded hash', async () => {
     const { fs } = makeDeps();
     fs.put(base('old/mine.json'), 'edited');
     const recorded: InstallRecord = {
@@ -347,7 +348,11 @@ describe('plan-base-files (cpt-frontx-algo-ai-content-install-plan-base-files)',
     const plan = await planOver(fs, recorded);
     expect(plan.removals).toEqual([]);
     expect(plan.report.keptEdited).toEqual(['.frontx/base/old/mine.json']);
-    expect(plan.entries.map((e) => e.path)).not.toContain('.frontx/base/old/mine.json');
+    expect(plan.entries.find((e) => e.path === '.frontx/base/old/mine.json')).toEqual({
+      path: '.frontx/base/old/mine.json',
+      owner: 'base',
+      hash: sha256Hex(enc('orig')),
+    });
   });
 
   it('removes a stale user-editable file that is unedited', async () => {
@@ -486,7 +491,7 @@ describe('initCommand (cpt-frontx-flow-ai-content-install-init)', () => {
       expect(result.message).toContain('0.5.0 -> 1.0.0');
     }
     const record = JSON.parse(fs.text(recordPath) as string) as InstallRecord;
-    expect(record.files.map((f) => f.path)).not.toContain('.frontx/base/old/mine.json');
+    expect(record.files.find((f) => f.path === '.frontx/base/old/mine.json')?.hash).toBe(sha256Hex(enc('orig')));
   });
 
   it('merges a --tool run: other tools keep their entries', async () => {

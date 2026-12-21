@@ -6,19 +6,19 @@
 // Planning only reads; `applyToolPlan` performs the writes.
 import path from 'node:path';
 
+import { composeBlockText, deriveBundleList } from './bundle-list';
 import { AGENTS_OWNER, CLAUDE_OWNER, INSTALL_SURFACE, ROOT_AGENTS_FILE, ROOT_CLAUDE_FILE } from './install-surface';
 import type { InstallSurface } from './install-surface';
 import { applyMarkedBlock, beginMarker, endMarker, findMarkerProblem, hasBlock, removeBlockText } from './marked-block';
 import { parseSkillFrontmatter, pointerFrontmatter } from './skill-frontmatter';
 import { BASE_DIR } from './types';
-import type { AiContentFs, BundleFile, InstallRecord, RecordBlock, RecordFile, ToolKey } from './types';
+import type { AiContentFs, BundleFile, InstallRecord, ProvenanceReader, RecordBlock, RecordFile, ToolKey } from './types';
 
 /** The id of the rules document the rules blocks point at. */
 export const RULES_RESOURCE_ID = 'frontx_agents';
 
 const FIXED_HEADER =
   'Follow the steps in order. Stop where the skill says stop. Load the real skill from `.frontx/base/` and follow it:';
-const RULES_BLOCK_TEXT = `FrontX rules for this project: read \`${BASE_DIR}/AGENTS.md\` and follow it.`;
 
 export interface ToolWrite {
   /** Relative to the project directory, POSIX separators. */
@@ -49,6 +49,8 @@ export type PlanToolFilesResult =
   | { ok: true; plan: ToolPlan }
   // A marker of a target file is malformed: the developer can correct it.
   | { ok: false; reason: 'marker'; message: string }
+  // `.frontx/provenance.json` cannot be read as the provenance records: the developer can repair it.
+  | { ok: false; reason: 'provenance'; message: string }
   // A bundled skill has no usable frontmatter: the developer cannot correct it.
   | { ok: false; reason: 'content-invalid'; message: string };
 
@@ -59,6 +61,8 @@ export interface PlanToolFilesInput {
   projectDir: string;
   fs: AiContentFs;
   surface?: InstallSurface;
+  /** Reads the provenance records the bundle list in the rules blocks is derived from. */
+  readProvenanceRecords: ProvenanceReader;
 }
 
 interface Skill {
@@ -81,12 +85,6 @@ const sameBytes = (a: Uint8Array, b: Uint8Array): boolean => a.length === b.leng
 
 function pointerText(skill: Skill): string {
   return `${pointerFrontmatter(`frontx-${skill.name}`, skill.description)}\n${FIXED_HEADER}\n\n${BASE_DIR}/${skill.sourcePath}\n`;
-}
-
-function rulesEntryText(skills: Skill[]): string {
-  return skills
-    .map((s) => `- frontx-${s.name}: ${s.description}\n  ${FIXED_HEADER} ${BASE_DIR}/${s.sourcePath}`)
-    .join('\n');
 }
 
 /** Plans every pointer, block, removal and report of the selected tools; touches nothing on disk. */
@@ -138,27 +136,34 @@ export async function planToolFiles(input: PlanToolFilesInput): Promise<PlanTool
     generatedTools.push(tool);
     owners.add(entry.owner);
     // @cpt-end:cpt-frontx-algo-ai-content-install-plan-tool-files:p1:inst-pt-group-owners
-    // @cpt-begin:cpt-frontx-algo-ai-content-install-plan-tool-files:p1:inst-pt-if-native
-    if (entry.form === 'skills') {
-      for (const skill of skills) {
-        // @cpt-begin:cpt-frontx-algo-ai-content-install-plan-tool-files:p1:inst-pt-write-pointer
-        pointers.set(`${entry.folder}/frontx-${skill.name}/SKILL.md`, { owner: entry.owner, text: pointerText(skill) });
-        // @cpt-end:cpt-frontx-algo-ai-content-install-plan-tool-files:p1:inst-pt-write-pointer
-      }
-    } else if (skills.length > 0) {
-      // @cpt-begin:cpt-frontx-algo-ai-content-install-plan-tool-files:p1:inst-pt-write-rules-entry
-      planned.push({ path: entry.file, owner: entry.owner, text: rulesEntryText(skills) });
-      // @cpt-end:cpt-frontx-algo-ai-content-install-plan-tool-files:p1:inst-pt-write-rules-entry
+    for (const skill of skills) {
+      // @cpt-begin:cpt-frontx-algo-ai-content-install-plan-tool-files:p1:inst-pt-write-pointer
+      pointers.set(`${entry.folder}/frontx-${skill.name}/SKILL.md`, { owner: entry.owner, text: pointerText(skill) });
+      // @cpt-end:cpt-frontx-algo-ai-content-install-plan-tool-files:p1:inst-pt-write-pointer
     }
-    // @cpt-end:cpt-frontx-algo-ai-content-install-plan-tool-files:p1:inst-pt-if-native
   }
   // @cpt-end:cpt-frontx-algo-ai-content-install-plan-tool-files:p1:inst-pt-foreach-tool
 
   // @cpt-begin:cpt-frontx-algo-ai-content-install-plan-tool-files:p1:inst-pt-if-rules
-  if (files.some((f) => f.id === RULES_RESOURCE_ID)) {
+  if (files.some((f) => f.id === RULES_RESOURCE_ID) && generatedTools.length > 0) {
+    // @cpt-begin:cpt-frontx-algo-ai-content-install-plan-tool-files:p1:inst-pt-derive-bundle-list
+    const derived = await deriveBundleList(projectDir, input.readProvenanceRecords);
+    // @cpt-end:cpt-frontx-algo-ai-content-install-plan-tool-files:p1:inst-pt-derive-bundle-list
+    // @cpt-begin:cpt-frontx-algo-ai-content-install-plan-tool-files:p1:inst-pt-if-provenance-unreadable
+    if (!derived.ok) {
+      // @cpt-begin:cpt-frontx-algo-ai-content-install-plan-tool-files:p1:inst-pt-return-provenance-refused
+      return {
+        ok: false,
+        reason: 'provenance',
+        message: `In ${projectDir}: ${derived.message}. Nothing was written. Repair or restore the file, then run frontx init again.`,
+      };
+      // @cpt-end:cpt-frontx-algo-ai-content-install-plan-tool-files:p1:inst-pt-return-provenance-refused
+    }
+    // @cpt-end:cpt-frontx-algo-ai-content-install-plan-tool-files:p1:inst-pt-if-provenance-unreadable
     // @cpt-begin:cpt-frontx-algo-ai-content-install-plan-tool-files:p1:inst-pt-plan-rules-blocks
-    if (owners.has(AGENTS_OWNER)) planned.push({ path: ROOT_AGENTS_FILE, owner: AGENTS_OWNER, text: RULES_BLOCK_TEXT });
-    if (generatedTools.includes('claude')) planned.push({ path: ROOT_CLAUDE_FILE, owner: CLAUDE_OWNER, text: RULES_BLOCK_TEXT });
+    const text = composeBlockText(derived.bundles);
+    if (owners.has(AGENTS_OWNER)) planned.push({ path: ROOT_AGENTS_FILE, owner: AGENTS_OWNER, text });
+    if (generatedTools.includes('claude')) planned.push({ path: ROOT_CLAUDE_FILE, owner: CLAUDE_OWNER, text });
     // @cpt-end:cpt-frontx-algo-ai-content-install-plan-tool-files:p1:inst-pt-plan-rules-blocks
   }
   // @cpt-end:cpt-frontx-algo-ai-content-install-plan-tool-files:p1:inst-pt-if-rules

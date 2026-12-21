@@ -84,13 +84,32 @@ const ID_PATTERN = /^[a-z][a-z0-9_]*$/;
 // declares no `agent`-kind resource.
 const ENTRY_POINT_KINDS: readonly string[] = ['skill', 'rule'];
 
+/** The two kinds of content root the declared-set checks are applied to. */
+export type ContentRootKind = 'package' | 'installed';
+
+/**
+ * Entries that name version-control metadata and platform droppings. Never an
+ * undeclared file, at any depth, against either kind of content root.
+ *
+ * @internal - exported for this package's own tests; `src/index.ts` does not re-export it.
+ */
+export const ENVIRONMENT_ENTRY_NAMES: readonly string[] = ['.git', '.DS_Store', 'Thumbs.db'];
+
 export interface ValidateContentManifestOptions {
   /**
-   * The package or installed content root the manifest describes. When given,
-   * the declared-set checks that read the file system run: every declared path
-   * exists, and no file under the root is undeclared.
+   * The content root the manifest describes. When given, the declared-set
+   * checks that read the file system run: every declared path exists, and, for
+   * a package content root, no file under the root is undeclared. Without it
+   * only the manifest itself is checked.
    */
   contentRoot?: string;
+  /**
+   * The kind of `contentRoot`. A `package` root is the content as built and
+   * published and must hold exactly the declared set; an `installed` root is a
+   * copy outside this repository and may hold files the manifest does not
+   * declare. Defaults to `package`.
+   */
+  contentRootKind?: ContentRootKind;
   /**
    * Reads declared resource documents. When given, entry points are checked for
    * applicability metadata and every declared body is scanned for solution content.
@@ -251,20 +270,29 @@ function checkDeclaredSetEntry(
   }
 }
 
-// @cpt-begin:cpt-frontx-algo-ai-content-packaging-declared-set:p1:inst-ds-check-exactly-declared
 function listFilesRecursive(root: string, relative = ''): string[] {
   const files: string[] = [];
   for (const dirent of readdirSync(join(root, relative), { withFileTypes: true })) {
+    // @cpt-begin:cpt-frontx-algo-ai-content-packaging-declared-set:p1:inst-ds-ignore-environment-entries
+    if (ENVIRONMENT_ENTRY_NAMES.includes(dirent.name)) continue;
+    // @cpt-end:cpt-frontx-algo-ai-content-packaging-declared-set:p1:inst-ds-ignore-environment-entries
     const child = relative ? `${relative}/${dirent.name}` : dirent.name;
     if (dirent.isDirectory()) files.push(...listFilesRecursive(root, child));
     else files.push(child);
   }
   return files;
 }
-// @cpt-end:cpt-frontx-algo-ai-content-packaging-declared-set:p1:inst-ds-check-exactly-declared
 
-function finishDeclaredSet(resources: unknown[], contentRoot: string | undefined, violations: ValidationViolation[]): ValidationViolation[] {
-  if (contentRoot !== undefined && existsSync(contentRoot)) {
+function finishDeclaredSet(
+  resources: unknown[],
+  contentRoot: string | undefined,
+  kind: ContentRootKind,
+  violations: ValidationViolation[],
+): ValidationViolation[] {
+  // @cpt-begin:cpt-frontx-algo-ai-content-packaging-declared-set:p1:inst-ds-installed-skip-undeclared
+  const checkExactSet = kind === 'package';
+  // @cpt-end:cpt-frontx-algo-ai-content-packaging-declared-set:p1:inst-ds-installed-skip-undeclared
+  if (checkExactSet && contentRoot !== undefined && existsSync(contentRoot)) {
     const declaredPaths = resources.flatMap((r) => {
       const p = typeof r === 'object' && r !== null ? (r as Record<string, unknown>).path : undefined;
       return typeof p === 'string' && p ? [p.replace(/\\/g, '/')] : [];
@@ -433,11 +461,11 @@ function checkResourceBodyContent(
  * Rejects a malformed manifest; nothing is coerced.
  *
  * @param manifest - the parsed `frontx-content.json`
- * @param options - the content root (file-system declared-set checks) and the body reader (applicability metadata and body scan)
+ * @param options - the content root and its kind (file-system declared-set checks) and the body reader (applicability metadata and body scan)
  */
 export function validateContentManifest(manifest: unknown, options: ValidateContentManifestOptions = {}): ValidationResult {
   const violations: ValidationViolation[] = [];
-  const { contentRoot, bodyReader } = options;
+  const { contentRoot, bodyReader, contentRootKind = 'package' } = options;
 
   if (!checkRequiredFields(manifest, violations)) {
     // @cpt-begin:cpt-frontx-algo-ai-content-packaging-manifest-validation:p1:inst-if-violations
@@ -468,7 +496,9 @@ export function validateContentManifest(manifest: unknown, options: ValidateCont
     checkResourceBodyContent(entry, prefix, bodyReader, violations);
     checkApplicabilityMetadata(entry, prefix, bodyReader, violations);
   }
-  finishDeclaredSet(resources, contentRoot, violations);
+  // @cpt-begin:cpt-frontx-algo-ai-content-packaging-manifest-validation:p1:inst-check-resources-array
+  finishDeclaredSet(resources, contentRoot, contentRootKind, violations);
+  // @cpt-end:cpt-frontx-algo-ai-content-packaging-manifest-validation:p1:inst-check-resources-array
 
   // @cpt-begin:cpt-frontx-algo-ai-content-packaging-manifest-validation:p1:inst-if-violations
   if (violations.length > 0) {

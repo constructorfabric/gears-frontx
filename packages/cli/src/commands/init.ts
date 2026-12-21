@@ -142,10 +142,10 @@ function formatReport(
     lines.push(`Not supported, no files written: ${toolPlan.leftOut.join(', ')}`);
   }
   for (const file of report.leftAlone) {
-    lines.push(`Left alone (edited, differs from what frontx init wrote): ${file}`);
+    lines.push(`Left alone (edited, differs from the bundled content; still listed in the install record): ${file}`);
   }
   for (const file of report.keptEdited) {
-    lines.push(`Kept (edited, and the new content no longer declares it): ${file}`);
+    lines.push(`Kept (edited, and the new content no longer declares it; still listed in the install record): ${file}`);
   }
   return lines.join('\n');
 }
@@ -222,13 +222,20 @@ export async function initCommand(args: string[], deps: InitDeps): Promise<InitR
 
   // @cpt-begin:cpt-frontx-flow-ai-content-install-init:p1:inst-init-plan
   const plan = await planBaseFiles({ files: manifest.files, record: earlier, projectDir, fs: deps.fs });
-  const toolResult = await planToolFiles({ tools: parsed.tools, files: manifest.files, record: earlier, projectDir, fs: deps.fs });
+  const toolResult = await planToolFiles({
+    tools: parsed.tools,
+    files: manifest.files,
+    record: earlier,
+    projectDir,
+    fs: deps.fs,
+    readProvenanceRecords: deps.readProvenanceRecords,
+  });
   // @cpt-end:cpt-frontx-flow-ai-content-install-init:p1:inst-init-plan
   // @cpt-begin:cpt-frontx-flow-ai-content-install-init:p1:inst-init-if-plan-refused
   if (!toolResult.ok) {
     // @cpt-begin:cpt-frontx-flow-ai-content-install-init:p1:inst-init-return-plan-refused
     // @cpt-begin:cpt-frontx-state-ai-content-install-run:p1:inst-st-validated-refused
-    return { ok: false, reason: toolResult.reason === 'marker' ? 'plan-refused' : 'content-invalid', message: toolResult.message };
+    return { ok: false, reason: toolResult.reason === 'content-invalid' ? 'content-invalid' : 'plan-refused', message: toolResult.message };
     // @cpt-end:cpt-frontx-state-ai-content-install-run:p1:inst-st-validated-refused
     // @cpt-end:cpt-frontx-flow-ai-content-install-init:p1:inst-init-return-plan-refused
   }

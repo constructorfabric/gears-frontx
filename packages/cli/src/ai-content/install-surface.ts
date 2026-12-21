@@ -4,25 +4,25 @@
 import type { ToolKey } from './types';
 
 /**
- * How one tool is served. `skills`: a pointer per entry-point skill in
- * `<folder>/frontx-<skill>/SKILL.md`. `rules-file`: one entry per skill inside
- * a marked block of the tool's rules file. `owner` is the install record owner
- * of the files written; tools that read the same location share one owner.
+ * How one tool is served: a pointer per entry-point skill in
+ * `<folder>/frontx-<skill>/SKILL.md`. `owner` is the install record owner of
+ * the files written; tools that read the same location share one owner.
  */
-export type SurfaceEntry =
-  | { form: 'skills'; owner: string; folder: string }
-  | { form: 'rules-file'; owner: string; file: string };
+export interface SurfaceEntry {
+  owner: string;
+  folder: string;
+}
 
 /** A tool absent from the table has no recorded location and is left out. */
 export type InstallSurface = Partial<Record<ToolKey, SurfaceEntry>>;
 
 /** The shared skills location read by the five tools other than `claude`. */
-const SHARED_SKILLS: SurfaceEntry = { form: 'skills', owner: 'agents', folder: '.agents/skills' };
+const SHARED_SKILLS: SurfaceEntry = { owner: 'agents', folder: '.agents/skills' };
 
 export const INSTALL_SURFACE: InstallSurface = {
   windsurf: SHARED_SKILLS,
   cursor: SHARED_SKILLS,
-  claude: { form: 'skills', owner: 'claude', folder: '.claude/skills' },
+  claude: { owner: 'claude', folder: '.claude/skills' },
   copilot: SHARED_SKILLS,
   openai: SHARED_SKILLS,
   opencode: SHARED_SKILLS,
