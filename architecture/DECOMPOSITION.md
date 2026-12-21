@@ -436,7 +436,7 @@ F9 api-protocol-surface          (foundation, standalone)
 F10 template-resolution          (foundation)
    ├─→ F11 template-manifest
    ├─→ F28 template-sources
-   ├─→ F12 cli-scaffolding ──→ F13 composed-provenance ──→ F14 upgrade-changeset
+   ├─→ F12 cli-scaffolding (also ← F29) ──→ F13 composed-provenance ──→ F14 upgrade-changeset (also ← F29)
    └─→ F16 template-ai-extensions (also ← F15)
 F15 ai-content-packaging             (foundation)
    ├─→ F16 template-ai-extensions
@@ -469,9 +469,11 @@ F24 unit-format-contract         (foundation — defines the contract F5's load 
 - `cpt-frontx-feature-template-manifest` requires `cpt-frontx-feature-template-resolution`: the manifest is read at install/scaffold through the resolver.
 - `cpt-frontx-feature-template-sources` requires `cpt-frontx-feature-template-resolution`: a refresh registers each member through the shared resolver and uninstalls through the uninstall algorithm the resolution feature owns.
 - `cpt-frontx-feature-cli-scaffolding` requires `cpt-frontx-feature-template-resolution`: scaffolding consumes templates from the resolved inventory.
+- `cpt-frontx-feature-cli-scaffolding` requires `cpt-frontx-feature-ai-content-install`: the seed and add guards read the install record the installer owns, and the assembler invokes the installer to rewrite the bundle list. The installer consumes only the identity and occupied-boundary fields of each provenance record, read from disk at run time; that is a data read, not a feature requirement, so `cpt-frontx-feature-ai-content-install` requires neither `cpt-frontx-feature-composed-provenance` nor `cpt-frontx-feature-cli-scaffolding`.
 - `cpt-frontx-feature-composed-provenance` requires `cpt-frontx-feature-cli-scaffolding`: composition extends the scaffolding path.
 - `cpt-frontx-feature-composed-provenance` requires `cpt-frontx-feature-template-resolution`: recursive composition resolves each composed template through the shared resolver.
 - `cpt-frontx-feature-upgrade-changeset` requires `cpt-frontx-feature-composed-provenance`: the change-set diffs against the provenance record written at scaffold time.
+- `cpt-frontx-feature-upgrade-changeset` requires `cpt-frontx-feature-ai-content-install`: the engine invokes the installer after an applied upgrade and after a rollback.
 - `cpt-frontx-feature-template-ai-extensions` requires `cpt-frontx-feature-ai-content-packaging`: extensions activate into the base content's capability set.
 - `cpt-frontx-feature-template-ai-extensions` requires `cpt-frontx-feature-template-resolution`: discovery is triggered on template install (cross-package edge F16 ← F10).
 - `cpt-frontx-feature-ai-upgrade-orchestration` requires `cpt-frontx-feature-upgrade-changeset`: orchestration drives the single CLI change-set engine (cross-package edge F17 ← F14).
