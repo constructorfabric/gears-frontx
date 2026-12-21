@@ -72,7 +72,7 @@ The CLI also installs the ecosystem's AI tooling content into a project. That co
 | NFR ID | NFR Summary | Allocated To | Design Response | Verification Approach |
 |--------|-------------|--------------|-----------------|-----------------------|
 | `cpt-frontx-nfr-evolvability` | Versioned releases without lockstep upgrades | `cpt-frontx-component-cli-change-set-engine` | The single authoritative change-set engine applies a template-version transition as a reviewed, approvable, non-destructive and reversible change set computed against that applied template's own provenance record, so each applied template in a repository adopts a newer version on its own cadence without a forced, destructive rewrite; for template content the reviewed change equals the applied change (CLI-3). | End-to-end upgrade test asserting the applied template-content file set equals the approved change set, that a declined upgrade writes nothing, and that an applied upgrade is reversible to the pre-upgrade template content. |
-| `cpt-frontx-cli-nfr-no-ecosystem-coupling` | One build-time intra-ecosystem edge; no bundled templates | The published package | The CLI declares no runtime dependency of any kind; its one dependency edge is a build-time edge to the AI tooling package, whose content and manifest and session library it bundles into its own distribution, and every template is resolved from the source registry by versioned source-spec at runtime rather than bundled into the tool. | The boundary guards (`arch:edges`, `arch:deps`) hold the manifest and import graph to the orchestration layer's rules, allowing the CLI-to-ai-tooling edge and forbidding the reverse; template externalization is asserted by the resolution FEATURE's tests. |
+| `cpt-frontx-cli-nfr-no-ecosystem-coupling` | One build-time intra-ecosystem edge; no bundled templates | The published package | The CLI declares no runtime dependency of any kind; its one dependency edge is a build-time edge to the AI tooling package, whose content and manifest validator it bundles into its own distribution, and every template is resolved from the source registry by versioned source-spec at runtime rather than bundled into the tool. | The boundary guards (`arch:edges`, `arch:deps`) hold the manifest and import graph to the orchestration layer's rules, allowing the CLI-to-ai-tooling edge and forbidding the reverse; template externalization is asserted by the resolution FEATURE's tests. |
 
 **ADR coverage references:**
 
@@ -108,7 +108,7 @@ graph TD
     ASM -->|stages assembly for| CHK
     ASM -->|invokes at apply| PROV
     ENG -->|reads baseline from| PROV
-    PKG[ai-tooling content, manifest and session library — bundled at build time] -->|supplies| INST
+    PKG[ai-tooling content and manifest validator — bundled at build time] -->|supplies| INST
     ASM -->|applies manifest contract validation of| VAL
     ASM -->|reads install record of, invokes block rewrite of| INST
     ENG -->|invokes block rewrite| INST
@@ -285,7 +285,7 @@ Project Developers and the AI agents acting for them need to drive the full temp
 - `cpt-frontx-component-cli-provenance-recorder` — composes (delegates per-applied-template provenance write/read to).
 - `cpt-frontx-component-cli-change-set-engine` — composes (delegates per-applied-template upgrade computation and application to).
 - `cpt-frontx-component-cli-ai-content-installer` — composes (delegates AI content installation and refresh to).
-- One intra-ecosystem package dependency: the build-time edge to `@gears-frontx/ai-tooling`, whose content and manifest and session library it bundles. It operates on external templates that target the published libraries, with no compile-time coupling to any of them.
+- One intra-ecosystem package dependency: the build-time edge to `@gears-frontx/ai-tooling`, whose content and manifest validator it bundles. It operates on external templates that target the published libraries, with no compile-time coupling to any of them.
 
 #### CLI Template Resolver
 
@@ -471,7 +471,7 @@ A creator who has only the `frontx` CLI must receive the ecosystem's AI tooling 
 - When a root rules file is missing, its markers are missing or malformed, or its write fails, the installer leaves that file unchanged and names it in a warning; the seed, add, upgrade or rollback that invoked it stands and reports success with the warning, and the next `frontx init` restores the block and its list.
 - Owns the install record: the installed version, every file and block written, and the digest each user-editable file is compared against. A refresh updates an unedited file, takes as its own a file holding the bundled bytes, leaves an edited file alone, reports it and keeps it listed, and reports a version difference.
 - Owns `.frontx/base/` as CLI-owned ground inside the reserved `.frontx/` namespace: a template may not declare a path under it, and a template declaring any path the install record lists is refused with that path named. Root rules files are reserved by the template-manifest contract. A template's guidance for agents travels only in its own `.frontx/ai/<template-identity>/` bundle, outside `.frontx/base/`.
-- Reads and validates the content manifest through the manifest and session library imported from the AI tooling package (`cpt-frontx-ai-tooling-contract-content-installation`). It writes no ignore rules; `.frontx/base/` and the per-tool files are committed with the project.
+- Reads and validates the content manifest through the manifest validator imported from the AI tooling package (`cpt-frontx-ai-tooling-contract-content-installation`). It writes no ignore rules; `.frontx/base/` and the per-tool files are committed with the project.
 
 ##### Responsibility boundaries — CLI AI Content Installer
 
@@ -485,7 +485,7 @@ A creator who has only the `frontx` CLI must receive the ecosystem's AI tooling 
 - `cpt-frontx-component-cli-assembler` — supplies the install record to, so that seed and add treat exactly the recorded files as non-content; invoked by after a seed or add, to rewrite the block's bundle list.
 - `cpt-frontx-component-cli-change-set-engine` — invoked by after an applied upgrade or a rollback, to rewrite the block's bundle list.
 - `cpt-frontx-component-cli-provenance-recorder` — reads the provenance records written by, to generate the block's bundle list.
-- `cpt-frontx-ai-tooling-component-framework` — installs the content and uses the manifest and session library of.
+- `cpt-frontx-ai-tooling-component-framework` — installs the content and uses the manifest validator of.
 
 ### 3.3 API Contracts
 
@@ -546,7 +546,7 @@ No source is required, and `frontx install <spec>` registers a template directly
 
 ### 3.4 Internal Dependencies
 
-The package declares no runtime dependency in its manifest. Its one intra-ecosystem dependency is a build-time edge to `@gears-frontx/ai-tooling`: the CLI imports that package's manifest and session library and bundles its content into the published distribution, so the published CLI stays free of runtime dependencies and carries one version for itself and the content. `@gears-frontx/ai-tooling` holds no edge to the CLI. The CLI otherwise operates on externally resolved template content that targets the published libraries, with no compile-time coupling to them ([Template Acquisition and Location](ADR/0002-template-acquisition-and-location.md), [AI Tooling Framework Packaging](../../ai-tooling/architecture/ADR/0001-ai-tooling-framework-packaging.md)).
+The package declares no runtime dependency in its manifest. Its one intra-ecosystem dependency is a build-time edge to `@gears-frontx/ai-tooling`: the CLI imports that package's manifest validator and manifest file name and bundles its content into the published distribution, so the published CLI stays free of runtime dependencies and carries one version for itself and the content. `@gears-frontx/ai-tooling` holds no edge to the CLI. The CLI otherwise operates on externally resolved template content that targets the published libraries, with no compile-time coupling to them ([Template Acquisition and Location](ADR/0002-template-acquisition-and-location.md), [AI Tooling Framework Packaging](../../ai-tooling/architecture/ADR/0001-ai-tooling-framework-packaging.md)).
 
 **Dependency Rules** (per project conventions):
 - No circular dependencies at the design level: the CLI imports the AI tooling package and the AI tooling package never imports the CLI
@@ -619,7 +619,7 @@ sequenceDiagram
     end
 ```
 
-**Description**: The engine never mutates a repository as a side effect of being invoked. It first re-resolves both the recorded baseline and the requested target version through the same shared resolver the rest of the package uses — never from the local inventory, which retains only one version per entry — and computes a diff scoped to the selected template's own occupied boundary, flagging any file the developer has locally modified as a conflict rather than silently overwriting it. Only after the developer approves does it snapshot the pre-upgrade state, apply the approved entries, and update that template's provenance record; a decline leaves the repository byte-for-byte unchanged, and an applied upgrade remains reversible from the retained snapshot. After an applied upgrade and after a rollback, the engine invokes the AI content installer to rewrite the bundle list when the set of applied templates with a bundle changed (CLI-3). The other applied templates' content and records are never touched by this path; the installer only reads their records.
+**Description**: The engine never mutates a repository as a side effect of being invoked. It first re-resolves both the recorded baseline and the requested target version through the same shared resolver the rest of the package uses — never from the local inventory, which retains only one version per entry — and computes a diff scoped to the boundary the target version declares, flagging any file the developer has locally modified as a conflict rather than silently overwriting it. Only after the developer approves does it snapshot the pre-upgrade state, apply the approved entries, and update that template's provenance record; a decline leaves the repository byte-for-byte unchanged, and an applied upgrade remains reversible from the retained snapshot. After an applied upgrade and after a rollback, the engine invokes the AI content installer to rewrite the bundle list when the set of applied templates with a bundle changed (CLI-3). The other applied templates' content and records are never touched by this path; the installer only reads their records.
 
 #### Multi-template assembly with pre-flight conflict check
 

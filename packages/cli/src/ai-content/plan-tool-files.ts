@@ -72,6 +72,14 @@ interface Skill {
   sourcePath: string;
 }
 
+/** The blocks of one physical file, which one or more project-relative paths resolve to. */
+interface BlockFileGroup {
+  /** The project-relative paths asked for, ascending; the first is where the file is written. */
+  paths: string[];
+  before: string | undefined;
+  running: string | undefined;
+}
+
 interface PlannedBlock {
   path: string;
   owner: string;
@@ -172,11 +180,21 @@ export async function planToolFiles(input: PlanToolFilesInput): Promise<PlanTool
   const staleBlocks = (record?.blocks ?? []).filter((b) => owners.has(b.owner) && !plannedKeys.has(`${b.path}\0${b.owner}`));
   const blockPaths = new Set([...planned.map((b) => b.path), ...(record?.blocks ?? []).map((b) => b.path)]);
 
-  // The current text of every file that receives or loses a block, validated
-  // before anything is written.
-  const current = new Map<string, string | undefined>();
+  // The text of every physical file that receives or loses a block, validated
+  // before anything is written. Block paths that resolve to one file share one group.
+  const groups = new Map<string, BlockFileGroup>();
+  const groupOf = new Map<string, BlockFileGroup>();
   // @cpt-begin:cpt-frontx-algo-ai-content-install-plan-tool-files:p1:inst-pt-foreach-block-file
   for (const target of [...new Set([...planned, ...staleBlocks].map((b) => b.path))].sort()) {
+    // @cpt-begin:cpt-frontx-algo-ai-content-install-plan-tool-files:p1:inst-pt-group-same-file
+    const real = await fs.resolveReal(absolute(projectDir, target));
+    const shared = groups.get(real);
+    if (shared !== undefined) {
+      shared.paths.push(target);
+      groupOf.set(target, shared);
+      continue;
+    }
+    // @cpt-end:cpt-frontx-algo-ai-content-install-plan-tool-files:p1:inst-pt-group-same-file
     const bytes = await fs.readBytes(absolute(projectDir, target));
     const text = bytes === undefined ? undefined : decodeBlockFile(bytes);
     if (bytes !== undefined && text === undefined) {
@@ -189,7 +207,9 @@ export async function planToolFiles(input: PlanToolFilesInput): Promise<PlanTool
           'Nothing was written. Save the file as UTF-8, then run frontx init again.',
       };
     }
-    current.set(target, text);
+    const group: BlockFileGroup = { paths: [target], before: text, running: text };
+    groups.set(real, group);
+    groupOf.set(target, group);
     // @cpt-begin:cpt-frontx-algo-ai-content-install-plan-tool-files:p1:inst-pt-validate-markers
     const problem = text === undefined ? undefined : findMarkerProblem(text);
     // @cpt-end:cpt-frontx-algo-ai-content-install-plan-tool-files:p1:inst-pt-validate-markers
@@ -251,16 +271,13 @@ export async function planToolFiles(input: PlanToolFilesInput): Promise<PlanTool
     }
   }
 
-  // Blocks of one file are applied in turn on the file's running text.
-  const running = new Map(current);
-  const created = new Set<string>();
+  // Blocks of one physical file are applied in turn on the file's running text.
   for (const block of planned) {
-    const before = running.get(block.path);
-    const applied = applyMarkedBlock(before, block.owner, block.text);
+    const group = groupOf.get(block.path) as BlockFileGroup;
+    const applied = applyMarkedBlock(group.running, block.owner, block.text);
     // @cpt-begin:cpt-frontx-algo-ai-content-install-apply-marked-block:p1:inst-mb-return
-    running.set(block.path, applied.content);
+    group.running = applied.content;
     // @cpt-end:cpt-frontx-algo-ai-content-install-apply-marked-block:p1:inst-mb-return
-    if (applied.created) created.add(block.path);
     // @cpt-begin:cpt-frontx-algo-ai-content-install-apply-marked-block:p1:inst-mb-record
     plan.blocks.push({ path: block.path, owner: block.owner, begin: beginMarker(block.owner), end: endMarker(block.owner) });
     if (applied.created && !plan.entries.some((e) => e.path === block.path)) plan.entries.push({ path: block.path, owner: block.owner });
@@ -269,22 +286,23 @@ export async function planToolFiles(input: PlanToolFilesInput): Promise<PlanTool
 
   // @cpt-begin:cpt-frontx-algo-ai-content-install-plan-tool-files:p1:inst-pt-foreach-stale-block
   for (const stale of staleBlocks) {
-    const before = running.get(stale.path);
+    const group = groupOf.get(stale.path) as BlockFileGroup;
+    const before = group.running;
     // @cpt-begin:cpt-frontx-algo-ai-content-install-plan-tool-files:p1:inst-pt-remove-stale-block
-    if (before !== undefined && hasBlock(before, stale.owner)) running.set(stale.path, removeBlockText(before, stale.owner));
+    if (before !== undefined && hasBlock(before, stale.owner)) group.running = removeBlockText(before, stale.owner);
     // @cpt-end:cpt-frontx-algo-ai-content-install-plan-tool-files:p1:inst-pt-remove-stale-block
   }
   // @cpt-end:cpt-frontx-algo-ai-content-install-plan-tool-files:p1:inst-pt-foreach-stale-block
 
-  for (const [target, after] of running) {
-    const before = current.get(target);
+  // A physical file is written once, at the first path asked for; each path asked for is reported with the file's status.
+  for (const { paths, before, running: after } of groups.values()) {
     if (after === undefined) continue;
     if (after === before) {
-      plan.report.unchanged.push(target);
+      plan.report.unchanged.push(...paths);
       continue;
     }
-    plan.blockFiles.push({ path: target, bytes: encode(after) });
-    (before === undefined ? plan.report.created : plan.report.updated).push(target);
+    plan.blockFiles.push({ path: paths[0], bytes: encode(after) });
+    (before === undefined ? plan.report.created : plan.report.updated).push(...paths);
   }
 
   // @cpt-begin:cpt-frontx-algo-ai-content-install-plan-tool-files:p1:inst-pt-return

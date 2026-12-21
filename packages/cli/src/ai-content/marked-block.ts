@@ -55,14 +55,16 @@ function scan(text: string): Scan {
     line += 1;
     const newline = text.indexOf('\n', offset);
     const lineEnd = newline === -1 ? text.length : newline;
-    const content = text.slice(offset, lineEnd).replace(/\r$/, '');
+    // A byte order mark at the start of the file is not part of its first line; it stays in the text.
+    const bom = line === 1 && text.startsWith('\uFEFF') ? 1 : 0;
+    const content = text.slice(offset + bom, lineEnd).replace(/\r$/, '');
     const next = newline === -1 ? text.length + 1 : newline + 1;
     const match = MARKER_LINE.exec(content);
     if (match !== null) {
       const [, owner, which] = match;
       if (which === 'begin') {
         if (open.has(owner) || spans.has(owner)) return { problem: { line, kind: 'second block of one owner', owner }, spans };
-        open.set(owner, { line, innerStart: next, eol: text.slice(offset + content.length, lineEnd + (newline === -1 ? 0 : 1)) });
+        open.set(owner, { line, innerStart: next, eol: text.slice(offset + bom + content.length, lineEnd + (newline === -1 ? 0 : 1)) });
       } else {
         const begun = open.get(owner);
         if (begun === undefined) return { problem: { line, kind: 'orphaned end marker', owner }, spans };

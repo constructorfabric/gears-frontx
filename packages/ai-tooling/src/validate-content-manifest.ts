@@ -80,6 +80,11 @@ export const FORBIDDEN_BODY_PATTERNS: readonly RegExp[] = [
 
 const ID_PATTERN = /^[a-z][a-z0-9_]*$/;
 
+// The exact key sets the manifest and each resource entry may carry
+// (cpt-frontx-algo-ai-content-packaging-manifest-validation, Manifest Schema).
+const TOP_LEVEL_KEYS: readonly string[] = ['manifestVersion', 'resources'];
+const ENTRY_KEYS: readonly string[] = ['id', 'path', 'kind', 'entryPoint', 'userEditable'];
+
 // AIT-4 restricts public agent-facing entry points to skill|rule; the content
 // declares no `agent`-kind resource.
 const ENTRY_POINT_KINDS: readonly string[] = ['skill', 'rule'];
@@ -115,6 +120,19 @@ export interface ValidateContentManifestOptions {
    * applicability metadata and every declared body is scanned for solution content.
    */
   bodyReader?: ResourceBodyReader;
+}
+
+/** One UNKNOWN_KEY violation per key of `object` that `allowed` does not list, in the order the keys appear. */
+function recordUnknownKeys(object: Record<string, unknown>, allowed: readonly string[], name: string, field: (key: string) => string, violations: ValidationViolation[]): void {
+  for (const key of Object.keys(object)) {
+    if (allowed.includes(key)) continue;
+    violations.push({ field: field(key), code: 'UNKNOWN_KEY', message: `${name} carries the key "${key}", which the schema does not declare` });
+  }
+}
+
+function checkTopLevelKeys(manifest: unknown, violations: ValidationViolation[]): void {
+  if (typeof manifest !== 'object' || manifest === null || Array.isArray(manifest)) return;
+  recordUnknownKeys(manifest as Record<string, unknown>, TOP_LEVEL_KEYS, 'the manifest', (key) => key, violations);
 }
 
 // @cpt-begin:cpt-frontx-algo-ai-content-packaging-manifest-validation:p1:inst-check-required-fields
@@ -173,6 +191,10 @@ function checkEntry(entry: unknown, prefix: string, violations: ValidationViolat
 
   const id = typeof e.id === 'string' ? e.id : '';
 
+  // @cpt-begin:cpt-frontx-algo-ai-content-packaging-manifest-validation:p1:inst-check-entry-no-unknown-keys
+  checkEntryKeys(e, prefix, violations);
+  // @cpt-end:cpt-frontx-algo-ai-content-packaging-manifest-validation:p1:inst-check-entry-no-unknown-keys
+
   // @cpt-begin:cpt-frontx-algo-ai-content-packaging-manifest-validation:p1:inst-check-id-pattern
   if (id && !ID_PATTERN.test(id)) {
     violations.push({ field: `${prefix}.id`, code: 'INVALID_ID_PATTERN', message: `id "${id}" must match ^[a-z][a-z0-9_]*$` });
@@ -183,6 +205,15 @@ function checkEntry(entry: unknown, prefix: string, violations: ValidationViolat
   checkEntryPointKind(e, id, prefix, violations);
 }
 // @cpt-end:cpt-frontx-algo-ai-content-packaging-manifest-validation:p1:inst-for-each-entry
+
+/** Names a resource by its index and, when its id is valid, by that id. */
+function resourceName(e: Record<string, unknown>, prefix: string): string {
+  return typeof e.id === 'string' && ID_PATTERN.test(e.id) ? `${prefix} (resource "${e.id}")` : prefix;
+}
+
+function checkEntryKeys(e: Record<string, unknown>, prefix: string, violations: ValidationViolation[]): void {
+  recordUnknownKeys(e, ENTRY_KEYS, resourceName(e, prefix), (key) => `${prefix}.${key}`, violations);
+}
 
 /** Whether a manifest `path` stays within the content root under either separator convention. */
 // @cpt-begin:cpt-frontx-algo-ai-content-packaging-manifest-validation:p1:inst-check-contained-paths
@@ -467,6 +498,9 @@ export function validateContentManifest(manifest: unknown, options: ValidateCont
   const violations: ValidationViolation[] = [];
   const { contentRoot, bodyReader, contentRootKind = 'package' } = options;
 
+  // @cpt-begin:cpt-frontx-algo-ai-content-packaging-manifest-validation:p1:inst-check-top-level-keys
+  checkTopLevelKeys(manifest, violations);
+  // @cpt-end:cpt-frontx-algo-ai-content-packaging-manifest-validation:p1:inst-check-top-level-keys
   if (!checkRequiredFields(manifest, violations)) {
     // @cpt-begin:cpt-frontx-algo-ai-content-packaging-manifest-validation:p1:inst-if-violations
     // @cpt-begin:cpt-frontx-algo-ai-content-packaging-manifest-validation:p1:inst-return-fail

@@ -113,3 +113,30 @@ describe('removeBlockText', () => {
     expect(removeBlockText('plain\n', 'agents')).toBe('plain\n');
   });
 });
+
+describe('a byte order mark at the start of the file (cpt-frontx-algo-ai-content-install-plan-tool-files inst-pt-validate-markers)', () => {
+  const BOM = '\uFEFF';
+
+  it('does not make the begin marker on line 1 malformed, and keeps the mark when the block is rewritten', () => {
+    const text = `${BOM}${B}\nold\n${E}\n`;
+    expect(findMarkerProblem(text)).toBeUndefined();
+    expect(hasBlock(text, 'agents')).toBe(true);
+    expect(readBlock(text, 'agents')).toBe('old\n');
+    const applied = applyMarkedBlock(text, 'agents', 'new');
+    expect(applied.created).toBe(false);
+    expect(applied.content).toBe(`${BOM}${B}\nnew\n${E}\n`);
+    expect(applied.content.startsWith(BOM)).toBe(true);
+  });
+
+  it('keeps the offsets and the line break kind with CRLF and user text after the block', () => {
+    const text = `${BOM}${B}\r\nold\r\n${E}\r\nuser\r\n`;
+    expect(applyMarkedBlock(text, 'agents', 'a\nb').content).toBe(`${BOM}${B}\r\na\r\nb\r\n${E}\r\nuser\r\n`);
+    expect(removeBlockText(text, 'agents')).toBe(`${BOM}${B}\r\n${E}\r\nuser\r\n`);
+  });
+
+  it('treats a byte order mark anywhere else as ordinary text', () => {
+    expect(hasBlock(`user\n${BOM}${B}\nx\n${E}\n`, 'agents')).toBe(false);
+    expect(findMarkerProblem(`user\n${BOM}${B}\nx\n${E}\n`)).toEqual({ line: 4, kind: 'orphaned end marker', owner: 'agents' });
+    expect(findMarkerProblem(`${B}\nx\n${BOM}${E}\n`)).toEqual({ line: 1, kind: 'unterminated begin marker', owner: 'agents' });
+  });
+});

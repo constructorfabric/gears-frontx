@@ -107,7 +107,9 @@ The install record is the JSON file `.frontx/base/install-record.json`. It is a 
 
 In `files`, `path` is relative to the project directory, `owner` is `base` for a file copied from the content package, `claude` for a file written at the `claude` location and `agents` for a file written at the location shared by the other five tools (a file at the shared location exists once, however many of those tools are selected), and `hash` is present for every user-editable base file and only for those. It holds the SHA-256 digest, in lowercase hexadecimal, of the bundled bytes the CLI last wrote to the file or found already in it; for a user-editable file the CLI found holding other bytes with no digest recorded for it, and left untouched, it holds the digest of the bundled bytes the CLI did not write. A user-editable file whose bytes on disk match neither its digest nor the bundled bytes is an edited file. The record's own path is listed in `files` with owner `base`. In `blocks`, `path` is the file holding the block, `owner` is `agents` or `claude` as for files, and `begin` and `end` are the two marker lines delimiting the block. A file that `frontx init` created only to hold a block is also listed in `files`; a file that already existed is listed only through its block.
 
-The marker lines of a block are `<!-- frontx:ai-content:<owner> begin -->` and `<!-- frontx:ai-content:<owner> end -->`, each alone on its line, where `<owner>` is `agents` or `claude`, so two owners that write into the same file keep separate blocks.
+The marker lines of a block are `<!-- frontx:ai-content:<owner> begin -->` and `<!-- frontx:ai-content:<owner> end -->`, each alone on its line, where `<owner>` is `agents` or `claude`, so two owners that write into the same file keep separate blocks. A byte order mark (U+FEFF) at the very start of a file is not part of its first line when marker lines are matched, so a begin marker on line 1 after a byte order mark is a marker; the character stays in the text and a write keeps it. A U+FEFF anywhere else is ordinary text, and a marker line that holds one is not a marker.
+
+**Containment rule.** A project-relative path stays inside the project when the path, resolved through symbolic links (the real path of its deepest existing ancestor with the missing remainder joined on), lies inside the real project directory. A path that resolves to the project directory itself or outside it does not. The install record's path guard applies this rule to every recorded path, and `frontx init` applies the same rule to every path its plan writes, rewrites, creates or removes. A link whose target is inside the project, such as `CLAUDE.md` pointing at `AGENTS.md` or `.claude/skills` pointing at `.agents/skills`, stays inside and is written through.
 
 ### 1.7 Root Rules Block Text
 
@@ -148,6 +150,7 @@ User-facing interactions that start with an actor and describe the end-to-end fl
 - The `--tool` value is not one of `windsurf`, `cursor`, `claude`, `copilot`, `openai`, `opencode`: the run is refused, naming the value and the six keys, with nothing written.
 - The target path does not exist or is not a directory: the run is refused, naming the resolved absolute path, with nothing written.
 - The install record names a path that is not relative, not normalised, holds a `..` segment, or resolves outside the project directory, or an entry owned by `base` whose path lies outside `.frontx/base/`: the run is refused, naming the path, with nothing deleted and nothing written; the same holds for a `files` entry with an unknown owner or owned by `agents` or `claude` at a path that is neither one of that owner's pointer paths nor its root rules file, and for a `blocks` entry not at its tool owner's root rules file, naming the path and the owner.
+- A path the plan would write, rewrite, create or remove resolves, through a symbolic link, outside the project directory: the run is refused, naming the path as the project-relative path and where it resolves, saying nothing was written and what to do (replace the link with a file inside the project, or remove it), before any file is written.
 - A file that receives a marked block carries a malformed marker: the run is refused, naming the file and the marker's line number, before any file is written.
 - `.frontx/provenance.json` exists and cannot be read as the provenance records: the run is refused, naming that file, before any file is written.
 - The bundled manifest fails validation, or a planned write fails unexpectedly: the run exits with the internal-error code.
@@ -169,10 +172,13 @@ User-facing interactions that start with an actor and describe the end-to-end fl
 10. [x] - `p1` - The CLI plans every write and removal of the run: the base files (`cpt-frontx-algo-ai-content-install-plan-base-files`) and the files and blocks of each selected tool (`cpt-frontx-algo-ai-content-install-plan-tool-files`). - `inst-init-plan`
 11. [x] - `p1` - **IF** the plan is refused because a marker is malformed or because the provenance records cannot be read - `inst-init-if-plan-refused`
     1. [x] - `p1` - **RETURN** the refusal names the file, and for a marker the marker's line number, and the process exits with the user-error code; nothing is written, because the markers of every target are validated and the provenance records read before the first write. - `inst-init-return-plan-refused`
-12. [x] - `p1` - The CLI performs the planned writes and removals: the base files first, then each tool's files and blocks (`cpt-frontx-algo-ai-content-install-apply-marked-block` for every block). - `inst-init-apply`
-13. [x] - `p1` - The CLI writes the install record last, merged with the entries of tools not selected in this run (`cpt-frontx-algo-ai-content-install-write-record`). - `inst-init-write-record`
-14. [x] - `p1` - The CLI reports what it wrote, updated, removed and left alone, each left-alone user-editable file by path, and the version difference when the installed version changed. - `inst-init-report`
-15. [x] - `p1` - **RETURN** the run is complete and the process exits with the success code. - `inst-init-return-done`
+12. [x] - `p1` - The CLI resolves every path the plan writes, rewrites, creates or removes, the install record's own path included, through symbolic links, applying the containment rule of the Install Record Schema section, the rule the record guard applies to recorded paths (`cpt-frontx-algo-ai-content-install-read-record`). - `inst-init-check-targets`
+13. [x] - `p1` - **IF** any planned path resolves outside the project directory - `inst-init-if-target-outside`
+    1. [x] - `p1` - **RETURN** the refusal names the path as the project-relative path and the real path it resolves to, states that nothing was written, and tells the developer to replace the link with a file inside the project or to remove it; the process exits with the user-error code and nothing is written or removed, because every target is resolved before the first write. A link that stays inside the project is accepted. - `inst-init-return-target-outside`
+14. [x] - `p1` - The CLI performs the planned writes and removals: the base files first, then each tool's files and blocks (`cpt-frontx-algo-ai-content-install-apply-marked-block` for every block). - `inst-init-apply`
+15. [x] - `p1` - The CLI writes the install record last, merged with the entries of tools not selected in this run (`cpt-frontx-algo-ai-content-install-write-record`). - `inst-init-write-record`
+16. [x] - `p1` - The CLI reports what it wrote, updated, removed and left alone, each left-alone user-editable file by path, and the version difference when the installed version changed. - `inst-init-report`
+17. [x] - `p1` - **RETURN** the run is complete and the process exits with the success code. - `inst-init-return-done`
 
 ## 3. Processes / Business Logic (CDSL)
 
@@ -265,7 +271,7 @@ This runs when the CLI is built, not at `frontx init`: it produces the bundled c
 3. [x] - `p1` - **IF** the file cannot be read, is not valid JSON, or lacks a field of the record schema - `inst-rr-if-unreadable`
    1. [x] - `p1` - **RETURN** a refusal naming the record path and that it cannot be read; nothing is deleted and nothing is written. - `inst-rr-return-unreadable`
 4. [x] - `p1` - **FOR EACH** `path` in the record's `files` and `blocks` - `inst-rr-foreach-path`
-   1. [x] - `p1` - **IF** the path is absolute, is not in normalised form, contains a `..` segment under either separator convention, or resolves outside the project directory - `inst-rr-if-path-unsafe`
+   1. [x] - `p1` - **IF** the path is absolute, is not in normalised form, contains a `..` segment under either separator convention, or resolves, through symbolic links, outside the project directory by the containment rule `frontx init` applies to its own plan - `inst-rr-if-path-unsafe`
       1. [x] - `p1` - **RETURN** a refusal naming the offending path; nothing is deleted and nothing is written. The record is read before anything is removed, so a record edited by hand or by a hostile hand cannot direct a deletion or a write outside the project. - `inst-rr-return-path-refused`
    2. [x] - `p1` - **IF** the entry is owned by `base` and its path does not lie under `.frontx/base/` - `inst-rr-if-base-outside`
       1. [x] - `p1` - **RETURN** a refusal naming the path as owned by the base content but outside `.frontx/base/`; nothing is deleted and nothing is written, because the CLI removes a base-owned file by its recorded path and writes base files only under `.frontx/base/`. - `inst-rr-return-base-refused`
@@ -325,8 +331,9 @@ This runs when the CLI is built, not at `frontx init`: it produces the bundled c
       1. [x] - `p1` - **RETURN** a refusal naming `.frontx/provenance.json` as a file that cannot be read as the provenance records; nothing is written. Like the marker validation, this completes before the first write. - `inst-pt-return-provenance-refused`
    3. [x] - `p1` - Plan a marked block of owner `agents` in the project's root `AGENTS.md` when the owner `agents` is among the grouped owners, and one of owner `claude` in `CLAUDE.md` when `claude` is among the selected tools, each holding the text of the Root Rules Block Text section: the pointer at `.frontx/base/AGENTS.md`, followed by the derived bundle list when it is not empty. - `inst-pt-plan-rules-blocks`
 4. [x] - `p1` - **FOR EACH** file that receives a marked block or loses one - `inst-pt-foreach-block-file`
-   1. [x] - `p1` - Validate its markers, after reading the file as UTF-8 (a file that is not valid UTF-8 is refused naming it, since its markers cannot be found without changing its other bytes): every begin marker is closed by one end marker of the same owner after it, no end marker stands without a begin marker before it, and the file holds at most one block for each owner. - `inst-pt-validate-markers`
-   2. [x] - `p1` - **IF** a marker is malformed - `inst-pt-if-marker-malformed`
+   1. [x] - `p1` - Key the files by the real path they resolve to, through symbolic links: block paths that resolve to one physical file, such as `CLAUDE.md` linked to `AGENTS.md`, share one running text, the blocks of that file are applied to it in turn in the order `agents` then `claude` (so the second block is applied to the text the first produced), and the file is planned for one write. The report lists each block path asked for with the status of its file, so a file written once reports both paths created or updated, and an unchanged file reports both unchanged. The record lists each block at the path it was planned for, `AGENTS.md` for `agents` and `CLAUDE.md` for `claude`, and a stale block is removed from the same running text. - `inst-pt-group-same-file`
+   2. [x] - `p1` - Validate its markers, after reading the file as UTF-8 (a file that is not valid UTF-8 is refused naming it, since its markers cannot be found without changing its other bytes): a byte order mark at the start of the file is not part of its first line, and every begin marker is closed by one end marker of the same owner after it, no end marker stands without a begin marker before it, and the file holds at most one block for each owner. - `inst-pt-validate-markers`
+   3. [x] - `p1` - **IF** a marker is malformed - `inst-pt-if-marker-malformed`
       1. [x] - `p1` - **RETURN** a refusal naming the file, the marker's line number and which of the three it is — an unterminated begin marker, an orphaned end marker, or a second block of one owner; nothing is written. This validation of every target's markers completes before the first write, so one malformed file refuses the whole run. - `inst-pt-return-marker-refused`
 5. [x] - `p1` - **FOR EACH** `files` entry owned by a grouped owner that the new plan does not produce - `inst-pt-foreach-stale-file`
    1. [x] - `p1` - Plan to remove the file, together with the folder it leaves empty when that folder was created for it; a file that holds a block is never removed, and a root rules file (`AGENTS.md`, `CLAUDE.md`) is never removed: when a recorded root rules file is not produced by the new plan, only its block text is removed, as the stale-block instruction says, and the file stays. - `inst-pt-remove-stale-file`
@@ -368,7 +375,7 @@ This runs when the CLI is built, not at `frontx init`: it produces the bundled c
 2. [x] - `p1` - **ELSE IF** the file holds a block of the same owner - `inst-mb-if-block`
    1. [x] - `p1` - Rewrite only the text between that block's two markers; every byte outside them is kept. - `inst-mb-rewrite`
 3. [x] - `p1` - **ELSE** append the begin marker, the block text and the end marker to the end of the file after one blank line, keeping the existing content unchanged. - `inst-mb-append`
-4. [x] - `p1` - Record the block in `blocks` with its begin and end marker lines. - `inst-mb-record`
+4. [x] - `p1` - Record the block in `blocks` with its begin and end marker lines, at the path it was planned for, even when that path is a link to the file holding another owner's block. - `inst-mb-record`
 5. [x] - `p1` - **RETURN** the written file. - `inst-mb-return`
 
 ### Write the Install Record
@@ -433,7 +440,7 @@ This is the AI content installer's entry point for other components. The assembl
 2. [x] - `p1` - **FROM** REQUESTED **TO** REFUSED **WHEN** the arguments, the target or the install record are refused; nothing is written or deleted. - `inst-st-req-refused`
 3. [x] - `p1` - **FROM** REQUESTED **TO** FAILED **WHEN** the bundled manifest fails validation; nothing is written. - `inst-st-req-failed`
 4. [x] - `p1` - **FROM** VALIDATED **TO** PLANNED **WHEN** every write and removal is planned and the markers of every target file are valid. - `inst-st-validated-planned`
-5. [x] - `p1` - **FROM** VALIDATED **TO** REFUSED **WHEN** a marker of a target file is malformed or the provenance records cannot be read; nothing is written. - `inst-st-validated-refused`
+5. [x] - `p1` - **FROM** VALIDATED **TO** REFUSED **WHEN** a marker of a target file is malformed, the provenance records cannot be read, or a planned path resolves outside the project directory; nothing is written. - `inst-st-validated-refused`
 6. [x] - `p1` - **FROM** PLANNED **TO** WRITING **WHEN** the first planned write begins. - `inst-st-planned-writing`
 7. [x] - `p1` - **FROM** WRITING **TO** RECORDED **WHEN** all base files, pointers, blocks and removals are done and the install record has been written last. - `inst-st-writing-recorded`
 8. [x] - `p1` - **FROM** WRITING **TO** FAILED **WHEN** a planned write fails unexpectedly; the install record is not rewritten. - `inst-st-writing-failed`
@@ -444,7 +451,7 @@ This is the AI content installer's entry point for other components. The assembl
 
 - [x] `p1` - **ID**: `cpt-frontx-dod-ai-content-install-init-command`
 
-The system **MUST** provide `frontx init [dir] [--tool <key>]` that copies exactly the resources the bundled manifest declares to `.frontx/base/` mirroring the content package layout, generates the files for every supported tool or for the one named, writes the install record last, exits 0 on success, 1 on a refusal and 2 on an internal error, writes no ignore rules, and, run again, is the refresh. A directory that does not exist is refused, and no tool outside the six keys is accepted (`target`).
+The system **MUST** provide `frontx init [dir] [--tool <key>]` that copies exactly the resources the bundled manifest declares to `.frontx/base/` mirroring the content package layout, generates the files for every supported tool or for the one named, writes the install record last, exits 0 on success, 1 on a refusal and 2 on an internal error, writes no ignore rules, refuses before any write a plan with a path that resolves through a symbolic link outside the project directory, and, run again, is the refresh. A directory that does not exist is refused, and no tool outside the six keys is accepted (`target`).
 
 **Implements**:
 - `cpt-frontx-flow-ai-content-install-init`
@@ -465,6 +472,8 @@ The system **MUST** provide `frontx init [dir] [--tool <key>]` that copies exact
 - [x] `--tool` with a value outside the six keys is refused naming the value and the six keys, with nothing written
 - [x] A target that does not exist or is not a directory is refused naming its resolved absolute path
 - [x] A run that is refused writes nothing and deletes nothing
+- [x] A path the plan would write, rewrite, create or remove that resolves through a symbolic link outside the project directory, in a root rules file, under `.frontx/base/` or in a skills folder, refuses the run as a user error, naming the project-relative path and where it resolves, with nothing written, no install record written and the linked file outside the project unchanged; after the link is replaced or removed the next run succeeds
+- [x] A symbolic link that stays inside the project, such as `CLAUDE.md` pointing at `AGENTS.md` or `.claude/skills` pointing at `.agents/skills`, is accepted and written through
 
 ### The Install Record Is Read Under a Path Guard
 
@@ -548,7 +557,7 @@ The system **MUST**, for each selected tool among windsurf, cursor, claude, copi
 
 - [x] `p1` - **ID**: `cpt-frontx-dod-ai-content-install-marked-blocks`
 
-The system **MUST** write the rules block into the project's root `AGENTS.md` when a tool that reads the shared location is selected, and into `CLAUDE.md` when `claude` is selected, pointing at `.frontx/base/AGENTS.md`, rewriting only the text between its markers and keeping every byte outside them, creating the file when absent, validating the markers of every target file before the first write and refusing the whole run when one is malformed, and removing a recorded block by removing the text between its markers only, never the file (`target`).
+The system **MUST** write the rules block into the project's root `AGENTS.md` when a tool that reads the shared location is selected, and into `CLAUDE.md` when `claude` is selected, pointing at `.frontx/base/AGENTS.md`, rewriting only the text between its markers and keeping every byte outside them, creating the file when absent, validating the markers of every target file before the first write and refusing the whole run when one is malformed, and removing a recorded block by removing the text between its markers only, never the file, applying the blocks of paths that resolve to one physical file to one text written once, and treating a byte order mark at the start of a file as outside its first line (`target`).
 
 **Implements**:
 - `cpt-frontx-algo-ai-content-install-apply-marked-block`
@@ -567,6 +576,8 @@ The system **MUST** write the rules block into the project's root `AGENTS.md` wh
 - [x] An absent `AGENTS.md` is created holding the block only
 - [x] An unterminated begin marker, an orphaned end marker or a second block of one owner in any target file refuses the run, naming the file and line, with no file written
 - [x] Removing a recorded block leaves the file and its other content in place
+- [x] With `CLAUDE.md` linked to `AGENTS.md`, or the reverse, one run leaves the one physical file holding both blocks once each and the user text, writes it once, records each block at the path it was asked for, and a second run writes nothing and reports both paths unchanged; the bundle list rewrite then updates both blocks
+- [x] A byte order mark before the begin marker on line 1 is not a malformed marker: the block is rewritten between its markers and the byte order mark is kept; a byte order mark before a marker line anywhere else makes that line ordinary text
 
 ### `--tool` Merges the Install Record
 
@@ -682,4 +693,6 @@ The system **MUST**, when the CLI is built, copy the content manifest and every 
 - [x] `frontx init --tool <key>` in a project already initialised for other tools keeps the other tools' entries in the record and removes none of their files. (`target`)
 - [x] The install surface table has one row for each of the six tools with its confirmed location, form and evidence, and a tool with no recorded location is reported and left out. (`target`)
 - [x] `frontx init` writes no ignore rules and modifies no file outside the record's lists. (`target`)
+- [x] `frontx init` refuses, before any write, a plan in which a path it would write, rewrite, create or remove resolves through a symbolic link outside the project directory, naming the project-relative path and where it resolves and saying nothing was written, and accepts a link that stays inside the project. (`target`)
+- [x] Root rules files that are one physical file through a link hold both blocks once after one run, which writes the file once and lists each block at its own path; a byte order mark before the begin marker on line 1 does not make the marker malformed and is kept. (`target`)
 - [x] Building the CLI copies the content manifest and exactly the resources it declares into the bundled content directory, preserving the layout and leaving out `.git`, `.DS_Store` and `Thumbs.db` entries inside a directory resource; a declared path that is missing, or a copied directory that fails validation as a package content root, fails the build. (`target`)

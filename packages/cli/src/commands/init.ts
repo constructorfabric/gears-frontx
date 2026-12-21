@@ -5,12 +5,13 @@
 // it is the refresh. Reached through the one dispatch path in `cli.ts`.
 import path from 'node:path';
 
+import { resolvedOutside } from '../ai-content/containment';
 import { applyBasePlan, planBaseFiles } from '../ai-content/plan-base-files';
 import { buildInstallRecord, readInstallRecord, writeInstallRecord } from '../ai-content/install-record';
 import { applyToolPlan, planToolFiles } from '../ai-content/plan-tool-files';
 import type { ToolPlan } from '../ai-content/plan-tool-files';
 import { readBundledManifest } from '../ai-content/read-bundled-manifest';
-import { TOOL_KEYS } from '../ai-content/types';
+import { INSTALL_RECORD_PATH, TOOL_KEYS } from '../ai-content/types';
 import type { BasePlan } from '../ai-content/plan-base-files';
 import type { InitDeps, InstallRecord, ToolKey } from '../ai-content/types';
 
@@ -117,6 +118,31 @@ export async function resolveInitTarget(target: string | undefined, deps: InitDe
   // @cpt-end:cpt-frontx-algo-ai-content-install-resolve-target:p1:inst-rt-return
 }
 
+/** The first path the plan would write, rewrite, create or remove that resolves outside the project, as a refusal message. */
+async function refusalForTargetOutside(projectDir: string, plan: BasePlan, toolPlan: ToolPlan, deps: InitDeps): Promise<string | undefined> {
+  // @cpt-begin:cpt-frontx-flow-ai-content-install-init:p1:inst-init-check-targets
+  const targets = [
+    ...plan.writes.map((w) => w.path),
+    ...plan.removals,
+    ...toolPlan.writes.map((w) => w.path),
+    ...toolPlan.blockFiles.map((w) => w.path),
+    ...toolPlan.removals,
+    INSTALL_RECORD_PATH,
+  ];
+  const realProject = await deps.fs.resolveReal(projectDir);
+  for (const target of targets) {
+    const real = await resolvedOutside(projectDir, realProject, target, deps.fs);
+    if (real !== undefined) {
+      return (
+        `${target} in ${projectDir} resolves to ${real}, outside the project directory, so frontx init would write outside the project. ` +
+        'Nothing was written. Replace the link with a file inside the project, or remove it, then run frontx init again.'
+      );
+    }
+  }
+  return undefined;
+  // @cpt-end:cpt-frontx-flow-ai-content-install-init:p1:inst-init-check-targets
+}
+
 function formatReport(
   projectDir: string,
   plan: BasePlan,
@@ -152,7 +178,9 @@ function formatReport(
 
 /**
  * Installs or refreshes the bundled AI tooling content in one project.
- * Writes only under `.frontx/base/`; the install record is the last write.
+ * Writes the content under `.frontx/base/`, the skill pointers under the tools'
+ * skills folders, and its block in the root rules files; the install record is
+ * the last write.
  */
 // @cpt-flow:cpt-frontx-flow-ai-content-install-init:p1
 export async function initCommand(args: string[], deps: InitDeps): Promise<InitResult> {
@@ -241,6 +269,16 @@ export async function initCommand(args: string[], deps: InitDeps): Promise<InitR
   }
   // @cpt-end:cpt-frontx-flow-ai-content-install-init:p1:inst-init-if-plan-refused
   const toolPlan = toolResult.plan;
+  const outside = await refusalForTargetOutside(projectDir, plan, toolPlan, deps);
+  // @cpt-begin:cpt-frontx-flow-ai-content-install-init:p1:inst-init-if-target-outside
+  if (outside !== undefined) {
+    // @cpt-begin:cpt-frontx-flow-ai-content-install-init:p1:inst-init-return-target-outside
+    // @cpt-begin:cpt-frontx-state-ai-content-install-run:p1:inst-st-validated-refused
+    return { ok: false, reason: 'plan-refused', message: outside };
+    // @cpt-end:cpt-frontx-state-ai-content-install-run:p1:inst-st-validated-refused
+    // @cpt-end:cpt-frontx-flow-ai-content-install-init:p1:inst-init-return-target-outside
+  }
+  // @cpt-end:cpt-frontx-flow-ai-content-install-init:p1:inst-init-if-target-outside
   // @cpt-begin:cpt-frontx-state-ai-content-install-run:p1:inst-st-validated-planned
   // every write and removal is planned and the markers of every target file are valid.
   // @cpt-end:cpt-frontx-state-ai-content-install-run:p1:inst-st-validated-planned

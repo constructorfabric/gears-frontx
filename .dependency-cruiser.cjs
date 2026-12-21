@@ -238,8 +238,8 @@ module.exports = {
 
     // @cpt-begin:cpt-frontx-ai-tooling-adr-ai-tooling-framework-packaging:p20:inst-dep-cruiser-rule
     // CLI DESIGN §3.4: the CLI's one intra-ecosystem package dependency is the
-    // build-time edge to @gears-frontx/ai-tooling, whose content, manifest and
-    // session library it bundles into its own distribution; the AI Tooling
+    // build-time edge to @gears-frontx/ai-tooling, whose content and manifest
+    // validator it bundles into its own distribution; the AI Tooling
     // Framework holds no edge to the CLI and reaches it only over its command
     // surface (cpt-frontx-ai-tooling-adr-ai-tooling-framework-packaging). The
     // other package edge is @gears-frontx/mfes -> @gears-frontx/gts-plugin.

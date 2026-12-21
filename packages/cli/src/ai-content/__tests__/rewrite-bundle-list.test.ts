@@ -225,4 +225,15 @@ describe('rewrite-bundle-list (cpt-frontx-algo-ai-content-install-rewrite-bundle
     await run();
     expect(fs.text(abs('AGENTS.md'))).toBe(blockFile('agents', composeBlockText(['.frontx/ai/alpha/'])));
   });
+  it('rewrites a block whose begin marker follows a byte order mark on line 1 and keeps the mark', async () => {
+    const { fs, run } = setup({ provenance: provenance('alpha') });
+    fs.put(abs('AGENTS.md'), `\uFEFF${beginMarker('agents')}\nstale\n${endMarker('agents')}\n`);
+    fs.put(abs('CLAUDE.md'), blockFile('claude', 'stale'));
+    const result = await run();
+    expect(result.warnings).toEqual([]);
+    expect(result.rewritten).toEqual(['AGENTS.md', 'CLAUDE.md']);
+    const bytes = fs.files.get(abs('AGENTS.md')) as Uint8Array;
+    expect([...bytes.slice(0, 3)]).toEqual([0xef, 0xbb, 0xbf]);
+    expect(new TextDecoder('utf-8', { ignoreBOM: true }).decode(bytes)).toBe(`\uFEFF${beginMarker('agents')}\n${composeBlockText(['.frontx/ai/alpha/'])}\n${endMarker('agents')}\n`);
+  });
 });

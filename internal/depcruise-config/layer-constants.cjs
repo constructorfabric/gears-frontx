@@ -192,7 +192,7 @@ const ALLOWED_ECOSYSTEM_EDGES = Object.freeze({
   // ---- Projects orchestration ----
   // CLI --> AI Tooling is the one projects-orchestration package edge: a
   // build-time (dev) edge, because the CLI bundles the content package's
-  // content, manifest and session library into its own distribution and
+  // content and manifest validator into its own distribution and
   // publishes with no runtime dependency
   // (`cpt-frontx-ai-tooling-adr-ai-tooling-framework-packaging`).
   cli: Object.freeze({
