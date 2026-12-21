@@ -598,8 +598,8 @@ describe('root rules files are not template-declarable', () => {
   };
 
   // inst-if-subtree-root-rules-file / inst-add-subtree-root-rules-file-violation
-  it.each(['AGENTS.md', 'AGENTS.md/', 'CLAUDE.md', 'CLAUDE.md/'])(
-    'refuses the exclusive subtree entry %s, naming that entry',
+  it.each(['AGENTS.md', 'AGENTS.md/', 'CLAUDE.md', 'CLAUDE.md/', 'agents.md', 'Agents.MD/', 'claude.md', 'Claude.Md'])(
+    'refuses the exclusive subtree entry %s in any letter case, naming that entry',
     (entry) => {
       const violations = violationsOf(withBoundaries([entry]));
       expect(violations).toHaveLength(1);
@@ -614,6 +614,8 @@ describe('root rules files are not template-declarable', () => {
     ['CLAUDE.md', 'exclusive', undefined],
     ['AGENTS.md', 'region-union', ['block']],
     ['CLAUDE.md', 'region-union', ['block']],
+    ['agents.md', 'exclusive', undefined],
+    ['Claude.MD', 'region-union', ['block']],
   ])('refuses the shared-file path %s under merge strategy %s, naming that entry', (path, mergeStrategy, ownedRegions) => {
     const violations = violationsOf(withBoundaries([], [{ path, mergeStrategy, ownedRegions }]));
     expect(violations).toHaveLength(1);
@@ -627,14 +629,14 @@ describe('root rules files are not template-declarable', () => {
     expect(violation.message).toContain('.frontx/ai/<template-identity>/');
   });
 
-  it.each(['docs/AGENTS.md', 'docs/CLAUDE.md', 'AGENTS.md.bak', 'MY-AGENTS.md', 'AGENTS.mdx', 'docs/', 'agents.md', 'claude.md'])(
-    'does not refuse %s as an exclusive subtree (below the root, a different name, or a different case)',
+  it.each(['docs/AGENTS.md', 'docs/agents.md', 'docs/CLAUDE.md', 'AGENTS.md.bak', 'MY-AGENTS.md', 'AGENTS.mdx', 'docs/'])(
+    'does not refuse %s as an exclusive subtree (below the root, or a different name)',
     (entry) => {
       expect(validateManifestContract(withBoundaries([entry])).status).toBe('VALIDATED');
     },
   );
 
-  it.each(['docs/AGENTS.md', 'packages/app/CLAUDE.md', 'AGENTS.md.bak', 'agents.md'])(
+  it.each(['docs/AGENTS.md', 'packages/app/CLAUDE.md', 'packages/app/claude.md', 'AGENTS.md.bak'])(
     'does not refuse %s as a shared-file path',
     (path) => {
       expect(

@@ -87,12 +87,13 @@ export function checkAssemblyConflicts(
       // repository impossible for a reason no later operation introduced.
       //
       // The cost is that an occupied-occupied overlap is never surfaced at add
-      // time. Occupied boundaries are not frozen when a template is applied:
-      // `occupiedBoundariesFromProvenance` reads each installed template's
-      // CURRENT manifest, so a `frontx install` or `update-local` that widens
-      // one manifest can leave two occupied claims overlapping, or even equal,
-      // after both were admitted, and this check stays silent about it. The
-      // developer does have moves there (roll the widened install back, or
+      // time. A record that holds no boundary has none frozen when its template was applied:
+      // `occupiedBoundariesFromProvenance` reads a record that holds no boundary
+      // from the matched installed template's CURRENT manifest, so a `frontx
+      // install` or `update-local` that widens one manifest can leave two
+      // occupied claims overlapping, or even equal, after both were admitted,
+      // and this check stays silent about it.
+      // The developer does have moves there (roll the widened install back, or
       // relocate one of the templates); what they do not get from here is a
       // report telling them to.
       if (!claimA.staged && !claimB.staged) continue;
