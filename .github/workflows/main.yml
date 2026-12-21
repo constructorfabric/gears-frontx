@@ -170,6 +170,14 @@ jobs:
     - name: Check mfes import boundary (ADR-0003)
       run: npm run policy:mfes-import-boundary
 
+    # `llms.txt`, `README.md` and `QUICK_START.md` carry the `frontx install
+    # github:...` lines that run before any project exists. Each must name the
+    # repository and ref of the kit's default source
+    # (`packages/studio-kit-frontx/sources/default-source.json`), the one home
+    # of that address. No build-order dependency: reads the files directly.
+    - name: Check the template source address in the root documents
+      run: npm run policy:template-source-docs
+
   studio-validate:
     name: Studio Validate Artifacts
     runs-on: ubuntu-latest
