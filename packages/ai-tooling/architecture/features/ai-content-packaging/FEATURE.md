@@ -28,10 +28,10 @@ description: Specifies packaging of the AI tooling content with a JSON manifest 
 
 <!-- /toc -->
 
-- [x] `p1` - **ID**: `cpt-frontx-featstatus-ai-content-packaging`
+- [ ] `p1` - **ID**: `cpt-frontx-featstatus-ai-content-packaging`
 ## 1. Feature Context
 
-- [x] `p2` - `cpt-frontx-feature-ai-content-packaging`
+- [ ] `p2` - `cpt-frontx-feature-ai-content-packaging`
 
 ### 1.1 Overview
 
@@ -127,15 +127,15 @@ The package declares these resources:
 
 ### Manifest Validation & Declared-Set Enforcement
 
-- [x] `p1` - **ID**: `cpt-frontx-algo-ai-content-packaging-manifest-validation`
+- [ ] `p1` - **ID**: `cpt-frontx-algo-ai-content-packaging-manifest-validation`
 
-**Input**: the manifest content (parsed as `{ manifestVersion, resources[] }`), the package or installed content root it describes, and an optional flag requesting the no-solution-content scan
+**Input**: the manifest content (parsed as `{ manifestVersion, resources[] }`); optionally the content root it describes, together with the kind of that root — a package content root or an installed content root (see Declared-Set Checks); and an optional flag requesting the no-solution-content scan. With no content root, only the manifest itself is checked, as session loading does.
 
 **Output**: validation result — PASS or FAIL with a list of specific violations
 
 **Steps**:
 1. [x] - `p1` - Confirm the manifest object has the required top-level fields: a non-empty `manifestVersion` string and a `resources` field - `inst-check-required-fields`
-2. [x] - `p1` - Confirm `resources` is a non-empty array; once every entry is checked, apply the set-level check that no shipped file is undeclared (`cpt-frontx-algo-ai-content-packaging-declared-set`) - `inst-check-resources-array`
+2. [ ] - `p1` - Confirm `resources` is a non-empty array; once every entry is checked, apply the set-level checks of `cpt-frontx-algo-ai-content-packaging-declared-set` for the kind of content root supplied - `inst-check-resources-array`
 3. [x] - `p1` - **FOR EACH** entry in `resources`, applying the per-entry declared-set checks (`cpt-frontx-algo-ai-content-packaging-declared-set`) to it - `inst-for-each-entry`
    1. [x] - `p1` - Confirm the entry has the required fields `id`, `path`, `kind`, `entryPoint` and `userEditable`, with `entryPoint` and `userEditable` boolean - `inst-check-entry-required`
    2. [x] - `p1` - Confirm `id` matches the pattern `^[a-z][a-z0-9_]*$` - `inst-check-id-pattern`
@@ -157,22 +157,28 @@ The package declares these resources:
 
 ### Declared-Set Checks
 
-- [x] `p1` - **ID**: `cpt-frontx-algo-ai-content-packaging-declared-set`
+- [ ] `p1` - **ID**: `cpt-frontx-algo-ai-content-packaging-declared-set`
 
-**Input**: the manifest entries, the content root they describe, and the violation list of the manifest validation
+**Input**: the manifest entries; the content root they describe and its kind, when a content root is supplied; and the violation list of the manifest validation
 
 **Output**: the violation list extended with every declared-set violation found
+
+A content root is supplied as one of two kinds. A **package content root** is the content as built and published: the files the package ships, which its self-validation suite stages and validates in this repository, and the content the CLI build copies into the published CLI, which the build validates once copied. Shipping exactly the declared set is a property of that content, so the undeclared-file check runs against a package content root only. An **installed content root** is a copy of that content outside this repository: the content bundled into an installed CLI, which `frontx init` validates before it installs anything, or the content installed into a project. Against it the validator checks that every declared path exists and never fails on a file the manifest does not declare, because a file the platform or the user's tools add next to a published copy says nothing about the package.
+
+The closed environment set — `.git`, `.DS_Store` and `Thumbs.db`, the same set the CLI treats as carrying no content in a target directory — names version-control metadata and platform droppings. An entry so named, at any depth, is never counted as an undeclared file against either kind of content root, and neither is any file inside a directory so named. The CLI build's copy of a directory resource leaves such entries out, so they never reach the published content (`cpt-frontx-feature-ai-content-install` owns that copy).
 
 **Steps**:
 1. [x] - `p1` - **FOR EACH** entry, confirm `id` is unique within the manifest (AIT-1) - `inst-ds-check-id-unique`
    1. [x] - `p1` - **IF** the id is declared more than once, record violation: resource id `id` is declared more than once - `inst-ds-record-id-duplicate`
 2. [x] - `p1` - **FOR EACH** entry, confirm `kind` is one of `skill`, `rule`, `checklist`, `script`, `data`, `directory` - `inst-ds-check-kind-enum`
    1. [x] - `p1` - **IF** the kind is not one of them, record violation: resource `id` declares an unknown kind - `inst-ds-record-kind-violation`
-3. [x] - `p1` - **FOR EACH** entry, confirm the file or directory at `path` exists under the content root - `inst-ds-check-path-exists`
+3. [x] - `p1` - **FOR EACH** entry, when a content root of either kind is supplied, confirm the file or directory at `path` exists under the content root - `inst-ds-check-path-exists`
    1. [x] - `p1` - **IF** it does not exist, record violation: resource `id` declares a path that does not exist - `inst-ds-record-path-missing`
-4. [x] - `p1` - Confirm the content root holds exactly the declared resources: every file the package ships lies at a declared `path` or inside a declared directory resource, apart from the manifest file itself - `inst-ds-check-exactly-declared`
-   1. [x] - `p1` - **IF** a shipped file is declared by no resource, record violation: the file is shipped without being declared, and nothing agent-facing ships undeclared - `inst-ds-record-undeclared-file`
-5. [x] - `p1` - **RETURN** the extended violation list - `inst-ds-return`
+4. [ ] - `p1` - **IF** the content root is a package content root, confirm it holds exactly the declared resources: every file the package ships lies at a declared `path` or inside a declared directory resource, apart from the manifest file itself - `inst-ds-check-exactly-declared`
+   1. [ ] - `p1` - Leave out of the files considered every entry of the closed environment set at any depth, and every file inside a directory so named - `inst-ds-ignore-environment-entries`
+   2. [x] - `p1` - **IF** a shipped file is declared by no resource, record violation: the file is shipped without being declared, and nothing agent-facing ships undeclared - `inst-ds-record-undeclared-file`
+5. [ ] - `p1` - **ELSE IF** the content root is an installed content root, record no violation for a file the manifest does not declare; the declared paths have been confirmed to exist by step 3 - `inst-ds-installed-skip-undeclared`
+6. [x] - `p1` - **RETURN** the extended violation list - `inst-ds-return`
 
 ## 4. States (CDSL)
 
@@ -212,9 +218,11 @@ The system **MUST** declare every resource of the AI tooling content in the JSON
 
 ### Public Entry Points are Declared Skill/Rule Resources
 
-- [x] `p1` - **ID**: `cpt-frontx-dod-ai-content-packaging-declared-resource-surface`
+- [ ] `p1` - **ID**: `cpt-frontx-dod-ai-content-packaging-declared-resource-surface`
 
 The system **MUST** declare every public agent-facing entry point in the manifest as a resource of kind `skill` or `rule` with `entryPoint` set to `true`, carry non-empty applicability metadata in each such resource document's frontmatter or description, ship supporting knowledge content only as declared resources that are not entry points, and ship no file the manifest does not declare — with the package's test suite asserting all four.
+
+The undeclared-file check **MUST** run against a package content root only, the content as built and published. Validation against an installed content root, as `frontx init` validates the content bundled into the CLI, **MUST** confirm that every declared path exists and **MUST NOT** fail on a file the manifest does not declare. An entry of the closed environment set (`.git`, `.DS_Store`, `Thumbs.db`) **MUST NOT** count as an undeclared file at any depth against either kind of content root.
 
 **Implements**:
 - `cpt-frontx-algo-ai-content-packaging-manifest-validation`
@@ -233,6 +241,8 @@ The system **MUST** declare every public agent-facing entry point in the manifes
 - [x] Supporting knowledge content (for example the guidelines directory) ships as declared resources with `entryPoint` set to `false`, of the kind that fits it
 - [x] Every file the package ships lies at a declared `path` or inside a declared directory resource
 - [x] The package's test suite asserts the four clauses above, per `cpt-frontx-ai-tooling-adr-ai-tooling-framework-packaging` Confirmation
+- [ ] Against an installed content root, a file the manifest does not declare is not a violation, and a declared path that does not exist still is
+- [ ] An entry of the closed environment set is never reported as an undeclared file, at the root or nested at any depth, against either kind of content root
 
 ### Default Source is a Declared User-Editable Data Resource
 
@@ -262,7 +272,9 @@ The system **MUST** carry the one default template source address as a single de
 - [x] The package ships the manifest `frontx-content.json` at its root, a JSON object with `manifestVersion` and a non-empty `resources` array whose entries each carry `id`, `path`, `kind`, `entryPoint` and `userEditable`
 - [x] The manifest declares exactly the nine resources of the schema table above under their existing `frontx_` ids; the package test suite parses the shipped manifest from disk and asserts every id is unique and matches `^[a-z][a-z0-9_]*$`
 - [x] The manifest validates against the schema: required fields present on every entry, `path` contained within the content root and existing, `kind` one of the six admitted kinds, and `entryPoint` admitted only for the `skill` and `rule` kinds
-- [x] A file the package ships that no resource declares fails validation; exactly the declared resources ship
+- [x] A file the package ships that no resource declares fails validation against the package content root; exactly the declared resources ship
+- [ ] Validated against an installed content root, as `frontx init` validates the content bundled into the CLI, a file the manifest does not declare, such as a `.DS_Store` or any other stray file, does not fail validation, while a declared path that does not exist still fails it
+- [ ] An entry named `.git`, `.DS_Store` or `Thumbs.db`, at the root of a package content root or nested at any depth, is not reported as an undeclared file, nor is any file inside a directory so named
 - [x] No solution-specific content is present in the base content; the solution-agnostic-base admission check passes
 - [x] On agent session start in a project with the content installed, all declared resources are available to the agent; the content lifecycle state is `SESSION_ACTIVE`
 - [x] When the installed content root is missing, the agent session starts without AI tooling capabilities and a diagnostic error is surfaced
