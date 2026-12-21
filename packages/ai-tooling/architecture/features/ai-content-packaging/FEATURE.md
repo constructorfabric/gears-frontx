@@ -135,6 +135,7 @@ The package declares these resources:
 
 **Steps**:
 1. [x] - `p1` - Confirm the manifest object has the required top-level fields: a non-empty `manifestVersion` string and a `resources` field - `inst-check-required-fields`
+   1. [x] - `p1` - Confirm the manifest object carries no top-level key other than `manifestVersion` and `resources` - `inst-check-top-level-keys`
 2. [x] - `p1` - Confirm `resources` is a non-empty array; once every entry is checked, apply the set-level checks of `cpt-frontx-algo-ai-content-packaging-declared-set` for the kind of content root supplied - `inst-check-resources-array`
 3. [x] - `p1` - **FOR EACH** entry in `resources`, applying the per-entry declared-set checks (`cpt-frontx-algo-ai-content-packaging-declared-set`) to it - `inst-for-each-entry`
    1. [x] - `p1` - Confirm the entry has the required fields `id`, `path`, `kind`, `entryPoint` and `userEditable`, with `entryPoint` and `userEditable` boolean - `inst-check-entry-required`
@@ -148,6 +149,7 @@ The package declares these resources:
    7. [x] - `p2` - **[target]** **IF** `entryPoint` is `true`, confirm the resource's own document (the file at `path`, in its frontmatter or `description`) carries non-empty applicability metadata stating when the capability applies (AIT-4: applicability metadata lives in the resource document, not the manifest) - `inst-check-applicability-metadata`
    8. [x] - `p2` - **IF** the applicability-metadata check fails - `inst-if-applicability-metadata-fail`
       1. [x] - `p2` - Record violation: resource `id` is flagged as an entry point without non-empty applicability metadata in its resource document - `inst-record-applicability-violation`
+   9. [x] - `p1` - Confirm the entry carries no key other than `id`, `path`, `kind`, `entryPoint` and `userEditable`, recording one violation per unknown key - `inst-check-entry-no-unknown-keys`
 4. [x] - `p1` - **[target]** Scan the manifest resource set for any entry whose `id` names a known solution or template-specific concept, and the body of each declared document for a concrete template name (solution-agnostic-base enforcement) - `inst-scan-solution-content`
 5. [x] - `p1` - **IF** any solution-specific entry is detected - `inst-if-solution-content`
    1. [x] - `p1` - Record violation: base content contains solution-specific content, which is prohibited by `cpt-frontx-ai-tooling-adr-solution-ai-content-placement` - `inst-record-solution-violation`

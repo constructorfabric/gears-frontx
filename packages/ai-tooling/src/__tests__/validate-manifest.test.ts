@@ -286,4 +286,61 @@ describe('validateContentManifest', () => {
     );
     expect(result.violations.map((v) => v.code)).toEqual(['UNDECLARED_FILE']);
   });
+
+  // inst-check-top-level-keys — the manifest object carries exactly manifestVersion and resources
+  it('a top-level key other than manifestVersion and resources → FAIL UNKNOWN_KEY naming the key', () => {
+    const result = validateContentManifest({ ...validManifest(), extra: true });
+    expect(result.status).toBe('FAIL');
+    expect(result.violations).toEqual([expect.objectContaining({ field: 'extra', code: 'UNKNOWN_KEY', message: expect.stringContaining('"extra"') })]);
+  });
+
+  // inst-check-entry-no-unknown-keys — each resource entry carries exactly the schema fields
+  it('a resource entry carrying a leftover key → FAIL UNKNOWN_KEY naming the resource and the key', () => {
+    const result = validateContentManifest({ manifestVersion: '1.0', resources: [{ ...resource(), public: true }] });
+    expect(result.status).toBe('FAIL');
+    expect(result.violations).toEqual([
+      expect.objectContaining({ field: 'resources[0].public', code: 'UNKNOWN_KEY', message: expect.stringMatching(/resources\[0\].*frontx_skill.*"public"/) }),
+    ]);
+  });
+
+  it('two unknown keys in one resource → two violations, in the order the keys appear', () => {
+    const entry = { ...resource(), first: 1, second: 2 };
+    const result = validateContentManifest(validManifest({ resources: [entry as ContentResource] }));
+    expect(result.violations.filter((v) => v.code === 'UNKNOWN_KEY').map((v) => v.field)).toEqual(['resources[0].first', 'resources[0].second']);
+  });
+
+  it('an unknown key together with a missing required field → both reported', () => {
+    const entry: Record<string, unknown> = { ...resource(), public: true };
+    delete entry.userEditable;
+    const result = validateContentManifest({ manifestVersion: '1.0', resources: [entry] });
+    expect(result.status).toBe('FAIL');
+    expect(result.violations.some((v) => v.code === 'UNKNOWN_KEY' && v.field === 'resources[0].public')).toBe(true);
+    expect(result.violations.some((v) => v.code === 'MISSING_REQUIRED_FIELD' && v.field === 'resources[0].userEditable')).toBe(true);
+  });
+
+  it('an unknown top-level key together with a missing manifestVersion → both reported, top-level key first', () => {
+    const result = validateContentManifest({ resources: [resource()], extra: 1 });
+    expect(result.violations.map((v) => v.field)).toEqual(['extra', 'manifestVersion']);
+  });
+
+  it('the shipped frontx-content.json carries no unknown key and passes validation', () => {
+    const shipped: unknown = JSON.parse(fs.readFileSync(new URL('../../frontx-content.json', import.meta.url), 'utf8'));
+    const result = validateContentManifest(shipped);
+    expect(result.violations.filter((v) => v.code === 'UNKNOWN_KEY')).toEqual([]);
+    expect(result.status).toBe('PASS');
+  });
+
+  it('an unknown resource key is reported in every validation mode', () => {
+    const manifest = { manifestVersion: '1.0', resources: [{ ...resource(), public: true }] };
+    const packageRoot = contentRoot({ 'SKILL.md': '' });
+    const installedRoot = contentRoot({ 'SKILL.md': '' });
+    const modes = [
+      validateContentManifest(manifest),
+      validateContentManifest(manifest, { contentRoot: packageRoot, contentRootKind: 'package' }),
+      validateContentManifest(manifest, { contentRoot: installedRoot, contentRootKind: 'installed' }),
+    ];
+    for (const result of modes) {
+      expect(result.violations.some((v) => v.code === 'UNKNOWN_KEY' && v.field === 'resources[0].public')).toBe(true);
+    }
+  });
 });

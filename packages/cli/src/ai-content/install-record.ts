@@ -3,6 +3,7 @@
 import { createHash } from 'node:crypto';
 import path from 'node:path';
 
+import { resolvedOutside } from './containment';
 import { AGENTS_OWNER, CLAUDE_OWNER, INSTALL_SURFACE, ROOT_AGENTS_FILE, ROOT_CLAUDE_FILE } from './install-surface';
 import { BASE_DIR, INSTALL_RECORD_PATH, INSTALL_RECORD_VERSION } from './types';
 import type { AiContentFs, InstallRecord, RecordBlock, RecordFile } from './types';
@@ -78,11 +79,6 @@ function isPointerPath(folder: string, recordedPath: string): boolean {
   return name !== '' && !name.includes('/');
 }
 
-function isInside(root: string, candidate: string): boolean {
-  const relative = path.relative(root, candidate);
-  return relative !== '' && !relative.startsWith('..') && !path.isAbsolute(relative);
-}
-
 /**
  * The first path of the record that fails the guard, with the reason, or
  * `undefined` when every path passes. Resolution follows symlinks, so a path
@@ -103,8 +99,7 @@ async function firstUnsafePath(
     // @cpt-begin:cpt-frontx-algo-ai-content-install-read-record:p1:inst-rr-if-path-unsafe
     const form = unsafeForm(entry.path);
     if (form !== undefined) return { path: entry.path, reason: form };
-    const absolute = path.join(projectDir, ...entry.path.split('/'));
-    if (!isInside(projectDir, absolute) || !isInside(realProject, await fs.resolveReal(absolute))) {
+    if ((await resolvedOutside(projectDir, realProject, entry.path, fs)) !== undefined) {
       return { path: entry.path, reason: 'resolves outside the project directory' };
     }
     // @cpt-end:cpt-frontx-algo-ai-content-install-read-record:p1:inst-rr-if-path-unsafe
