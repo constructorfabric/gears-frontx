@@ -116,7 +116,7 @@ Internal system functions and procedures that do not interact with actors direct
 
 ### Validate Template Structure Against the Manifest Contract
 
-- [ ] `p1` - **ID**: `cpt-frontx-algo-template-manifest-validate-contract`
+- [x] `p1` - **ID**: `cpt-frontx-algo-template-manifest-validate-contract`
 
 **Input**: candidate template directory path, manifest contract shape (the single authoritative description read at install, apply, and assembly time - `cpt-frontx-contract-template-manifest`) whose concrete schema declares exactly five categories: identity, version, ownership boundaries, referenced templates, and description
 
@@ -140,8 +140,8 @@ Internal system functions and procedures that do not interact with actors direct
       1. [x] - `p1` - Add violation: exclusive subtree must be a well-formed repository-relative path - `inst-add-subtree-violation`
    2. [x] - `p1` - **IF** the subtree falls in a reserved namespace — the CLI-owned `.frontx/` namespace (`.frontx/provenance.json`, or any `.frontx/` path that is not this manifest's own `.frontx/ai/<template-identity>/` bundle subtree), or an environment-owned name (`.git`, `.DS_Store`, `Thumbs.db`) at any depth - `inst-if-subtree-reserved`
       1. [x] - `p1` - Add violation: the reserved namespace is not template-declarable (only `.frontx/ai/<template-identity>/` may be claimed under `.frontx/`, and no environment-owned name may be claimed at all) - `inst-add-subtree-reserved-violation`
-   3. [ ] - `p1` - **IF** the subtree is a root rules file (`AGENTS.md` or `CLAUDE.md` at the project root) or contains one — the file's project-root path being the subtree itself or lying under it, compared by whole path segments, so a subtree written with or without a trailing slash addresses the same ground - `inst-if-subtree-root-rules-file`
-      1. [ ] - `p1` - Add violation naming the declared path: root rules files belong to the AI tooling and are not template-declarable; a template's guidance travels in its `.frontx/ai/<template-identity>/` bundle - `inst-add-subtree-root-rules-file-violation`
+   3. [x] - `p1` - **IF** the subtree is a root rules file (`AGENTS.md` or `CLAUDE.md` at the project root) or contains one — the file's project-root path being the subtree itself or lying under it, compared by whole path segments, so a subtree written with or without a trailing slash addresses the same ground - `inst-if-subtree-root-rules-file`
+      1. [x] - `p1` - Add violation naming the declared path: root rules files belong to the AI tooling and are not template-declarable; a template's guidance travels in its `.frontx/ai/<template-identity>/` bundle - `inst-add-subtree-root-rules-file-violation`
 10. [x] - `p1` - **FOR EACH** declared shared-file entry - `inst-for-each-shared-file`
     1. [x] - `p1` - **IF** the entry omits its file path or its declared merge strategy - `inst-if-shared-file-invalid`
        1. [x] - `p1` - Add violation: a shared-file entry must declare a path and a merge strategy - `inst-add-shared-file-violation`
@@ -151,8 +151,8 @@ Internal system functions and procedures that do not interact with actors direct
        1. [x] - `p1` - Add violation: a `region-union` shared-file entry must declare at least one owned region key - `inst-add-region-keys-violation`
     4. [x] - `p1` - **IF** the entry's file path falls in a reserved namespace — the CLI-owned `.frontx/` namespace (`.frontx/provenance.json`, or any `.frontx/` path outside this manifest's own `.frontx/ai/<template-identity>/` bundle subtree), or an environment-owned name (`.git`, `.DS_Store`, `Thumbs.db`) at any depth - `inst-if-shared-file-reserved`
        1. [x] - `p1` - Add violation: the reserved namespace is not template-declarable - `inst-add-shared-file-reserved-violation`
-    5. [ ] - `p1` - **IF** the entry's file path is a root rules file (`AGENTS.md` or `CLAUDE.md` at the project root) - `inst-if-shared-file-root-rules-file`
-       1. [ ] - `p1` - Add violation naming the declared path: root rules files belong to the AI tooling and are not template-declarable; a template's guidance travels in its `.frontx/ai/<template-identity>/` bundle - `inst-add-shared-file-root-rules-file-violation`
+    5. [x] - `p1` - **IF** the entry's file path is a root rules file (`AGENTS.md` or `CLAUDE.md` at the project root) - `inst-if-shared-file-root-rules-file`
+       1. [x] - `p1` - Add violation naming the declared path: root rules files belong to the AI tooling and are not template-declarable; a template's guidance travels in its `.frontx/ai/<template-identity>/` bundle - `inst-add-shared-file-root-rules-file-violation`
 11. [x] - `p1` - Verify the referenced-templates category (the templates a preset applies together) - `inst-check-referenced`
 12. [x] - `p1` - **FOR EACH** referenced-template entry - `inst-for-each-referenced`
     1. [x] - `p1` - Verify the entry carries a well-formed template reference - `inst-check-referenced-entry`
@@ -215,7 +215,7 @@ Specific implementation tasks derived from flows/algorithms above.
 
 ### Manifest Contract Validation Command
 
-- [ ] `p1` - **ID**: `cpt-frontx-dod-template-manifest-validate-command`
+- [x] `p1` - **ID**: `cpt-frontx-dod-template-manifest-validate-command`
 
 The system **MUST** implement the CLI pre-publish validate command (`target`) that locates the manifest file in a candidate template directory, executes the manifest validation algorithm, reports a PASS on success or a FAIL with a full violations list on failure, and returns appropriate exit codes so CI pipelines can gate publication automatically.
 
@@ -233,14 +233,14 @@ Among the violations it reports, the system **MUST** refuse a manifest that decl
 - Component: `cpt-frontx-component-cli`
 
 **Verifiable clauses**:
-- [ ] An exclusive subtree entry `AGENTS.md` or `CLAUDE.md`, with or without a trailing slash, causes a FAIL naming that entry
-- [ ] A shared-file entry whose path is `AGENTS.md` or `CLAUDE.md`, under either merge strategy, causes a FAIL naming that entry
-- [ ] The violation names the declared path, says root rules files belong to the AI tooling, and names the `.frontx/ai/<template-identity>/` bundle as where a template's guidance travels
-- [ ] A declared path of the same name below the project root, such as `docs/AGENTS.md`, is not refused by this rule
+- [x] An exclusive subtree entry `AGENTS.md` or `CLAUDE.md`, with or without a trailing slash, causes a FAIL naming that entry
+- [x] A shared-file entry whose path is `AGENTS.md` or `CLAUDE.md`, under either merge strategy, causes a FAIL naming that entry
+- [x] The violation names the declared path, says root rules files belong to the AI tooling, and names the `.frontx/ai/<template-identity>/` bundle as where a template's guidance travels
+- [x] A declared path of the same name below the project root, such as `docs/AGENTS.md`, is not refused by this rule
 
 ### Manifest as Single Authoritative Description
 
-- [ ] `p1` - **ID**: `cpt-frontx-dod-template-manifest-single-description`
+- [x] `p1` - **ID**: `cpt-frontx-dod-template-manifest-single-description`
 
 The system **MUST** ensure the same manifest shape (`cpt-frontx-contract-template-manifest`) - the five lean categories identity, version, ownership boundaries, referenced templates, and description - that the pre-publish validate command checks is the shape consumed at install, apply, assembly, and selection time; there is exactly one descriptor per template, no per-command divergence, and no command reads a different or partial descriptor. The description category is optional, so a manifest omitting it conforms and installs, and a manifest declaring it as anything other than a non-empty string is rejected (`target`). Every rule of the contract, the reservation of root rules files included, therefore holds wherever the contract is validated: at seed and add the CLI validates every template in the resolved set against it, independent of whether an install record exists.
 
@@ -255,7 +255,7 @@ The system **MUST** ensure the same manifest shape (`cpt-frontx-contract-templat
 - Component: `cpt-frontx-component-cli`
 
 **Verifiable clauses**:
-- [ ] A template declaring a root rules file is refused at seed and at add, for every template in the resolved set, both in a project where `frontx init` has run and in one with no install record
+- [x] A template declaring a root rules file is refused at seed and at add, for every template in the resolved set, both in a project where `frontx init` has run and in one with no install record
 
 ### Content Self-Containment Is Checked at Pre-Publish Validation
 
@@ -284,7 +284,7 @@ The system **MUST** ensure the CLI pre-publish validate command additionally rej
 - [x] A manifest whose referenced-templates category lists an entry with a malformed template reference causes a FAIL naming each offending entry.
 - [x] A manifest declaring an exclusive subtree or shared-file path in the reserved CLI-owned `.frontx/` metadata namespace (`.frontx/provenance.json`, or any `.frontx/` path other than the manifest's own `.frontx/ai/<template-identity>/` bundle subtree) causes a FAIL; a template may declare only its own `.frontx/ai/<template-identity>/` bundle subtree under `.frontx/`.
 - [x] A manifest declaring an exclusive subtree or shared-file path named `.git`, `.DS_Store` or `Thumbs.db`, at the root or nested at any depth, causes a FAIL — the same closed set the seed flow treats as carrying no content, so no template may claim ground that guard waves through.
-- [ ] A manifest declaring `AGENTS.md` or `CLAUDE.md` at the project root as a shared-file path, or as an exclusive subtree entry that is or contains it, causes a FAIL naming the path and stating that root rules files belong to the AI tooling and that a template's guidance travels in its `.frontx/ai/<template-identity>/` bundle; a file of the same name below the root is not refused; and because the rule is part of the contract, seed and add refuse such a template in the resolved set whether or not an install record exists.
+- [x] A manifest declaring `AGENTS.md` or `CLAUDE.md` at the project root as a shared-file path, or as an exclusive subtree entry that is or contains it, causes a FAIL naming the path and stating that root rules files belong to the AI tooling and that a template's guidance travels in its `.frontx/ai/<template-identity>/` bundle; a file of the same name below the root is not refused; and because the rule is part of the contract, seed and add refuse such a template in the resolved set whether or not an install record exists.
 - [x] A file inside a declared exclusive subtree or shared-file path that references a filesystem path resolving outside the candidate template directory - per the known-carrier registry (currently: a `package.json` `file:` specifier; a tsconfig file's `compilerOptions.paths` mapping, `extends` target, `references[].path` entry, `files`/`include`/`exclude` entry, or one of its path-valued `compilerOptions` (`baseUrl`, `rootDir`, `rootDirs`, `outDir`, `declarationDir`, `outFile`, `tsBuildInfoFile`, `typeRoots`); or a lockfile workspace-member key/`resolved` entry) - causes a FAIL naming the offending file and path; a reference that resolves to a location still inside the template directory is not flagged, and an absolute, drive-prefixed, or home-relative (`~`) reference always is.
 - [x] A declared content-owning path that is absent, is a broken symlink, or resolves outside the candidate template directory causes a FAIL naming the path, never a silent PASS from enumerating no content.
 - [x] A manifest declaring a description that is not a non-empty string causes a FAIL naming the description category; a manifest omitting the description entirely causes a PASS, because the category is optional and its absence costs the template only its selectability from a stated intent.

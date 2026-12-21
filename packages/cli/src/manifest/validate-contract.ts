@@ -1,6 +1,7 @@
 // @cpt-algo:cpt-frontx-algo-template-manifest-validate-contract:p1
 import { readBundleFiles } from '../bundle/envelope';
 import { isSafeRelativePath, pathWithinSubtree } from '../paths/relative-path';
+import { ROOT_RULES_FILE_OWNERS } from '../ai-content/install-surface';
 import { MANIFEST_FILENAME } from './types';
 import type { ManifestViolation, ManifestValidationResult, TemplateManifest } from './types';
 
@@ -90,6 +91,31 @@ function isReservedFrontxPath(pathValue: string, templateIdentity: string): bool
   // whole bundle namespace on the way out.
   if (templateIdentity === '') return true;
   return !pathWithinSubtree(normalized, `.frontx/ai/${templateIdentity}`);
+}
+
+// Root rules files — `AGENTS.md` and `CLAUDE.md` at the project root — belong to
+// the AI tooling: its block in them (including the list of applied templates'
+// bundles) is written only by the AI content installer. Not template-declarable;
+// a template's guidance for agents travels in its `.frontx/ai/<template-identity>/`
+// bundle. The names are the installer's own (`ROOT_RULES_FILE_OWNERS`), so the
+// two cannot drift apart. Compared case-sensitively, like the reserved names above.
+export const ROOT_RULES_FILE_NAMES: readonly string[] = [...ROOT_RULES_FILE_OWNERS.keys()];
+
+// Whether a declared path is a root rules file or contains one, by whole path
+// segments (`pathWithinSubtree`): `AGENTS.md` and `AGENTS.md/` both name it, while
+// `docs/AGENTS.md` and `AGENTS.md.bak` do not. Both files sit at the project root,
+// so a subtree contains one only by naming it.
+function isRootRulesFilePath(pathValue: string): boolean {
+  const normalized = pathValue.replace(/\\/g, '/');
+  return ROOT_RULES_FILE_NAMES.some((fileName) => pathWithinSubtree(fileName, normalized));
+}
+
+function rootRulesFileMessage(declaredPath: string): string {
+  return (
+    `"${declaredPath}" is or contains a root rules file (${ROOT_RULES_FILE_NAMES.join(', ')}): root rules files ` +
+    'belong to the AI tooling and are not template-declarable; a template\'s guidance for agents travels in its ' +
+    '.frontx/ai/<template-identity>/ bundle'
+  );
 }
 
 // @cpt-begin:cpt-frontx-algo-template-manifest-validate-contract:p1:inst-read-manifest
@@ -216,6 +242,16 @@ export function validateManifestContract(raw: string): ManifestValidationResult 
       // @cpt-end:cpt-frontx-algo-template-manifest-validate-contract:p1:inst-add-subtree-reserved-violation
     }
     // @cpt-end:cpt-frontx-algo-template-manifest-validate-contract:p1:inst-if-subtree-reserved
+    // @cpt-begin:cpt-frontx-algo-template-manifest-validate-contract:p1:inst-if-subtree-root-rules-file
+    if (typeof subtree === 'string' && isRootRulesFilePath(subtree)) {
+      // @cpt-begin:cpt-frontx-algo-template-manifest-validate-contract:p1:inst-add-subtree-root-rules-file-violation
+      violations.push({
+        field: `ownershipBoundaries.exclusiveSubtrees[${i}]`,
+        message: rootRulesFileMessage(subtree),
+      });
+      // @cpt-end:cpt-frontx-algo-template-manifest-validate-contract:p1:inst-add-subtree-root-rules-file-violation
+    }
+    // @cpt-end:cpt-frontx-algo-template-manifest-validate-contract:p1:inst-if-subtree-root-rules-file
   }
   // @cpt-end:cpt-frontx-algo-template-manifest-validate-contract:p1:inst-for-each-subtree
 
@@ -280,6 +316,17 @@ export function validateManifestContract(raw: string): ManifestValidationResult 
       // @cpt-end:cpt-frontx-algo-template-manifest-validate-contract:p1:inst-add-shared-file-reserved-violation
     }
     // @cpt-end:cpt-frontx-algo-template-manifest-validate-contract:p1:inst-if-shared-file-reserved
+
+    // @cpt-begin:cpt-frontx-algo-template-manifest-validate-contract:p1:inst-if-shared-file-root-rules-file
+    if (typeof path === 'string' && isRootRulesFilePath(path)) {
+      // @cpt-begin:cpt-frontx-algo-template-manifest-validate-contract:p1:inst-add-shared-file-root-rules-file-violation
+      violations.push({
+        field: `ownershipBoundaries.sharedFiles[${i}].path`,
+        message: rootRulesFileMessage(path),
+      });
+      // @cpt-end:cpt-frontx-algo-template-manifest-validate-contract:p1:inst-add-shared-file-root-rules-file-violation
+    }
+    // @cpt-end:cpt-frontx-algo-template-manifest-validate-contract:p1:inst-if-shared-file-root-rules-file
   }
   // @cpt-end:cpt-frontx-algo-template-manifest-validate-contract:p1:inst-for-each-shared-file
 

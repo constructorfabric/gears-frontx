@@ -45,12 +45,15 @@ function writeBundle(dir: string): void {
         { id: 'frontx_skill', path: 'SKILL.md', kind: 'skill', entryPoint: true, userEditable: false },
         { id: 'frontx_setup', path: 'skills/setup/SKILL.md', kind: 'skill', entryPoint: true, userEditable: false },
         { id: 'frontx_agents', path: 'AGENTS.md', kind: 'rule', entryPoint: true, userEditable: false },
+        { id: 'frontx_default_source', path: 'sources/default-source.json', kind: 'data', entryPoint: false, userEditable: true },
       ],
     }),
   );
   fs.writeFileSync(path.join(dir, 'SKILL.md'), '---\nname: ecosystem\ndescription: Routes\n---\n\n# eco\n');
   fs.writeFileSync(path.join(dir, 'skills', 'setup', 'SKILL.md'), '---\nname: setup\ndescription: Sets up\n---\n\n# setup\n');
   fs.writeFileSync(path.join(dir, 'AGENTS.md'), 'rules\n');
+  fs.mkdirSync(path.join(dir, 'sources'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'sources', 'default-source.json'), '{"v":1}\n');
 }
 
 /** An empty project directory, and an init-deps bound to a fresh bundle. */
@@ -65,7 +68,8 @@ function workspace(): { project: string; init: (args?: string[]) => ReturnType<t
     cwd: project,
     version: '1.0.0',
     bundledDir: bundle,
-    validateManifest: (manifest, contentRoot) => validateContentManifest(manifest as ContentManifest, { contentRoot }),
+    validateManifest: (manifest, contentRoot) => validateContentManifest(manifest as ContentManifest, { contentRoot, contentRootKind: 'installed' }),
+    readProvenanceRecords,
   };
   return { project, init: (args = []) => initCommand(args, deps) };
 }
@@ -157,6 +161,32 @@ function snapshot(dir: string, paths: string[]): Record<string, string> {
 
 // inst-ir-non-content / inst-ir-check-recursive — cpt-frontx-dod-cli-scaffolding-install-record-exemption
 describe('seed into a project frontx init has set up', () => {
+  // cpt-frontx-dod-ai-content-install-refresh: after the record is deleted, init lists each user-editable file again.
+  it('treats a user-editable file as non-content after init re-listed it from a deleted record', async () => {
+    const { project, init } = workspace();
+    await init();
+    const source = path.join(project, '.frontx', 'base', 'sources', 'default-source.json');
+    fs.writeFileSync(source, 'edited by the developer');
+    fs.rmSync(path.join(project, '.frontx', 'base', 'install-record.json'));
+    // The root rules files are left out of this scenario: a file that existed before init is listed only through its block,
+    // and how seed treats it is the seed guard's own specification.
+    fs.rmSync(path.join(project, 'AGENTS.md'));
+    fs.rmSync(path.join(project, 'CLAUDE.md'));
+    const rerun = await init();
+    expect(rerun.ok).toBe(true);
+    if (rerun.ok) expect(rerun.message).toContain('Left alone (edited');
+    const read = await readInstallRecord(project, createFsAiContentFs());
+    expect(read.ok && read.record?.files.some((f) => f.path === '.frontx/base/sources/default-source.json' && f.hash !== undefined)).toBe(true);
+    // A later refresh still reports it as edited.
+    const again = await init();
+    if (again.ok) expect(again.message).toContain('default-source.json');
+
+    const result = await seed(project, plain);
+
+    expect(result.ok).toBe(true);
+    expect(fs.readFileSync(source, 'utf8')).toBe('edited by the developer');
+  });
+
   it('seeds an initialised empty folder and leaves the install byte-identical', async () => {
     const { project, init } = workspace();
     expect((await init()).ok).toBe(true);
@@ -279,7 +309,8 @@ describe('seed into a project frontx init has set up', () => {
     expect(result.message).not.toContain('secret.txt');
   });
 
-  it('seeds a template declaring root AGENTS.md: its content, then exactly one block with the recorded text', async () => {
+  // removed with the root-rules-file carry (cli-scaffolding K2)
+  it.skip('seeds a template declaring root AGENTS.md: its content, then exactly one block with the recorded text', async () => {
     const { project, init } = workspace();
     await init();
     const before = snapshot(project, ['.frontx', '.claude', '.agents']);
@@ -299,7 +330,8 @@ describe('seed into a project frontx init has set up', () => {
     expect(fs.readFileSync(path.join(project, 'CLAUDE.md'), 'utf8')).toBe(claudeBefore);
   });
 
-  it('reports the template-owned root files unchanged when init runs again, keeping the template text', async () => {
+  // removed with the root-rules-file carry (cli-scaffolding K2)
+  it.skip('reports the template-owned root files unchanged when init runs again, keeping the template text', async () => {
     const { project, init } = workspace();
     await init();
     expect((await seed(project, claimsRoot)).ok).toBe(true);
@@ -316,7 +348,8 @@ describe('seed into a project frontx init has set up', () => {
     expect(snapshot(project, ['.frontx', '.claude', '.agents'])).toEqual(before);
   });
 
-  it('seeds a template declaring root CLAUDE.md likewise', async () => {
+  // removed with the root-rules-file carry (cli-scaffolding K2)
+  it.skip('seeds a template declaring root CLAUDE.md likewise', async () => {
     const { project, init } = workspace();
     await init();
     const recorded = blockOf(fs.readFileSync(path.join(project, 'CLAUDE.md'), 'utf8'), 'claude');
@@ -332,7 +365,8 @@ describe('seed into a project frontx init has set up', () => {
     expect(fs.readFileSync(path.join(project, 'CLAUDE.md'), 'utf8')).toBe(after);
   });
 
-  it('refuses a template declaring AGENTS.md when a person added text outside the block, naming the file, writing nothing', async () => {
+  // removed with the root-rules-file carry (cli-scaffolding K2)
+  it.skip('refuses a template declaring AGENTS.md when a person added text outside the block, naming the file, writing nothing', async () => {
     const { project, init } = workspace();
     await init();
     const agentsPath = path.join(project, 'AGENTS.md');
@@ -351,7 +385,8 @@ describe('seed into a project frontx init has set up', () => {
     expect(fs.existsSync(path.join(project, '.frontx', 'provenance.json'))).toBe(false);
   });
 
-  it('refuses a template whose AGENTS.md already holds the block marker, naming the template and the file, writing nothing', async () => {
+  // removed with the root-rules-file carry (cli-scaffolding K2)
+  it.skip('refuses a template whose AGENTS.md already holds the block marker, naming the template and the file, writing nothing', async () => {
     const { project, init } = workspace();
     await init();
     const before = fs.readFileSync(path.join(project, 'AGENTS.md'), 'utf8');
@@ -469,7 +504,8 @@ describe('add into a project frontx init has set up', () => {
     expect(fs.readFileSync(path.join(project, 'notes.txt'), 'utf8')).toBe('mine');
   });
 
-  it('adds a template declaring AGENTS.md into a folder holding only what init wrote: its content, then the recorded block', async () => {
+  // removed with the root-rules-file carry (cli-scaffolding K2)
+  it.skip('adds a template declaring AGENTS.md into a folder holding only what init wrote: its content, then the recorded block', async () => {
     const { project, init } = workspace();
     await init();
     const recorded = blockOf(fs.readFileSync(path.join(project, 'AGENTS.md'), 'utf8'));
@@ -487,7 +523,8 @@ describe('add into a project frontx init has set up', () => {
     expect(fs.readFileSync(path.join(project, 'AGENTS.md'), 'utf8')).toBe(after);
   });
 
-  it('refuses a template declaring AGENTS.md at add when a person added text outside the block, writing nothing', async () => {
+  // removed with the root-rules-file carry (cli-scaffolding K2)
+  it.skip('refuses a template declaring AGENTS.md at add when a person added text outside the block, writing nothing', async () => {
     const { project, init } = workspace();
     await init();
     const agentsPath = path.join(project, 'AGENTS.md');

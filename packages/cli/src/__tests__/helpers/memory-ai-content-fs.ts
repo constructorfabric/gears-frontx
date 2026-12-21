@@ -1,5 +1,8 @@
 import path from 'node:path';
-import type { AiContentFs, PathKind } from '../../ai-content/types';
+import type { AiContentFs, PathKind, ProvenanceReader } from '../../ai-content/types';
+import { PROVENANCE_RELATIVE_PATH } from '../../provenance/contract';
+import { describeInvalidRecord, isValidProvenanceRecord } from '../../provenance/validate';
+import type { ProvenanceRecord } from '../../provenance/types';
 
 /** An in-memory `AiContentFs`: files by absolute path, plus optional symlinked prefixes. */
 export class MemoryAiContentFs implements AiContentFs {
@@ -8,6 +11,8 @@ export class MemoryAiContentFs implements AiContentFs {
   readonly symlinks = new Map<string, string>();
   readonly writes: string[] = [];
   readonly removals: string[] = [];
+  /** Absolute paths whose write throws, leaving the earlier content in place. */
+  readonly failingWrites = new Set<string>();
 
   constructor(initialDirs: string[] = []) {
     for (const dir of initialDirs) this.dirs.add(dir);
@@ -37,6 +42,7 @@ export class MemoryAiContentFs implements AiContentFs {
   }
 
   async writeBytes(absolutePath: string, bytes: Uint8Array): Promise<void> {
+    if (this.failingWrites.has(absolutePath)) throw new Error(`disk full writing ${absolutePath}`);
     this.writes.push(absolutePath);
     this.files.set(absolutePath, bytes);
   }
@@ -74,4 +80,22 @@ export class MemoryAiContentFs implements AiContentFs {
   snapshot(): Record<string, string> {
     return Object.fromEntries([...this.files.entries()].map(([k, v]) => [k, new TextDecoder().decode(v)]));
   }
+}
+
+/**
+ * A provenance reader over the in-memory filesystem with the contract of the
+ * real one: no file gives no records, anything that is not a set of valid
+ * records throws.
+ */
+export function memoryProvenanceReader(fs: MemoryAiContentFs): ProvenanceReader {
+  return async (projectDir: string): Promise<ProvenanceRecord[]> => {
+    const bytes = fs.files.get(path.join(projectDir, ...PROVENANCE_RELATIVE_PATH.split('/')));
+    if (bytes === undefined) return [];
+    const parsed: unknown = JSON.parse(new TextDecoder().decode(bytes));
+    if (!Array.isArray(parsed)) throw new Error('the provenance file is not an array');
+    for (const [index, item] of parsed.entries()) {
+      if (!isValidProvenanceRecord(item)) throw new Error(`invalid record at index ${index}: ${describeInvalidRecord(item)}`);
+    }
+    return parsed as ProvenanceRecord[];
+  };
 }

@@ -65,11 +65,16 @@ export async function planBaseFiles(input: PlanBaseFilesInput): Promise<BasePlan
     const entry = (hash: string | undefined): RecordFile =>
       hash === undefined ? { path: target, owner: 'base' } : { path: target, owner: 'base', hash };
 
+    // The user-editable file the CLI owns again: absent, already holding the bundled bytes, or unedited since the CLI wrote it.
+    const recorded = recordedHash.get(target);
     // @cpt-begin:cpt-frontx-algo-ai-content-install-plan-base-files:p1:inst-pb-if-own
     // @cpt-begin:cpt-frontx-algo-ai-content-install-plan-base-files:p1:inst-pb-if-user-absent
     // @cpt-begin:cpt-frontx-algo-ai-content-install-plan-base-files:p1:inst-pb-if-user-unedited
     const writable =
-      !file.userEditable || onDisk === undefined || (recordedHash.has(target) && sha256Hex(onDisk) === recordedHash.get(target));
+      !file.userEditable ||
+      onDisk === undefined ||
+      sameBytes(onDisk, file.bytes) ||
+      (recorded !== undefined && sha256Hex(onDisk) === recorded);
     // @cpt-end:cpt-frontx-algo-ai-content-install-plan-base-files:p1:inst-pb-if-user-unedited
     // @cpt-end:cpt-frontx-algo-ai-content-install-plan-base-files:p1:inst-pb-if-user-absent
     // @cpt-end:cpt-frontx-algo-ai-content-install-plan-base-files:p1:inst-pb-if-own
@@ -92,8 +97,8 @@ export async function planBaseFiles(input: PlanBaseFilesInput): Promise<BasePlan
       // @cpt-begin:cpt-frontx-algo-ai-content-install-plan-base-files:p1:inst-pb-else-user-edited
       // @cpt-begin:cpt-frontx-algo-ai-content-install-plan-base-files:p1:inst-pb-leave-user-edited
       plan.report.leftAlone.push(target);
-      const kept = recordedHash.get(target);
-      if (kept !== undefined) plan.entries.push(entry(kept));
+      // Listed either way: with the digest the record holds, else with the digest of the bundled bytes, which the file on disk does not match.
+      plan.entries.push(entry(recorded ?? newHash));
       // @cpt-end:cpt-frontx-algo-ai-content-install-plan-base-files:p1:inst-pb-leave-user-edited
       // @cpt-end:cpt-frontx-algo-ai-content-install-plan-base-files:p1:inst-pb-else-user-edited
     }
@@ -109,6 +114,7 @@ export async function planBaseFiles(input: PlanBaseFilesInput): Promise<BasePlan
     if (recorded.hash !== undefined && sha256Hex(onDisk) !== recorded.hash) {
       // @cpt-begin:cpt-frontx-algo-ai-content-install-plan-base-files:p1:inst-pb-leave-stale-edited
       plan.report.keptEdited.push(recorded.path);
+      plan.entries.push({ path: recorded.path, owner: 'base', hash: recorded.hash });
       // @cpt-end:cpt-frontx-algo-ai-content-install-plan-base-files:p1:inst-pb-leave-stale-edited
     } else {
       // @cpt-begin:cpt-frontx-algo-ai-content-install-plan-base-files:p1:inst-pb-remove-stale

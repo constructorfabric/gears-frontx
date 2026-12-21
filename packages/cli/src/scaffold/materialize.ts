@@ -3,7 +3,7 @@ import { writeProvenance } from '../provenance/write';
 import { formatTemplateAddress, parseSourceSpec } from '../spec-parser/parse';
 import { composeSharedFiles } from './compose-shared-files';
 import type { ComposeSharedFilesResult } from './compose-shared-files';
-import type { ProvenanceRecord, ProvenanceWriteFn } from '../provenance/types';
+import type { AppliedTemplate, ProvenanceRecord, ProvenanceWriteFn } from '../provenance/types';
 import type { InventoryEntry } from '../inventory/types';
 import type { OccupiedBoundaryEntry } from './state';
 import type { ReadProjectFileFn, StagedAssembly, WriteFileFn } from './types';
@@ -292,17 +292,18 @@ export async function materializeAssembly(
     };
   }
 
-  const newRecords: ProvenanceRecord[] = assembly.contributions.map((contribution) => {
+  const newRecords: AppliedTemplate[] = assembly.contributions.map((contribution) => {
     const entry = lookupFn(contribution.templateName);
     const manifestResult = entry ? readManifestFromContent(entry.content) : undefined;
     return {
       templateIdentity: contribution.templateName,
       scaffoldedFromVersion: manifestResult && manifestResult.ok ? manifestResult.manifest.version : '',
       sourceSpec: entry?.source ?? '',
+      occupiedOwnershipBoundary: contribution.ownershipBoundaries,
     };
   });
 
-  const result = await writeProvenance([...existingProvenance, ...newRecords], targetDir, provenanceWriteFn);
+  const result = await writeProvenance(newRecords, targetDir, provenanceWriteFn, existingProvenance);
   if (!result.ok) return { ok: false, message: result.message };
   return { ok: true };
 }

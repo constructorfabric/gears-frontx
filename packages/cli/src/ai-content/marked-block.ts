@@ -89,6 +89,9 @@ export interface AppliedBlock {
 /**
  * Writes the block text for the owner. `current` is the file's text, or
  * `undefined` when the file does not exist. The text must be well formed.
+ * `blockText` joins its lines with `\n`; in a file that already holds the
+ * block the lines are joined with the line break that ends the begin marker
+ * line instead, so the file keeps one kind of line break between its markers.
  */
 // @cpt-algo:cpt-frontx-algo-ai-content-install-apply-marked-block:p1
 export function applyMarkedBlock(current: string | undefined, owner: string, blockText: string): AppliedBlock {
@@ -104,7 +107,9 @@ export function applyMarkedBlock(current: string | undefined, owner: string, blo
   // @cpt-begin:cpt-frontx-algo-ai-content-install-apply-marked-block:p1:inst-mb-if-block
   if (span !== undefined) {
     // @cpt-begin:cpt-frontx-algo-ai-content-install-apply-marked-block:p1:inst-mb-rewrite
-    const inner = `${blockText}${span.eol === '' ? '\n' : span.eol}`;
+    // The line break that ends the begin marker line is the one used between the markers.
+    const eol = span.eol === '' ? '\n' : span.eol;
+    const inner = `${blockText.split('\n').join(eol)}${eol}`;
     return { content: `${current.slice(0, span.innerStart)}${inner}${current.slice(span.innerEnd)}`, created: false };
     // @cpt-end:cpt-frontx-algo-ai-content-install-apply-marked-block:p1:inst-mb-rewrite
   }
