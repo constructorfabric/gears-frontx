@@ -43,15 +43,17 @@ Nothing is thrown away as the project grows: the page you start with is the firs
 Needs Node.js 24+ and npm 11+.
 
 ```bash
-npm install -g @gears-frontx/cli
-frontx install github:constructorfabric/gears-frontx-templates//template-shell@main
-frontx install github:constructorfabric/gears-frontx-templates//template-mfe@main
-frontx seed @gears-frontx/frontx-template-shell ./my-app
-frontx add @gears-frontx/frontx-template-mfe ./my-app
-cd my-app
-npm install
+npm install -g @gears-frontx/cli && \
+frontx install github:constructorfabric/gears-frontx-templates//template-shell@main && \
+frontx install github:constructorfabric/gears-frontx-templates//template-mfe@main && \
+frontx seed @gears-frontx/frontx-template-shell ./my-app && \
+frontx add @gears-frontx/frontx-template-mfe ./my-app && \
+cd my-app && \
+npm install && \
 npm run dev:all
 ```
+
+`./my-app` must not exist yet. The chain stops at the first command that fails, so nothing runs against a directory that already holds something.
 
 The project opens with an empty menu. Its `AGENTS.md` and `README.md` say how to add the first screen.
 

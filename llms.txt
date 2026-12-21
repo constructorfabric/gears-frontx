@@ -1,6 +1,6 @@
 # FrontX
 
-> FrontX is an ecosystem for building React web frontends with coding agents. One CLI creates a ready project from templates: a host shell with layout, navigation, themes and languages, a UI kit, and a workspace where every screen is a package of its own. The project carries its own instructions for agents. The same start serves one page and a product that many teams extend.
+> FrontX is an ecosystem for building web frontends with coding agents. Its runtime is UI-framework-agnostic; the FrontX templates and UI kit it starts you with are React. One CLI creates a ready project from templates: a host shell with layout, navigation, themes and languages, a UI kit, and a workspace where every screen is a package of its own. The project carries its own instructions for agents. The same start serves one page and a product that many teams extend.
 
 You are a coding agent. A person gave you a task and this repository. This file is all you need to decide and to start.
 
@@ -39,12 +39,11 @@ npm run dev:all
 
 Exact rules, each one checked:
 
-- Run the commands one at a time and stop at the first one that fails. `./my-app` must not exist yet: `frontx seed` refuses a directory that already holds a project, and the commands after it must not run against that project.
+- Run the commands one at a time and stop at the first one that fails. `./my-app` must not exist yet.
 - The part after `@` in `frontx install` is required: a branch, a tag or a commit. `main` is the current templates.
 - `frontx seed` and `frontx add` take the scoped names exactly as written above. Short names are not found.
 - Run `npm install` after `frontx add`, not before: `add` brings new workspace packages.
-- `npm run dev:all` builds the packages, starts the host and one preview server per screen package, and prints the host address. It keeps running: start it in the background and wait for the address. A cold start takes a few minutes.
-- A new project has no screens yet. That is the starting state, not a fault. Add the first screen at once.
+- `npm run dev:all` keeps running: start it in the background and wait for the address it prints.
 
 ## Build what was asked
 
