@@ -240,7 +240,7 @@ The system **MUST** return a distinct process exit code for each outcome class â
 - [x] `architecture/features/cli-invocation/FEATURE.md` exists with all template sections in order.
 - [x] Running the `frontx` executable with a recognized command dispatches to the internal component that owns that command's behavior through a single dispatch path. (`target`)
 - [x] Running the executable with no command or an explicit help request emits the usage summary and exits with the success code. (`target`)
-- [ ] The usage summary lists `init` with its optional directory and `--tool <key>` arguments, and `frontx init` is dispatched to `cpt-frontx-flow-ai-content-install-init` through the same dispatch path as every other command. (`target`)
+- [x] The usage summary lists `init` with its optional directory and `--tool <key>` arguments, and `frontx init` is dispatched to `cpt-frontx-flow-ai-content-install-init` through the same dispatch path as every other command. (`target`)
 - [x] Running the executable with an unrecognized command token emits usage and exits with the user-error code. (`target`)
 - [x] Running the executable with `--version`, `-v` or `version` prints the installed package version and exits with the success code. (`target`)
 - [x] A dispatched behavior's user/input failure exits with the user-error code and an unexpected failure exits with the internal-error code. (`target`)

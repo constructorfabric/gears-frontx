@@ -16,6 +16,7 @@ description: Specifies recursive resolution of a preset's referenced templates i
 - [3. Processes / Business Logic (CDSL)](#3-processes--business-logic-cdsl)
   - [Composed-Template Recursive Resolution](#composed-template-recursive-resolution)
   - [Project Provenance Record Write](#project-provenance-record-write)
+  - [Occupied Boundary Read](#occupied-boundary-read)
 - [4. States (CDSL)](#4-states-cdsl)
   - [Composition Resolution State Machine](#composition-resolution-state-machine)
 - [5. Definitions of Done](#5-definitions-of-done)
@@ -39,7 +40,7 @@ Resolves a preset's referenced templates recursively through the shared resolver
 
 This feature realizes the preset (referenced-template) recursive resolution decided in `cpt-frontx-cli-adr-composed-template-resolution` and the per-applied-template provenance decided in `cpt-frontx-cli-adr-project-provenance-record`, and owns the concrete provenance schema per `cpt-frontx-adr-contract-schema-ownership`. It covers the recursive resolution of a preset's referenced templates through the shared resolver into a deterministic per-template composition set handed unmodified to the pre-flight ownership-boundary conflict check for pre-write collision arbitration, the assembly of the full set in one operation, and the writing of one provenance record per applied template. The provenance is a set of records, one per applied template, with no single whole-repository origin. The provenance store is a single file `.frontx/provenance.json` at the repository root, holding the SET of records — one record per applied template, so this single file contains the whole set, consistent with "no single whole-repository origin record"; each record's field layout is already documented in this feature. This feature is the OWNER of `cpt-frontx-contract-project-provenance`.
 
-Recorded debt — occupied ownership boundary: the shipped writer fills each record's occupied-ownership-boundary field with the whole-repository placeholder `.` because no caller yet threads the assembly's declared boundaries into the records (`packages/cli/src/provenance/write.ts`). This feature's status stays unchecked until records carry each template's actual occupied boundary and upgrade diffs scope to it (tracked by issue #530).
+Each record's occupied ownership boundary is the declared ownership boundary the template was applied with: the exclusive subtrees and shared-file entries its manifest declares, as the composition set resolved them. Seed and add write it, and an upgrade rewrites it to the target version's declared boundary when it updates the record (`cpt-frontx-feature-upgrade-changeset`). The AI content installer (`cpt-frontx-feature-ai-content-install`) reads the records at run time, each one's identity and occupied ownership boundary, to decide which applied templates have a `.frontx/ai/<template-identity>/` bundle to list in a root rules file (`cpt-frontx-algo-ai-content-install-rewrite-bundle-list`). That is a read of data governed by `cpt-frontx-contract-project-provenance`, which this feature owns, and it adds no feature dependency in either direction.
 
 **Requirements**: `cpt-frontx-fr-cli-composed-template-resolution`
 
@@ -66,7 +67,7 @@ Recorded debt — occupied ownership boundary: the shipped writer fills each rec
 
 ### Scaffold Composed Project
 
-- [x] `p1` - **ID**: `cpt-frontx-flow-composed-provenance-scaffold-composed-project`
+- [ ] `p1` - **ID**: `cpt-frontx-flow-composed-provenance-scaffold-composed-project`
 
 **Actor**: `cpt-frontx-actor-project-developer`
 
@@ -98,7 +99,7 @@ Recorded debt — occupied ownership boundary: the shipped writer fills each rec
 9. [x] - `p1` - **IF** the conflict check reports a same-target-path collision across the set - `inst-check-conflict-result`
    1. [x] - `p1` - CLI reports the contested target path and contesting template identities to the developer and **RETURN** (no files written) - `inst-abort-boundary-conflict`
 10. [x] - `p1` - CLI materializes the cleared staged assembly, writing all files in one operation — including each applied template's AI-extension bundle into its identity-scoped `.frontx/ai/<template-identity>/` subtree as ordinary owned content (the bundle contract is owned by `cpt-frontx-feature-template-ai-extensions`) - `inst-scaffold-composition`
-11. [x] - `p1` - CLI invokes the provenance write algorithm (`cpt-frontx-algo-composed-provenance-provenance-write`) to write one provenance record per applied template — each capturing that template's identity, applied-from version, source-spec, and occupied ownership boundary — into the repository - `inst-invoke-provenance-write`
+11. [ ] - `p1` - CLI invokes the provenance write algorithm (`cpt-frontx-algo-composed-provenance-provenance-write`) to write one provenance record per applied template — each capturing that template's identity, applied-from version, source-spec, and occupied ownership boundary, which is the declared ownership boundary the template's composition-set entry carries — into the repository - `inst-invoke-provenance-write`
 12. [x] - `p1` - **IF** materializing the assembly is refused (`cpt-frontx-algo-cli-scaffolding-compose-shared-files`, e.g. an unrecorded on-disk block owner) or any provenance record write fails - `inst-check-provenance-write-fail`
     1. [x] - `p1` - CLI reports the failure to the developer, distinguishing a user-fixable materialization refusal — no file was written — from a provenance-write failure — files were already written, only the provenance record failed - `inst-report-provenance-fail`
 13. [x] - `p1` - **RETURN** the assembled repository — its files, its `.frontx/ai/` extension bundles, and one provenance record per applied template — to the developer; the AI Tooling Framework discovers and activates those bundles on its own next invocation by scanning the repository's `.frontx/ai/` (no CLI-to-package signal; see `cpt-frontx-feature-template-ai-extensions` and root DESIGN §3.4) - `inst-return-success`
@@ -135,24 +136,42 @@ Recorded debt — occupied ownership boundary: the shipped writer fills each rec
 
 ### Project Provenance Record Write
 
-- [x] `p2` - **ID**: `cpt-frontx-algo-composed-provenance-provenance-write`
+- [ ] `p2` - **ID**: `cpt-frontx-algo-composed-provenance-provenance-write`
 
-**Input**: repository root path; the set of applied templates, each with its identity, applied-from version, source-spec that re-resolves it, and the ownership boundary it occupied
+**Input**: repository root path; the set of applied templates, each with its identity, applied-from version, source-spec that re-resolves it, and its declared ownership boundary as the composition set resolved it. Seed supplies every applied template from the composition set (`cpt-frontx-flow-composed-provenance-scaffold-composed-project`). Add supplies each newly applied template with the declared ownership boundary its staged-assembly entry carries, together with the repository's existing records, which are written back as read (`cpt-frontx-flow-cli-scaffolding-add-template`).
 
-**Output**: one in-repository provenance record written per applied template — the provenance set; or a write error. The concrete schema (`cpt-frontx-contract-project-provenance`): a set of records, one per applied template, each record `{ template identity, applied-from version, source-spec, occupied ownership boundary }`, with no single whole-repository origin record. The whole set is held in a single file `.frontx/provenance.json` at the repository root.
+**Output**: one in-repository provenance record written per applied template — the provenance set; or a write error. The concrete schema (`cpt-frontx-contract-project-provenance`): a set of records, one per applied template, each record `{ template identity, applied-from version, source-spec, occupied ownership boundary }`, with no single whole-repository origin record. The occupied ownership boundary holds the template's exclusive subtrees and its shared-file entries, each shared-file entry with its path, merge strategy and owned regions, in the shape the template manifest declares them (`cpt-frontx-contract-template-manifest`). The whole set is held in a single file `.frontx/provenance.json` at the repository root.
 
-Terminology (owned here as the provenance schema owner): a template's **declared ownership boundary** is what its manifest declares (`cpt-frontx-feature-template-manifest`) and what the pre-flight conflict check and assembler read before apply (`cpt-frontx-feature-cli-scaffolding`); the **occupied ownership boundary** is that same boundary recorded into the provenance record at apply time. The two terms name the one boundary at two lifecycle stages — declared before apply, occupied once recorded — and later upgrade reads the occupied boundary (`cpt-frontx-feature-upgrade-changeset`).
+Terminology (owned here as the provenance schema owner): a template's **declared ownership boundary** is what its manifest declares (`cpt-frontx-feature-template-manifest`) and what the pre-flight conflict check and assembler read before apply (`cpt-frontx-feature-cli-scaffolding`); the **occupied ownership boundary** is that same boundary recorded into the provenance record at apply time. The two terms name the one boundary at two lifecycle stages — declared before apply, occupied once recorded. An upgrade rewrites the occupied boundary to the target version's declared boundary when it updates the record (`cpt-frontx-feature-upgrade-changeset`), and the AI content installer reads it to decide whether the template has a bundle to list (`cpt-frontx-algo-ai-content-install-rewrite-bundle-list`).
 
 **Steps**:
 
-1. [x] - `p1` - Accept the repository root path and the set of applied templates with their identities, applied-from versions, source-specs, and occupied ownership boundaries - `inst-accept-provenance-inputs`
+1. [ ] - `p1` - Accept the repository root path and the set of applied templates with their identities, applied-from versions, source-specs, and declared ownership boundaries, and, for an add, the repository's existing records - `inst-accept-provenance-inputs`
 2. [x] - `p1` - Determine the provenance store location inside the repository root — the single file `.frontx/provenance.json` at the repository root (per `cpt-frontx-contract-project-provenance`) - `inst-determine-storage-location`
 3. [x] - `p1` - **FOR EACH** applied template in the set - `inst-foreach-applied`
-   1. [x] - `p1` - Construct one provenance record capturing that template's identity, its applied-from version, its source-spec (in the shape decided by `cpt-frontx-cli-adr-source-spec-syntax`, retaining the subtree segment when the reference carries one so a later re-resolution addresses the same template), and its occupied ownership boundary - `inst-construct-provenance`
+   1. [ ] - `p1` - Construct one provenance record capturing that template's identity, its applied-from version, its source-spec (in the shape decided by `cpt-frontx-cli-adr-source-spec-syntax`, retaining the subtree segment when the reference carries one so a later re-resolution addresses the same template), and its occupied ownership boundary — the declared ownership boundary it was applied with, its exclusive subtrees and shared-file entries, never a placeholder value; an existing record an add carries is kept as read, its occupied ownership boundary included - `inst-construct-provenance`
    2. [x] - `p1` - Write the record into the provenance set in a durable, human-readable format - `inst-write-record`
    3. [x] - `p1` - **IF** the write fails - `inst-check-write-fail`
       1. [x] - `p1` - **RETURN** a provenance-write error; the assembly is considered incomplete without a record for every applied template - `inst-return-write-error`
 4. [x] - `p1` - **RETURN** the written provenance set — one record per applied template, no single whole-repository origin - `inst-return-provenance-location`
+
+### Occupied Boundary Read
+
+- [ ] `p2` - **ID**: `cpt-frontx-algo-composed-provenance-occupied-boundary-read`
+
+**Input**: one provenance record read from `.frontx/provenance.json`
+
+**Output**: the record's occupied ownership boundary; or boundary not recorded; or an invalid-record error
+
+A project created by a CLI that did not record boundaries holds records whose occupied ownership boundary is the whole-repository value `.`, or is absent. Such a record stays valid and reads as boundary not recorded. Add establishes occupied ground from the installed template's declared boundaries (`cpt-frontx-flow-cli-scaffolding-add-template`), and upgrade scopes its diff to the declared boundaries of the versions it resolves (`cpt-frontx-algo-upgrade-changeset-compute`); neither takes the ground from this field, so both proceed for such a record as for any other. The AI content installer lists no bundle for the template, and the template's next applied upgrade writes the target version's declared boundary into the record.
+
+**Steps**:
+
+1. [ ] - `p1` - **IF** the occupied ownership boundary is a boundary value — a list of exclusive-subtree paths and a list of shared-file entries, each with a path, a merge strategy and owned regions - `inst-ob-if-recorded`
+   1. [ ] - `p1` - **RETURN** that boundary - `inst-ob-return-recorded`
+2. [ ] - `p1` - **IF** the occupied ownership boundary is absent or is the whole-repository value `.` - `inst-ob-if-not-recorded`
+   1. [ ] - `p1` - **RETURN** boundary not recorded; the record is valid - `inst-ob-return-not-recorded`
+3. [ ] - `p1` - **RETURN** an invalid-record error naming the occupied-ownership-boundary field, so the read of the provenance set fails as it does for any other malformed record field - `inst-ob-return-invalid`
 
 ## 4. States (CDSL)
 
@@ -192,12 +211,13 @@ The system **MUST** implement recursive resolution of a preset's referenced temp
 
 ### Project Provenance Record Written at Scaffold
 
-- [x] `p1` - **ID**: `cpt-frontx-dod-composed-provenance-provenance-at-scaffold`
+- [ ] `p1` - **ID**: `cpt-frontx-dod-composed-provenance-provenance-at-scaffold`
 
-The system **MUST** write one in-repository provenance record per applied template at apply time — each capturing that template's identity, its applied-from version, a re-resolvable source-spec, and its occupied ownership boundary — as a set of records with no single whole-repository origin, so a later per-template upgrade can establish a precise diff baseline from the matching record — realizing `cpt-frontx-algo-composed-provenance-provenance-write`.
+The system **MUST** write one in-repository provenance record per applied template at apply time, at seed and at add alike — each capturing that template's identity, its applied-from version, a re-resolvable source-spec, and its occupied ownership boundary, which is the declared ownership boundary it was applied with and never a placeholder value — as a set of records with no single whole-repository origin, so a later per-template upgrade can establish a precise diff baseline from the matching record and the AI content installer can tell which applied templates have a bundle — realizing `cpt-frontx-algo-composed-provenance-provenance-write`. A record whose occupied ownership boundary is absent or the whole-repository value `.` **MUST** read as valid with its boundary not recorded, and any other value that is not a boundary **MUST** make the record invalid — realizing `cpt-frontx-algo-composed-provenance-occupied-boundary-read`.
 
 **Implements**:
 - `cpt-frontx-algo-composed-provenance-provenance-write`
+- `cpt-frontx-algo-composed-provenance-occupied-boundary-read`
 
 **Contracts**: `cpt-frontx-contract-project-provenance` (OWNER), `cpt-frontx-seq-composed-project-scaffold`
 
@@ -211,6 +231,8 @@ The system **MUST** write one in-repository provenance record per applied templa
 - [x] When two branches of a preset contribute a unit at the same target path, the resolution algorithm does not arbitrate the collision itself; both contributing templates appear unmodified in the per-template composition set for the pre-flight ownership-boundary conflict check to evaluate, and the same preset resolves to the same per-template set on every invocation.
 - [x] When an unresolvable collision is detected, the CLI reports the conflicting target path and contributing unit identities, and no files are written to disk.
 - [x] When a reference cycle is detected in the preset tree, the CLI reports the cycle and aborts before writing any files.
-- [x] An assembled repository contains one provenance record per applied template, each capturing that template's identity, its applied-from version, a re-resolvable source-spec, and its occupied ownership boundary — with no single whole-repository origin record.
+- [ ] An assembled repository contains one provenance record per applied template, each capturing that template's identity, its applied-from version, a re-resolvable source-spec, and its occupied ownership boundary — the exclusive subtrees and shared-file entries that template's manifest declares — with no single whole-repository origin record.
+- [ ] Adding a template writes its record with the declared ownership boundary it was applied with and leaves every existing record, its occupied ownership boundary included, as it was read.
+- [ ] A record whose occupied ownership boundary is absent or the whole-repository value `.` reads as valid with its boundary not recorded, and add and upgrade proceed for it as for any other record; a record whose occupied ownership boundary holds any other value that is not a boundary is refused as invalid.
 - [x] `cfs --json validate --artifact packages/cli/architecture/features/composed-provenance/FEATURE.md --skip-code` returns PASS.
 - [x] `cfs --json validate-toc packages/cli/architecture/features/composed-provenance/FEATURE.md` returns PASS.

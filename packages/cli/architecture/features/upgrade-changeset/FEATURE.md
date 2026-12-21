@@ -36,7 +36,7 @@ description: Specifies the upgrade change-set engine that upgrades each applied 
 
 ### 1.1 Overview
 
-The Upgrade Change-Set Engine is the single `target` CLI-owned mechanism (`cpt-frontx-component-cli`) that upgrades each applied template independently: for a selected applied template it re-resolves the baseline version through the shared resolver using the source-spec its provenance record carries, computes a diff to a target version scoped to that template's occupied ownership boundary (whole files for exclusive subtrees, owned regions only for shared files), presents it as a reviewable and approvable change set, applies it non-destructively within that boundary on approval, and supports rollback to the pre-upgrade repository state. Each applied template adopts a newer version on its own cadence — there is no forced whole-repository upgrade, and one template's upgrade never touches another template's regions in a shared file.
+The Upgrade Change-Set Engine is the single `target` CLI-owned mechanism (`cpt-frontx-component-cli`) that upgrades each applied template independently: for a selected applied template it re-resolves the baseline version through the shared resolver using the source-spec its provenance record carries, computes a diff to a target version scoped to that template's occupied ownership boundary (whole files for exclusive subtrees, owned regions only for shared files), presents it as a reviewable and approvable change set, applies it non-destructively within that boundary on approval, and supports rollback of the template content and its provenance record to the pre-upgrade state. Each applied template adopts a newer version on its own cadence — there is no forced whole-repository upgrade, and one template's upgrade never touches another template's regions in a shared file. For template content, the reviewed change equals the applied change and a rollback restores the pre-upgrade state. The bundle list in the block of a root rules file is derived content the CLI regenerates from the provenance records: it lies outside the reviewed change set and outside the pre-upgrade snapshot, and the engine invokes the AI content installer to rewrite it after an applied upgrade and after a rollback when the set of applied templates with a bundle changed (`cpt-frontx-algo-ai-content-install-rewrite-bundle-list`).
 
 Recorded debt — upgrade-target selection: how a developer names WHICH applied template to upgrade is a not-yet-made design decision. The shipped command surface takes no template argument (`upgrade <projectRoot> <targetVersion>`), and the engine resolves its baseline from the first provenance record in the set, printing a which-record-was-picked notice when more records exist (`packages/cli/src/adapters/provenance-io.ts`). This feature's status stays unchecked until selection lands and the flow's first two instructions are true as written (tracked by issue #508).
 
@@ -58,7 +58,9 @@ This feature exists to let a project developer safely adopt newer versions of an
 
 - **PRD**: [PRD.md](../../../../../architecture/PRD.md)
 - **Design**: [DESIGN.md](../../DESIGN.md)
-- **Dependencies**: `cpt-frontx-feature-composed-provenance` (F13) — owns `ProjectProvenance` and `cpt-frontx-contract-project-provenance`; this engine reads the per-applied-template provenance records written at apply time but does not redefine the entity or the contract.
+- **Dependencies**:
+  - `cpt-frontx-feature-composed-provenance` (F13) — owns `ProjectProvenance` and `cpt-frontx-contract-project-provenance`; this engine reads the per-applied-template provenance records written at apply time but does not redefine the entity or the contract.
+  - `cpt-frontx-feature-ai-content-install` — owns the bundle-list rewrite (`cpt-frontx-algo-ai-content-install-rewrite-bundle-list`) and the rule that decides which applied templates have a bundle; this engine invokes the rewrite after an applied upgrade and after a rollback.
 
 ## 2. Actor Flows (CDSL)
 
@@ -68,12 +70,12 @@ User-facing interactions that start with an actor (human or external system) and
 
 ### Developer Review and Approval of an Upgrade Change Set
 
-- [x] `p1` - **ID**: `cpt-frontx-flow-upgrade-changeset-review-approval`
+- [ ] `p1` - **ID**: `cpt-frontx-flow-upgrade-changeset-review-approval`
 
 **Actor**: `cpt-frontx-actor-project-developer`
 
 **Success Scenarios**:
-- Developer approves the change set; engine applies it non-destructively and updates provenance to the newer version.
+- Developer approves the change set; engine applies it non-destructively, updates provenance to the newer version and its declared ownership boundary, and, when the set of applied templates with a bundle changed, has the AI content installer rewrite the bundle list; a warning the rewrite returns is reported with the applied outcome.
 
 **Error Scenarios**:
 - Developer declines the change set; no project files are written and the project remains at its current version.
@@ -91,8 +93,8 @@ User-facing interactions that start with an actor (human or external system) and
 5. [x] - `p1` - Engine presents the change set to the developer for review, including any flagged conflicts - `inst-present-changeset`
 6. [x] - `p1` - **IF** developer approves the change set: - `inst-if-approved`
    1. [x] - `p1` - Engine applies the change set non-destructively (see `cpt-frontx-algo-upgrade-changeset-apply`) - `inst-apply-changeset`
-   2. [x] - `p1` - Engine updates the selected applied template's provenance record to the newer version - `inst-update-provenance`
-   3. [x] - `p1` - **RETURN** success: change set applied and provenance updated - `inst-return-success`
+   2. [ ] - `p1` - Engine updates the selected applied template's provenance record to the newer version and to that version's declared ownership boundary - `inst-update-provenance`
+   3. [ ] - `p1` - **RETURN** success: change set applied, provenance updated, and any warning the bundle-list rewrite returned reported with the outcome - `inst-return-success`
 7. [x] - `p1` - **ELSE** (developer declines): - `inst-else-declined`
    1. [x] - `p1` - Engine makes no changes to project files - `inst-no-write-on-decline`
    2. [x] - `p1` - **RETURN** declined: project remains at current version, no files written - `inst-return-declined`
@@ -134,34 +136,37 @@ Internal system functions and procedures that do not interact with actors direct
 
 ### Apply Change Set Non-Destructively; Support Rollback; Update Provenance
 
-- [x] `p2` - **ID**: `cpt-frontx-algo-upgrade-changeset-apply`
+- [ ] `p2` - **ID**: `cpt-frontx-algo-upgrade-changeset-apply`
 
-**Input**: Approved change set; project root path.
+**Input**: Approved change set; project root path; the target version's declared ownership boundary, the one the diff was scoped to.
 
-**Output**: Applied project state with provenance updated; rollback capability retained until explicitly released.
+**Output**: Applied template content with provenance updated; rollback capability retained until explicitly released; any warning the bundle-list rewrite returned.
 
 **Steps**:
-1. [x] - `p1` - Capture `target` a pre-upgrade snapshot of all files affected by the change set so rollback can restore exact pre-upgrade state - `inst-app-snapshot`
+1. [x] - `p1` - Capture `target` a pre-upgrade snapshot of all files affected by the change set and of the provenance file, so rollback can restore the exact pre-upgrade template content and provenance; the bundle list in a root rules file is derived content outside the snapshot - `inst-app-snapshot`
 2. [x] - `p1` - **TRY**: - `inst-app-try`
    1. [x] - `p1` - **FOR EACH** clean entry in the change set, in dependency order: - `inst-app-for-each-entry`
       1. [x] - `p1` - Apply the entry to the project root within the template's ownership boundary: for an exclusive subtree, write or remove the whole file; for a `region-union` shared file, rewrite only the template's own marker-delimited region(s) in place, leaving every co-owning template's region byte-for-byte untouched - `inst-app-apply-entry`
-   2. [x] - `p1` - Update `target` the selected applied template's provenance record to the newer version, as part of the same atomic application as the project-file writes above — not after it - `inst-app-update-prov`
+   2. [ ] - `p1` - Update `target` the selected applied template's provenance record to the newer version and set its occupied ownership boundary to the target version's declared ownership boundary — its exclusive subtrees and shared-file entries — as part of the same atomic application as the project-file writes above, not after it; every other record is written back unchanged - `inst-app-update-prov`
 3. [x] - `p1` - **CATCH** application error, including a failure writing the updated provenance record: - `inst-app-catch`
    1. [x] - `p1` - Restore `target` all affected files, including the provenance file, from the pre-upgrade snapshot, attempting every file even when restoring an earlier one fails; when every file is restored, the project is byte-for-byte unchanged - `inst-app-restore-on-error`
       1. [x] - `p1` - **IF** restoring a file fails: record that file and the failure, and continue with the next file - `inst-app-record-restore-failure`
    2. [x] - `p1` - **IF** any file could not be restored: - `inst-app-if-restore-incomplete`
       1. [x] - `p1` - Report the application error first, then that the repository may be left partially upgraded, naming each file that could not be restored and why, and **RETURN** failure carrying those files, never reporting the project as restored - `inst-app-return-restore-incomplete`
    3. [x] - `p1` - Report the error and **RETURN** failure without leaving a partially-upgraded repository - `inst-app-return-failure`
-4. [x] - `p1` - Retain `target` the pre-upgrade snapshot for rollback until the developer explicitly releases it or a new upgrade cycle begins - `inst-app-retain-snapshot`
-5. [x] - `p1` - **RETURN** success: applied entries, updated provenance, rollback available - `inst-app-return-success`
+4. [ ] - `p1` - **IF** the set of applied templates with a bundle differs between the provenance records before the update and after it, by the bundle rule `cpt-frontx-feature-ai-content-install` applies to a record's identity and occupied ownership boundary - `inst-app-if-bundle-set-changed`
+   1. [ ] - `p1` - Invoke `cpt-frontx-algo-ai-content-install-rewrite-bundle-list` for the project root - `inst-app-rewrite-bundle-list`
+   2. [ ] - `p1` - **IF** the rewrite returns a warning, keep it for the outcome; the upgrade stays applied and its snapshot retained, because the bundle list lies outside the change set - `inst-app-keep-bundle-warning`
+5. [x] - `p1` - Retain `target` the pre-upgrade snapshot for rollback until the developer explicitly releases it or a new upgrade cycle begins - `inst-app-retain-snapshot`
+6. [ ] - `p1` - **RETURN** success: applied entries, updated provenance, rollback available, and any warning the bundle-list rewrite returned - `inst-app-return-success`
 
 ### Rollback an Applied Change Set
 
-- [x] `p2` - **ID**: `cpt-frontx-algo-upgrade-changeset-rollback`
+- [ ] `p2` - **ID**: `cpt-frontx-algo-upgrade-changeset-rollback`
 
 **Input**: Project root path; retained pre-upgrade snapshot.
 
-**Output**: Project files and provenance restored to exact pre-upgrade state.
+**Output**: Template content and provenance restored to exact pre-upgrade state; the bundle list regenerated from the restored records when the set of applied templates with a bundle changed; any warning the bundle-list rewrite returned.
 
 **Steps**:
 1. [x] - `p1` - **IF** no retained pre-upgrade snapshot exists for the project: - `inst-rb-if-no-snapshot`
@@ -169,8 +174,11 @@ Internal system functions and procedures that do not interact with actors direct
 2. [x] - `p1` - **FOR EACH** file in the pre-upgrade snapshot: - `inst-rb-for-each`
    1. [x] - `p1` - Restore the file from the snapshot, overwriting the post-apply state - `inst-rb-restore-file`
 3. [x] - `p1` - Restore `target` the provenance record to the pre-upgrade version from the snapshot - `inst-rb-restore-provenance`
-4. [x] - `p1` - Release the snapshot - `inst-rb-release-snapshot`
-5. [x] - `p1` - **RETURN** success: project and provenance at exact pre-upgrade state - `inst-rb-return-success`
+4. [ ] - `p1` - **IF** the set of applied templates with a bundle differs between the provenance records the rollback replaced and the records it restored, by the bundle rule `cpt-frontx-feature-ai-content-install` applies - `inst-rb-if-bundle-set-changed`
+   1. [ ] - `p1` - Invoke `cpt-frontx-algo-ai-content-install-rewrite-bundle-list` for the project root, so the bundle list is regenerated from the restored records rather than restored from the snapshot - `inst-rb-rewrite-bundle-list`
+   2. [ ] - `p1` - **IF** the rewrite returns a warning, keep it for the outcome; the rollback stays complete - `inst-rb-keep-bundle-warning`
+5. [x] - `p1` - Release the snapshot - `inst-rb-release-snapshot`
+6. [ ] - `p1` - **RETURN** success: template content and provenance at exact pre-upgrade state, with any warning the bundle-list rewrite returned - `inst-rb-return-success`
 
 ## 4. States (CDSL)
 
@@ -212,9 +220,11 @@ The change set for a record admitted on the repository-name match covers that te
 
 ### Non-Destructive Application and Provenance Update
 
-- [x] `p1` - **ID**: `cpt-frontx-dod-upgrade-changeset-apply`
+- [ ] `p1` - **ID**: `cpt-frontx-dod-upgrade-changeset-apply`
 
-The system **MUST** apply the approved change set non-destructively by writing only the approved entries to the repository within the selected template's ownership boundary — rewriting only that template's own marker-delimited region(s) in a shared file and leaving every co-owning template's region untouched — retain a pre-upgrade snapshot for rollback, and update the selected applied template's provenance record to the newer version upon successful application.
+The system **MUST** apply the approved change set non-destructively by writing only the approved entries as template content within the selected template's ownership boundary — rewriting only that template's own marker-delimited region(s) in a shared file and leaving every co-owning template's region untouched — retain a pre-upgrade snapshot for rollback, and update the selected applied template's provenance record to the newer version and to that version's declared ownership boundary upon successful application.
+
+Once the application has succeeded, when the set of applied templates with a bundle changed, the system **MUST** invoke the AI content installer's bundle-list rewrite (`cpt-frontx-algo-ai-content-install-rewrite-bundle-list`). The bundle list is derived content outside the approved change set and outside the snapshot: a warning the rewrite returns **MUST** be reported with the applied outcome and **MUST NOT** undo the upgrade.
 
 The provenance write **MUST** be treated as part of the same atomic application as the project-file writes, not as a step that follows it: if writing the updated provenance fails, the system **MUST** restore every snapshotted project file and the prior provenance bytes to their pre-upgrade state and **RETURN** a typed failure, rather than throwing after project files have already been changed.
 
@@ -229,9 +239,9 @@ Restoring the snapshot can itself fail. The system **MUST** then still attempt e
 
 ### Rollback to Pre-Upgrade State
 
-- [x] `p1` - **ID**: `cpt-frontx-dod-upgrade-changeset-rollback`
+- [ ] `p1` - **ID**: `cpt-frontx-dod-upgrade-changeset-rollback`
 
-The system **MUST** support rollback of an applied change set by restoring all affected project files and the provenance record to their exact pre-upgrade state from the retained snapshot.
+The system **MUST** support rollback of an applied change set by restoring all affected template-content files and the provenance record to their exact pre-upgrade state from the retained snapshot. The bundle list in a root rules file is not restored from the snapshot: when the set of applied templates with a bundle changed, the system **MUST** invoke `cpt-frontx-algo-ai-content-install-rewrite-bundle-list` after the records are restored, and a warning it returns **MUST** be reported with the rollback outcome without undoing the rollback.
 
 **Implements**:
 - `cpt-frontx-flow-upgrade-changeset-review-approval`
@@ -244,7 +254,7 @@ The system **MUST** support rollback of an applied change set by restoring all a
 
 - [x] `p1` - **ID**: `cpt-frontx-dod-upgrade-changeset-single-engine`
 
-The system **MUST** provide exactly one change-set engine in `cpt-frontx-component-cli`; both direct CLI invocation and AI-driven orchestration (`cpt-frontx-feature-ai-upgrade-orchestration`, F17) **MUST** drive this same engine — no second implementation is permitted.
+The system **MUST** provide exactly one change-set engine in `cpt-frontx-component-cli`; both direct CLI invocation and AI-driven orchestration (`cpt-frontx-feature-ai-upgrade-orchestration`, F17) **MUST** drive this same engine — no second implementation is permitted, and no other path mutates template content in a repository. The bundle-list rewrite the engine invokes belongs to the AI content installer and changes no template content.
 
 **Implements**:
 - `cpt-frontx-flow-upgrade-changeset-review-approval`
@@ -260,9 +270,13 @@ The system **MUST** provide exactly one change-set engine in `cpt-frontx-compone
 - [x] The computed diff and the applied change set are scoped to the selected template's occupied ownership boundary: whole files for exclusive subtrees, and only the template's own marker-delimited region(s) for a shared file, leaving every co-owning template's region byte-for-byte unchanged.
 - [x] The change set holds the files the two versions add, modify and remove whichever version the local inventory holds, because each version's files come from the content fetched for it.
 - [x] No file outside the target version's declared ownership boundaries, such as the template's manifest, a README or anything under `.git/`, enters the change set, and a file the target version stops declaring is not removed.
-- [x] Approving the change set writes only the approved entries and updates the selected applied template's provenance record to the newer version.
+- [x] Approving the change set writes only the approved entries as template content and updates the selected applied template's provenance record to the newer version.
+- [ ] After an applied upgrade the selected template's provenance record carries the target version's declared ownership boundary as its occupied ownership boundary, every other record is unchanged, and a record that held the whole-repository value `.` carries the declared boundary from then on.
 - [x] Declining the change set leaves the project byte-for-byte unchanged, with no file created, modified, or deleted.
-- [x] Applying a change set and then rolling it back restores the exact pre-upgrade project state, including the provenance record.
+- [x] Applying a change set and then rolling it back restores the exact pre-upgrade template content, including the provenance record.
+- [ ] When an applied upgrade or a rollback changes the set of applied templates with a bundle, the engine invokes `cpt-frontx-algo-ai-content-install-rewrite-bundle-list` after the provenance records are written or restored, and the bundle list in each root rules file the install record lists a block for then matches the records; when the set is unchanged the engine does not invoke it.
+- [ ] A warning the bundle-list rewrite returns is reported with the upgrade or rollback outcome, and the upgrade stays applied, or the rollback complete.
+- [ ] An application that fails and is restored from the snapshot invokes no bundle-list rewrite.
 - [x] Both direct CLI invocation and AI-driven orchestration (F17) drive the same change-set engine; no second diff-and-apply implementation exists.
 - [x] A target version that cannot be resolved causes the engine to report the failure and abort before writing any project file.
 - [x] An address whose target version declares a different template identity than its baseline version causes the engine to refuse the upgrade, naming both declared identities, and to compute no diff and write no project file.
