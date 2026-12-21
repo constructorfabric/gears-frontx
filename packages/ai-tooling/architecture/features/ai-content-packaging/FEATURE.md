@@ -28,10 +28,10 @@ description: Specifies packaging of the AI tooling content with a JSON manifest 
 
 <!-- /toc -->
 
-- [ ] `p1` - **ID**: `cpt-frontx-featstatus-ai-content-packaging`
+- [x] `p1` - **ID**: `cpt-frontx-featstatus-ai-content-packaging`
 ## 1. Feature Context
 
-- [ ] `p2` - `cpt-frontx-feature-ai-content-packaging`
+- [x] `p2` - `cpt-frontx-feature-ai-content-packaging`
 
 ### 1.1 Overview
 

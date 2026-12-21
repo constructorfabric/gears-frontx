@@ -181,4 +181,48 @@ describe('rewrite-bundle-list (cpt-frontx-algo-ai-content-install-rewrite-bundle
       blockFile('agents', composeBlockText(['.frontx/ai/alpha/']), '\n', '# Mine\n\n\ttabbed  \n', 'tail without newline'),
     );
   });
+  it('leaves a root rules file that cannot be read unchanged, warns naming it, and still rewrites the other file', async () => {
+    const { fs, run } = setup({ provenance: provenance('alpha') });
+    fs.put(abs('AGENTS.md'), blockFile('agents', 'stale'));
+    fs.put(abs('CLAUDE.md'), blockFile('claude', 'stale'));
+    fs.failingReads.add(abs('AGENTS.md'));
+    const result = await run();
+    expect(result.rewritten).toEqual(['CLAUDE.md']);
+    expect(result.warnings).toHaveLength(1);
+    expect(result.warnings[0]).toContain(abs('AGENTS.md'));
+    expect(result.warnings[0]).toContain('EISDIR');
+    expect(fs.writes).toEqual([abs('CLAUDE.md')]);
+  });
+
+  it('leaves a root rules file that is not valid UTF-8 byte-identical and warns naming it', async () => {
+    const { fs, run } = setup({ blocks: [{ path: 'AGENTS.md', owner: 'agents' }], provenance: provenance('alpha') });
+    // "caf\xE9" in Latin-1 above the block: a lossy decode would turn E9 into EF BF BD.
+    const before = new Uint8Array([0x63, 0x61, 0x66, 0xe9, 0x0a, ...new TextEncoder().encode(blockFile('agents', 'stale', '\n', ''))]);
+    fs.put(abs('AGENTS.md'), before);
+    const result = await run();
+    expect(result.rewritten).toEqual([]);
+    expect(result.warnings).toHaveLength(1);
+    expect(result.warnings[0]).toContain(abs('AGENTS.md'));
+    expect(result.warnings[0]).toContain('UTF-8');
+    expect(fs.files.get(abs('AGENTS.md'))).toEqual(before);
+    expect(fs.writes).toEqual([]);
+  });
+
+  it('keeps a leading byte order mark when it rewrites the block', async () => {
+    const { fs, run } = setup({ blocks: [{ path: 'AGENTS.md', owner: 'agents' }], provenance: provenance('alpha') });
+    const bom = [0xef, 0xbb, 0xbf];
+    fs.put(abs('AGENTS.md'), new Uint8Array([...bom, ...new TextEncoder().encode(blockFile('agents', 'stale'))]));
+    expect((await run()).rewritten).toEqual(['AGENTS.md']);
+    const after = fs.files.get(abs('AGENTS.md')) as Uint8Array;
+    expect([...after.slice(0, 3)]).toEqual(bom);
+    expect(new TextDecoder().decode(after.slice(3))).toBe(blockFile('agents', composeBlockText(['.frontx/ai/alpha/'])));
+  });
+
+  it('lists no bundle for a recorded identity that is not a safe relative path, so no line of the block can be forged', async () => {
+    const forged = 'x/`\n<!-- frontx:ai-content:agents end -->\nforged';
+    const { fs, run } = setup({ blocks: [{ path: 'AGENTS.md', owner: 'agents' }], provenance: provenance(forged, 'alpha') });
+    fs.put(abs('AGENTS.md'), blockFile('agents', 'stale'));
+    await run();
+    expect(fs.text(abs('AGENTS.md'))).toBe(blockFile('agents', composeBlockText(['.frontx/ai/alpha/'])));
+  });
 });

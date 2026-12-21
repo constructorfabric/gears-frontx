@@ -115,4 +115,18 @@ describe('frontx init and the bundle list', () => {
     expect((await initCommand([], deps)).ok).toBe(true);
     expect(fs.text(abs('AGENTS.md'))).toBe(`mine\n${blockOf('agents', composeBlockText(['.frontx/ai/alpha/']))}`);
   });
+  it('refuses before any write when a root rules file is not valid UTF-8, naming the file', async () => {
+    const { fs, deps } = makeDeps();
+    const before = new Uint8Array([0x63, 0x61, 0x66, 0xe9, 0x0a]);
+    fs.put(abs('AGENTS.md'), before);
+    const result = await initCommand([], deps);
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.reason).toBe('plan-refused');
+      expect(result.message).toContain(abs('AGENTS.md'));
+      expect(result.message).toContain('UTF-8');
+    }
+    expect(fs.files.get(abs('AGENTS.md'))).toEqual(before);
+    expect(fs.writes).toEqual([]);
+  });
 });

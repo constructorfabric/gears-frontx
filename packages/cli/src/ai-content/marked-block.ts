@@ -6,6 +6,21 @@
 export const beginMarker = (owner: string): string => `<!-- frontx:ai-content:${owner} begin -->`;
 export const endMarker = (owner: string): string => `<!-- frontx:ai-content:${owner} end -->`;
 
+const STRICT_UTF8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
+
+/**
+ * The text of a file that holds a block, or `undefined` when its bytes are not
+ * valid UTF-8. The decoding is exact - a byte order mark is kept as a character -
+ * so encoding the edited text back writes every byte outside the markers as it was.
+ */
+export function decodeBlockFile(bytes: Uint8Array): string | undefined {
+  try {
+    return STRICT_UTF8.decode(bytes);
+  } catch {
+    return undefined;
+  }
+}
+
 const MARKER_LINE = /^<!-- frontx:ai-content:([A-Za-z0-9_-]+) (begin|end) -->$/;
 
 export type MarkerProblemKind = 'unterminated begin marker' | 'orphaned end marker' | 'second block of one owner';

@@ -3,7 +3,7 @@
 // `.frontx/ai/<template-identity>/` bundle, and the block text that lists them
 // (`cpt-frontx-feature-ai-content-install`, section 1.7). Pure: the provenance
 // records arrive through an injected reader and nothing is written.
-import { pathWithinSubtree } from '../paths/relative-path';
+import { isSafeRelativePath, pathWithinSubtree } from '../paths/relative-path';
 import { PROVENANCE_RELATIVE_PATH } from '../provenance/contract';
 import { readOccupiedBoundary } from '../provenance/occupied-boundary';
 import type { ProvenanceRecord } from '../provenance/types';
@@ -30,6 +30,16 @@ const unreadable = (cause: string): DeriveBundleListResult => ({
 
 /** Whole-segment equality of two subtree spellings; a trailing slash does not matter. */
 const sameSubtree = (a: string, b: string): boolean => pathWithinSubtree(a, b) && pathWithinSubtree(b, a);
+
+/** Whether a template with these declared exclusive subtrees has a bundle: one of them is `.frontx/ai/<template-identity>/` by whole path segments. */
+export function hasBundle(templateIdentity: string, exclusiveSubtrees: readonly string[]): boolean {
+  // The identity becomes a line of a root rules file. One that is not a safe
+  // relative path (a line break, a control character) names no bundle folder a
+  // manifest can declare, and must never reach the block text.
+  if (!isSafeRelativePath(templateIdentity)) return false;
+  const target = bundlePath(templateIdentity);
+  return exclusiveSubtrees.some((subtree) => sameSubtree(subtree, target));
+}
 
 /** Ascending order by code point (not by UTF-16 code unit). */
 function compareCodePoints(a: string, b: string): number {
@@ -59,8 +69,7 @@ export function deriveBundleListFromRecords(records: readonly ProvenanceRecord[]
     }
     // @cpt-end:cpt-frontx-algo-ai-content-install-derive-bundle-list:p1:inst-db-if-unreadable
     // @cpt-begin:cpt-frontx-algo-ai-content-install-derive-bundle-list:p1:inst-db-if-bundle
-    const target = bundlePath(record.templateIdentity);
-    if (boundary.kind === 'recorded' && boundary.boundary.exclusiveSubtrees.some((subtree) => sameSubtree(subtree, target))) {
+    if (boundary.kind === 'recorded' && hasBundle(record.templateIdentity, boundary.boundary.exclusiveSubtrees)) {
       // @cpt-begin:cpt-frontx-algo-ai-content-install-derive-bundle-list:p1:inst-db-add-bundle
       identities.add(record.templateIdentity);
       // @cpt-end:cpt-frontx-algo-ai-content-install-derive-bundle-list:p1:inst-db-add-bundle

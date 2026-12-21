@@ -10,7 +10,7 @@ export type WriteProvenanceResult =
 
 // The declared boundary as applied, in the manifest's own shape and declared
 // order, so the serialized file is byte-deterministic for the same inputs.
-function declaredBoundary(template: AppliedTemplate): OwnershipBoundary {
+export function declaredBoundary(template: Pick<AppliedTemplate, 'occupiedOwnershipBoundary'>): OwnershipBoundary {
   const { exclusiveSubtrees, sharedFiles } = template.occupiedOwnershipBoundary;
   return {
     exclusiveSubtrees: [...exclusiveSubtrees],

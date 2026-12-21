@@ -26,6 +26,8 @@ export interface UpgradeCommandResult {
   // Present only on 'apply-failed' when restoring the pre-upgrade snapshot
   // failed for these files, so the repository may be left partially upgraded.
   unrestoredPaths?: readonly string[];
+  // What the bundle-list rewrite returned after an applied upgrade; empty for every other outcome.
+  warnings: string[];
 }
 
 // @cpt-begin:cpt-frontx-flow-upgrade-changeset-review-approval:p1:inst-invoke-upgrade
@@ -56,11 +58,11 @@ export async function upgradeCommand(
 
   switch (result.status) {
     case 'applied':
-      return { ok: true, status: 'applied', changeSetJson };
+      return { ok: true, status: 'applied', changeSetJson, warnings: result.warnings };
     case 'declined':
-      return { ok: true, status: 'declined', changeSetJson };
+      return { ok: true, status: 'declined', changeSetJson, warnings: [] };
     case 'resolution-failed':
-      return { ok: false, status: 'resolution-failed', message: result.message };
+      return { ok: false, status: 'resolution-failed', message: result.message, warnings: [] };
     case 'apply-failed':
       return {
         ok: false,
@@ -68,6 +70,7 @@ export async function upgradeCommand(
         message: result.message,
         ...(result.unrestoredPaths ? { unrestoredPaths: result.unrestoredPaths } : {}),
         changeSetJson,
+        warnings: [],
       };
   }
 }

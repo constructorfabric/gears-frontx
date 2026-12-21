@@ -9,12 +9,11 @@ import { isUserFixableMaterializeFailure, materializeAssembly, occupiedBoundarie
 import {
   checkDeclaredRecordedPaths,
   describeRecordedPathRefusal,
-  findTemplateMarker,
   readRecordedPaths,
-  withCarriedBlocks,
+  rewriteBundleListForApply,
 } from './install-record-guard';
 import { summarizeEntries } from './summarize-entries';
-import type { CarriedBlock, InstallRecordPort } from './install-record-guard';
+import type { InstallRecordPort } from './install-record-guard';
 import type { CompositionEntry } from '../composition/types';
 import type { ReadProvenanceRecordsFn } from '../scaffold/materialize';
 import type { InventoryEntry } from '../inventory/types';
@@ -24,7 +23,7 @@ import type { BoundaryConflictEntry, OccupiedBoundaryEntry } from '../scaffold/s
 import type { ProvenanceWriteFn } from '../provenance/types';
 
 export type AddTemplateResult =
-  | { ok: true; message: string; appliedTemplates: string[] }
+  | { ok: true; message: string; appliedTemplates: string[]; warnings: string[] }
   | {
       ok: false;
       reason:
@@ -136,8 +135,12 @@ export async function addTemplate(
   }
 
   // @cpt-begin:cpt-frontx-flow-cli-scaffolding-add-template:p1:inst-add-resolve-set
+  // Resolution reads and validates every manifest in the set against the manifest contract.
   const compositionResult = await resolveComposition(rootEntry, templateRef, new Set<string>(), 0, lookupFn);
+  // @cpt-end:cpt-frontx-flow-cli-scaffolding-add-template:p1:inst-add-resolve-set
+  // @cpt-begin:cpt-frontx-flow-cli-scaffolding-add-template:p1:inst-add-if-contract-rejected
   if (!compositionResult.ok) {
+    // @cpt-begin:cpt-frontx-flow-cli-scaffolding-add-template:p1:inst-add-abort-contract-rejected
     return {
       ok: false,
       reason: compositionResult.reason === 'cycle' ? 'cycle' : 'unresolved',
@@ -146,11 +149,14 @@ export async function addTemplate(
           ? `Apply aborted — cycle detected in composition graph: ${compositionResult.path.join(' → ')}; no files written.`
           : `Apply aborted — ${compositionResult.message}; no files written.`,
     };
+    // @cpt-end:cpt-frontx-flow-cli-scaffolding-add-template:p1:inst-add-abort-contract-rejected
   }
+  // @cpt-end:cpt-frontx-flow-cli-scaffolding-add-template:p1:inst-add-if-contract-rejected
   const templateRefs = [...compositionResult.templates.keys()];
-  const recorded = await checkRecordedPaths(targetDir, compositionResult.templates.values(), installRecordPort);
-  if ('refusal' in recorded) return recorded.refusal;
-  // @cpt-end:cpt-frontx-flow-cli-scaffolding-add-template:p1:inst-add-resolve-set
+  // @cpt-begin:cpt-frontx-flow-cli-scaffolding-add-template:p1:inst-add-check-declares-recorded
+  const recorded = await refuseIfDeclaresRecorded(targetDir, compositionResult.templates.values(), installRecordPort);
+  if (recorded) return recorded;
+  // @cpt-end:cpt-frontx-flow-cli-scaffolding-add-template:p1:inst-add-check-declares-recorded
 
   // @cpt-begin:cpt-frontx-flow-cli-scaffolding-add-template:p1:inst-add-stage
   const applyResult = await uniformApply(templateRefs, true, lookupFn, readContentFn);
@@ -186,9 +192,7 @@ export async function addTemplate(
   // undeclared content is refused without the pairwise conflict check below
   // having to run at all.
   // @cpt-begin:cpt-frontx-flow-cli-scaffolding-add-template:p1:inst-add-check-ground-free
-  const markerRefusal = refuseIfTemplateHoldsMarker(targetDir, applyResult.assembly, recorded.carried);
-  if (markerRefusal) return markerRefusal;
-  const preflight = await refuseUnlessGroundFree(applyResult.assembly, alreadyOccupied.occupied, targetDir, readTargetPathStateFn, recorded.carried);
+  const preflight = await refuseUnlessGroundFree(applyResult.assembly, alreadyOccupied.occupied, targetDir, readTargetPathStateFn);
   // @cpt-end:cpt-frontx-flow-cli-scaffolding-add-template:p1:inst-add-check-ground-free
 
   // Both abort transitions leave RESOLVED through this one return; which of them
@@ -228,12 +232,9 @@ export async function addTemplate(
   // adding into a directory whose content no template recorded, which is not a
   // race.
   // @cpt-begin:cpt-frontx-flow-cli-scaffolding-add-template:p1:inst-add-recheck-ground
-  const recheckRecorded = await checkRecordedPaths(targetDir, compositionResult.templates.values(), installRecordPort);
   const recheck =
-    'refusal' in recheckRecorded
-      ? recheckRecorded.refusal
-      : (refuseIfTemplateHoldsMarker(targetDir, applyResult.assembly, recheckRecorded.carried) ??
-        (await refuseUnlessGroundFree(applyResult.assembly, alreadyOccupied.occupied, targetDir, readTargetPathStateFn, recheckRecorded.carried)));
+    (await refuseIfDeclaresRecorded(targetDir, compositionResult.templates.values(), installRecordPort)) ??
+    (await refuseUnlessGroundFree(applyResult.assembly, alreadyOccupied.occupied, targetDir, readTargetPathStateFn));
   // @cpt-end:cpt-frontx-flow-cli-scaffolding-add-template:p1:inst-add-recheck-ground
 
   // The same two refusals as the pre-flight return above, but reached from
@@ -251,7 +252,7 @@ export async function addTemplate(
     targetDir,
     existingProvenance,
     lookupFn,
-    withCarriedBlocks(writeFileFn, targetDir, 'carried' in recheckRecorded ? recheckRecorded.carried : []),
+    writeFileFn,
     provenanceWriteFn,
     readProjectFileFn,
   );
@@ -266,46 +267,38 @@ export async function addTemplate(
     return { ok: false, reason, message: materializeResult.message };
   }
 
+  // @cpt-begin:cpt-frontx-flow-cli-scaffolding-add-template:p1:inst-add-rewrite-bundle-list
+  const warnings = await rewriteBundleListForApply(targetDir, applyResult.assembly, installRecordPort);
+  // @cpt-end:cpt-frontx-flow-cli-scaffolding-add-template:p1:inst-add-rewrite-bundle-list
+
   // @cpt-begin:cpt-frontx-flow-cli-scaffolding-add-template:p1:inst-add-return-done
   return {
     ok: true,
     message: `Apply complete — "${targetDir}" extended; one provenance record added per newly applied template.`,
     appliedTemplates: templateRefs,
+    warnings,
   };
   // @cpt-end:cpt-frontx-flow-cli-scaffolding-add-template:p1:inst-add-return-done
 }
 
-// Refuses a template in the set that declares a path the install record lists
-// (naming the target and the path), except a root rules file init created to
-// hold its block, which is carried; and a record its own path guard refuses.
+// Refuses a record its own path guard refuses, and a template in the set that
+// declares a path the install record lists (naming the target and the path).
 // A recorded path no template declares is never probed by the ground check
 // below, so it is not counted as content no provenance accounts for.
-async function checkRecordedPaths(
+async function refuseIfDeclaresRecorded(
   targetDir: string,
   templates: Iterable<CompositionEntry>,
   installRecordPort: InstallRecordPort | undefined,
-): Promise<{ refusal: AddTemplateResult } | { carried: CarriedBlock[] }> {
+): Promise<AddTemplateResult | undefined> {
   const recordedResult = await readRecordedPaths(targetDir, installRecordPort);
-  if (!recordedResult.ok) return { refusal: { ok: false, reason: 'install-record-refused', message: recordedResult.message } };
-  const verdict = await checkDeclaredRecordedPaths(templates, recordedResult.recorded, targetDir, installRecordPort?.readProjectFile);
-  if (verdict.ok) return { carried: verdict.carried };
-  return {
-    refusal: {
-      ok: false,
-      reason: 'template-declares-recorded-path',
-      message: describeRecordedPathRefusal(verdict, targetDir, 'Adding'),
-    },
-  };
-}
-
-function refuseIfTemplateHoldsMarker(
-  targetDir: string,
-  assembly: StagedAssembly,
-  carried: readonly CarriedBlock[],
-): AddTemplateResult | undefined {
-  const verdict = findTemplateMarker(assembly, carried);
+  if (!recordedResult.ok) return { ok: false, reason: 'install-record-refused', message: recordedResult.message };
+  const verdict = checkDeclaredRecordedPaths(templates, recordedResult.recorded);
   if (verdict.ok) return undefined;
-  return { ok: false, reason: 'template-declares-recorded-path', message: describeRecordedPathRefusal(verdict, targetDir, 'Adding') };
+  return {
+    ok: false,
+    reason: 'template-declares-recorded-path',
+    message: describeRecordedPathRefusal(verdict, targetDir, 'Adding'),
+  };
 }
 
 // Refuses when the target is not a directory, or holds content at a path the
@@ -324,7 +317,6 @@ async function refuseUnlessGroundFree(
   occupied: OccupiedBoundaryEntry[],
   targetDir: string,
   readTargetPathStateFn: ReadTargetPathStateFn,
-  carried: readonly CarriedBlock[],
 ): Promise<AddTemplateResult | undefined> {
   // The P29 pre-flight conflict check cannot stand in for this. It arbitrates
   // between templates' DECLARED boundaries, and content that arrived by any
@@ -368,8 +360,6 @@ async function refuseUnlessGroundFree(
   // materialization composes from (`groupContributionsByPath`), so the guard
   // cannot check a set the writes then differ from.
   for (const [path, entries] of groupContributionsByPath(assembly)) {
-    // A carried root rules file holds nothing but the block init wrote: the write replaces it and re-applies the block.
-    if (carried.some((block) => block.path === path)) continue;
     const claimed = claimedGroundOf(entries.map((entry) => entry.templateName), declaredByContributor);
     // Exempt only the ground an incoming claim and a recorded claim hold in
     // COMMON — the same shared-file path, or the same exclusive subtree — which

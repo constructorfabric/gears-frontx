@@ -19,7 +19,9 @@ import type {
 } from './types';
 
 export type ComputeResult =
-  | { ok: true; changeSet: ChangeSet; provenance: ProvenanceRecord }
+  // `targetBoundary`: the target version's declared ownership boundary, the one
+  // the diff was scoped to; the apply writes it into the template's record.
+  | { ok: true; changeSet: ChangeSet; provenance: ProvenanceRecord; targetBoundary: OwnershipBoundary }
   | {
       ok: false;
       reason:
@@ -330,6 +332,7 @@ export async function computeChangeSet(
   return {
     ok: true,
     provenance,
+    targetBoundary: ownershipBoundary,
     changeSet: {
       templateIdentity,
       baselineVersion: scaffoldedFromVersion,

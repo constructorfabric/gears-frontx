@@ -55,3 +55,8 @@ export type WriteProjectFileFn = (absolutePath: string, content: string) => Prom
 export type RemoveProjectFileFn = (absolutePath: string) => Promise<void>;
 export type WriteProvenanceFn = (absolutePath: string, content: string) => Promise<void>;
 export type PresentAndGetApprovalFn = (changeSet: ChangeSet) => Promise<'approved' | 'declined'>;
+
+// The AI content installer's bundle-list rewrite, injected so the engine takes
+// no dependency on the adapters: it never throws for its specified failures and
+// returns each failure that left a file unchanged as a warning.
+export type RewriteBundleListFn = (projectRoot: string) => Promise<{ rewritten: string[]; warnings: string[] }>;
