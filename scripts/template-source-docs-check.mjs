@@ -56,8 +56,13 @@ export function parseGithubSpec(spec) {
   return { repository: match[1], ref: match[2] };
 }
 
-/** @param {string} repository - `<owner>/<repo>` */
-const ownerOf = (repository) => repository.slice(0, repository.indexOf('/'));
+/**
+ * GitHub reads owner and repository names without regard to case, so they are
+ * compared in lower case. A ref is compared as written.
+ *
+ * @param {string} repository - `<owner>/<repo>`
+ */
+const ownerOf = (repository) => repository.slice(0, repository.indexOf('/')).toLowerCase();
 
 /**
  * The owner a spec in a document names, read loosely so that a spec too
@@ -66,7 +71,7 @@ const ownerOf = (repository) => repository.slice(0, repository.indexOf('/'));
  * @param {string} spec
  * @returns {string | undefined}
  */
-const ownerInSpec = (spec) => /^github:([^/\s@]+)\//.exec(spec)?.[1];
+const ownerInSpec = (spec) => /^github:([^/\s@]+)\//.exec(spec)?.[1].toLowerCase();
 
 /**
  * Reads the one address every guarded document must agree with.
@@ -111,8 +116,9 @@ export function findSpecs(file, text) {
       file,
       line: index + 1,
       // A sentence or an emphasis may end right after a spec; its closing
-      // punctuation is not part of it.
-      spec: match[0].replace(/[.:!?*_]+$/, ''),
+      // punctuation is not part of it. Only characters a ref cannot end with
+      // are dropped: `_` is kept, the CLI reads `@main_` as the ref `main_`.
+      spec: match[0].replace(/[.:!?*]+$/, ''),
     })),
   );
 }
@@ -133,7 +139,7 @@ export function findDriftedSpecs(sites, source) {
     const parsed = parseGithubSpec(site.spec);
     if (parsed === undefined) {
       drifted.push({ ...site, reason: 'is not a github:<owner>/<repo>[//<template>]@<ref> spec' });
-    } else if (parsed.repository !== source.repository) {
+    } else if (parsed.repository.toLowerCase() !== source.repository.toLowerCase()) {
       drifted.push({ ...site, reason: `names the repository "${parsed.repository}", not "${source.repository}"` });
     } else if (parsed.ref === undefined) {
       drifted.push({ ...site, reason: `has no ref; the default source is at "@${source.ref}"` });

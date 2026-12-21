@@ -144,6 +144,24 @@ describe('runCli', () => {
     expect(result.err).toContain('llms.txt:1: github:acme/templates/template-shell@main is not a github:');
   });
 
+  it('keeps a trailing underscore in a ref: `@main_` is another ref than `@main`', async () => {
+    const result = run(await makeRepo({ documents: { 'llms.txt': 'frontx install github:acme/templates//template-shell@main_\n' } }));
+
+    expect(result.code).toBe(1);
+    expect(result.err).toContain('names the ref "main_", not "main"');
+  });
+
+  it('reads the owner and the repository without regard to case, and the ref as written', async () => {
+    const stale = run(await makeRepo({ documents: { 'QUICK_START.md': 'frontx install github:ACME/Templates//template-shell@v0.9\n' } }));
+    expect(stale.code).toBe(1);
+    expect(stale.err).toContain('QUICK_START.md:1:');
+    expect(stale.err).toContain('names the ref "v0.9", not "main"');
+
+    const current = run(await makeRepo({ documents: { 'QUICK_START.md': 'frontx install github:ACME/Templates//template-shell@main\n' } }));
+    expect(current.code).toBe(0);
+    expect(current.out).toContain('3 source spec(s)');
+  });
+
   it('follows the address file when the default source moves', async () => {
     const result = run(await makeRepo({ address: 'github:acme/templates@v2' }));
 
