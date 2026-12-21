@@ -51,6 +51,23 @@
  * one signal this gate trusts, not a second classification of what's
  * "inside" it.
  *
+ * ## Content shipped from an ungoverned package
+ *
+ * A private package is never published on its own, but its files can still
+ * ship INSIDE a governed one. `packages/ai-tooling` is private; its content
+ * manifest (`frontx-content.json`), every resource that manifest declares,
+ * and its validator/session code under `src/` are bundled into the published
+ * `@gears-frontx/cli` at build time. Publishing is version-gated, so a change
+ * to any of them that leaves the CLI version alone would never ship.
+ * `SHIPPED_CONTENT` declares that coupling as data: for each governed package,
+ * the private package whose shipped file set counts as ITS substantive
+ * change. The set is read from the manifest at HEAD AND at the merge base, so
+ * a resource removed in the PR (its files deleted) still counts. Unlike a
+ * package's own `src/`, the shipped content is NOT subject to the pure-docs
+ * exclusion - the shipped skills and guidelines are markdown. Tests
+ * (`__tests__/` directories, `*.test.*` files) are not shipped. `ai-tooling`
+ * itself stays ungoverned: it owes no bump of its own.
+ *
  * ## Why the comparison is merge-base-to-HEAD content, not "did the diff touch
  * version"
  *
@@ -282,7 +299,120 @@ export function versionAt(ref, packageRoot, git) {
 }
 
 /**
- * @typedef {{ packageRoot: string; version: string; files: string[] }} UnbumpedPackage
+ * A governed package that bundles files of a private package into what it
+ * publishes: `packageRoot` ships the content of `sourceRoot`, whose manifest
+ * (at `manifestPath`, a `resources[].path` list relative to `sourceRoot`)
+ * names the shipped resources.
+ *
+ * @typedef {{ packageRoot: string; sourceRoot: string; manifestPath: string }} ShippedContent
+ */
+
+/**
+ * Which governed package ships which private package's content. See the
+ * module docblock ("Content shipped from an ungoverned package").
+ *
+ * @type {ShippedContent[]}
+ */
+export const SHIPPED_CONTENT = [
+  {
+    packageRoot: 'packages/cli',
+    sourceRoot: 'packages/ai-tooling',
+    manifestPath: 'packages/ai-tooling/frontx-content.json',
+  },
+];
+
+/**
+ * @param {string} raw
+ * @param {string} describedPath
+ * @returns {string[]} the `resources[].path` values, in declaration order
+ */
+function declaredResourcePaths(raw, describedPath) {
+  const manifest = parseManifestText(raw, describedPath);
+  const resources =
+    typeof manifest === 'object' && manifest !== null ? /** @type {Record<string, unknown>} */ (manifest)['resources'] : undefined;
+  if (!Array.isArray(resources)) throw new Error(`${describedPath} declares no "resources" array.`);
+  return resources.map((resource, index) => {
+    const resourcePath =
+      typeof resource === 'object' && resource !== null ? /** @type {Record<string, unknown>} */ (resource)['path'] : undefined;
+    if (typeof resourcePath !== 'string' || resourcePath === '') {
+      throw new Error(`${describedPath} resources[${index}] declares no usable "path".`);
+    }
+    return resourcePath;
+  });
+}
+
+/**
+ * The shipped resource set of a `ShippedContent` entry: the union of what its
+ * manifest declares at HEAD and at `baseRef`, as repo-root-relative paths.
+ * Throws (so the gate fails closed) when the manifest is missing, unparsable
+ * or malformed at HEAD, or unparsable at the base; a manifest absent at the
+ * base (introduced by the PR) contributes an empty base set.
+ *
+ * @param {ShippedContent} entry
+ * @param {string} baseRef
+ * @param {GitReader} git
+ * @returns {{ files: string[]; directories: string[] }} `directories` keep their trailing `/`; both sorted
+ */
+export function resolveShippedPaths(entry, baseRef, git) {
+  const headRaw = git.readTextAtRef('HEAD', entry.manifestPath);
+  if (headRaw === null) {
+    throw new Error(
+      `${entry.manifestPath} does not exist at HEAD - ${entry.packageRoot} ships ${entry.sourceRoot} content ` +
+        `described by it, so this gate cannot tell what ships.`,
+    );
+  }
+  const baseRaw = git.readTextAtRef(baseRef, entry.manifestPath);
+  const declared = [
+    ...declaredResourcePaths(headRaw, `${entry.manifestPath} @ HEAD`),
+    ...(baseRaw === null ? [] : declaredResourcePaths(baseRaw, `${entry.manifestPath} @ ${baseRef}`)),
+  ];
+  const files = new Set();
+  const directories = new Set();
+  for (const resourcePath of declared) {
+    (resourcePath.endsWith('/') ? directories : files).add(`${entry.sourceRoot}/${resourcePath}`);
+  }
+  return { files: [...files].sort(), directories: [...directories].sort() };
+}
+
+/**
+ * Whether `file` is a test file under a package's `src/` (a `__tests__/`
+ * directory or a `*.test.*` file) - never bundled into the shipped code.
+ *
+ * @param {string} file repo-root-relative, posix-separated
+ * @returns {boolean}
+ */
+function isTestPath(file) {
+  return file.split('/').includes('__tests__') || /\.test\.[^/]+$/.test(path.posix.basename(file));
+}
+
+/**
+ * The changed files that ship inside `entry.packageRoot` because they belong
+ * to `entry.sourceRoot`: the content manifest, files at or under a declared
+ * resource path, and non-docs, non-test files under `<sourceRoot>/src/`. The
+ * manifest is read only when something under `sourceRoot` changed.
+ *
+ * @param {ShippedContent} entry
+ * @param {string[]} changedFiles repo-root-relative, posix-separated
+ * @param {string} baseRef
+ * @param {GitReader} git
+ * @returns {string[]}
+ */
+export function changedShippedFiles(entry, changedFiles, baseRef, git) {
+  const inSource = changedFiles.filter((file) => file.startsWith(`${entry.sourceRoot}/`));
+  if (inSource.length === 0) return [];
+  const { files, directories } = resolveShippedPaths(entry, baseRef, git);
+  const srcPrefix = `${entry.sourceRoot}/src/`;
+  return inSource.filter(
+    (file) =>
+      file === entry.manifestPath ||
+      files.includes(file) ||
+      directories.some((directory) => file.startsWith(directory)) ||
+      (file.startsWith(srcPrefix) && !isDocsOnlyPath(file) && !isTestPath(file)),
+  );
+}
+
+/**
+ * @typedef {{ packageRoot: string; version: string; files: string[]; shippedFiles: string[]; shippedFrom: string[] }} UnbumpedPackage
  */
 
 /**
@@ -328,8 +458,22 @@ function check({ rootDir, baseRef, git, log, logError }) {
   const unbumped = [];
   let substantiveCount = 0;
 
-  for (const [packageRoot, files] of grouped) {
-    const substantive = hasSubstantiveChange(packageRoot, files, mergeBaseSha, git);
+  /** @type {Map<string, { files: string[]; sources: string[] }>} */
+  const shipped = new Map();
+  for (const entry of SHIPPED_CONTENT) {
+    const files = changedShippedFiles(entry, changedFiles, mergeBaseSha, git);
+    if (files.length === 0) continue;
+    const bucket = shipped.get(entry.packageRoot) ?? { files: [], sources: [] };
+    bucket.files.push(...files);
+    bucket.sources.push(entry.sourceRoot);
+    shipped.set(entry.packageRoot, bucket);
+  }
+
+  const roots = new Set([...grouped.keys(), ...shipped.keys()]);
+  for (const packageRoot of [...roots].sort()) {
+    const files = grouped.get(packageRoot) ?? [];
+    const shippedHere = shipped.get(packageRoot);
+    const substantive = shippedHere !== undefined || hasSubstantiveChange(packageRoot, files, mergeBaseSha, git);
     if (!substantive) continue;
     substantiveCount += 1;
 
@@ -342,7 +486,15 @@ function check({ rootDir, baseRef, git, log, logError }) {
     // No version at HEAD: this PR removed the package - nothing left to bump.
     if (headVersion === null) continue;
 
-    if (baseVersion === headVersion) unbumped.push({ packageRoot, version: headVersion, files });
+    if (baseVersion === headVersion) {
+      unbumped.push({
+        packageRoot,
+        version: headVersion,
+        files,
+        shippedFiles: shippedHere?.files ?? [],
+        shippedFrom: shippedHere?.sources ?? [],
+      });
+    }
   }
 
   if (unbumped.length > 0) {
@@ -350,9 +502,16 @@ function check({ rootDir, baseRef, git, log, logError }) {
       `[version-bump-on-change-check] FAIL: ${unbumped.length} package(s) have substantive changes but no ` +
         `version bump:`,
     );
-    for (const { packageRoot, version, files } of unbumped) {
+    for (const { packageRoot, version, files, shippedFiles, shippedFrom } of unbumped) {
       logError(`  ${packageRoot} is still at ${version} despite substantive changes:`);
       for (const file of files) logError(`    ${file}`);
+      if (shippedFiles.length > 0) {
+        logError(
+          `    ${packageRoot} ships ${shippedFrom.join(', ')} content, so these changed files ship in it - ` +
+            `bump ${packageRoot}/package.json "version":`,
+        );
+        for (const file of shippedFiles) logError(`      ${file}`);
+      }
     }
     logError(
       `\nBump the "version" in each package's package.json above (and any exact pin on it elsewhere - see ` +
