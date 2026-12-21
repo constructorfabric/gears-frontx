@@ -71,7 +71,7 @@ The package is a full member of the published-libraries layer that is deliberate
 
 **ADR coverage references:**
 
-- `cpt-frontx-ai-tooling-adr-ai-tooling-framework-packaging` - states that this package ships `llms.txt` and generated documentation with no agent-facing delivery of its own, and that a template choosing ui-kit may carry guidance for it in its bundle.
+- `cpt-frontx-ai-tooling-adr-ai-tooling-framework-packaging` - states that an ecosystem library package has no agent-facing delivery of its own, and that a template choosing one may carry guidance for it in its bundle. This package is such a package: it ships `llms.txt` and generated documentation.
 - `cpt-frontx-adr-default-type-substrate-provider` - fixes the concrete type-definition specification the contract harness names its identifiers in and takes one of its three compatibility signals from. The dependency is on the specification's own build-time library, taken as a development dependency by the harness; nothing here reaches the runtime provider or the port it implements, and no published artifact carries it.
 - `cpt-frontx-ui-kit-adr-data-grid-port` - makes the data-grid component a port of an existing production grid, with its behaviour, public API and persisted storage keys kept and its appearance moved onto the token vocabulary, rather than a grid built here. It is the reason that component has an internal structure of its own (services, a plugin registry, a state store per instance), and the reason the data-table component and its model library leave the package once the port is complete.
 
