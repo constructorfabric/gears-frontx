@@ -13,6 +13,8 @@ export class MemoryAiContentFs implements AiContentFs {
   readonly removals: string[] = [];
   /** Absolute paths whose write throws, leaving the earlier content in place. */
   readonly failingWrites = new Set<string>();
+  /** Absolute paths whose read throws, as a directory or an unreadable file does. */
+  readonly failingReads = new Set<string>();
 
   constructor(initialDirs: string[] = []) {
     for (const dir of initialDirs) this.dirs.add(dir);
@@ -38,6 +40,7 @@ export class MemoryAiContentFs implements AiContentFs {
   }
 
   async readBytes(absolutePath: string): Promise<Uint8Array | undefined> {
+    if (this.failingReads.has(absolutePath)) throw new Error(`EISDIR: illegal operation on a directory, read ${absolutePath}`);
     return this.files.get(absolutePath);
   }
 

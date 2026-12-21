@@ -9,7 +9,8 @@ import path from 'node:path';
 
 import { composeBlockText, deriveBundleList } from './bundle-list';
 import { readInstallRecord } from './install-record';
-import { applyMarkedBlock, findMarkerProblem, hasBlock } from './marked-block';
+import { applyMarkedBlock, decodeBlockFile, findMarkerProblem, hasBlock } from './marked-block';
+import type { MarkerProblem } from './marked-block';
 import type { AiContentFs, ProvenanceReader } from './types';
 
 export interface RewriteBundleListPorts {
@@ -25,7 +26,19 @@ export interface RewriteBundleListResult {
 }
 
 const encode = (text: string): Uint8Array => new TextEncoder().encode(text);
-const decode = (bytes: Uint8Array): string => new TextDecoder().decode(bytes);
+const reasonOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
+
+/** Why the markers of a block cannot be found in a file, as the warning that names the file. */
+function markersUnusable(absolute: string, owner: string, cause: MarkerProblem | 'not-utf8' | undefined): string {
+  if (cause === 'not-utf8') {
+    // Text that is not valid UTF-8 cannot be searched for marker lines without changing its other bytes.
+    return `${absolute} is not valid UTF-8, so its frontx:ai-content:${owner} block could not be found and the bundle list was not written.`;
+  }
+  if (cause === undefined) {
+    return `${absolute} holds no frontx:ai-content:${owner} block, so the bundle list was not written; run frontx init to restore it.`;
+  }
+  return `${absolute} line ${cause.line}: ${cause.kind} for the frontx:ai-content:${cause.owner} block, so the bundle list was not written; fix the marker, then run frontx init.`;
+}
 
 /**
  * Rewrites only the text between the markers of each block the install record
@@ -38,7 +51,13 @@ export async function rewriteBundleList(projectDir: string, ports: RewriteBundle
   const result: RewriteBundleListResult = { rewritten: [], warnings: [] };
 
   // @cpt-begin:cpt-frontx-algo-ai-content-install-rewrite-bundle-list:p1:inst-rb-read-record
-  const read = await readInstallRecord(projectDir, fs);
+  let read: Awaited<ReturnType<typeof readInstallRecord>>;
+  try {
+    read = await readInstallRecord(projectDir, fs);
+  } catch (error) {
+    // A record that cannot be read at all is refused like one its guard refuses.
+    read = { ok: false, message: `The bundle list was not rewritten: the install record could not be read (${reasonOf(error)}).` };
+  }
   // @cpt-end:cpt-frontx-algo-ai-content-install-rewrite-bundle-list:p1:inst-rb-read-record
   // @cpt-begin:cpt-frontx-algo-ai-content-install-rewrite-bundle-list:p1:inst-rb-if-record-refused
   if (!read.ok) {
@@ -72,7 +91,14 @@ export async function rewriteBundleList(projectDir: string, ports: RewriteBundle
   // @cpt-begin:cpt-frontx-algo-ai-content-install-rewrite-bundle-list:p1:inst-rb-foreach-block
   for (const block of read.record.blocks) {
     const absolute = path.join(projectDir, ...block.path.split('/'));
-    const bytes = await fs.readBytes(absolute);
+    let bytes: Uint8Array | undefined;
+    try {
+      bytes = await fs.readBytes(absolute);
+    } catch (error) {
+      // A file that exists and cannot be read (a directory, no permission) is left as it is.
+      result.warnings.push(`${absolute} could not be read (${reasonOf(error)}), so the bundle list in its ${block.owner} block was not written.`);
+      continue;
+    }
     // @cpt-begin:cpt-frontx-algo-ai-content-install-rewrite-bundle-list:p1:inst-rb-if-file-missing
     if (bytes === undefined) {
       // @cpt-begin:cpt-frontx-algo-ai-content-install-rewrite-bundle-list:p1:inst-rb-warn-file-missing
@@ -81,16 +107,12 @@ export async function rewriteBundleList(projectDir: string, ports: RewriteBundle
       continue;
     }
     // @cpt-end:cpt-frontx-algo-ai-content-install-rewrite-bundle-list:p1:inst-rb-if-file-missing
-    const current = decode(bytes);
     // @cpt-begin:cpt-frontx-algo-ai-content-install-rewrite-bundle-list:p1:inst-rb-if-markers-unusable
-    const problem = findMarkerProblem(current);
-    if (problem !== undefined || !hasBlock(current, block.owner)) {
+    const current = decodeBlockFile(bytes);
+    const problem = current === undefined ? undefined : findMarkerProblem(current);
+    if (current === undefined || problem !== undefined || !hasBlock(current, block.owner)) {
       // @cpt-begin:cpt-frontx-algo-ai-content-install-rewrite-bundle-list:p1:inst-rb-warn-markers-unusable
-      result.warnings.push(
-        problem === undefined
-          ? `${absolute} holds no frontx:ai-content:${block.owner} block, so the bundle list was not written; run frontx init to restore it.`
-          : `${absolute} line ${problem.line}: ${problem.kind} for the frontx:ai-content:${problem.owner} block, so the bundle list was not written; fix the marker, then run frontx init.`,
-      );
+      result.warnings.push(markersUnusable(absolute, block.owner, current === undefined ? 'not-utf8' : problem));
       // @cpt-end:cpt-frontx-algo-ai-content-install-rewrite-bundle-list:p1:inst-rb-warn-markers-unusable
       continue;
     }
@@ -112,7 +134,7 @@ export async function rewriteBundleList(projectDir: string, ports: RewriteBundle
       // @cpt-begin:cpt-frontx-algo-ai-content-install-rewrite-bundle-list:p1:inst-rb-if-write-failed
       // @cpt-begin:cpt-frontx-algo-ai-content-install-rewrite-bundle-list:p1:inst-rb-warn-write-failed
       result.warnings.push(
-        `${absolute} could not be written (${error instanceof Error ? error.message : String(error)}), so its bundle list was left as it was.`,
+        `${absolute} could not be written (${reasonOf(error)}), so its bundle list was left as it was.`,
       );
       // @cpt-end:cpt-frontx-algo-ai-content-install-rewrite-bundle-list:p1:inst-rb-warn-write-failed
       // @cpt-end:cpt-frontx-algo-ai-content-install-rewrite-bundle-list:p1:inst-rb-if-write-failed

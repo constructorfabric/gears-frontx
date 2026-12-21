@@ -27,10 +27,10 @@ description: Specifies the versioned template manifest contract every publishabl
 
 <!-- /toc -->
 
-- [ ] `p1` - **ID**: `cpt-frontx-featstatus-template-manifest`
+- [x] `p1` - **ID**: `cpt-frontx-featstatus-template-manifest`
 ## 1. Feature Context
 
-- [ ] `p2` - `cpt-frontx-feature-template-manifest`
+- [x] `p2` - `cpt-frontx-feature-template-manifest`
 
 ### 1.1 Overview
 

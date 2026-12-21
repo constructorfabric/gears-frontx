@@ -77,6 +77,7 @@ import { createGithubFetchFn, resolveInventoryRoot } from './adapters/github-fet
 import { createLocalFetchFn } from './adapters/local-fetch';
 import { createFsListEntryFilesFn, createFsReadTargetDirFn } from './adapters/fs-target-dir';
 import { readInstallRecord } from './ai-content/install-record';
+import { rewriteBundleList } from './ai-content/rewrite-bundle-list';
 import type { InstallRecordPort } from './commands/install-record-guard';
 import { createFsReadTargetPathStateFn } from './adapters/fs-target-path';
 import {
@@ -256,7 +257,16 @@ function createInstallRecordPort(): InstallRecordPort {
   return {
     readRecord: (targetDir) => readInstallRecord(targetDir, aiFs),
     listEntryFiles: createFsListEntryFilesFn(),
-    readProjectFile: createFsReadProjectFileFn(),
+    rewriteBundleList: (projectDir) => rewriteBundleList(projectDir, { fs: aiFs, readProvenanceRecords }),
+  };
+}
+
+/** The success outcome of seed and add: the result message, and each warning of the bundle-list rewrite on stderr; the apply stands. */
+function applySuccessOutcome(result: { message: string; warnings: string[] }): CommandOutcome {
+  return {
+    exitCode: EXIT_SUCCESS,
+    stdout: result.message,
+    ...(result.warnings.length > 0 ? { stderr: result.warnings.join('\n') } : {}),
   };
 }
 
@@ -591,7 +601,7 @@ export async function runCommand(command: KnownCommand, args: string[], deps: Cl
             : result.message;
         return { exitCode, stderr };
       }
-      return { exitCode: EXIT_SUCCESS, stdout: result.message };
+      return applySuccessOutcome(result);
     }
 
     // dispatch -> cpt-frontx-flow-cli-scaffolding-add-template (addTemplate)
@@ -630,7 +640,7 @@ export async function runCommand(command: KnownCommand, args: string[], deps: Cl
             : result.message;
         return { exitCode, stderr };
       }
-      return { exitCode: EXIT_SUCCESS, stdout: result.message };
+      return applySuccessOutcome(result);
     }
 
     // dispatch -> cpt-frontx-flow-upgrade-changeset-review-approval (upgradeCommand)
@@ -666,6 +676,10 @@ export async function runCommand(command: KnownCommand, args: string[], deps: Cl
         writeProjectFile: deps.writeProjectFile,
         removeProjectFile: deps.removeProjectFile,
         writeProvenance: deps.provenanceWriteFn,
+        // The bundle-list rewrite the install-record port carries (the same one seed and add call).
+        ...(deps.installRecordPort?.rewriteBundleList
+          ? { rewriteBundleList: (root: string) => deps.installRecordPort!.rewriteBundleList!(root) }
+          : {}),
         presentAndGetApproval: autoApprove
           ? async () => 'approved'
           : jsonMode
@@ -675,10 +689,23 @@ export async function runCommand(command: KnownCommand, args: string[], deps: Cl
       switch (result.status) {
         case 'applied':
         case 'declined':
+          // A warning of the bundle-list rewrite does not fail the upgrade: it goes on stderr
+          // with the success exit code. In `--json` mode the final result line carries a
+          // `warnings` array only when there is a warning, so the line stays as it was without one.
           return {
             exitCode: EXIT_SUCCESS,
-            stdout: jsonMode ? JSON.stringify({ ok: true, status: result.status }) : result.changeSetJson,
-            stderr: jsonMode ? undefined : multiRecordNotice,
+            stdout: jsonMode
+              ? JSON.stringify({
+                  ok: true,
+                  status: result.status,
+                  ...(result.warnings.length > 0 ? { warnings: result.warnings } : {}),
+                })
+              : result.changeSetJson,
+            stderr: jsonMode
+              ? result.warnings.length > 0
+                ? result.warnings.join('\n')
+                : undefined
+              : joinNoticeAndMessage(multiRecordNotice, result.warnings.join('\n') || undefined),
           };
         case 'resolution-failed':
           return {

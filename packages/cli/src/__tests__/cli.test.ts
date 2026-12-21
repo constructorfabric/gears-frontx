@@ -718,6 +718,58 @@ describe('dispatch: seed (cpt-frontx-flow-cli-scaffolding-seed-repository)', () 
   });
 });
 
+// cpt-frontx-dod-cli-scaffolding-install-record-exemption — a warning the bundle-list rewrite returns
+// is printed on stderr and the apply still exits with success.
+describe('dispatch: seed and add report bundle-list rewrite warnings', () => {
+  const warning = '/notional/AGENTS.md does not exist, so the bundle list in its agents block was not written.';
+  const withRewrite = (warnings: string[]): Partial<CliDeps> => ({
+    installRecordPort: {
+      readRecord: vi.fn(async () => ({ ok: true as const, record: undefined })),
+      listEntryFiles: vi.fn(async () => ({ kind: 'leaf' as const })),
+      rewriteBundleList: vi.fn(async () => ({ rewritten: [], warnings })),
+    },
+  });
+  const bundled = (name: string): TemplateManifest =>
+    makeManifest(name, '1.0.0', { ownershipBoundaries: { exclusiveSubtrees: [`.frontx/ai/${name}/`], sharedFiles: [] } });
+
+  it('seed prints each warning on stderr and exits success', async () => {
+    const { deps, registerManifest, registerContent } = makeDeps(withRewrite([warning, 'second warning']));
+    registerManifest('github:acme/foo@v1.0.0', bundled('foo'));
+    registerContent('foo', [{ path: '.frontx/ai/foo/guide.md', content: 'x' }]);
+    await run(['install', 'github:acme/foo@v1.0.0'], deps);
+
+    const outcome = await run(['seed', 'foo', '/tmp/target-repo'], deps);
+
+    expect(outcome.exitCode).toBe(EXIT_SUCCESS);
+    expect(outcome.stderr).toBe(`${warning}\nsecond warning`);
+    expect(deps.provenanceWriteFn).toHaveBeenCalledTimes(1);
+  });
+
+  it('add prints each warning on stderr and exits success', async () => {
+    const { deps, registerManifest, registerContent } = makeDeps(withRewrite([warning]));
+    registerManifest('github:acme/foo@v1.0.0', bundled('foo'));
+    registerContent('foo', [{ path: '.frontx/ai/foo/guide.md', content: 'x' }]);
+    await run(['install', 'github:acme/foo@v1.0.0'], deps);
+
+    const outcome = await run(['add', 'foo', '/tmp/target-repo'], deps);
+
+    expect(outcome.exitCode).toBe(EXIT_SUCCESS);
+    expect(outcome.stderr).toBe(warning);
+  });
+
+  it('prints nothing on stderr when the rewrite returns no warning', async () => {
+    const { deps, registerManifest, registerContent } = makeDeps(withRewrite([]));
+    registerManifest('github:acme/foo@v1.0.0', bundled('foo'));
+    registerContent('foo', [{ path: '.frontx/ai/foo/guide.md', content: 'x' }]);
+    await run(['install', 'github:acme/foo@v1.0.0'], deps);
+
+    const outcome = await run(['seed', 'foo', '/tmp/target-repo'], deps);
+
+    expect(outcome.exitCode).toBe(EXIT_SUCCESS);
+    expect(outcome.stderr).toBeUndefined();
+  });
+});
+
 describe('dispatch: add (cpt-frontx-flow-cli-scaffolding-add-template)', () => {
   it('dispatches once and exits success into an existing repository', async () => {
     const { deps, registerManifest, registerContent } = makeDeps();

@@ -9,7 +9,7 @@ import path from 'node:path';
 import { composeBlockText, deriveBundleList } from './bundle-list';
 import { AGENTS_OWNER, CLAUDE_OWNER, INSTALL_SURFACE, ROOT_AGENTS_FILE, ROOT_CLAUDE_FILE } from './install-surface';
 import type { InstallSurface } from './install-surface';
-import { applyMarkedBlock, beginMarker, endMarker, findMarkerProblem, hasBlock, removeBlockText } from './marked-block';
+import { applyMarkedBlock, beginMarker, decodeBlockFile, endMarker, findMarkerProblem, hasBlock, removeBlockText } from './marked-block';
 import { parseSkillFrontmatter, pointerFrontmatter } from './skill-frontmatter';
 import { BASE_DIR } from './types';
 import type { AiContentFs, BundleFile, InstallRecord, ProvenanceReader, RecordBlock, RecordFile, ToolKey } from './types';
@@ -178,7 +178,17 @@ export async function planToolFiles(input: PlanToolFilesInput): Promise<PlanTool
   // @cpt-begin:cpt-frontx-algo-ai-content-install-plan-tool-files:p1:inst-pt-foreach-block-file
   for (const target of [...new Set([...planned, ...staleBlocks].map((b) => b.path))].sort()) {
     const bytes = await fs.readBytes(absolute(projectDir, target));
-    const text = bytes === undefined ? undefined : decode(bytes);
+    const text = bytes === undefined ? undefined : decodeBlockFile(bytes);
+    if (bytes !== undefined && text === undefined) {
+      // Marker lines cannot be found in text that is not valid UTF-8 without changing its other bytes.
+      return {
+        ok: false,
+        reason: 'marker',
+        message:
+          `${absolute(projectDir, target)} is not valid UTF-8, so the frontx:ai-content block in it cannot be written. ` +
+          'Nothing was written. Save the file as UTF-8, then run frontx init again.',
+      };
+    }
     current.set(target, text);
     // @cpt-begin:cpt-frontx-algo-ai-content-install-plan-tool-files:p1:inst-pt-validate-markers
     const problem = text === undefined ? undefined : findMarkerProblem(text);
