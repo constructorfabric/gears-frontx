@@ -1,4 +1,5 @@
 import { readManifestFromContent } from '../manifest/validate-contract';
+import { readOccupiedBoundary } from '../provenance/occupied-boundary';
 import { writeProvenance } from '../provenance/write';
 import { formatTemplateAddress, parseSourceSpec } from '../spec-parser/parse';
 import { composeSharedFiles } from './compose-shared-files';
@@ -13,27 +14,35 @@ import type { ReadProjectFileFn, StagedAssembly, WriteFileFn } from './types';
 // current records for an add (cpt-frontx-flow-cli-scaffolding-add-template).
 export type ReadProvenanceRecordsFn = (targetDir: string) => Promise<ProvenanceRecord[]>;
 
-export type OccupiedBoundariesResult =
-  | { ok: true; occupied: OccupiedBoundaryEntry[] }
-  | {
-      ok: false;
-      reason: 'occupied-not-installed' | 'occupied-manifest-unreadable' | 'occupied-source-ambiguous';
-      templateIdentity: string;
-      sourceSpec: string;
-      message: string;
-    };
+type OccupiedBoundariesFailure = {
+  ok: false;
+  reason: 'occupied-not-installed' | 'occupied-manifest-unreadable' | 'occupied-source-ambiguous';
+  templateIdentity: string;
+  sourceSpec: string;
+  message: string;
+};
+
+export type OccupiedBoundariesResult = { ok: true; occupied: OccupiedBoundaryEntry[] } | OccupiedBoundariesFailure;
 
 // Derives the ownership boundaries already occupied by a repository's
-// previously-applied templates by cross-referencing each existing provenance
-// record against the local inventory — the boundaries
-// cpt-frontx-flow-cli-scaffolding-add-template submits to the pre-flight
-// conflict check TOGETHER WITH the newly staged assembly.
+// previously-applied templates from its existing provenance records — the
+// boundaries cpt-frontx-flow-cli-scaffolding-add-template submits to the
+// pre-flight conflict check TOGETHER WITH the newly staged assembly.
 //
-// A record that cannot be resolved fails the whole derivation instead of being
-// skipped. Skipping drops that template's boundaries from the conflict check,
-// so the check would pass a claim over ground an applied template already owns
-// and the add would overwrite it — the one outcome the pre-flight check exists
-// to prevent.
+// A record that carries its boundary
+// (cpt-frontx-algo-composed-provenance-occupied-boundary-read) is taken as
+// recorded: that boundary is the ground the template was applied with, and no
+// inventory lookup is made for it, so it does not matter whether, or at which
+// version, the template is installed. Only a record that holds none — field
+// absent or the legacy `.` — is matched to an installed template below. (A
+// record with an invalid field is refused when the provenance file is read, so
+// none reaches here.)
+//
+// An unrecorded record that cannot be resolved fails the whole derivation
+// instead of being skipped. Skipping drops that template's boundaries from the
+// conflict check, so the check would pass a claim over ground an applied
+// template already owns and the add would overwrite it — the one outcome the
+// pre-flight check exists to prevent.
 //
 // A record written before identity came from the manifest holds the repository
 // name, which no inventory entry answers to any more, so identity alone would
@@ -53,8 +62,9 @@ export type OccupiedBoundariesResult =
 // previous scheme's value from the address instead — see
 // `verifyTemplateIdentity` in packages/cli/src/upgrade/verify-identity.ts.
 //
-// One claim per resolved installed template, however many records point at it:
-// a template owns its boundaries once, and the reason is at the skip below.
+// One claim per resolved installed template, however many unrecorded records
+// point at it: a template owns its boundaries once, and the reason is at the
+// skip below.
 export function occupiedBoundariesFromProvenance(
   records: ProvenanceRecord[],
   lookupFn: (name: string) => InventoryEntry | undefined,
@@ -63,41 +73,18 @@ export function occupiedBoundariesFromProvenance(
   const occupied: OccupiedBoundaryEntry[] = [];
   const claimed = new Set<string>();
   for (const record of records) {
-    // An identity hit is trusted only when the entry came from the address the
-    // record names. An inventory written before the collision guard existed can
-    // hold this key pointing at another template, and its boundaries would then
-    // be checked in place of the real occupant's — a claim over ground the
-    // actual owner holds would pass.
-    const byIdentity = lookupFn(record.templateIdentity);
-    const candidates =
-      byIdentity !== undefined && sameSourceAddress(byIdentity.source, record.sourceSpec)
-        ? [byIdentity]
-        : matchBySourceAddress(record.sourceSpec, installed);
-    const [entry, ...surplus] = candidates;
-
-    if (entry === undefined) {
-      return {
-        ok: false,
-        reason: 'occupied-not-installed',
-        templateIdentity: record.templateIdentity,
-        sourceSpec: record.sourceSpec,
-        message:
-          `Applied template "${record.templateIdentity}" is recorded in this repository but is not installed locally, ` +
-          `so the ground it owns cannot be checked. Install it with "frontx install ${record.sourceSpec}" and retry.`,
-      };
+    // @cpt-begin:cpt-frontx-flow-cli-scaffolding-add-template:p1:inst-add-resolve-occupied
+    const read = readOccupiedBoundary(record);
+    if (read.kind === 'recorded') {
+      occupied.push({ templateName: record.templateIdentity, boundary: read.boundary });
+      continue;
     }
-    if (surplus.length > 0) {
-      return {
-        ok: false,
-        reason: 'occupied-source-ambiguous',
-        templateIdentity: record.templateIdentity,
-        sourceSpec: record.sourceSpec,
-        message:
-          `Applied template "${record.templateIdentity}" is not installed under that identity, and more than one ` +
-          `installed template was acquired from "${record.sourceSpec}", so the ground it owns cannot be established. ` +
-          'Remove the duplicate from the local inventory and retry.',
-      };
-    }
+    const matched = matchInstalledTemplate(record, lookupFn, installed);
+    // @cpt-end:cpt-frontx-flow-cli-scaffolding-add-template:p1:inst-add-resolve-occupied
+    // @cpt-begin:cpt-frontx-flow-cli-scaffolding-add-template:p1:inst-add-check-occupied
+    if (!matched.ok) return matched;
+    // @cpt-end:cpt-frontx-flow-cli-scaffolding-add-template:p1:inst-add-check-occupied
+    const { entry } = matched;
 
     // Two records resolving to one installed template describe one occupant,
     // not two. The conflict check pairs each staged claim with every occupied
@@ -113,7 +100,9 @@ export function occupiedBoundariesFromProvenance(
     claimed.add(entry.name);
 
     const manifestResult = readManifestFromContent(entry.content);
+    // @cpt-begin:cpt-frontx-flow-cli-scaffolding-add-template:p1:inst-add-check-occupied
     if (!manifestResult.ok) {
+      // @cpt-begin:cpt-frontx-flow-cli-scaffolding-add-template:p1:inst-add-abort-occupied-unknown
       return {
         ok: false,
         reason: 'occupied-manifest-unreadable',
@@ -124,12 +113,67 @@ export function occupiedBoundariesFromProvenance(
           `contract, so the ground it owns cannot be checked: ${manifestResult.message}. ` +
           `Reinstall it with "frontx install ${record.sourceSpec}" and retry.`,
       };
+      // @cpt-end:cpt-frontx-flow-cli-scaffolding-add-template:p1:inst-add-abort-occupied-unknown
     }
+    // @cpt-end:cpt-frontx-flow-cli-scaffolding-add-template:p1:inst-add-check-occupied
     // The record's identity, not the entry's, names the occupant: it is what
     // this repository's own region markers and provenance already carry.
     occupied.push({ templateName: record.templateIdentity, boundary: manifestResult.manifest.ownershipBoundaries });
   }
   return { ok: true, occupied };
+}
+
+type InstalledMatch = { ok: true; entry: InventoryEntry } | OccupiedBoundariesFailure;
+
+// Matches a record whose boundary is not recorded to the installed template it
+// was applied from: by the identity it names, then by source address.
+function matchInstalledTemplate(
+  record: ProvenanceRecord,
+  lookupFn: (name: string) => InventoryEntry | undefined,
+  installed: InventoryEntry[],
+): InstalledMatch {
+  // An identity hit is trusted only when the entry came from the address the
+  // record names. An inventory written before the collision guard existed can
+  // hold this key pointing at another template, and its boundaries would then
+  // be checked in place of the real occupant's — a claim over ground the
+  // actual owner holds would pass.
+  const byIdentity = lookupFn(record.templateIdentity);
+  const candidates =
+    byIdentity !== undefined && sameSourceAddress(byIdentity.source, record.sourceSpec)
+      ? [byIdentity]
+      : matchBySourceAddress(record.sourceSpec, installed);
+  const [entry, ...surplus] = candidates;
+
+  // @cpt-begin:cpt-frontx-flow-cli-scaffolding-add-template:p1:inst-add-check-occupied
+  if (entry === undefined) {
+    // @cpt-begin:cpt-frontx-flow-cli-scaffolding-add-template:p1:inst-add-abort-occupied-unknown
+    return {
+      ok: false,
+      reason: 'occupied-not-installed',
+      templateIdentity: record.templateIdentity,
+      sourceSpec: record.sourceSpec,
+      message:
+        `Applied template "${record.templateIdentity}" is recorded in this repository but is not installed locally, ` +
+        `so the ground it owns cannot be checked. Install it with "frontx install ${record.sourceSpec}" and retry.`,
+    };
+    // @cpt-end:cpt-frontx-flow-cli-scaffolding-add-template:p1:inst-add-abort-occupied-unknown
+  }
+  if (surplus.length > 0) {
+    // @cpt-begin:cpt-frontx-flow-cli-scaffolding-add-template:p1:inst-add-abort-occupied-unknown
+    return {
+      ok: false,
+      reason: 'occupied-source-ambiguous',
+      templateIdentity: record.templateIdentity,
+      sourceSpec: record.sourceSpec,
+      message:
+        `Applied template "${record.templateIdentity}" is not installed under that identity, and more than one ` +
+        `installed template was acquired from "${record.sourceSpec}", so the ground it owns cannot be established. ` +
+        'Remove the duplicate from the local inventory and retry.',
+    };
+    // @cpt-end:cpt-frontx-flow-cli-scaffolding-add-template:p1:inst-add-abort-occupied-unknown
+  }
+  // @cpt-end:cpt-frontx-flow-cli-scaffolding-add-template:p1:inst-add-check-occupied
+  return { ok: true, entry };
 }
 
 // Installed templates acquired from the same address as `sourceSpec`, ignoring

@@ -98,16 +98,17 @@ function isReservedFrontxPath(pathValue: string, templateIdentity: string): bool
 // bundles) is written only by the AI content installer. Not template-declarable;
 // a template's guidance for agents travels in its `.frontx/ai/<template-identity>/`
 // bundle. The names are the installer's own (`ROOT_RULES_FILE_OWNERS`), so the
-// two cannot drift apart. Compared case-sensitively, like the reserved names above.
+// two cannot drift apart. Compared without regard to letter case: on a
+// case-insensitive filesystem `agents.md` is the same file as `AGENTS.md`.
 export const ROOT_RULES_FILE_NAMES: readonly string[] = [...ROOT_RULES_FILE_OWNERS.keys()];
 
 // Whether a declared path is a root rules file or contains one, by whole path
-// segments (`pathWithinSubtree`): `AGENTS.md` and `AGENTS.md/` both name it, while
+// segments (`pathWithinSubtree`): `AGENTS.md`, `AGENTS.md/` and `agents.md` all name it, while
 // `docs/AGENTS.md` and `AGENTS.md.bak` do not. Both files sit at the project root,
 // so a subtree contains one only by naming it.
 function isRootRulesFilePath(pathValue: string): boolean {
-  const normalized = pathValue.replace(/\\/g, '/');
-  return ROOT_RULES_FILE_NAMES.some((fileName) => pathWithinSubtree(fileName, normalized));
+  const normalized = pathValue.replace(/\\/g, '/').toLowerCase();
+  return ROOT_RULES_FILE_NAMES.some((fileName) => pathWithinSubtree(fileName.toLowerCase(), normalized));
 }
 
 function rootRulesFileMessage(declaredPath: string): string {
