@@ -124,7 +124,7 @@ The framework is installed into a consuming project by the `frontx` CLI, which w
 - The change-set engine and every repository-lifecycle command (owned by the [CLI PRD](../../cli/architecture/PRD.md)); the framework orchestrates, never reimplements.
 - Application-domain AI workflows, skills, or guidelines (root PRD §4.2).
 - The agent host itself (third-party).
-- Agent-facing delivery for `@gears-frontx/ui-kit`, which ships `llms.txt` and generated documentation with no agent-facing delivery of its own; a template that chooses ui-kit may carry guidance for it in its bundle.
+- Agent-facing delivery for an ecosystem library package: such a package ships its documentation and has no agent-facing delivery of its own; a template that chooses one may carry guidance for it in its bundle.
 - The installation commands and their behaviour, owned by the [CLI PRD](../../cli/architecture/PRD.md) (`cpt-frontx-fr-cli-ai-content-install`).
 
 ## 5. Functional Requirements

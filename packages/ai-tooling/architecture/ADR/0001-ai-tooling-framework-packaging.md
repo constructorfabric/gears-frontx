@@ -19,6 +19,7 @@ description: "Decides that the AI tooling framework is plain content plus a JSON
   - [Content bundled in and installed by the `frontx` CLI](#content-bundled-in-and-installed-by-the-frontx-cli)
   - [Constructor Studio kit](#constructor-studio-kit)
   - [In-repo scaffolding](#in-repo-scaffolding)
+  - [Agent capabilities delivered per package](#agent-capabilities-delivered-per-package)
 - [More Information](#more-information)
 - [Traceability](#traceability)
 
@@ -43,6 +44,7 @@ The AI Tooling Framework (`cpt-frontx-ai-tooling-component-framework`, packaged 
 * **Content bundled in and installed by the `frontx` CLI** — the framework is plain content plus a JSON manifest that declares, per resource, an id, a path, a kind, an entry-point flag and a user-editable flag. The `frontx` CLI bundles the package at build time, installs the content into a project and generates the files each supported coding tool reads, and refreshes the installation by running the same command again. The content ships inside the published CLI package and takes its version.
 * **Constructor Studio kit** — the framework ships as a Constructor Studio kit with a declarative `.cf-studio-kit.toml`, versioned in this repository and installed through the Constructor Studio CLI by source reference.
 * **In-repo scaffolding** — the framework's capabilities are copied into each consuming project at scaffold time, with no separately versioned package to install or refresh.
+* **Agent capabilities delivered per package** — besides the framework's content, any ecosystem library package may ship its own declared skills and rules under its own resource prefix, installed into a project beside the framework's.
 
 ## Decision Outcome
 
@@ -52,7 +54,7 @@ The driver "reuse of a proven distribution substrate" is answered by the CLI's o
 
 The framework's public surface is a library boundary whose stability is governed by the matched-version artifact-distribution policy decided in `cpt-frontx-adr-artifact-versioning-and-distribution`: an incompatible change to the surface requires a major version bump, while minor and patch versions preserve backward compatibility. The scope of this decision is the framework's packaging form, its agent-facing resource-kind model — public agent entry points are declared as resources of kind `skill` or `rule`, with each entry point's applicability metadata carried in the resource document itself rather than in manifest fields, and supporting knowledge content declared as non-public resources (AIT-4) — and its distribution and install path; it does not decide the shape of any template-carried AI extension (that is `cpt-frontx-ai-tooling-adr-template-ai-extension-contract`) nor how installed extensions are discovered (that is `cpt-frontx-ai-tooling-adr-extension-discovery-activation`). The Constructor Studio option puts a second tool and a second version line between the creator and the framework; the in-repo-scaffolding option gives no separately versioned surface and no clean refresh path, so the framework's capabilities could not evolve and be re-delivered independently of each project.
 
-`@gears-frontx/ui-kit` ships `llms.txt` and generated documentation and has no agent-facing delivery of its own. A template that chooses ui-kit may carry guidance for it in its own bundle, through the template AI-extension contract (`cpt-frontx-ai-tooling-adr-template-ai-extension-contract`); the framework itself names no template and no package it does not own.
+An ecosystem library package has no agent-facing delivery of its own: it ships its documentation, and the one content package the CLI installs stays the only thing that installs agent capabilities into a project. Delivering capabilities per package would add a second manifest, a second install step and a second release line beside it. A template that chooses a library package may carry guidance for it in its own bundle, through the template AI-extension contract (`cpt-frontx-ai-tooling-adr-template-ai-extension-contract`); the framework itself names no template and no package it does not own.
 
 ### Consequences
 
@@ -100,6 +102,16 @@ The framework's capabilities are copied into each project at scaffold time, with
 * Good, because there is no separate artifact to publish or install.
 * Bad, because there is no separately versioned public surface to govern for compatibility.
 * Bad, because there is no clean refresh path: capabilities cannot evolve and be re-delivered independently of each project's scaffolded copy.
+
+### Agent capabilities delivered per package
+
+Besides the framework's content, a library package ships its own declared skills and rules under its own resource prefix, and they are installed into a project beside the framework's.
+
+* Good, because a package's skill can be derived from the documentation that package ships at each version, so the two cannot drift apart.
+* Good, because a package-scoped resource prefix keeps each package's resources attributable and free of collisions.
+* Bad, because every such package adds a manifest, an install step and a release line of its own, so a creator no longer receives everything with one command.
+* Bad, because the framework's content would have to name the packages whose capabilities it expects, which ties the solution-agnostic base to particular packages.
+* Bad, because a template that chooses a library package can already carry guidance for it in its own bundle, where the choice of package is made.
 
 ## More Information
 
