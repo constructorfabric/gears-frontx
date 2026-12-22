@@ -76,9 +76,10 @@
 /*
  * The items sit in a menu that has no popup, so Base UI never highlights them as the pointer moves
  * over them (that comes from the popup's list navigation). The kit's highlight, the accent fill
- * with its own text colour, is applied on hover instead (a row that has focus takes it from the
- * kit's own rule). The pin button follows the row: hidden until the row is hovered or holds
- * keyboard focus, and always shown while the column is pinned.
+ * with its own text colour, is applied on hover instead, and on the row that holds the
+ * keyboard-focused control (a row that has focus itself takes it from the kit's own rule). The pin
+ * button follows the row: hidden until the row is hovered or holds keyboard focus, and always
+ * shown while the column is pinned.
  */
 .configurationItem {
   --_data-grid-table-configuration-pin-button-opacity: 0;
@@ -92,6 +93,8 @@
 
 .configurationItem:has(:focus-visible) {
   --_data-grid-table-configuration-pin-button-opacity: 1;
+  background-color: var(--accent);
+  color: var(--accent-foreground);
 }
 
 @supports not selector(:has(*)) {
@@ -119,7 +122,8 @@
  * instead - fill in the row's text colour, glyph in the fill colour - which reads as pressed
  * in both themes and carries no ring of its own: the Toggle declares no box-shadow (only a
  * transition), and its focus outline sits 2px outside the box. The two classes, the row state
- * and the pressed attribute put the selector at (0,4,0), above every Toggle arm that repaints
+ * (whose `:is` list peaks at its `:has(:focus-visible)` arm, worth two pseudo-classes) and the
+ * pressed attribute put the selector at (0,5,0), above every Toggle arm that repaints
  * a pressed pin and applies here - `.toggle[data-pressed]` and its explicit :hover restatement
  * are (0,2,0) and (0,3,0) - so the inverted pair wins regardless of stylesheet order; the
  * outline/steel variant arms reach (0,4,0) but do not apply, because the pin renders Toggle's
@@ -136,22 +140,25 @@
  * the highlight (5.29:1 light, 12.00:1 dark) rather than against the fill behind it. A
  * pressed pin keeps its inverted pair under the pointer: the kit's Toggle holds a pressed
  * control's paint on hover on purpose, and the inverted pair already contrasts with the
- * highlight.
+ * highlight. A keyboard-focused unpressed pin wears the same boundary, since its row is
+ * highlighted from the keyboard too. In forced colours the highlight fill and a box-shadow are
+ * both replaced by the system's colours, so the boundary has nothing to separate there and none
+ * is drawn.
  */
-.configurationItem:is(:hover, :focus) [role='switch'][data-checked] {
+.configurationItem:is(:hover, :focus, :has(:focus-visible)) [role='switch'][data-checked] {
   box-shadow: 0 0 0 var(--border-width) var(--accent-foreground);
 }
 
-.configurationItem:is(:hover, :focus) .pin[data-pressed] {
+.configurationItem:is(:hover, :focus, :has(:focus-visible)) .pin[data-pressed] {
   background-color: var(--accent-foreground);
   color: var(--accent);
 }
 
-.configurationItem:is(:hover, :focus) .pin:not(:hover):not([data-pressed]) {
+.configurationItem:is(:hover, :focus, :has(:focus-visible)) .pin:not(:hover):not([data-pressed]) {
   color: inherit;
 }
 
-.configurationItem:is(:hover, :focus) .pin:not([data-pressed]):hover {
+.configurationItem:is(:hover, :focus, :has(:focus-visible)) .pin:not([data-pressed]):is(:hover, :focus-visible) {
   box-shadow: 0 0 0 var(--border-width) var(--accent-foreground);
 }
 
