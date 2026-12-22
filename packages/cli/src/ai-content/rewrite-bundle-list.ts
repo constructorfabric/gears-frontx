@@ -1,8 +1,7 @@
 // @cpt-dod:cpt-frontx-dod-ai-content-install-bundle-list:p1
 // The AI content installer's entry point for other components: rewrites the
 // bundle list in the `agents` block the install record lists in the root
-// `AGENTS.md`; a recorded `claude` block in `CLAUDE.md` is left for `frontx init`
-// to remove, so `CLAUDE.md` is never written here. It reads the
+// `AGENTS.md`; no other file is written here. It reads the
 // install record and the provenance records and writes no record. Seed, add,
 // upgrade and rollback call it after the provenance records are written and
 // when the set of applied templates with a bundle changed. It has no

@@ -57,14 +57,17 @@ describe('rewrite-bundle-list (cpt-frontx-algo-ai-content-install-rewrite-bundle
     expect(fs.removals).toEqual([]);
   });
 
-  it('leaves a recorded claude block in CLAUDE.md as it is, with no warning, and rewrites AGENTS.md', async () => {
+  it('refuses a record listing a claude block in CLAUDE.md with one warning and writes nothing', async () => {
     const { fs, run } = setup({ blocks: [{ path: 'AGENTS.md', owner: 'agents' }, { path: 'CLAUDE.md', owner: 'claude' }], provenance: provenance('alpha') });
     fs.put(abs('AGENTS.md'), blockFile('agents', 'stale'));
     fs.put(abs('CLAUDE.md'), blockFile('claude', 'stale'));
     const result = await run();
-    expect(result).toEqual({ rewritten: ['AGENTS.md'], warnings: [] });
+    expect(result.rewritten).toEqual([]);
+    expect(result.warnings).toHaveLength(1);
+    expect(result.warnings[0]).toContain('CLAUDE.md');
     expect(fs.text(abs('CLAUDE.md'))).toBe(blockFile('claude', 'stale'));
-    expect(fs.writes).toEqual([abs('AGENTS.md')]);
+    expect(fs.text(abs('AGENTS.md'))).toBe(blockFile('agents', 'stale'));
+    expect(fs.writes).toEqual([]);
   });
 
   it('removes a list that is no longer current down to the pointer only', async () => {

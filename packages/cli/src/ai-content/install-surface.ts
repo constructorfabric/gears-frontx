@@ -36,18 +36,9 @@ export const INSTALL_SURFACE: InstallSurface = {
 export const ROOT_AGENTS_FILE = 'AGENTS.md';
 export const AGENTS_OWNER = 'agents';
 
-/**
- * A block of owner `claude` in `CLAUDE.md`, which a record may list although
- * `frontx init` writes none: the record guard accepts it, and a run removes it
- * (`inst-pt-if-claude-block`).
- */
-export const CLAUDE_BLOCK_FILE = 'CLAUDE.md';
-export const CLAUDE_BLOCK_OWNER = 'claude';
-
 /** The root file a record may list for each tool owner, in `files` and in `blocks`. */
 export const RECORDED_ROOT_FILES: ReadonlyMap<string, string> = new Map([
   [AGENTS_OWNER, ROOT_AGENTS_FILE],
-  [CLAUDE_BLOCK_OWNER, CLAUDE_BLOCK_FILE],
 ]);
 
 /**

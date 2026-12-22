@@ -3,13 +3,13 @@
 // Plans the per-tool files and the rules block of one run: a pointer per
 // entry-point skill at each selected tool's recorded location, the marked rules
 // block in the root `AGENTS.md`, which every run writes whatever the selection,
-// the removal of a `claude` block a record lists in `CLAUDE.md`, and the removal
+// and the removal
 // of what the new plan no longer produces. Planning only reads; `applyToolPlan`
 // performs the writes.
 import path from 'node:path';
 
 import { composeBlockText, deriveBundleList } from './bundle-list';
-import { AGENTS_OWNER, CLAUDE_BLOCK_FILE, CLAUDE_BLOCK_OWNER, INSTALL_SURFACE, RECORDED_ROOT_FILES, ROOT_AGENTS_FILE } from './install-surface';
+import { AGENTS_OWNER, INSTALL_SURFACE, RECORDED_ROOT_FILES, ROOT_AGENTS_FILE } from './install-surface';
 import type { InstallSurface } from './install-surface';
 import {
   applyMarkedBlock,
@@ -19,7 +19,6 @@ import {
   findMarkerProblem,
   hasBlock,
   removeBlockText,
-  removeWholeBlock,
 } from './marked-block';
 import { parseSkillFrontmatter, pointerFrontmatter } from './skill-frontmatter';
 import { BASE_DIR } from './types';
@@ -88,38 +87,9 @@ const absolute = (projectDir: string, relativePath: string): string => path.join
 const encode = (text: string): Uint8Array => new TextEncoder().encode(text);
 const decode = (bytes: Uint8Array): string => new TextDecoder().decode(bytes);
 const sameBytes = (a: Uint8Array, b: Uint8Array): boolean => a.length === b.length && a.every((byte, index) => byte === b[index]);
-const reasonOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
 function pointerText(skill: Skill): string {
   return `${pointerFrontmatter(`frontx-${skill.name}`, skill.description)}\n${FIXED_HEADER}\n\n${BASE_DIR}/${skill.sourcePath}\n`;
-}
-
-const CLAUDE_BLOCK = `frontx:ai-content:${CLAUDE_BLOCK_OWNER}`;
-const RULES_ARE_IN_AGENTS = `The FrontX rules block is in ${ROOT_AGENTS_FILE}.`;
-
-/** The text of a `CLAUDE.md` whose recorded `claude` block can be removed, or why it cannot. */
-function usableClaudeText(text: string | undefined): { text: string } | { reason: string } {
-  if (text === undefined) return { reason: 'it does not exist' };
-  const problem = findMarkerProblem(text);
-  if (problem !== undefined) {
-    return { reason: `its markers are malformed (line ${problem.line}: ${problem.kind} for the frontx:ai-content:${problem.owner} block)` };
-  }
-  if (!hasBlock(text, CLAUDE_BLOCK_OWNER)) return { reason: `it holds no ${CLAUDE_BLOCK} block` };
-  return { text };
-}
-
-/** Reads `CLAUDE.md` for the removal of a recorded `claude` block; never throws for an unreadable file. */
-async function readClaudeFile(absolutePath: string, fs: AiContentFs): Promise<{ text: string } | { reason: string }> {
-  let bytes: Uint8Array | undefined;
-  try {
-    bytes = await fs.readBytes(absolutePath);
-  } catch (error) {
-    return { reason: `it could not be read (${reasonOf(error)})` };
-  }
-  if (bytes === undefined) return usableClaudeText(undefined);
-  const text = decodeBlockFile(bytes);
-  if (text === undefined) return { reason: 'it is not valid UTF-8' };
-  return usableClaudeText(text);
 }
 
 /** Plans every pointer, block, removal and report of the selected tools; touches nothing on disk. */
@@ -304,52 +274,6 @@ export async function planToolFiles(input: PlanToolFilesInput): Promise<PlanTool
     // @cpt-end:cpt-frontx-algo-ai-content-install-plan-tool-files:p1:inst-pt-remove-stale-block
   }
   // @cpt-end:cpt-frontx-algo-ai-content-install-plan-tool-files:p1:inst-pt-foreach-stale-block
-
-  // @cpt-begin:cpt-frontx-algo-ai-content-install-plan-tool-files:p1:inst-pt-if-claude-block
-  if (recordedBlocks.some((b) => b.owner === CLAUDE_BLOCK_OWNER && b.path === CLAUDE_BLOCK_FILE)) {
-    const claudeAbsolute = absolute(projectDir, CLAUDE_BLOCK_FILE);
-    // @cpt-begin:cpt-frontx-algo-ai-content-install-plan-tool-files:p1:inst-pt-read-claude-file
-    const sameFile = agentsTouched && (await fs.resolveReal(claudeAbsolute)) === (await fs.resolveReal(agentsAbsolute));
-    const claude = sameFile ? usableClaudeText(agentsAfter) : await readClaudeFile(claudeAbsolute, fs);
-    // @cpt-end:cpt-frontx-algo-ai-content-install-plan-tool-files:p1:inst-pt-read-claude-file
-    // @cpt-begin:cpt-frontx-algo-ai-content-install-plan-tool-files:p1:inst-pt-if-claude-block-unusable
-    if ('reason' in claude) {
-      // @cpt-begin:cpt-frontx-algo-ai-content-install-plan-tool-files:p1:inst-pt-report-claude-block-left
-      plan.report.notes.push(
-        `${CLAUDE_BLOCK_FILE}: the install record lists a ${CLAUDE_BLOCK} block, but ${claude.reason}, ` +
-          'so the file was left as it is and dropped from the install record.',
-      );
-      // @cpt-end:cpt-frontx-algo-ai-content-install-plan-tool-files:p1:inst-pt-report-claude-block-left
-    }
-    // @cpt-end:cpt-frontx-algo-ai-content-install-plan-tool-files:p1:inst-pt-if-claude-block-unusable
-    if ('text' in claude) {
-      // @cpt-begin:cpt-frontx-algo-ai-content-install-plan-tool-files:p1:inst-pt-remove-claude-block
-      const remaining = removeWholeBlock(claude.text, CLAUDE_BLOCK_OWNER);
-      // @cpt-end:cpt-frontx-algo-ai-content-install-plan-tool-files:p1:inst-pt-remove-claude-block
-      const kept = `${CLAUDE_BLOCK_FILE}: removed the ${CLAUDE_BLOCK} block; the rest of the file is unchanged. ${RULES_ARE_IN_AGENTS}`;
-      // In one physical file with AGENTS.md, the removal joins the one write of AGENTS.md.
-      if (sameFile) agentsAfter = remaining;
-      // @cpt-begin:cpt-frontx-algo-ai-content-install-plan-tool-files:p1:inst-pt-if-claude-file-empty
-      const createdByInit = (record?.files ?? []).some((f) => f.path === CLAUDE_BLOCK_FILE && f.owner === CLAUDE_BLOCK_OWNER);
-      const removeFile = !sameFile && createdByInit && remaining.trim() === '';
-      if (removeFile) {
-        // @cpt-begin:cpt-frontx-algo-ai-content-install-plan-tool-files:p1:inst-pt-remove-claude-file
-        plan.removals.push(CLAUDE_BLOCK_FILE);
-        plan.report.removed.push(CLAUDE_BLOCK_FILE);
-        plan.report.notes.push(
-          `${CLAUDE_BLOCK_FILE}: removed the ${CLAUDE_BLOCK} block and the file, which frontx init had created and which held nothing else. ${RULES_ARE_IN_AGENTS}`,
-        );
-        // @cpt-end:cpt-frontx-algo-ai-content-install-plan-tool-files:p1:inst-pt-remove-claude-file
-      }
-      // @cpt-end:cpt-frontx-algo-ai-content-install-plan-tool-files:p1:inst-pt-if-claude-file-empty
-      if (!sameFile && !removeFile) {
-        plan.blockFiles.push({ path: CLAUDE_BLOCK_FILE, bytes: encode(remaining) });
-        plan.report.updated.push(CLAUDE_BLOCK_FILE);
-      }
-      if (!removeFile) plan.report.notes.push(kept);
-    }
-  }
-  // @cpt-end:cpt-frontx-algo-ai-content-install-plan-tool-files:p1:inst-pt-if-claude-block
 
   // AGENTS.md is written once, with the block and any removal applied.
   if (agentsAfter !== undefined) {

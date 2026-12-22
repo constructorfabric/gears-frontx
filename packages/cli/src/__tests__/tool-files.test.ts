@@ -543,111 +543,31 @@ describe('a project that has its own CLAUDE.md (inst-init-if-claude-rules)', () 
   });
 });
 
-describe('a record listing a claude block in CLAUDE.md (inst-pt-if-claude-block)', () => {
+describe('a record listing CLAUDE.md (inst-rr-if-tool-foreign, inst-rr-if-block-foreign)', () => {
   const POINTER_TEXT = 'FrontX rules for this project: read `.frontx/base/AGENTS.md` and follow it.';
+  const CLAUDE_TEXT = `mine\n\n${applyMarkedBlock(undefined, 'claude', POINTER_TEXT).content}`;
 
-  /** A project as an init that wrote a claude block into CLAUDE.md left it: `created` lists CLAUDE.md in files. */
-  async function withClaudeBlock(claudeBytes: string | Uint8Array | undefined, created: boolean) {
+  it.each([
+    ['a claude block', (rec: InstallRecord) => rec.blocks.push({ path: 'CLAUDE.md', owner: 'claude', begin: beginMarker('claude'), end: endMarker('claude') })],
+    ['CLAUDE.md in files', (rec: InstallRecord) => rec.files.push({ path: 'CLAUDE.md', owner: 'claude' })],
+  ])('refuses a record listing %s before any write, leaving the files untouched', async (_label, amend) => {
     const { fs, deps } = makeDeps();
     expect((await run([], deps)).ok).toBe(true);
     const rec = await record(fs);
-    rec.blocks.push({ path: 'CLAUDE.md', owner: 'claude', begin: beginMarker('claude'), end: endMarker('claude') });
-    if (created) rec.files.push({ path: 'CLAUDE.md', owner: 'claude' });
+    amend(rec);
     fs.put(abs('.frontx/base/install-record.json'), JSON.stringify(rec, null, 2));
-    if (claudeBytes !== undefined) fs.put(abs('CLAUDE.md'), claudeBytes);
+    fs.put(abs('CLAUDE.md'), CLAUDE_TEXT);
+    const before = projectSnapshot(fs);
     fs.writes.length = 0;
     fs.removals.length = 0;
-    return { fs, deps };
-  }
-  const onlyBlock = applyMarkedBlock(undefined, 'claude', POINTER_TEXT).content;
 
-  it('is accepted by the record guard', async () => {
-    const { fs } = await withClaudeBlock(onlyBlock, true);
     const read = await readInstallRecord(PROJECT, fs);
-    expect(read.ok).toBe(true);
-  });
-
-  it('removes a CLAUDE.md init created that holds only the block, and lists no CLAUDE.md entry', async () => {
-    const { fs, deps } = await withClaudeBlock(onlyBlock, true);
+    expect(read.ok).toBe(false);
     const result = await run([], deps);
-    expect(result.ok).toBe(true);
-    expect(fs.text(abs('CLAUDE.md'))).toBeUndefined();
-    expect(fs.removals).toContain(abs('CLAUDE.md'));
-    expect(result.ok && result.message).toContain('CLAUDE.md: removed the frontx:ai-content:claude block and the file');
-    expect(result.ok && result.message).toContain('removed 1.');
-    expect(result.ok && result.message).not.toContain('Hint:');
-    const rec = await record(fs);
-    expect(rec.blocks.map((b) => b.path)).toEqual(['AGENTS.md']);
-    expect(rec.files.some((f) => f.path === 'CLAUDE.md')).toBe(false);
-  });
-
-  it.each([
-    ['text with a final line break', 'mine\n', 'mine\n'],
-    ['text without a final line break', 'mine', 'mine\n'],
-    ['CRLF text', 'line one\r\nline two\r\n', 'line one\r\nline two\r\n'],
-  ])('removes the block and its separating blank line from a person\'s CLAUDE.md holding %s, keeping every other byte', async (_label, own, expected) => {
-    const appended = `${applyMarkedBlock(own, 'claude', POINTER_TEXT).content}after the block\n`;
-    const { fs, deps } = await withClaudeBlock(appended, false);
-    const result = await run([], deps);
-    expect(result.ok).toBe(true);
-    expect(fs.text(abs('CLAUDE.md'))).toBe(`${expected}after the block\n`);
-    expect(result.ok && result.message).toContain('CLAUDE.md: removed the frontx:ai-content:claude block; the rest of the file is unchanged');
-    expect(result.ok && result.message).toContain(HINT('CLAUDE.md'));
-    const rec = await record(fs);
-    expect(rec.blocks.map((b) => b.path)).toEqual(['AGENTS.md']);
-    expect(rec.files.some((f) => f.path === 'CLAUDE.md')).toBe(false);
-  });
-
-  it('keeps a CLAUDE.md init created once the person added text to it', async () => {
-    const { fs, deps } = await withClaudeBlock(`${onlyBlock}my own line\n`, true);
-    expect((await run([], deps)).ok).toBe(true);
-    expect(fs.text(abs('CLAUDE.md'))).toBe('my own line\n');
-    expect((await record(fs)).files.some((f) => f.path === 'CLAUDE.md')).toBe(false);
-  });
-
-  it('removes the block in a run for another tool too', async () => {
-    const { fs, deps } = await withClaudeBlock(`mine\n\n${onlyBlock}`, false);
-    expect((await run(['--tool', 'cursor'], deps)).ok).toBe(true);
-    expect(fs.text(abs('CLAUDE.md'))).toBe('mine\n');
-    expect((await record(fs)).blocks.map((b) => `${b.path}:${b.owner}`)).toEqual(['AGENTS.md:agents']);
-  });
-
-  it.each([
-    ['missing', undefined, 'it does not exist'],
-    ['not valid UTF-8', new Uint8Array([0x63, 0x61, 0x66, 0xe9, 0x0a, ...new TextEncoder().encode(onlyBlock)]), 'it is not valid UTF-8'],
-    ['an unterminated begin marker', `mine\n${beginMarker('claude')}\nno end\n`, 'its markers are malformed (line 2: unterminated begin marker for the frontx:ai-content:claude block)'],
-    ['no claude block', 'mine only\n', 'it holds no frontx:ai-content:claude block'],
-  ])('leaves a CLAUDE.md that is %s alone, drops it from the record and reports it', async (_label, bytes, reason) => {
-    const { fs, deps } = await withClaudeBlock(bytes, true);
-    const before = fs.files.get(abs('CLAUDE.md'));
-    const result = await run([], deps);
-    expect(result.ok).toBe(true);
-    expect(fs.files.get(abs('CLAUDE.md'))).toEqual(before);
-    expect(fs.writes).not.toContain(abs('CLAUDE.md'));
-    expect(fs.removals).not.toContain(abs('CLAUDE.md'));
-    expect(result.ok && result.message).toContain(
-      `CLAUDE.md: the install record lists a frontx:ai-content:claude block, but ${reason}, so the file was left as it is and dropped from the install record.`,
-    );
-    const rec = await record(fs);
-    expect(rec.blocks.map((b) => b.path)).toEqual(['AGENTS.md']);
-    expect(rec.files.some((f) => f.path === 'CLAUDE.md')).toBe(false);
-  });
-
-  it('leaves a CLAUDE.md that cannot be read alone and reports why', async () => {
-    const { fs, deps } = await withClaudeBlock(onlyBlock, true);
-    fs.failingReads.add(abs('CLAUDE.md'));
-    const result = await run([], deps);
-    expect(result.ok).toBe(true);
-    expect(result.ok && result.message).toContain('but it could not be read (EISDIR');
-    expect(fs.text(abs('CLAUDE.md'))).toBe(onlyBlock);
-  });
-
-  it('settles: the run after the removal changes nothing and writes the same record', async () => {
-    const { fs, deps } = await withClaudeBlock(`mine\n\n${onlyBlock}`, false);
-    await run([], deps);
-    const snapshot = projectSnapshot(fs);
-    const again = await run([], deps);
-    expect(again.ok && again.message).not.toContain('frontx:ai-content:claude');
-    expect(projectSnapshot(fs)).toEqual(snapshot);
+    expect(result).toMatchObject({ ok: false, reason: 'record' });
+    expect(fs.writes).toEqual([]);
+    expect(fs.removals).toEqual([]);
+    expect(projectSnapshot(fs)).toEqual(before);
+    expect(fs.text(abs('CLAUDE.md'))).toBe(CLAUDE_TEXT);
   });
 });
