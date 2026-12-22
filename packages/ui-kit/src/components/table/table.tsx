@@ -362,6 +362,15 @@ function TableColumnResizer({ minWidth }: TableColumnResizerProps) {
     }
   }, []);
 
+  // An ending event of a pointer other than the drag's own is not this
+  // drag's: a second press ends the first drag and gives its capture back,
+  // and the loss of that capture arrives after the second drag has started.
+  const onPointerEnd = (event: ReactPointerEvent<HTMLSpanElement>) => {
+    if (dragRef.current?.pointerId === event.pointerId) {
+      endDrag();
+    }
+  };
+
   // Releases the lock if the header unmounts mid-drag: the page would
   // otherwise keep the resize cursor and the suppressed selection forever.
   useEffect(() => endDrag, [endDrag]);
@@ -465,9 +474,9 @@ function TableColumnResizer({ minWidth }: TableColumnResizerProps) {
       className={styles.columnResizer}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
-      onPointerUp={endDrag}
-      onPointerCancel={endDrag}
-      onLostPointerCapture={endDrag}
+      onPointerUp={onPointerEnd}
+      onPointerCancel={onPointerEnd}
+      onLostPointerCapture={onPointerEnd}
       onKeyDown={onKeyDown}
     />
   );
