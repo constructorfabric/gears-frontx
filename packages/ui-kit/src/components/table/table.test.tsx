@@ -422,6 +422,31 @@ describe('TableHead column resize', () => {
     return event;
   }
 
+  // Three resizable text columns; `props` configures each head by index.
+  function threeColumns(props: Array<{ resizeMinWidth?: number } | undefined> = []) {
+    const labels = ['Name', 'Owner', 'Role'];
+    return render(
+      <Table>
+        <TableHeader>
+          <TableRow>
+            {labels.map((label, index) => (
+              <TableHead key={label} resizable {...(props[index] ?? {})}>
+                {label}
+              </TableHead>
+            ))}
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          <TableRow>
+            <TableCell>Ada</TableCell>
+            <TableCell>Grace</TableCell>
+            <TableCell>Hopper</TableCell>
+          </TableRow>
+        </TableBody>
+      </Table>,
+    );
+  }
+
   it('renders no handle unless the column asks for one', () => {
     render(
       <Table>
@@ -536,6 +561,40 @@ describe('TableHead column resize', () => {
     expect(cells[0]?.style.width).toBe('72px');
     fireEvent(handle, pointerEvent('pointermove', { clientX: 500 }));
     expect(cells[1]?.style.width).toBe('72px');
+  });
+
+  it('an arrow key toward growth leaves a column alone when its neighbour renders below its floor', () => {
+    renderResizable();
+    const cells = stubWidths([100, 50]);
+    const handle = screen.getByRole('separator');
+    fireEvent.keyDown(handle, { key: 'ArrowRight' });
+    expect(cells[0]?.style.width).toBe('100px');
+    expect(cells[1]?.style.width).toBe('50px');
+    expect(handle.getAttribute('aria-valuenow')).toBe('100');
+  });
+
+  it('a column below its own floor keeps its width at a press and a narrowing move, and can grow', () => {
+    threeColumns([undefined, { resizeMinWidth: 100 }]);
+    const cells = stubWidths([320, 80, 200]);
+    const handles = screen.getAllByRole('separator') as HTMLElement[];
+    fireEvent(handles[1] as HTMLElement, pointerEvent('pointerdown', { clientX: 0 }));
+    fireEvent(handles[1] as HTMLElement, pointerEvent('pointermove', { clientX: -1 }));
+    expect(cells[1]?.style.width).toBe('80px');
+    fireEvent(handles[1] as HTMLElement, pointerEvent('pointermove', { clientX: 10 }));
+    expect(cells[1]?.style.width).toBe('90px');
+    expect(cells[2]?.style.width).toBe('190px');
+    expect(handles[1]?.getAttribute('aria-valuenow')).toBe('90');
+    expect(handles[1]?.getAttribute('aria-valuemin')).toBe('80');
+  });
+
+  it('a neighbour below its floor is not widened to it by the previous handle', () => {
+    threeColumns();
+    const cells = stubWidths([200, 50, 350]);
+    const handles = screen.getAllByRole('separator') as HTMLElement[];
+    fireEvent(handles[0] as HTMLElement, pointerEvent('pointerdown', { clientX: 0 }));
+    fireEvent(handles[0] as HTMLElement, pointerEvent('pointermove', { clientX: 1 }));
+    expect(cells[0]?.style.width).toBe('200px');
+    expect(cells[1]?.style.width).toBe('50px');
   });
 
   it('takes a per-column floor over the default one', () => {

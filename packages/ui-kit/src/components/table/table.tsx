@@ -151,19 +151,22 @@ function pinTableWidth(cells: HTMLTableCellElement[]): void {
  * `min-width` on the table (the collection view's 960px): below that the
  * browser would widen the table back and spread the difference over every
  * column, and the width the handle announced would no longer be the one on
- * screen.
+ * screen. A column that renders below its own floor when the operation
+ * starts keeps that width as its floor, so a resize lets it grow and never
+ * narrows it further.
  */
 function minSelfOf(
   cells: HTMLTableCellElement[],
   index: number,
   override: number | undefined,
   widthOf: (cell: HTMLTableCellElement) => number = frozenWidthOf,
+  start: number = Number.POSITIVE_INFINITY,
 ): number {
   const self = cells[index];
   if (!self) {
     return 0;
   }
-  const own = minWidthOf(self, override);
+  const own = Math.min(minWidthOf(self, override), start);
   const table = self.closest('table');
   if (index !== cells.length - 1 || !table) {
     return own;
@@ -244,6 +247,8 @@ function TableColumnResizer({ minWidth }: TableColumnResizerProps) {
   // neighbour's handle changes this column too; `width` above takes over
   // while this handle resizes. The floor is the one the resize clamps to.
   const [bounds, setBounds] = useState<{ now: number; min: number; max: number } | null>(null);
+  // The floor the open drag fixed at its press; null while no drag is on.
+  const [dragMin, setDragMin] = useState<number | null>(null);
 
   const measure = useCallback(() => {
     const cell = handleRef.current?.closest('th');
@@ -282,9 +287,10 @@ function TableColumnResizer({ minWidth }: TableColumnResizerProps) {
 
   // Kept inside [min, max]: a column the layout squeezed below its floor
   // reports its real width, and the minimum is lowered to it rather than
-  // announced above the value.
+  // announced above the value. While a drag lasts the minimum is the floor
+  // that drag fixed at its press.
   const valueNow = width ?? bounds?.now ?? 0;
-  const valueMin = Math.min(bounds?.min ?? 0, valueNow);
+  const valueMin = Math.min(dragMin ?? bounds?.min ?? 0, valueNow);
   const valueMax = Math.max(bounds?.max ?? 0, valueNow);
 
   /*
@@ -329,6 +335,7 @@ function TableColumnResizer({ minWidth }: TableColumnResizerProps) {
       return;
     }
     dragRef.current = null;
+    setDragMin(null);
     lockPage(false);
     const handle = handleRef.current;
     if (handle) {
@@ -350,19 +357,23 @@ function TableColumnResizer({ minWidth }: TableColumnResizerProps) {
     const cells = freezeColumns(cell);
     const index = cells.indexOf(cell);
     const neighbour = cells[index + 1] ?? null;
+    const selfStart = cell.getBoundingClientRect().width;
+    const neighbourStart = neighbour ? neighbour.getBoundingClientRect().width : null;
     dragRef.current = {
       pointerId: event.pointerId,
       startX: event.clientX,
       cells,
       index,
-      selfStart: cell.getBoundingClientRect().width,
-      neighbourStart: neighbour ? neighbour.getBoundingClientRect().width : null,
-      minSelf: minSelfOf(cells, index, minWidth),
-      minNeighbour: neighbour ? minWidthOf(neighbour, undefined) : 0,
+      selfStart,
+      neighbourStart,
+      minSelf: minSelfOf(cells, index, minWidth, frozenWidthOf, selfStart),
+      minNeighbour:
+        neighbour && neighbourStart !== null ? Math.min(minWidthOf(neighbour, undefined), neighbourStart) : 0,
     };
     capturePointer(event.currentTarget, event.pointerId, true);
     lockPage(true);
     setWidth(Math.round(dragRef.current.selfStart));
+    setDragMin(Math.round(dragRef.current.minSelf));
   };
 
   const onPointerMove = (event: ReactPointerEvent<HTMLSpanElement>) => {
@@ -397,15 +408,17 @@ function TableColumnResizer({ minWidth }: TableColumnResizerProps) {
     const cells = freezeColumns(cell);
     const index = cells.indexOf(cell);
     const neighbour = cells[index + 1] ?? null;
+    const selfStart = cell.getBoundingClientRect().width;
+    const neighbourStart = neighbour ? neighbour.getBoundingClientRect().width : null;
     setWidth(
       applyWidths(
         cells,
         index,
-        cell.getBoundingClientRect().width,
-        neighbour ? neighbour.getBoundingClientRect().width : null,
+        selfStart,
+        neighbourStart,
         step * growthSignOf(event.currentTarget),
-        minSelfOf(cells, index, minWidth),
-        neighbour ? minWidthOf(neighbour, undefined) : 0,
+        minSelfOf(cells, index, minWidth, frozenWidthOf, selfStart),
+        neighbour && neighbourStart !== null ? Math.min(minWidthOf(neighbour, undefined), neighbourStart) : 0,
       ),
     );
   };
