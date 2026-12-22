@@ -180,7 +180,8 @@ export function isRenderedScaled(element: Element): boolean {
  * and one null column leaves the whole floor unwritten -- never a substituted track:
  *
  * - `'80 px'` and `' 80px '`: whitespace inside the value or around the `px` form is part of
- *   neither form. The resolver passes both through, so the sum does not count a track for them.
+ *   neither form. Neither is a form the sum reads, so it counts no track for them and the floor
+ *   stays unwritten.
  * - `'80PX'` and `'1e2px'`: outside the `px` form. The resolver passes both through and an engine
  *   reads both as px lengths (a unit is case-insensitive, and `1e2px` is 100 px), but the sum
  *   cannot compute them; an uncovered grid keeps the engine's own floor, which never sits below

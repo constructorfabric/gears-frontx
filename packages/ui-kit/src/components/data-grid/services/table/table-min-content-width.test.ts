@@ -356,7 +356,8 @@ describe('computeTableMinInlineSize', () => {
 
   it('leaves the floor unwritten for a width whose px form carries whitespace', () => {
     // `'80 px'` and `' 80px '`: whitespace inside the value or around the `px` form is part of
-    // neither form. The resolver passes both through, so the sum does not count a track for them.
+    // neither form. Neither is a form the sum reads, so it counts no track for them and the floor
+    // stays unwritten.
     expect(
       computeTableMinInlineSize([{ id: 'status', label: 'Status', width: ' 80px ' }], [], new Map()),
     ).toBeNull();
@@ -657,6 +658,15 @@ describe('computeTableMinInlineSize', () => {
     expect(
       computeTableMinInlineSize([{ id: 'description', label: 'Description' }], [widthless], new Map([['description', 98]])),
     ).toBeNull();
+  });
+
+  it('counts an extra column\'s number string with whitespace around it', () => {
+    const spaced = { id: 'select', width: ' 80 ' } as ExtraColumn;
+    const plain = { id: 'select', width: '80' } as ExtraColumn;
+
+    expect(computeTableMinInlineSize([], [spaced], new Map())).toBe(
+      computeTableMinInlineSize([], [plain], new Map()),
+    );
   });
 
   it('sums a grid of flexible columns only at its labels', () => {

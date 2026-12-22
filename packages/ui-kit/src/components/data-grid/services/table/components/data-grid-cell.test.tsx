@@ -281,6 +281,35 @@ describe('DataGridCell — pinned column', () => {
   });
 });
 
+describe('DataGridCell - the width prop', () => {
+  it('gives a number string with whitespace around it its px width', () => {
+    render(
+      <DataGrid name="cell_width_whitespace_grid" load={loadData} columns={[{ id: 'bio', label: 'Bio' }]}>
+        {/* A cell renders a `th` or a `td`, so the probe stands in the row it would occupy. */}
+        <table>
+          <tbody>
+            <tr>
+              <DataGridCell columnId="spaced-probe" width=" 80 ">
+                Spaced
+              </DataGridCell>
+              <DataGridCell columnId="plain-probe" width="80">
+                Plain
+              </DataGridCell>
+            </tr>
+          </tbody>
+        </table>
+      </DataGrid>,
+    );
+
+    const spaced = document.querySelector('[data-column-id="spaced-probe"]') as HTMLElement;
+    const plain = document.querySelector('[data-column-id="plain-probe"]') as HTMLElement;
+
+    expect(spaced.style.width).toBe('80px');
+    // The spaced form and the bare number form render the same inline width.
+    expect(spaced.style.width).toBe(plain.style.width);
+  });
+});
+
 describe('DataGridCell - the content row wrapper', () => {
   const columns: DataGridTableColumn<TestItem>[] = [{ id: 'bio', label: 'Bio' }];
   // A cell that carries a measure box but no end slot must still get the wrapper the measurement
