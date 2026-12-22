@@ -672,6 +672,10 @@ describe('TableHead column resize', () => {
 
   it('gives the page its own cursor and user-select back when a drag ends, is cancelled or unmounts', () => {
     const { unmount } = renderResizable();
+    onTestFinished(() => {
+      document.body.style.cursor = '';
+      document.body.style.userSelect = '';
+    });
     stubWidths([200, 200]);
     const handle = screen.getByRole('separator');
     document.body.style.cursor = 'wait';
@@ -688,8 +692,6 @@ describe('TableHead column resize', () => {
     unmount();
     expect(document.body.style.cursor).toBe('wait');
     expect(document.body.style.userSelect).toBe('text');
-    document.body.style.cursor = '';
-    document.body.style.userSelect = '';
   });
 
   it('a lost pointer capture ends the drag and keeps the last width', () => {
@@ -727,6 +729,10 @@ describe('TableHead column resize', () => {
 
   it('an ordinary release ends the drag once', () => {
     const { unmount } = renderResizable();
+    onTestFinished(() => {
+      document.body.style.cursor = '';
+      document.body.style.userSelect = '';
+    });
     stubWidths([200, 200]);
     const handle = screen.getByRole('separator');
     document.body.style.cursor = 'wait';
@@ -736,9 +742,54 @@ describe('TableHead column resize', () => {
     document.body.style.cursor = 'help';
     fireEvent(handle, pointerEvent('lostpointercapture', {}));
     expect(document.body.style.cursor).toBe('help');
+    fireEvent(handle, pointerEvent('pointerdown', { clientX: 0 }));
+    expect(document.body.style.cursor).toBe('col-resize');
+    fireEvent(handle, pointerEvent('pointerup', { clientX: 0 }));
+    expect(document.body.style.cursor).toBe('help');
     unmount();
-    document.body.style.cursor = '';
-    document.body.style.userSelect = '';
+  });
+
+  it('counts the page lock across handles', () => {
+    threeColumns();
+    stubWidths([200, 200, 200]);
+    onTestFinished(() => {
+      document.body.style.cursor = '';
+      document.body.style.userSelect = '';
+    });
+    const handles = screen.getAllByRole('separator');
+    document.body.style.cursor = 'wait';
+    fireEvent(handles[0] as HTMLElement, pointerEvent('pointerdown', { clientX: 0, pointerId: 1 }));
+    fireEvent(handles[2] as HTMLElement, pointerEvent('pointerdown', { clientX: 0, pointerId: 2 }));
+    fireEvent(handles[0] as HTMLElement, pointerEvent('pointerup', { pointerId: 1 }));
+    expect(document.body.style.cursor).toBe('col-resize');
+    fireEvent(handles[2] as HTMLElement, pointerEvent('pointerup', { pointerId: 2 }));
+    expect(document.body.style.cursor).toBe('wait');
+  });
+
+  it('a second press on a handle takes the lock once', () => {
+    renderResizable();
+    stubWidths([200, 200]);
+    onTestFinished(() => {
+      document.body.style.cursor = '';
+      document.body.style.userSelect = '';
+    });
+    const handle = screen.getByRole('separator');
+    document.body.style.cursor = 'wait';
+    fireEvent(handle, pointerEvent('pointerdown', { clientX: 0, pointerId: 1 }));
+    fireEvent(handle, pointerEvent('pointerdown', { clientX: 0, pointerId: 2 }));
+    fireEvent(handle, pointerEvent('pointerup', { pointerId: 2 }));
+    expect(document.body.style.cursor).toBe('wait');
+  });
+
+  it('an arrow key clamps a column below its own floor at its width', () => {
+    renderResizable({ resizeMinWidth: 100 });
+    const cells = stubWidths([80, 200]);
+    const handle = screen.getByRole('separator');
+    fireEvent.keyDown(handle, { key: 'ArrowRight' });
+    expect(cells[0]?.style.width).toBe('92px');
+    // The next press re-measures, and the stub still reports 80.
+    fireEvent.keyDown(handle, { key: 'ArrowLeft' });
+    expect(cells[0]?.style.width).toBe('80px');
   });
 
   it('a move with no button down ends the drag without applying its position', () => {
