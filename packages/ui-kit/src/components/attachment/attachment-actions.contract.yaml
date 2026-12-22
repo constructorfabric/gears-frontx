@@ -29,7 +29,7 @@ invariants:
     text: >-
       In an Attachment with `orientation="vertical"` the actions are taken
       out of the flow and pinned var(--space-3) from the card's top and
-      right edges.
+      inline-end edges.
 
 anti_patterns: []
 
@@ -39,12 +39,13 @@ attestations:
   a11y:
     outcome: unknown
   rtl:
-    outcome: failed
+    outcome: verified
     by: >-
       attachment.module.css `.attachment.orientationVertical
-      .attachmentActions` pins the actions with the physical `right`, so
-      in the vertical orientation they stay at the right edge under a
-      right-to-left direction
+      .attachmentActions` pins the actions with the logical
+      `inset-inline-end`, so in the vertical orientation they sit on the
+      card's inline end under either direction; attachment.test.tsx asserts
+      the rule declares `inset-inline-end` and no `right`
 
 examples:
   good:
