@@ -155,12 +155,16 @@ export function measureFlexibleHeaderWidth(contentRow: HTMLElement, cell: Elemen
  * are equal on an unscaled element up to the sub-pixel fraction an engine's layout leaves between
  * grid points (a rendered 98.234375 px against a layout width of 98 is an unscaled box). A
  * measurement taken off such a box carries the scale in pixel values that name layout pixels, so
- * the caller does not keep it while this holds. A zero-width box (nothing rendered) reads as
- * unscaled, since both widths read 0. A scale whose effect on the box stays under 1 px is not
- * detected, and a read of that box is then off by less than 1 px.
+ * the caller does not keep it while this holds. A box whose layout width reads 0 reads as unscaled
+ * whatever its rectangle reports: an engine reports 0 for both on a box nothing renders, and a
+ * test environment that has no layout reports 0 for `offsetWidth` beside a stubbed rectangle. A
+ * scale whose effect on the box stays under 1 px is not detected, and a read of that box is then
+ * off by less than 1 px.
  */
 export function isRenderedScaled(element: Element): boolean {
-  return Math.abs(element.getBoundingClientRect().width - (element as HTMLElement).offsetWidth) >= 1;
+  const layoutWidth = (element as HTMLElement).offsetWidth;
+  if (layoutWidth === 0) return false;
+  return Math.abs(element.getBoundingClientRect().width - layoutWidth) >= 1;
 }
 
 /**

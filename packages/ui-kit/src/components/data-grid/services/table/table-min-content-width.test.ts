@@ -193,6 +193,13 @@ describe('isRenderedScaled', () => {
     // in a DOM without layout (jsdom among them) is written.
     expect(isRenderedScaled(box(0, 0))).toBe(false);
   });
+
+  it('reads a box with no layout width as unscaled whatever its rectangle reports', () => {
+    // A test environment that has no layout reports 0 for `offsetWidth` beside a
+    // stubbed rectangle: without the layout-width read first, such a box reads as
+    // scaled and the measurement is dropped.
+    expect(isRenderedScaled(box(0, 98))).toBe(false);
+  });
 });
 
 describe('measureFlexibleHeaderWidth', () => {
