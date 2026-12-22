@@ -766,6 +766,82 @@ describe('TableHead column resize', () => {
     expect(document.body.style.cursor).toBe('wait');
   });
 
+  // The lock restores a declaration only while it still reads as the drag
+  // wrote it: every row replaces, clears or re-prioritises one of the two
+  // declarations during the drag and states what the release must leave.
+  type RestoreRow = [
+    name: string,
+    change: ((style: CSSStyleDeclaration) => void) | null,
+    cursor: [string, string],
+    userSelect: [string, string],
+    overlapping?: boolean,
+  ];
+
+  it.each<RestoreRow>([
+    ['untouched', null, ['wait', 'important'], ['text', '']],
+    [
+      'value replaced',
+      (style) => style.setProperty('cursor', 'help'),
+      ['help', ''],
+      ['text', ''],
+    ],
+    [
+      'cleared',
+      (style) => style.removeProperty('cursor'),
+      ['', ''],
+      ['text', ''],
+    ],
+    [
+      'priority changed',
+      (style) => style.setProperty('cursor', 'col-resize', 'important'),
+      ['col-resize', 'important'],
+      ['text', ''],
+    ],
+    [
+      'the other property changed',
+      (style) => style.setProperty('user-select', 'all'),
+      ['wait', 'important'],
+      ['all', ''],
+    ],
+    ['two overlapping drags', null, ['wait', 'important'], ['text', ''], true],
+  ])(
+    "restores each of body's cursor and user-select only while it still reads as the drag wrote it: %s",
+    (_name, change, cursor, userSelect, overlapping) => {
+      if (overlapping) {
+        threeColumns();
+      } else {
+        renderResizable();
+      }
+      stubWidths(overlapping ? [200, 200, 200] : [200, 200]);
+      const style = document.body.style;
+      style.setProperty('cursor', 'wait', 'important');
+      style.setProperty('user-select', 'text');
+      onTestFinished(() => {
+        document.body.removeAttribute('style');
+      });
+      const read = (property: string): [string, string] => [
+        style.getPropertyValue(property),
+        style.getPropertyPriority(property),
+      ];
+      if (overlapping) {
+        const handles = screen.getAllByRole('separator') as HTMLElement[];
+        fireEvent(handles[0] as HTMLElement, pointerEvent('pointerdown', { clientX: 0, pointerId: 1 }));
+        fireEvent(handles[2] as HTMLElement, pointerEvent('pointerdown', { clientX: 0, pointerId: 2 }));
+        fireEvent(handles[0] as HTMLElement, pointerEvent('pointerup', { pointerId: 1 }));
+        expect(read('cursor')).toEqual(['col-resize', '']);
+        expect(read('user-select')).toEqual(['none', '']);
+        fireEvent(handles[2] as HTMLElement, pointerEvent('pointerup', { pointerId: 2 }));
+      } else {
+        const handle = screen.getByRole('separator') as HTMLElement;
+        fireEvent(handle, pointerEvent('pointerdown', { clientX: 0 }));
+        change?.(style);
+        fireEvent(handle, pointerEvent('pointerup', { pointerId: 1 }));
+      }
+      expect(read('cursor')).toEqual(cursor);
+      expect(read('user-select')).toEqual(userSelect);
+    },
+  );
+
   it('a second press on a handle takes the lock once', () => {
     renderResizable();
     stubWidths([200, 200]);

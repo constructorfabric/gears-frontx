@@ -233,26 +233,62 @@ interface TableColumnResizerProps {
  * not for the pointer's position: without it, dragging past the handle turns
  * the pointer back into a caret and starts selecting the header labels it
  * crosses. The lock is the page's, so it is counted across every handle: the
- * first drag saves what the page had and the last one to end puts it back.
+ * first drag saves each declaration's value and priority and reads back what
+ * it wrote, and the last drag to end restores a declaration only while it
+ * still reads as written, so a value the page set, cleared or re-prioritised
+ * during the drag stands.
  */
-const pageLock = { count: 0, cursor: '', userSelect: '' };
+const LOCKED = { cursor: 'col-resize', 'user-select': 'none' } as const;
+type LockedProperty = keyof typeof LOCKED;
+const LOCKED_PROPERTIES = Object.keys(LOCKED) as LockedProperty[];
+
+interface InlineDeclaration {
+  value: string;
+  priority: string;
+}
+
+function declarationOf(style: CSSStyleDeclaration, property: LockedProperty): InlineDeclaration {
+  return { value: style.getPropertyValue(property), priority: style.getPropertyPriority(property) };
+}
+
+const NO_DECLARATION: InlineDeclaration = { value: '', priority: '' };
+
+const pageLock: {
+  count: number;
+  saved: Record<LockedProperty, InlineDeclaration>;
+  written: Record<LockedProperty, InlineDeclaration>;
+} = {
+  count: 0,
+  saved: { cursor: NO_DECLARATION, 'user-select': NO_DECLARATION },
+  written: { cursor: NO_DECLARATION, 'user-select': NO_DECLARATION },
+};
 
 function lockPage(locked: boolean): void {
   const { style } = document.body;
   if (locked) {
     if (pageLock.count === 0) {
-      pageLock.cursor = style.cursor;
-      pageLock.userSelect = style.userSelect;
-      style.cursor = 'col-resize';
-      style.userSelect = 'none';
+      for (const property of LOCKED_PROPERTIES) {
+        pageLock.saved[property] = declarationOf(style, property);
+        style.setProperty(property, LOCKED[property]);
+        pageLock.written[property] = declarationOf(style, property);
+      }
     }
     pageLock.count += 1;
     return;
   }
   pageLock.count -= 1;
-  if (pageLock.count === 0) {
-    style.cursor = pageLock.cursor;
-    style.userSelect = pageLock.userSelect;
+  if (pageLock.count !== 0) {
+    return;
+  }
+  for (const property of LOCKED_PROPERTIES) {
+    const current = declarationOf(style, property);
+    const written = pageLock.written[property];
+    if (current.value === written.value && current.priority === written.priority) {
+      const saved = pageLock.saved[property];
+      // An empty saved value removes the declaration, which is the restore
+      // of "nothing was set".
+      style.setProperty(property, saved.value, saved.priority);
+    }
   }
 }
 
