@@ -139,8 +139,9 @@
  * the highlight (5.29:1 light, 12.00:1 dark) rather than against the fill behind it. A
  * pressed pin keeps its inverted pair under the pointer: the kit's Toggle holds a pressed
  * control's paint on hover on purpose, and the inverted pair already contrasts with the
- * highlight. In forced colours the highlight fill is replaced by a system colour and a
- * box-shadow is not drawn, so no boundary shows there.
+ * highlight. A keyboard-focused unpressed pin wears the same boundary. In forced colours the
+ * highlight fill is replaced by a system colour and a box-shadow is not drawn, so no boundary
+ * shows there.
  */
 .configurationItem:is(:hover, :focus, :has(:focus-visible)) [role='switch'][data-checked] {
   box-shadow: 0 0 0 var(--border-width) var(--accent-foreground);
