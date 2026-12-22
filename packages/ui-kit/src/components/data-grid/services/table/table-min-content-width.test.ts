@@ -340,9 +340,9 @@ describe('computeTableMinInlineSize', () => {
   });
 
   it('leaves the floor unwritten for a width whose px form carries whitespace', () => {
-    // Whitespace is part of neither accepted form, and `resolveColumnStyle` emits ` 80 px` for
-    // ` 80 ` (it interpolates the value it was given) and passes `80 px` through; CSS rejects
-    // both, so the engine sizes the column by its own algorithm while the sum would count
+    // Whitespace is part of neither accepted form, so neither value is a plain px length for the
+    // floor and the floor is unwritten: CSS rejects both here (the sum's forms carry no
+    // whitespace), so the engine sizes the column by its own algorithm while the sum would count
     // a track for it. The grid stays uncovered and the engine's own floor stands.
     expect(
       computeTableMinInlineSize([{ id: 'status', label: 'Status', width: ' 80 ' }], [], new Map()),

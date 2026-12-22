@@ -199,6 +199,25 @@ describe('resolveColumnStyle', () => {
     });
   });
 
+  it('gives a number string its px unit without the whitespace around it', () => {
+    // A width written with surrounding whitespace is trimmed before the number test, so it
+    // resolves the same way the bare number string does; a value with whitespace inside is no
+    // number and passes through unchanged, like the other non-numeric strings.
+    for (const tableLayout of ['fixed', 'auto'] as const) {
+      expect(resolveColumnStyle({ width: ' 80 ' }, tableLayout).headerStyle).toEqual(
+        resolveColumnStyle({ width: '80' }, tableLayout).headerStyle,
+      );
+    }
+    expect(resolveColumnStyle({ width: '80 px' }, 'fixed').headerStyle).toEqual({
+      width: '80 px',
+      minInlineSize: '80 px',
+    });
+    expect(resolveColumnStyle({ width: '80 px' }, 'auto').headerStyle).toEqual({
+      width: '80 px',
+      minInlineSize: '80 px',
+    });
+  });
+
   describe('isCapped', () => {
     it('is false under fixed layout even when maxWidth is set (the track is the only cap)', () => {
       expect(resolveColumnStyle({ maxWidth: 300 }, 'fixed').isCapped).toBe(false);

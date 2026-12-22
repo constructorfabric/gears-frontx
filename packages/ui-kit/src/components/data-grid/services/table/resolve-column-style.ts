@@ -42,7 +42,8 @@ function isPercent(value: number | string): value is string {
 
 function toLength(value: number | string): string {
   if (typeof value === 'number') return `${value}px`;
-  return /^-?\d+(\.\d+)?$/.test(value.trim()) ? `${value}px` : value;
+  const trimmed = value.trim();
+  return /^-?\d+(\.\d+)?$/.test(trimmed) ? `${trimmed}px` : value;
 }
 
 /**
