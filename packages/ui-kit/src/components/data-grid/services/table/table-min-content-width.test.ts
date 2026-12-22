@@ -184,7 +184,7 @@ describe('isRenderedScaled', () => {
 
   it('reads a scale whose effect on the box stays under a pixel as unscaled', () => {
     // scale(.998) on a 98 px box paints 97.804 px: the check does not detect
-    // it, and a read of that box is off by less than a pixel.
+    // it, and a read of that box carries the scale.
     expect(isRenderedScaled(box(98, 97.804))).toBe(false);
   });
 

@@ -1665,8 +1665,9 @@ columns' minimum content widths.
   wrong shape (see Persistence), still reach `load`.
 - There is no plugin unregister.
 - A scale so close to 1 that a widthless column's header label or end slot renders less than 1 px
-  off its layout width is not detected, so that header is measured at the scale and the table's
-  floor is off by less than 1 px for each such box.
+  off its `offsetWidth` (its layout width rounded to a whole pixel) is not detected, so that
+  header is measured at the scale and the table's floor is narrower by what the scale takes off
+  each such box.
 
 ## Anti-patterns
 
