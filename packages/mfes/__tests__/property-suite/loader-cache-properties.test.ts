@@ -101,11 +101,24 @@ describe('ByteBudgetLruCache properties', () => {
     | { k: 'get'; key: string }
     | { k: 'delete'; key: string };
 
-  const textArb = fc.string({ maxLength: 12 });
+  // An ordering bug only shows when the wrong victim is chosen, so the generator has to
+  // keep the cache at its budget with several fetches open: texts are a sizeable fraction
+  // of the budget, and their sizes differ so that a wrong victim changes the byte count.
+  const textArb = fc.oneof(
+    { weight: 6, arbitrary: fc.integer({ min: 1, max: 8 }).map((n) => 'x'.repeat(n)) },
+    // Multi-byte and empty texts, and texts larger than a small budget.
+    { weight: 1, arbitrary: fc.string({ unit: 'binary', maxLength: 8 }) }
+  );
+  const budgetArb = fc.oneof(
+    { weight: 1, arbitrary: fc.integer({ min: 1, max: 5 }) },
+    { weight: 6, arbitrary: fc.integer({ min: 8, max: 20 }) }
+  );
   const byteOpArb: fc.Arbitrary<ByteOp> = fc.oneof(
-    { weight: 3, arbitrary: fc.record({ k: fc.constant('set' as const), key: fc.constantFrom(...KEYS) }) },
+    // `set` and `fulfil` dominate, and `fulfil` picks any open fetch, so settles
+    // routinely arrive out of the order the fetches were issued in.
+    { weight: 4, arbitrary: fc.record({ k: fc.constant('set' as const), key: fc.constantFrom(...KEYS) }) },
     { weight: 2, arbitrary: fc.record({ k: fc.constant('setSettled' as const), key: fc.constantFrom(...KEYS), text: textArb }) },
-    { weight: 4, arbitrary: fc.record({ k: fc.constant('fulfil' as const), pick: fc.nat(10), text: textArb }) },
+    { weight: 5, arbitrary: fc.record({ k: fc.constant('fulfil' as const), pick: fc.nat(10), text: textArb }) },
     { weight: 1, arbitrary: fc.record({ k: fc.constant('reject' as const), pick: fc.nat(10) }) },
     { weight: 2, arbitrary: fc.record({ k: fc.constant('get' as const), key: fc.constantFrom(...KEYS) }) },
     { weight: 1, arbitrary: fc.record({ k: fc.constant('delete' as const), key: fc.constantFrom(...KEYS) }) }
@@ -142,7 +155,8 @@ describe('ByteBudgetLruCache properties', () => {
     interface Entry { key: string; promise: Promise<string>; bytes: number }
 
     await fc.assert(
-      fc.asyncProperty(fc.integer({ min: 1, max: 30 }), fc.array(byteOpArb, { maxLength: 50 }), async (budget, ops) => {
+      // `size: 'max'`: the default bias yields sequences too short to fill the budget.
+      fc.asyncProperty(budgetArb, fc.array(byteOpArb, { maxLength: 40, size: 'max' }), async (budget, ops) => {
         const cache = new ByteBudgetLruCache(budget);
         let model: Entry[] = []; // least recently used first
         let evictions = 0;
@@ -216,14 +230,12 @@ describe('ByteBudgetLruCache properties', () => {
           expect(diagnostics.bytes).toBeLessThanOrEqual(budget);
           expect(diagnostics.entries).toBe(model.length);
           expect(diagnostics.evictions).toBe(evictions);
-          // Which keys are retained is the observable form of "oldest settled entry goes first".
-          // `has` is not offered, so probe through `get` in model order: every get refreshes
-          // recency in both cache and model alike.
-          for (const key of KEYS) {
-            const entry = model.find((e) => e.key === key);
-            expect(cache.get(key)).toBe(entry?.promise);
-            if (entry !== undefined) model = [...model.filter((e) => e !== entry), entry];
-          }
+        }
+        // The cache has no `has`, and `get` refreshes recency, so which keys are retained
+        // is probed only once the operations are over. Probing between them would rewrite
+        // the order each time and hide any ordering bug that takes several steps to show.
+        for (const key of KEYS) {
+          expect(cache.get(key)).toBe(model.find((e) => e.key === key)?.promise);
         }
       }),
       { numRuns: 250 }
