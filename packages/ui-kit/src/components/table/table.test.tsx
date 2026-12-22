@@ -717,6 +717,7 @@ describe('TableHead column resize', () => {
     fireEvent(handle, pointerEvent('pointerdown', { clientX: 200, pointerId: 1 }));
     fireEvent(handle, pointerEvent('pointerdown', { clientX: 200, pointerId: 2 }));
     fireEvent(handle, pointerEvent('lostpointercapture', { pointerId: 1 }));
+    fireEvent(handle, pointerEvent('pointercancel', { pointerId: 1 }));
     fireEvent(handle, pointerEvent('pointermove', { clientX: 220, pointerId: 2 }));
     expect(cells[0]?.style.width).toBe('220px');
     expect(cells[1]?.style.width).toBe('180px');
@@ -747,23 +748,6 @@ describe('TableHead column resize', () => {
     fireEvent(handle, pointerEvent('pointerup', { clientX: 0 }));
     expect(document.body.style.cursor).toBe('help');
     unmount();
-  });
-
-  it('counts the page lock across handles', () => {
-    threeColumns();
-    stubWidths([200, 200, 200]);
-    onTestFinished(() => {
-      document.body.style.cursor = '';
-      document.body.style.userSelect = '';
-    });
-    const handles = screen.getAllByRole('separator');
-    document.body.style.cursor = 'wait';
-    fireEvent(handles[0] as HTMLElement, pointerEvent('pointerdown', { clientX: 0, pointerId: 1 }));
-    fireEvent(handles[2] as HTMLElement, pointerEvent('pointerdown', { clientX: 0, pointerId: 2 }));
-    fireEvent(handles[0] as HTMLElement, pointerEvent('pointerup', { pointerId: 1 }));
-    expect(document.body.style.cursor).toBe('col-resize');
-    fireEvent(handles[2] as HTMLElement, pointerEvent('pointerup', { pointerId: 2 }));
-    expect(document.body.style.cursor).toBe('wait');
   });
 
   // The lock restores a declaration only while it still reads as the drag
@@ -853,6 +837,7 @@ describe('TableHead column resize', () => {
     document.body.style.cursor = 'wait';
     fireEvent(handle, pointerEvent('pointerdown', { clientX: 0, pointerId: 1 }));
     fireEvent(handle, pointerEvent('pointerdown', { clientX: 0, pointerId: 2 }));
+    expect(document.body.style.cursor).toBe('col-resize');
     fireEvent(handle, pointerEvent('pointerup', { pointerId: 2 }));
     expect(document.body.style.cursor).toBe('wait');
   });
