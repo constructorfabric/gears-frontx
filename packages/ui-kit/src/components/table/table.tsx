@@ -403,6 +403,12 @@ function TableColumnResizer({ minWidth }: TableColumnResizerProps) {
     if (!drag || drag.pointerId !== event.pointerId) {
       return;
     }
+    // A release the handle never received (outside the window): the pointer
+    // comes back with no button down, which ends the drag where it stood.
+    if (event.buttons === 0) {
+      endDrag();
+      return;
+    }
     setWidth(
       applyWidths(
         drag.cells,

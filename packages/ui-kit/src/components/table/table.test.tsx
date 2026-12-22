@@ -418,7 +418,7 @@ describe('TableHead column resize', () => {
 
   function pointerEvent(type: string, init: Record<string, unknown>) {
     const event = new Event(type, { bubbles: true, cancelable: true });
-    Object.assign(event, { pointerId: 1, button: 0, ...init });
+    Object.assign(event, { pointerId: 1, button: 0, buttons: 1, ...init });
     return event;
   }
 
@@ -722,6 +722,24 @@ describe('TableHead column resize', () => {
     unmount();
     document.body.style.cursor = '';
     document.body.style.userSelect = '';
+  });
+
+  it('a move with no button down ends the drag without applying its position', () => {
+    threeColumns();
+    const cells = stubWidths([200, 200, 200]);
+    const handle = screen.getAllByRole('separator')[0] as HTMLElement;
+    fireEvent(handle, pointerEvent('pointerdown', { clientX: 200 }));
+    fireEvent(handle, pointerEvent('pointermove', { clientX: 220 }));
+    expect(cells[0]?.style.width).toBe('220px');
+    expect(cells[1]?.style.width).toBe('180px');
+    fireEvent(handle, pointerEvent('pointermove', { clientX: 260, buttons: 0 }));
+    expect(cells[0]?.style.width).toBe('220px');
+    expect(cells[1]?.style.width).toBe('180px');
+    expect(document.body.style.cursor).toBe('');
+    fireEvent(handle, pointerEvent('pointermove', { clientX: 260 }));
+    expect(cells[0]?.style.width).toBe('220px');
+    expect(cells[1]?.style.width).toBe('180px');
+    expect(cells[2]?.style.width).toBe('200px');
   });
 
   it('releases the page lock when the drag ends and when the header unmounts', () => {
