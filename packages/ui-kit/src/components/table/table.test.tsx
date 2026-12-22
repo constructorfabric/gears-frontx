@@ -692,6 +692,38 @@ describe('TableHead column resize', () => {
     document.body.style.userSelect = '';
   });
 
+  it('a lost pointer capture ends the drag and keeps the last width', () => {
+    threeColumns();
+    const cells = stubWidths([200, 200, 200]);
+    const handle = screen.getAllByRole('separator')[0] as HTMLElement;
+    fireEvent(handle, pointerEvent('pointerdown', { clientX: 200 }));
+    fireEvent(handle, pointerEvent('pointermove', { clientX: 220 }));
+    expect(cells[0]?.style.width).toBe('220px');
+    expect(cells[1]?.style.width).toBe('180px');
+    fireEvent(handle, pointerEvent('lostpointercapture', {}));
+    expect(document.body.style.cursor).toBe('');
+    fireEvent(handle, pointerEvent('pointermove', { clientX: 240 }));
+    expect(cells[0]?.style.width).toBe('220px');
+    expect(cells[1]?.style.width).toBe('180px');
+    expect(cells[2]?.style.width).toBe('200px');
+  });
+
+  it('an ordinary release ends the drag once', () => {
+    const { unmount } = renderResizable();
+    stubWidths([200, 200]);
+    const handle = screen.getByRole('separator');
+    document.body.style.cursor = 'wait';
+    fireEvent(handle, pointerEvent('pointerdown', { clientX: 0 }));
+    fireEvent(handle, pointerEvent('pointerup', { clientX: 0 }));
+    expect(document.body.style.cursor).toBe('wait');
+    document.body.style.cursor = 'help';
+    fireEvent(handle, pointerEvent('lostpointercapture', {}));
+    expect(document.body.style.cursor).toBe('help');
+    unmount();
+    document.body.style.cursor = '';
+    document.body.style.userSelect = '';
+  });
+
   it('releases the page lock when the drag ends and when the header unmounts', () => {
     const { unmount } = renderResizable();
     stubWidths([200, 200]);
