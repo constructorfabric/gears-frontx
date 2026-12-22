@@ -30,8 +30,8 @@ async function makeRepo({ address = 'github:acme/templates@main', addressFile, d
   await writeFile(sourceFile, addressFile ?? JSON.stringify({ address }));
   /** @type {Record<string, string | undefined>} */
   const contents = {
-    'llms.txt': 'frontx install github:acme/templates//template-shell@main\n',
-    'README.md': 'Run `frontx install github:acme/templates//template-mfe@main`.\n',
+    'llms.txt': 'frontx source add github:acme/templates@main\n',
+    'README.md': 'Run `frontx source add github:acme/templates@main`.\n',
     'QUICK_START.md': 'No source address here.\n',
     ...documents,
   };
@@ -52,10 +52,15 @@ function run(repoRoot) {
 }
 
 describe('parseGithubSpec', () => {
-  it('reads the repository and the ref, with or without a template subtree', () => {
-    expect(parseGithubSpec('github:acme/templates@main')).toEqual({ repository: 'acme/templates', ref: 'main' });
+  it('reads the repository, the template subtree and the ref', () => {
+    expect(parseGithubSpec('github:acme/templates@main')).toEqual({
+      repository: 'acme/templates',
+      subtree: undefined,
+      ref: 'main',
+    });
     expect(parseGithubSpec('github:acme/templates//template-shell@v1.2.0')).toEqual({
       repository: 'acme/templates',
+      subtree: 'template-shell',
       ref: 'v1.2.0',
     });
   });
@@ -63,6 +68,7 @@ describe('parseGithubSpec', () => {
   it('reports a spec without a ref as having none', () => {
     expect(parseGithubSpec('github:acme/templates//template-shell')).toEqual({
       repository: 'acme/templates',
+      subtree: 'template-shell',
       ref: undefined,
     });
   });
@@ -112,16 +118,16 @@ describe('runCli', () => {
 
   it('fails on a spec that names another ref, and says where', async () => {
     const result = run(
-      await makeRepo({ documents: { 'README.md': 'ok\nfrontx install github:acme/templates//template-mfe@next\n' } }),
+      await makeRepo({ documents: { 'README.md': 'ok\nfrontx source add github:acme/templates@next\n' } }),
     );
 
     expect(result.code).toBe(1);
-    expect(result.err).toContain('README.md:2: github:acme/templates//template-mfe@next names the ref "next", not "main"');
+    expect(result.err).toContain('README.md:2: github:acme/templates@next names the ref "next", not "main"');
   });
 
   it('fails on a spec that names another repository', async () => {
     const result = run(
-      await makeRepo({ documents: { 'QUICK_START.md': 'frontx install github:acme/old-templates//template-shell@main\n' } }),
+      await makeRepo({ documents: { 'QUICK_START.md': 'frontx source add github:acme/old-templates@main\n' } }),
     );
 
     expect(result.code).toBe(1);
@@ -130,7 +136,7 @@ describe('runCli', () => {
   });
 
   it('fails on a spec with no ref', async () => {
-    const result = run(await makeRepo({ documents: { 'llms.txt': 'frontx install github:acme/templates//template-shell\n' } }));
+    const result = run(await makeRepo({ documents: { 'llms.txt': 'frontx source add github:acme/templates\n' } }));
 
     expect(result.code).toBe(1);
     expect(result.err).toContain('llms.txt:1:');
@@ -145,19 +151,19 @@ describe('runCli', () => {
   });
 
   it('keeps a trailing underscore in a ref: `@main_` is another ref than `@main`', async () => {
-    const result = run(await makeRepo({ documents: { 'llms.txt': 'frontx install github:acme/templates//template-shell@main_\n' } }));
+    const result = run(await makeRepo({ documents: { 'llms.txt': 'frontx source add github:acme/templates@main_\n' } }));
 
     expect(result.code).toBe(1);
     expect(result.err).toContain('names the ref "main_", not "main"');
   });
 
   it('reads the owner and the repository without regard to case, and the ref as written', async () => {
-    const stale = run(await makeRepo({ documents: { 'QUICK_START.md': 'frontx install github:ACME/Templates//template-shell@v0.9\n' } }));
+    const stale = run(await makeRepo({ documents: { 'QUICK_START.md': 'frontx source add github:ACME/Templates@v0.9\n' } }));
     expect(stale.code).toBe(1);
     expect(stale.err).toContain('QUICK_START.md:1:');
     expect(stale.err).toContain('names the ref "v0.9", not "main"');
 
-    const current = run(await makeRepo({ documents: { 'QUICK_START.md': 'frontx install github:ACME/Templates//template-shell@main\n' } }));
+    const current = run(await makeRepo({ documents: { 'QUICK_START.md': 'frontx source add github:ACME/Templates@main\n' } }));
     expect(current.code).toBe(0);
     expect(current.out).toContain('3 source spec(s)');
   });
@@ -179,13 +185,49 @@ describe('runCli', () => {
     expect(result.out).toContain('2 source spec(s)');
   });
 
-  it('fails when the guarded documents hold no spec of the default source\'s owner', async () => {
+  it('fails on a spec of the default owner that names a template subtree, and says where', async () => {
     const result = run(
-      await makeRepo({ documents: { 'llms.txt': 'frontx install github:other/templates@main\n', 'README.md': 'nothing\n' } }),
+      await makeRepo({ documents: { 'llms.txt': 'Start:\nfrontx install github:acme/templates//template-shell@main\n' } }),
     );
 
     expect(result.code).toBe(1);
-    expect(result.err).toContain('no github:acme/... source spec found');
+    expect(result.err).toContain('the root documents leave the choice of templates to the installed FrontX skills');
+    expect(result.err).toContain('llms.txt:2: github:acme/templates//template-shell@main names the template subtree "//template-shell"');
+  });
+
+  it('fails on a template subtree of the default owner even when its repository and ref match', async () => {
+    const result = run(
+      await makeRepo({ documents: { 'QUICK_START.md': 'Use `github:ACME/Templates//shell@main`.\n' } }),
+    );
+
+    expect(result.code).toBe(1);
+    expect(result.err).not.toContain('differ from');
+    expect(result.err).toContain('QUICK_START.md:1: github:ACME/Templates//shell@main names the template subtree "//shell"');
+  });
+
+  it('reports both the drift and the template of a spec that has both', async () => {
+    const result = run(await makeRepo({ documents: { 'README.md': 'frontx install github:acme/templates//shell@next\n' } }));
+
+    expect(result.code).toBe(1);
+    expect(result.err).toContain('README.md:1: github:acme/templates//shell@next names the ref "next", not "main"');
+    expect(result.err).toContain('README.md:1: github:acme/templates//shell@next names the template subtree "//shell"');
+  });
+
+  it('passes, and says so, when the guarded documents hold no spec of the default source\'s owner', async () => {
+    const result = run(
+      await makeRepo({
+        documents: {
+          'llms.txt': 'frontx install github:other/templates//shell@main\n',
+          'README.md': 'nothing\n',
+          'QUICK_START.md': 'nothing either\n',
+        },
+      }),
+    );
+
+    expect(result.code).toBe(0);
+    expect(result.err).toBe('');
+    expect(result.out).toContain('hold no github:acme/... source spec');
+    expect(result.out).toContain('the documents name no template source; the installed skills register it');
   });
 
   it('fails with the file name when a guarded document is missing', async () => {
@@ -209,7 +251,7 @@ describe('runCli', () => {
 });
 
 describe('this repository', () => {
-  it('keeps the start commands of its root documents on the default source', () => {
+  it('keeps its root documents on the default source and names no template of it', () => {
     const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
     const result = run(repoRoot);
 

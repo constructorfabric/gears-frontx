@@ -1,25 +1,32 @@
 /**
- * Template source address guard for the root documents.
+ * Template source guard for the root documents.
  *
- * `llms.txt`, `README.md` and `QUICK_START.md` carry the commands a person or
- * an agent runs before any project exists: `frontx install github:<owner>/<repo>//<template>@<ref>`.
- * Nothing else can correct those lines at that moment, so an address that has
- * drifted from the one the ecosystem ships breaks the first command.
+ * `llms.txt`, `README.md` and `QUICK_START.md` lead a person or an agent to the
+ * CLI, to `frontx init` and to the installed FrontX skills. Choosing, installing
+ * and applying templates is the skills' work: they read what is available from
+ * the CLI at the moment of use. The root documents therefore name no template of
+ * the default source.
  *
- * The address has one home: the `address` key of
- * `packages/ai-tooling/sources/default-source.json`. This guard reads it
- * and fails when a `github:` source spec of the same owner in a guarded document
- * names another repository or another ref. The template subtree
- * (`//template-shell`) is the document's own and is not compared.
+ * The default source has one home: the `address` key of
+ * `packages/ai-tooling/sources/default-source.json`. This guard reads it and
+ * checks every `github:` source spec of the same owner in a guarded document:
+ *
+ * - a spec that names another repository or another ref, or carries no ref,
+ *   fails: a document that names the default source names it as the ecosystem
+ *   ships it;
+ * - a spec that carries a template subtree (`//<template>`) fails: it names a
+ *   specific template, and the documents leave that choice to the skills.
+ *
+ * Guarded documents that together hold no spec of the default source's owner
+ * pass, and the output says so: the documents name no template source, and the
+ * skills register it.
  *
  * The same documents show how to publish templates of one's own
- * (`github:acme/templates@v1.0.0`). A spec of another owner is such an example
- * and is left alone; the owner is what tells the two apart.
+ * (`github:acme/templates//shell@v1.0.0`). A spec of another owner is such an
+ * example and is left alone; the owner is what tells the two apart.
  *
  * Every failure mode is reported through the exit code with a message naming
- * the file: an unreadable document, a malformed address file, a spec with no
- * ref. Guarded documents that together hold no spec of the default source's
- * owner are a failure too, never a vacuous pass.
+ * the file: an unreadable document, a malformed address file, a malformed spec.
  *
  * CLI entry: `node scripts/template-source-docs-check.mjs` (exit 0 on success).
  * Core logic is exported for unit tests in
@@ -34,9 +41,10 @@ export const DEFAULT_SOURCE_FILE = 'packages/ai-tooling/sources/default-source.j
 export const GUARDED_DOCUMENTS = ['llms.txt', 'README.md', 'QUICK_START.md'];
 
 /**
- * @typedef {{ repository: string, ref: string | undefined }} SourceAddress
+ * @typedef {{ repository: string, subtree: string | undefined, ref: string | undefined }} SourceAddress
  * @typedef {{ file: string, line: number, spec: string }} SpecSite
  * @typedef {SpecSite & { reason: string }} DriftedSpec
+ * @typedef {SpecSite & { subtree: string }} TemplateSpec
  */
 
 // A source spec as it stands in running text: it ends at whitespace or at the
@@ -44,16 +52,17 @@ export const GUARDED_DOCUMENTS = ['llms.txt', 'README.md', 'QUICK_START.md'];
 const SPEC_IN_TEXT = /github:[^\s`'"<>()[\],;]+/g;
 
 /**
- * Splits `github:<owner>/<repo>[//<subtree>][@<ref>]` into the repository and
- * the ref. Returns undefined when the text is not such a spec.
+ * Splits `github:<owner>/<repo>[//<subtree>][@<ref>]` into the repository, the
+ * template subtree and the ref. Returns undefined when the text is not such a
+ * spec.
  *
  * @param {string} spec
  * @returns {SourceAddress | undefined}
  */
 export function parseGithubSpec(spec) {
-  const match = /^github:([^/\s@]+\/[^/\s@]+)(?:\/\/[^\s@]*)?(?:@(\S+))?$/.exec(spec);
+  const match = /^github:([^/\s@]+\/[^/\s@]+)(?:\/\/([^\s@]*))?(?:@(\S+))?$/.exec(spec);
   if (match === null) return undefined;
-  return { repository: match[1], ref: match[2] };
+  return { repository: match[1], subtree: match[2], ref: match[3] };
 }
 
 /**
@@ -151,10 +160,30 @@ export function findDriftedSpecs(sites, source) {
 }
 
 /**
+ * The specs of the default source's owner that carry a template subtree, and so
+ * name a specific template. Specs of other owners are examples and are not
+ * returned.
+ *
+ * @param {SpecSite[]} sites
+ * @param {{ repository: string, ref: string }} source
+ * @returns {TemplateSpec[]}
+ */
+export function findTemplateSpecs(sites, source) {
+  /** @type {TemplateSpec[]} */
+  const named = [];
+  for (const site of sites) {
+    if (ownerInSpec(site.spec) !== ownerOf(source.repository)) continue;
+    const subtree = parseGithubSpec(site.spec)?.subtree;
+    if (subtree !== undefined) named.push({ ...site, subtree });
+  }
+  return named;
+}
+
+/**
  * Runs the whole check against a repository root.
  *
  * @param {string} repoRoot
- * @returns {{ source: { repository: string, ref: string }, sites: SpecSite[], drifted: DriftedSpec[] }}
+ * @returns {{ source: { repository: string, ref: string }, sites: SpecSite[], drifted: DriftedSpec[], templates: TemplateSpec[] }}
  *   `sites` holds the compared specs only, those of the default source's owner
  */
 export function checkTemplateSourceInDocuments(repoRoot) {
@@ -170,12 +199,7 @@ export function checkTemplateSourceInDocuments(repoRoot) {
     }
     return findSpecs(file, text).filter((site) => ownerInSpec(site.spec) === owner);
   });
-  if (sites.length === 0) {
-    throw new Error(
-      `no github:${owner}/... source spec found in ${GUARDED_DOCUMENTS.join(', ')}: the start commands moved, and this guard no longer reads them`,
-    );
-  }
-  return { source, sites, drifted: findDriftedSpecs(sites, source) };
+  return { source, sites, drifted: findDriftedSpecs(sites, source), templates: findTemplateSpecs(sites, source) };
 }
 
 /**
@@ -190,13 +214,27 @@ export function runCli({ repoRoot, stdout, stderr }) {
     stderr(`[template-source-docs-check] ${error instanceof Error ? error.message : String(error)}`);
     return 1;
   }
-  const { source, sites, drifted } = result;
+  const { source, sites, drifted, templates } = result;
   if (drifted.length > 0) {
     stderr(
       `[template-source-docs-check] ${drifted.length} source spec(s) differ from ${DEFAULT_SOURCE_FILE} (github:${source.repository}@${source.ref}):`,
     );
     for (const site of drifted) stderr(`  ${site.file}:${site.line}: ${site.spec} ${site.reason}`);
-    return 1;
+  }
+  if (templates.length > 0) {
+    stderr(
+      `[template-source-docs-check] ${templates.length} source spec(s) name a template of the default source; the root documents leave the choice of templates to the installed FrontX skills:`,
+    );
+    for (const site of templates) {
+      stderr(`  ${site.file}:${site.line}: ${site.spec} names the template subtree "//${site.subtree}"`);
+    }
+  }
+  if (drifted.length > 0 || templates.length > 0) return 1;
+  if (sites.length === 0) {
+    stdout(
+      `[template-source-docs-check] ${GUARDED_DOCUMENTS.join(', ')} hold no github:${ownerOf(source.repository)}/... source spec: the documents name no template source; the installed skills register it.`,
+    );
+    return 0;
   }
   stdout(
     `[template-source-docs-check] ${sites.length} source spec(s) in ${GUARDED_DOCUMENTS.join(', ')} match github:${source.repository}@${source.ref}.`,

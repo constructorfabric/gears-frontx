@@ -58,6 +58,15 @@ description: "Agent navigation rules for FrontX ecosystem package boundaries, CL
 - Route it first — the routing section of this content's `SKILL.md` maps each kind of request (create, apply a held reference, add a unit, upgrade, validate) to the capability or command that serves it. Read the routing table there; it is the only copy, and restating it here is how the two fall out of step
 - **This content describes no procedure for adding a unit inside ground an applied template owns** — no MFE package, no screen. That template owns its scaffold, its naming and its registration steps, and states them in the skills it activated under `.frontx/ai/<template-identity>/`. Writing such a procedure here would put solution knowledge in the solution-agnostic base and go stale the moment the template changed
 
+## When a project's root rules list template guidance folders
+
+- The FrontX block of a project's root `AGENTS.md` (and `CLAUDE.md`) lists, under "Applied templates keep their guidance for agents in these folders:", one `.frontx/ai/<template-identity>/` folder per applied template that ships one. The folder is that template's bundle
+- Open the folder's `extension.json`. Each of its `entries` carries `id`, `category` and a `path` relative to the folder
+- Read every `guidelines` entry before working on ground that template owns
+- Use its `skills` and `workflows` entries for the tasks they name. A request to create a project or add a unit is still routed first, as the routing section of `SKILL.md` states; an entry carrying `stage` runs as `guidelines/extension-steps.md` states
+- Treat `reference_artifacts` entries as material to look things up in, not as instructions
+- For the ground a template owns, its guidance is the authority; for the ecosystem, this content is the authority
+
 ## When working with MFEs
 
 - MFEs register through the abstract `MfeRegistry` from `@gears-frontx/mfes`, obtained via `createMfeRegistryFactory().build({ typeSystem })`

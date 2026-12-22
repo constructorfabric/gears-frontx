@@ -31,10 +31,26 @@ npm install -g @gears-frontx/cli
 
 Requirements: Node.js 24+, npm 11+ (projects created from the FrontX templates need it). Verify with `node --version`, `npm --version` and `frontx help`.
 
+## Start a project
+
+```bash
+mkdir my-app && cd my-app
+frontx init
+```
+
+`frontx init` creates no folder: it installs the AI tooling into the folder it
+runs in (see [AI Tooling](#ai-tooling)). Open your coding tool in `my-app` and say
+what to build. It follows the `frontx-project-scaffolding` skill, which reads the
+templates available on your machine, applies the ones that match what you asked,
+and adds the screens you described. When no template is available yet, the skill
+first asks whether to add the default source of templates.
+
 ## Using the CLI
 
 The CLI resolves templates from a source you name, into a local inventory, then
-applies them to repositories. It bundles no templates of its own.
+applies them to repositories. It bundles no templates of its own. The commands
+below are for someone who already holds a template reference, or who publishes
+templates; to start a project from what you want built, see "Start a project".
 
 ### 1. Install a template
 
@@ -71,7 +87,9 @@ directory and a ref:
 frontx install github:<owner>/<templates-repo>//<template>@<ref>
 ```
 
-See that repository's README for the templates it publishes and the ref to pin.
+Starting a project needs no source-spec of it: when a project is requested and no
+template is registered, the AI tooling offers to register that repository as the
+default source of templates.
 
 A template is tracked under the identity its own `frontx-template.json` declares, not under
 the repository name. Installing a template whose identity is already taken by a different
@@ -237,10 +255,10 @@ one copy to keep true.
 ### Template-extension discovery & activation
 
 A template can ship its own AI capabilities — skills, workflows, guidelines, and
-reference artifacts. When you `frontx install` such a template, the AI tooling
-**discovers and activates** those extensions in the consuming project
-(`src/extensions/`), with no manual wiring: installed-template capabilities
-simply become available to agents.
+reference artifacts. When such a template is applied to a project, they arrive
+in the project under `.frontx/ai/<template-identity>/`, and the AI tooling
+**discovers and activates** them with no manual wiring: the capabilities of an
+applied template simply become available to agents.
 
 ### AI-driven upgrade orchestration
 
@@ -257,8 +275,8 @@ onto the change set before it is applied.
 
 > **Two paths, one engine.** Scaffolding is reachable both ways. State an intent
 > and the scaffolding skill chooses and applies for you; hold a template
-> reference already and `frontx seed` / `frontx add` apply it directly, exactly
-> as before. The AI tooling adds the selection, the plan and the per-unit realization —
+> reference already and `frontx seed` / `frontx add` apply it directly. The AI
+> tooling adds the selection, the plan and the per-unit realization —
 > never a second way to write a project, since both paths end in the same CLI
 > commands. Validating a template (`frontx validate`) remains a direct CLI
 > operation with no AI tooling capability over it.
