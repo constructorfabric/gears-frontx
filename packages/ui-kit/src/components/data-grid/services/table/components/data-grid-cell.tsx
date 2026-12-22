@@ -74,12 +74,13 @@ interface DataGridCellProps {
   ignoreRowClick?: boolean;
 }
 
-// A bare number, or a string holding one, is a pixel width; anything else (`%`, `rem`) is already
-// a CSS length.
+// A bare number, or a string holding one with optional whitespace around it, is a pixel width;
+// anything else (`%`, `rem`) is already a CSS length.
 function normalizeWidth(width: string | number | undefined): string | undefined {
   if (width == null) return undefined;
   if (typeof width === 'number') return `${width}px`;
-  return !isNaN(Number(width)) ? `${width}px` : width;
+  const trimmed = width.trim();
+  return trimmed !== '' && !isNaN(Number(trimmed)) ? `${trimmed}px` : width;
 }
 
 export function DataGridCell<TItem extends DataGridItem = DataGridItem>({
