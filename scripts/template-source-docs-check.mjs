@@ -7,7 +7,7 @@
  * drifted from the one the ecosystem ships breaks the first command.
  *
  * The address has one home: the `address` key of
- * `packages/studio-kit-frontx/sources/default-source.json`. This guard reads it
+ * `packages/ai-tooling/sources/default-source.json`. This guard reads it
  * and fails when a `github:` source spec of the same owner in a guarded document
  * names another repository or another ref. The template subtree
  * (`//template-shell`) is the document's own and is not compared.
@@ -30,7 +30,7 @@ import path from 'node:path';
 import process from 'node:process';
 import { pathToFileURL } from 'node:url';
 
-export const DEFAULT_SOURCE_FILE = 'packages/studio-kit-frontx/sources/default-source.json';
+export const DEFAULT_SOURCE_FILE = 'packages/ai-tooling/sources/default-source.json';
 export const GUARDED_DOCUMENTS = ['llms.txt', 'README.md', 'QUICK_START.md'];
 
 /**
