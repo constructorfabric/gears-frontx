@@ -344,7 +344,9 @@ function TableColumnResizer({ minWidth }: TableColumnResizerProps) {
    * Only a drag this handle started may release the lock: the unmount
    * cleanup and a stray pointerup both land here, and clearing the body
    * styles unconditionally would wipe a cursor something else on the page
-   * had set.
+   * had set. A release can arrive as a pointerup followed by the loss of
+   * the capture this call gives back, so the first one ends the drag and
+   * the rest find none.
    */
   const endDrag = useCallback(() => {
     const drag = dragRef.current;
@@ -459,6 +461,7 @@ function TableColumnResizer({ minWidth }: TableColumnResizerProps) {
       onPointerMove={onPointerMove}
       onPointerUp={endDrag}
       onPointerCancel={endDrag}
+      onLostPointerCapture={endDrag}
       onKeyDown={onKeyDown}
     />
   );
