@@ -28,17 +28,22 @@ function tmp(): string {
   return dir;
 }
 
-function writeBundle(dir: string): void {
+function writeBundle(dir: string, withDeep = false): void {
   const resources = [
     { id: 'frontx_skill', path: 'SKILL.md', kind: 'skill', entryPoint: true, userEditable: false },
     { id: 'frontx_agents', path: 'AGENTS.md', kind: 'rule', entryPoint: true, userEditable: false },
     { id: 'frontx_guide', path: 'guide.md', kind: 'checklist', entryPoint: false, userEditable: false },
+    ...(withDeep ? [{ id: 'frontx_deep', path: 'deep/more.md', kind: 'checklist', entryPoint: false, userEditable: false }] : []),
   ];
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(dir, 'frontx-content.json'), JSON.stringify({ manifestVersion: '1.0', resources }));
   fs.writeFileSync(path.join(dir, 'SKILL.md'), '---\nname: ecosystem\ndescription: "Routes"\n---\n');
   fs.writeFileSync(path.join(dir, 'AGENTS.md'), 'rules\n');
   fs.writeFileSync(path.join(dir, 'guide.md'), 'guide\n');
+  if (withDeep) {
+    fs.mkdirSync(path.join(dir, 'deep'));
+    fs.writeFileSync(path.join(dir, 'deep/more.md'), 'more\n');
+  }
 }
 
 function depsFor(project: string, bundle: string): InitDeps {
@@ -270,4 +275,139 @@ describe('frontx init with two root rules files that are one physical file', () 
     expect(again.ok).toBe(true);
     if (again.ok) expect(again.message).toMatch(/Tool files: wrote 0, updated 0, unchanged \d+, removed 0\./);
   });
+});
+
+// A link that does not resolve at check time resolves once `init` creates the
+// directories its target runs through; the containment answer is about where it
+// will point, so every such link is refused before anything is written.
+describe('frontx init refuses a link whose target does not resolve at check time', () => {
+  const refusedCases: { name: string; link: string; target: (root: string) => string; victimExists?: boolean }[] = [
+    {
+      name: 'a dangling final component pointing outside',
+      link: 'CLAUDE.md',
+      target: () => '../outside/victim.txt',
+    },
+    {
+      name: 'a dangling intermediate component pointing outside',
+      link: '.claude/skills',
+      target: () => '../../outside/not-yet',
+    },
+    {
+      name: 'a target through a folder init will create, climbing out with ..',
+      link: 'CLAUDE.md',
+      target: () => '.frontx/base/deep/../../../../outside/victim.txt',
+      victimExists: true,
+    },
+    {
+      name: 'a chain of links ending outside',
+      link: 'CLAUDE.md',
+      target: () => 'hop-one',
+    },
+    {
+      name: 'an absolute target outside',
+      link: 'CLAUDE.md',
+      target: (root) => path.join(root, 'outside', 'victim.txt'),
+    },
+  ];
+
+  for (const c of refusedCases) {
+    it(`refuses ${c.name}, writes nothing, and succeeds once the link is removed`, async () => {
+      const { project, outside, bundle } = setup();
+      writeBundle(bundle, true);
+      if (c.victimExists === true) fs.writeFileSync(path.join(outside, 'victim.txt'), 'precious\n');
+      const outsideBefore = tree(outside);
+      const rootDir = path.dirname(project);
+      fs.mkdirSync(path.dirname(path.join(project, c.link)), { recursive: true });
+      if (c.name.startsWith('a chain')) fs.symlinkSync('../outside/victim.txt', path.join(project, 'hop-one'));
+      fs.symlinkSync(c.target(rootDir), path.join(project, c.link));
+      const before = tree(project);
+      const rootBefore = fs.readdirSync(rootDir).sort();
+
+      const result = await initCommand([], depsFor(project, bundle));
+      if (c.victimExists === true) expect(fs.readFileSync(path.join(outside, 'victim.txt'), 'utf8')).toBe('precious\n');
+      expect(result.ok).toBe(false);
+      if (result.ok) return;
+      expect(result.reason).toBe('plan-refused');
+      expect(result.message).toContain(c.link);
+      expect(result.message).toContain('Nothing was written');
+      expect(tree(outside)).toEqual(outsideBefore);
+      expect(fs.readdirSync(rootDir).sort()).toEqual(rootBefore);
+      expect(tree(project)).toEqual(before);
+      expect(fs.existsSync(path.join(project, INSTALL_RECORD_PATH))).toBe(false);
+
+      fs.unlinkSync(path.join(project, c.link));
+      const again = await initCommand([], depsFor(project, bundle));
+      expect(again.ok, JSON.stringify(again)).toBe(true);
+      expect(tree(outside)).toEqual(outsideBefore);
+    });
+  }
+
+  it('refuses a link cycle without hanging and writes nothing', async () => {
+    const { project, bundle } = setup();
+    fs.symlinkSync('b', path.join(project, 'a'));
+    fs.symlinkSync('a', path.join(project, 'b'));
+    fs.symlinkSync('a', path.join(project, 'CLAUDE.md'));
+    const before = tree(project);
+    const result = await initCommand([], depsFor(project, bundle));
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.reason).toBe('plan-refused');
+    expect(result.message).toContain('CLAUDE.md');
+    expect(tree(project)).toEqual(before);
+  });
+
+  it('refuses an install record whose stale pointer sits under a dangling link, deleting nothing outside', async () => {
+    const { project, outside, bundle } = setup();
+    const first = await initCommand(['--tool', 'claude'], depsFor(project, bundle));
+    expect(first.ok).toBe(true);
+    const victim = path.join(outside, 'SKILL.md');
+    fs.writeFileSync(victim, 'precious\n');
+    const recordPath = path.join(project, INSTALL_RECORD_PATH);
+    const earlier = record(project);
+    earlier.files.push({ path: '.claude/skills/frontx-old/SKILL.md', owner: 'claude' } as InstallRecord['files'][number]);
+    fs.writeFileSync(recordPath, JSON.stringify(earlier));
+    fs.symlinkSync('../../.frontx/base/deep/../../../../outside', path.join(project, '.claude/skills/frontx-old'));
+    const newer = path.join(path.dirname(project), 'bundle-deep');
+    writeBundle(newer, true);
+    const before = tree(project);
+
+    const result = await initCommand(['--tool', 'claude'], depsFor(project, newer));
+    expect(result.ok).toBe(false);
+    expect(fs.readFileSync(victim, 'utf8')).toBe('precious\n');
+    expect(tree(project)).toEqual(before);
+  });
+
+  const allowedCases: { name: string; make: (project: string) => void }[] = [
+    {
+      name: 'a relative target with .. that stays inside',
+      make: (project) => {
+        fs.mkdirSync(path.join(project, 'docs'));
+        fs.symlinkSync('docs/../AGENTS.md', path.join(project, 'CLAUDE.md'));
+      },
+    },
+    {
+      name: 'a chain of links that ends inside',
+      make: (project) => {
+        fs.symlinkSync('AGENTS.md', path.join(project, 'hop'));
+        fs.symlinkSync('hop', path.join(project, 'CLAUDE.md'));
+      },
+    },
+    {
+      name: 'an absolute target inside the project',
+      make: (project) => fs.symlinkSync(path.join(project, 'AGENTS.md'), path.join(project, 'CLAUDE.md')),
+    },
+    {
+      name: 'a dangling target inside the project',
+      make: (project) => fs.symlinkSync('not/yet/there.md', path.join(project, 'CLAUDE.md')),
+    },
+  ];
+
+  for (const c of allowedCases) {
+    it(`accepts ${c.name}`, async () => {
+      const { project, bundle } = setup();
+      c.make(project);
+      const result = await initCommand([], depsFor(project, bundle));
+      expect(result.ok).toBe(true);
+    });
+  }
 });

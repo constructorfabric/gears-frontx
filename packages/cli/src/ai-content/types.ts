@@ -57,7 +57,14 @@ export interface AiContentFs {
   removeDirIfEmpty(absolutePath: string): Promise<boolean>;
   /** Every file under the directory, as POSIX paths relative to it, sorted. */
   listFiles(absoluteDir: string): Promise<string[]>;
-  /** The real path of the deepest existing ancestor with the missing remainder joined on. */
+  /**
+   * The real path the path will have once its missing directories exist: links
+   * are followed whether or not their target exists, `..` applies to the part
+   * already resolved, and a component that does not exist is taken as written.
+   * A path whose links cannot be resolved within a fixed bound (a cycle
+   * included) resolves to the file system root, which lies outside any project,
+   * so containment fails for it; the port never throws for that case.
+   */
   resolveReal(absolutePath: string): Promise<string>;
 }
 

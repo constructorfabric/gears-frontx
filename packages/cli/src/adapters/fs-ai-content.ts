@@ -52,6 +52,57 @@ async function replaceWhole(absolutePath: string, bytes: Uint8Array): Promise<vo
   }
 }
 
+/** The most symbolic links one resolution follows, as the kernel's ELOOP limit does. */
+const MAX_LINK_EXPANSIONS = 40;
+
+type ComponentKind = 'link' | 'present' | 'missing';
+
+async function componentKind(candidate: string): Promise<ComponentKind> {
+  try {
+    return (await fs.lstat(candidate)).isSymbolicLink() ? 'link' : 'present';
+  } catch (error) {
+    if (isErrnoCode(error, 'ENOENT') || isErrnoCode(error, 'ENOTDIR')) return 'missing';
+    throw error;
+  }
+}
+
+/**
+ * The path as it will resolve once its missing directories exist. The path is
+ * walked one component at a time: a link is read and followed whether or not
+ * its target exists, `..` is applied to the part already resolved, and a
+ * component that does not exist is taken as written. A path that needs more
+ * than `MAX_LINK_EXPANSIONS` link expansions (a cycle included) cannot be shown
+ * to stay anywhere, so the file system root is returned, which lies outside
+ * every project.
+ */
+async function resolveThroughLinks(absolutePath: string): Promise<string> {
+  const { root } = path.parse(absolutePath);
+  let resolved = root;
+  let pending = absolutePath.slice(root.length).split(path.sep).filter((name) => name !== '');
+  let expansions = 0;
+  while (pending.length > 0) {
+    const [name, ...rest] = pending;
+    pending = rest;
+    if (name === '.') continue;
+    if (name === '..') {
+      resolved = path.dirname(resolved);
+      continue;
+    }
+    const candidate = path.join(resolved, name);
+    const kind = await componentKind(candidate);
+    if (kind !== 'link') {
+      resolved = candidate;
+      continue;
+    }
+    expansions += 1;
+    if (expansions > MAX_LINK_EXPANSIONS) return root;
+    const target = await fs.readlink(candidate);
+    if (path.isAbsolute(target)) resolved = path.parse(target).root;
+    pending = [...target.slice(path.parse(target).root.length).split(path.sep).filter((n) => n !== ''), ...pending];
+  }
+  return resolved;
+}
+
 /** Builds the real `node:fs`-backed ports the `frontx` executable uses. */
 export function createFsAiContentFs(): AiContentFs {
   return {
@@ -59,7 +110,7 @@ export function createFsAiContentFs(): AiContentFs {
       try {
         return (await fs.stat(absolutePath)).isDirectory() ? 'directory' : 'file';
       } catch (error) {
-        if (isErrnoCode(error, 'ENOENT') || isErrnoCode(error, 'ENOTDIR')) return 'missing';
+        if (isErrnoCode(error, 'ENOENT') || isErrnoCode(error, 'ENOTDIR') || isErrnoCode(error, 'ELOOP')) return 'missing';
         throw error;
       }
     },
@@ -67,7 +118,7 @@ export function createFsAiContentFs(): AiContentFs {
       try {
         return await fs.readFile(absolutePath);
       } catch (error) {
-        if (isErrnoCode(error, 'ENOENT') || isErrnoCode(error, 'ENOTDIR')) return undefined;
+        if (isErrnoCode(error, 'ENOENT') || isErrnoCode(error, 'ENOTDIR') || isErrnoCode(error, 'ELOOP')) return undefined;
         throw error;
       }
     },
@@ -90,20 +141,7 @@ export function createFsAiContentFs(): AiContentFs {
       return listRecursive(absoluteDir, '');
     },
     async resolveReal(absolutePath: string): Promise<string> {
-      // Walk up to the deepest ancestor that exists, resolve it through symlinks, and join the rest back on.
-      let existing = absolutePath;
-      const rest: string[] = [];
-      for (;;) {
-        try {
-          return path.join(await fs.realpath(existing), ...rest);
-        } catch (error) {
-          if (!isErrnoCode(error, 'ENOENT') && !isErrnoCode(error, 'ENOTDIR')) throw error;
-          const parent = path.dirname(existing);
-          if (parent === existing) return absolutePath;
-          rest.unshift(path.basename(existing));
-          existing = parent;
-        }
-      }
+      return resolveThroughLinks(absolutePath);
     },
   };
 }
