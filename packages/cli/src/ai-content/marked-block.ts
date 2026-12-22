@@ -33,6 +33,10 @@ export interface MarkerProblem {
 }
 
 interface Span {
+  /** Offset of the first character of the begin marker line, after a leading byte order mark. */
+  outerStart: number;
+  /** Offset of the first character after the end marker line, its line break included. */
+  outerEnd: number;
   /** Offset of the first byte after the begin marker line, its line break included. */
   innerStart: number;
   /** Offset of the first byte of the end marker line. */
@@ -48,7 +52,7 @@ interface Scan {
 
 function scan(text: string): Scan {
   const spans = new Map<string, Span>();
-  const open = new Map<string, { line: number; innerStart: number; eol: string }>();
+  const open = new Map<string, { line: number; outerStart: number; innerStart: number; eol: string }>();
   let offset = 0;
   let line = 0;
   while (offset <= text.length) {
@@ -64,12 +68,12 @@ function scan(text: string): Scan {
       const [, owner, which] = match;
       if (which === 'begin') {
         if (open.has(owner) || spans.has(owner)) return { problem: { line, kind: 'second block of one owner', owner }, spans };
-        open.set(owner, { line, innerStart: next, eol: text.slice(offset + bom + content.length, lineEnd + (newline === -1 ? 0 : 1)) });
+        open.set(owner, { line, outerStart: offset + bom, innerStart: next, eol: text.slice(offset + bom + content.length, lineEnd + (newline === -1 ? 0 : 1)) });
       } else {
         const begun = open.get(owner);
         if (begun === undefined) return { problem: { line, kind: 'orphaned end marker', owner }, spans };
         open.delete(owner);
-        spans.set(owner, { innerStart: begun.innerStart, innerEnd: offset, eol: begun.eol });
+        spans.set(owner, { outerStart: begun.outerStart, outerEnd: Math.min(next, text.length), innerStart: begun.innerStart, innerEnd: offset, eol: begun.eol });
       }
     }
     offset = next;
@@ -145,4 +149,23 @@ export function applyMarkedBlock(current: string | undefined, owner: string, blo
 export function removeBlockText(current: string, owner: string): string {
   const span = scan(current).spans.get(owner);
   return span === undefined ? current : `${current.slice(0, span.innerStart)}${current.slice(span.innerEnd)}`;
+}
+
+/**
+ * Removes the owner's block whole: its begin marker line, the text between the
+ * markers, its end marker line with its line break, and the one blank line
+ * directly before the begin marker line when there is one, which an append
+ * adds. Every other character is kept. Returns the text unchanged when there is
+ * no block.
+ */
+export function removeWholeBlock(current: string, owner: string): string {
+  const span = scan(current).spans.get(owner);
+  if (span === undefined) return current;
+  let start = span.outerStart;
+  const before = current.slice(0, start);
+  if (before.endsWith('\n')) {
+    const previousLineStart = before.lastIndexOf('\n', before.length - 2) + 1;
+    if (/^\r?\n$/.test(before.slice(previousLineStart))) start = previousLineStart;
+  }
+  return `${current.slice(0, start)}${current.slice(span.outerEnd)}`;
 }

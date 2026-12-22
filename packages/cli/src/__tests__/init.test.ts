@@ -377,9 +377,13 @@ describe('write-record (cpt-frontx-algo-ai-content-install-write-record)', () =>
     blocks: [{ path: 'AGENTS.md', owner: 'cursor', begin: 'b', end: 'e' }],
   };
 
-  it('keeps the entries of tools not selected and unions the tool keys', () => {
+  it('keeps the pointer entries of tools not selected, keeps no earlier block or root file entry, and unions the tool keys', () => {
+    const withRootFiles: InstallRecord = {
+      ...earlier,
+      files: [...earlier.files, { path: 'AGENTS.md', owner: 'cursor' }, { path: 'CLAUDE.md', owner: 'cursor' }],
+    };
     const record = buildInstallRecord({
-      earlier, baseFiles: [{ path: '.frontx/base/AGENTS.md', owner: 'base' }], toolFiles: [], toolBlocks: [],
+      earlier: withRootFiles, baseFiles: [{ path: '.frontx/base/AGENTS.md', owner: 'base' }], toolFiles: [], toolBlocks: [],
       selectedTools: ['claude'], version: '1.0.0',
     });
     expect(record.installedVersion).toBe('1.0.0');
@@ -389,7 +393,7 @@ describe('write-record (cpt-frontx-algo-ai-content-install-write-record)', () =>
       INSTALL_RECORD_PATH,
       '.cursor/skills/frontx-setup/SKILL.md',
     ]);
-    expect(record.blocks).toEqual(earlier.blocks);
+    expect(record.blocks).toEqual([]);
   });
 
   it('lists the record itself with owner base and serialises with a trailing newline', () => {

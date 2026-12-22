@@ -1,7 +1,7 @@
 // @cpt-algo:cpt-frontx-algo-template-manifest-validate-contract:p1
 import { readBundleFiles } from '../bundle/envelope';
 import { isSafeRelativePath, pathWithinSubtree } from '../paths/relative-path';
-import { ROOT_RULES_FILE_OWNERS } from '../ai-content/install-surface';
+import { ROOT_AGENTS_FILE } from '../ai-content/install-surface';
 import { MANIFEST_FILENAME } from './types';
 import type { ManifestViolation, ManifestValidationResult, TemplateManifest } from './types';
 
@@ -93,14 +93,17 @@ function isReservedFrontxPath(pathValue: string, templateIdentity: string): bool
   return !pathWithinSubtree(normalized, `.frontx/ai/${templateIdentity}`);
 }
 
-// Root rules files — `AGENTS.md` and `CLAUDE.md` at the project root — belong to
-// the AI tooling: its block in them (including the list of applied templates'
-// bundles) is written only by the AI content installer. Not template-declarable;
-// a template's guidance for agents travels in its `.frontx/ai/<template-identity>/`
-// bundle. The names are the installer's own (`ROOT_RULES_FILE_OWNERS`), so the
-// two cannot drift apart. Compared without regard to letter case: on a
-// case-insensitive filesystem `agents.md` is the same file as `AGENTS.md`.
-export const ROOT_RULES_FILE_NAMES: readonly string[] = [...ROOT_RULES_FILE_OWNERS.keys()];
+// Root rules files at the project root, reserved from template declaration.
+// `AGENTS.md` carries the AI tooling's block (including the list of applied
+// templates' bundles), written only by the AI content installer, whose name it
+// is (`ROOT_AGENTS_FILE`). `CLAUDE.md` is Claude Code's root rules file, which
+// belongs to the project: the installer never writes it, and Claude Code reads
+// it in preference to `AGENTS.md`, so a template shipping one would silently
+// replace the FrontX rules for Claude Code. A template's guidance for agents
+// travels in its `.frontx/ai/<template-identity>/` bundle. Compared without
+// regard to letter case: on a case-insensitive filesystem `agents.md` is the
+// same file as `AGENTS.md`.
+export const ROOT_RULES_FILE_NAMES: readonly string[] = [ROOT_AGENTS_FILE, 'CLAUDE.md'];
 
 // Whether a declared path is a root rules file or contains one, by whole path
 // segments (`pathWithinSubtree`): `AGENTS.md`, `AGENTS.md/` and `agents.md` all name it, while
@@ -114,8 +117,8 @@ function isRootRulesFilePath(pathValue: string): boolean {
 function rootRulesFileMessage(declaredPath: string): string {
   return (
     `"${declaredPath}" is or contains a root rules file (${ROOT_RULES_FILE_NAMES.join(', ')}): root rules files ` +
-    'belong to the AI tooling and are not template-declarable; a template\'s guidance for agents travels in its ' +
-    '.frontx/ai/<template-identity>/ bundle'
+    'are not template-declarable, since AGENTS.md carries the AI tooling\'s rules block and CLAUDE.md belongs to the ' +
+    'project; a template\'s guidance for agents travels in its .frontx/ai/<template-identity>/ bundle'
   );
 }
 

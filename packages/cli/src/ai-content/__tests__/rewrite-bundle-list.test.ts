@@ -36,7 +36,7 @@ const blockFile = (owner: string, inner: string, eol = '\n', before = 'user text
 function setup(options: { blocks?: { path: string; owner: string }[]; provenance?: string; withRecord?: boolean } = {}) {
   const fs = new MemoryAiContentFs([PROJECT]);
   if (options.withRecord !== false) {
-    fs.put(abs(INSTALL_RECORD_PATH), JSON.stringify(record(options.blocks ?? [{ path: 'AGENTS.md', owner: 'agents' }, { path: 'CLAUDE.md', owner: 'claude' }])));
+    fs.put(abs(INSTALL_RECORD_PATH), JSON.stringify(record(options.blocks ?? [{ path: 'AGENTS.md', owner: 'agents' }])));
   }
   if (options.provenance !== undefined) fs.put(abs('.frontx/provenance.json'), options.provenance);
   const run = () => rewriteBundleList(PROJECT, { fs, readProvenanceRecords: memoryProvenanceReader(fs) });
@@ -44,19 +44,27 @@ function setup(options: { blocks?: { path: string; owner: string }[]; provenance
 }
 
 describe('rewrite-bundle-list (cpt-frontx-algo-ai-content-install-rewrite-bundle-list)', () => {
-  it('rewrites only the text between the markers of each recorded block and writes nothing else', async () => {
+  it('rewrites only the text between the markers of the recorded AGENTS.md block and writes nothing else', async () => {
     const { fs, run } = setup({ provenance: provenance('beta', 'alpha') });
     fs.put(abs('AGENTS.md'), blockFile('agents', 'stale'));
-    fs.put(abs('CLAUDE.md'), blockFile('claude', 'stale'));
     const recordBefore = fs.text(abs(INSTALL_RECORD_PATH));
     const result = await run();
     const text = composeBlockText(['.frontx/ai/alpha/', '.frontx/ai/beta/']);
-    expect(result).toEqual({ rewritten: ['AGENTS.md', 'CLAUDE.md'], warnings: [] });
+    expect(result).toEqual({ rewritten: ['AGENTS.md'], warnings: [] });
     expect(fs.text(abs('AGENTS.md'))).toBe(blockFile('agents', text));
-    expect(fs.text(abs('CLAUDE.md'))).toBe(blockFile('claude', text));
-    expect(fs.writes.sort()).toEqual([abs('AGENTS.md'), abs('CLAUDE.md')]);
+    expect(fs.writes).toEqual([abs('AGENTS.md')]);
     expect(fs.text(abs(INSTALL_RECORD_PATH))).toBe(recordBefore);
     expect(fs.removals).toEqual([]);
+  });
+
+  it('leaves a recorded claude block in CLAUDE.md as it is, with no warning, and rewrites AGENTS.md', async () => {
+    const { fs, run } = setup({ blocks: [{ path: 'AGENTS.md', owner: 'agents' }, { path: 'CLAUDE.md', owner: 'claude' }], provenance: provenance('alpha') });
+    fs.put(abs('AGENTS.md'), blockFile('agents', 'stale'));
+    fs.put(abs('CLAUDE.md'), blockFile('claude', 'stale'));
+    const result = await run();
+    expect(result).toEqual({ rewritten: ['AGENTS.md'], warnings: [] });
+    expect(fs.text(abs('CLAUDE.md'))).toBe(blockFile('claude', 'stale'));
+    expect(fs.writes).toEqual([abs('AGENTS.md')]);
   });
 
   it('removes a list that is no longer current down to the pointer only', async () => {
@@ -69,7 +77,6 @@ describe('rewrite-bundle-list (cpt-frontx-algo-ai-content-install-rewrite-bundle
   it('is idempotent: a second run rewrites nothing and warns of nothing', async () => {
     const { fs, run } = setup({ provenance: provenance('alpha') });
     fs.put(abs('AGENTS.md'), blockFile('agents', 'stale'));
-    fs.put(abs('CLAUDE.md'), blockFile('claude', 'stale'));
     await run();
     fs.writes.length = 0;
     expect(await run()).toEqual({ rewritten: [], warnings: [] });
@@ -123,14 +130,14 @@ describe('rewrite-bundle-list (cpt-frontx-algo-ai-content-install-rewrite-bundle
     expect(fs.writes).toEqual([]);
   });
 
-  it('leaves a missing root rules file absent and warns naming it, then goes on with the next one', async () => {
+  it('leaves a missing AGENTS.md absent and warns naming it, creating no file', async () => {
     const { fs, run } = setup({ provenance: provenance('alpha') });
-    fs.put(abs('CLAUDE.md'), blockFile('claude', 'stale'));
     const result = await run();
     expect(fs.files.has(abs('AGENTS.md'))).toBe(false);
-    expect(result.rewritten).toEqual(['CLAUDE.md']);
+    expect(result.rewritten).toEqual([]);
     expect(result.warnings).toHaveLength(1);
     expect(result.warnings[0]).toContain('AGENTS.md');
+    expect(fs.writes).toEqual([]);
   });
 
   it('leaves a file with no block of the recorded owner unchanged and warns naming it', async () => {
@@ -163,11 +170,10 @@ describe('rewrite-bundle-list (cpt-frontx-algo-ai-content-install-rewrite-bundle
     const { fs, run } = setup({ provenance: provenance('alpha') });
     const original = blockFile('agents', 'stale');
     fs.put(abs('AGENTS.md'), original);
-    fs.put(abs('CLAUDE.md'), blockFile('claude', 'stale'));
     fs.failingWrites.add(abs('AGENTS.md'));
     const result = await run();
     expect(fs.text(abs('AGENTS.md'))).toBe(original);
-    expect(result.rewritten).toEqual(['CLAUDE.md']);
+    expect(result.rewritten).toEqual([]);
     expect(result.warnings).toHaveLength(1);
     expect(result.warnings[0]).toContain('AGENTS.md');
     expect(result.warnings[0]).toContain('disk full');
@@ -181,17 +187,16 @@ describe('rewrite-bundle-list (cpt-frontx-algo-ai-content-install-rewrite-bundle
       blockFile('agents', composeBlockText(['.frontx/ai/alpha/']), '\n', '# Mine\n\n\ttabbed  \n', 'tail without newline'),
     );
   });
-  it('leaves a root rules file that cannot be read unchanged, warns naming it, and still rewrites the other file', async () => {
+  it('leaves an AGENTS.md that cannot be read unchanged and warns naming it', async () => {
     const { fs, run } = setup({ provenance: provenance('alpha') });
     fs.put(abs('AGENTS.md'), blockFile('agents', 'stale'));
-    fs.put(abs('CLAUDE.md'), blockFile('claude', 'stale'));
     fs.failingReads.add(abs('AGENTS.md'));
     const result = await run();
-    expect(result.rewritten).toEqual(['CLAUDE.md']);
+    expect(result.rewritten).toEqual([]);
     expect(result.warnings).toHaveLength(1);
     expect(result.warnings[0]).toContain(abs('AGENTS.md'));
     expect(result.warnings[0]).toContain('EISDIR');
-    expect(fs.writes).toEqual([abs('CLAUDE.md')]);
+    expect(fs.writes).toEqual([]);
   });
 
   it('leaves a root rules file that is not valid UTF-8 byte-identical and warns naming it', async () => {
@@ -228,10 +233,9 @@ describe('rewrite-bundle-list (cpt-frontx-algo-ai-content-install-rewrite-bundle
   it('rewrites a block whose begin marker follows a byte order mark on line 1 and keeps the mark', async () => {
     const { fs, run } = setup({ provenance: provenance('alpha') });
     fs.put(abs('AGENTS.md'), `\uFEFF${beginMarker('agents')}\nstale\n${endMarker('agents')}\n`);
-    fs.put(abs('CLAUDE.md'), blockFile('claude', 'stale'));
     const result = await run();
     expect(result.warnings).toEqual([]);
-    expect(result.rewritten).toEqual(['AGENTS.md', 'CLAUDE.md']);
+    expect(result.rewritten).toEqual(['AGENTS.md']);
     const bytes = fs.files.get(abs('AGENTS.md')) as Uint8Array;
     expect([...bytes.slice(0, 3)]).toEqual([0xef, 0xbb, 0xbf]);
     expect(new TextDecoder('utf-8', { ignoreBOM: true }).decode(bytes)).toBe(`\uFEFF${beginMarker('agents')}\n${composeBlockText(['.frontx/ai/alpha/'])}\n${endMarker('agents')}\n`);

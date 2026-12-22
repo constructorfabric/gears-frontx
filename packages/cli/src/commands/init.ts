@@ -5,6 +5,7 @@
 // it is the refresh. Reached through the one dispatch path in `cli.ts`.
 import path from 'node:path';
 
+import { claudeRulesHint } from '../ai-content/claude-rules-hint';
 import { resolvedOutside } from '../ai-content/containment';
 import { applyBasePlan, planBaseFiles } from '../ai-content/plan-base-files';
 import { buildInstallRecord, readInstallRecord, writeInstallRecord } from '../ai-content/install-record';
@@ -149,6 +150,7 @@ function formatReport(
   toolPlan: ToolPlan,
   earlier: InstallRecord | undefined,
   version: string,
+  hint: string | undefined,
 ): string {
   const { report } = plan;
   const lines = [`frontx init: AI tooling content ${version} installed under ${path.join(projectDir, '.frontx', 'base')}`];
@@ -167,20 +169,22 @@ function formatReport(
   if (toolPlan.leftOut.length > 0) {
     lines.push(`Not supported, no files written: ${toolPlan.leftOut.join(', ')}`);
   }
+  lines.push(...tools.notes);
   for (const file of report.leftAlone) {
     lines.push(`Left alone (edited, differs from the bundled content; still listed in the install record): ${file}`);
   }
   for (const file of report.keptEdited) {
     lines.push(`Kept (edited, and the new content no longer declares it; still listed in the install record): ${file}`);
   }
+  if (hint !== undefined) lines.push(hint);
   return lines.join('\n');
 }
 
 /**
  * Installs or refreshes the bundled AI tooling content in one project.
  * Writes the content under `.frontx/base/`, the skill pointers under the tools'
- * skills folders, and its block in the root rules files; the install record is
- * the last write.
+ * skills folders, and its block in the root `AGENTS.md`; the install record is
+ * the last write. It writes no `CLAUDE.md`.
  */
 // @cpt-flow:cpt-frontx-flow-ai-content-install-init:p1
 export async function initCommand(args: string[], deps: InitDeps): Promise<InitResult> {
@@ -318,8 +322,17 @@ export async function initCommand(args: string[], deps: InitDeps): Promise<InitR
     // @cpt-end:cpt-frontx-state-ai-content-install-run:p1:inst-st-writing-failed
   }
 
+  let hint: string | undefined;
+  // @cpt-begin:cpt-frontx-flow-ai-content-install-init:p1:inst-init-if-claude-rules
+  if (toolPlan.generatedTools.includes('claude') && toolPlan.blocks.length > 0) {
+    // @cpt-begin:cpt-frontx-flow-ai-content-install-init:p1:inst-init-hint-claude-rules
+    hint = await claudeRulesHint(projectDir, deps.fs);
+    // @cpt-end:cpt-frontx-flow-ai-content-install-init:p1:inst-init-hint-claude-rules
+  }
+  // @cpt-end:cpt-frontx-flow-ai-content-install-init:p1:inst-init-if-claude-rules
+
   // @cpt-begin:cpt-frontx-flow-ai-content-install-init:p1:inst-init-report
-  const message = formatReport(projectDir, plan, toolPlan, earlier, deps.version);
+  const message = formatReport(projectDir, plan, toolPlan, earlier, deps.version, hint);
   // @cpt-end:cpt-frontx-flow-ai-content-install-init:p1:inst-init-report
   // @cpt-begin:cpt-frontx-flow-ai-content-install-init:p1:inst-init-return-done
   return { ok: true, message };

@@ -51,7 +51,7 @@ Exact rules:
 
 ## Build what was asked
 
-In the project, read `AGENTS.md` in its root first and follow it. The file belongs to the project and the person. `frontx init` wrote a marked block into it (and into `CLAUDE.md` for Claude Code) that leads to the installed FrontX rules in `.frontx/base/AGENTS.md` and, once templates are applied, lists the folder `.frontx/ai/<template-identity>/` in which each applied template that has guidance for agents keeps it. Follow the installed rules for the ecosystem and, for the ground a template owns, that template's guidance: how a screen is added, which checks mean the work is done, and everything else the template states. This file does not repeat those rules, so that they cannot fall out of step with the project in front of you.
+In the project, read `AGENTS.md` in its root first and follow it. The file belongs to the project and the person. `frontx init` wrote a marked block into it that leads to the installed FrontX rules in `.frontx/base/AGENTS.md` and, once templates are applied, lists the folder `.frontx/ai/<template-identity>/` in which each applied template that has guidance for agents keeps it. Follow the installed rules for the ecosystem and, for the ground a template owns, that template's guidance: how a screen is added, which checks mean the work is done, and everything else the template states. This file does not repeat those rules, so that they cannot fall out of step with the project in front of you.
 
 Where the project uses `@gears-frontx/ui-kit`, as projects made from the FrontX templates do:
 

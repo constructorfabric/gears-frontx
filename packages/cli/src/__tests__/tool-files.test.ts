@@ -4,7 +4,7 @@
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { readInstallRecord } from '../ai-content/install-record';
-import { beginMarker, endMarker } from '../ai-content/marked-block';
+import { applyMarkedBlock, beginMarker, endMarker } from '../ai-content/marked-block';
 import { planToolFiles } from '../ai-content/plan-tool-files';
 import { readBundledManifest } from '../ai-content/read-bundled-manifest';
 import { parseSkillFrontmatter } from '../ai-content/skill-frontmatter';
@@ -98,7 +98,7 @@ const POINTER_DIRS = [
 ];
 
 describe('first run for every tool', () => {
-  it('writes the pointers at the table locations, the two rules blocks and lists every one in the record', async () => {
+  it('writes the pointers at the table locations, the one rules block in AGENTS.md and lists every one in the record', async () => {
     const { fs, deps } = makeDeps();
     const result = await run([], deps);
     expect(result.ok).toBe(true);
@@ -106,12 +106,9 @@ describe('first run for every tool', () => {
 
     const rec = await record(fs);
     const recorded = (owner: string) => rec.files.filter((f) => f.owner === owner).map((f) => f.path).sort();
-    expect(recorded('claude')).toEqual(['.claude/skills/frontx-ecosystem/SKILL.md', '.claude/skills/frontx-other/SKILL.md', '.claude/skills/frontx-setup/SKILL.md', 'CLAUDE.md']);
+    expect(recorded('claude')).toEqual(['.claude/skills/frontx-ecosystem/SKILL.md', '.claude/skills/frontx-other/SKILL.md', '.claude/skills/frontx-setup/SKILL.md']);
     expect(recorded('agents')).toEqual(['.agents/skills/frontx-ecosystem/SKILL.md', '.agents/skills/frontx-other/SKILL.md', '.agents/skills/frontx-setup/SKILL.md', 'AGENTS.md']);
-    expect(rec.blocks).toEqual([
-      { path: 'AGENTS.md', owner: 'agents', begin: beginMarker('agents'), end: endMarker('agents') },
-      { path: 'CLAUDE.md', owner: 'claude', begin: beginMarker('claude'), end: endMarker('claude') },
-    ]);
+    expect(rec.blocks).toEqual([{ path: 'AGENTS.md', owner: 'agents', begin: beginMarker('agents'), end: endMarker('agents') }]);
     expect(rec.tools).toEqual([...TOOL_KEYS]);
     expect(rec.files.every((f) => f.owner === 'base' || ['agents', 'claude'].includes(f.owner))).toBe(true);
   });
@@ -142,18 +139,19 @@ describe('first run for every tool', () => {
     expect(names).toContain('frontx-ecosystem');
   });
 
-  it('creates AGENTS.md and CLAUDE.md holding the block only, pointing at the base rules', async () => {
+  it('creates AGENTS.md holding the block only, pointing at the base rules, and no CLAUDE.md', async () => {
     const { fs, deps } = makeDeps();
     await run([], deps);
     const text = 'FrontX rules for this project: read `.frontx/base/AGENTS.md` and follow it.';
     expect(fs.text(abs('AGENTS.md'))).toBe(`${beginMarker('agents')}\n${text}\n${endMarker('agents')}\n`);
-    expect(fs.text(abs('CLAUDE.md'))).toBe(`${beginMarker('claude')}\n${text}\n${endMarker('claude')}\n`);
+    expect(fs.text(abs('CLAUDE.md'))).toBeUndefined();
+    expect(fs.writes.some((w) => w.endsWith('CLAUDE.md'))).toBe(false);
   });
 
   it('reports the tool files written', async () => {
     const { deps } = makeDeps();
     const result = await run([], deps);
-    expect(result.ok && result.message).toContain('Tool files: wrote 8');
+    expect(result.ok && result.message).toContain('Tool files: wrote 7');
   });
 });
 
@@ -172,18 +170,18 @@ describe('refresh', () => {
     const top = '# My project\r\n\nrules of mine \u00e9\n';
     const bottom = '\n\nmore of mine, no final newline';
     fs.put(abs('AGENTS.md'), `${top}\n${beginMarker('agents')}\nstale\n${endMarker('agents')}\n${bottom}`);
-    fs.put(abs('CLAUDE.md'), 'claude user text\n');
+    fs.put(abs('CLAUDE.md'), '@AGENTS.md\nclaude user text\n');
     await run([], deps);
     await run([], deps);
     const agents = fs.text(abs('AGENTS.md')) ?? '';
     expect(agents.startsWith(`${top}\n${beginMarker('agents')}\n`)).toBe(true);
     expect(agents.endsWith(`${endMarker('agents')}\n${bottom}`)).toBe(true);
     expect(agents).not.toContain('stale');
-    expect((fs.text(abs('CLAUDE.md')) ?? '').startsWith('claude user text\n\n')).toBe(true);
+    expect(fs.text(abs('CLAUDE.md'))).toBe('@AGENTS.md\nclaude user text\n');
     const rec = await record(fs);
     expect(rec.files.some((f) => f.path === 'AGENTS.md')).toBe(false);
     expect(rec.files.some((f) => f.path === 'CLAUDE.md')).toBe(false);
-    expect(rec.blocks.map((b) => b.path)).toEqual(['AGENTS.md', 'CLAUDE.md']);
+    expect(rec.blocks.map((b) => b.path)).toEqual(['AGENTS.md']);
   });
 
   it('deletes the pointer of a skill the content no longer has with its folder, and never a file it did not record', async () => {
@@ -216,26 +214,82 @@ describe('refresh', () => {
     expect(result.ok).toBe(true);
     expect(fs.text(abs('AGENTS.md'))).toBe(`user top\n\n${beginMarker('agents')}\n${endMarker('agents')}\n`);
     expect(fs.removals).not.toContain(abs('AGENTS.md'));
-    // CLAUDE.md was created by init; the file stays too.
-    expect(fs.text(abs('CLAUDE.md'))).toBe(`${beginMarker('claude')}\n${endMarker('claude')}\n`);
     const rec = await record(fs);
     expect(rec.blocks).toEqual([]);
-    expect(rec.files.some((f) => f.path === 'CLAUDE.md')).toBe(true);
+  });
+
+  it('keeps an AGENTS.md init created listed and in place when its block text is removed', async () => {
+    const { fs, deps } = makeDeps();
+    await run([], deps);
+    setBundle(fs, WITHOUT_RULES);
+    expect((await run(['--tool', 'cursor'], deps)).ok).toBe(true);
+    expect(fs.text(abs('AGENTS.md'))).toBe(`${beginMarker('agents')}\n${endMarker('agents')}\n`);
+    const rec = await record(fs);
+    expect(rec.blocks).toEqual([]);
+    expect(rec.files).toContainEqual({ path: 'AGENTS.md', owner: 'agents' });
   });
 });
 
 describe('--tool', () => {
-  it('claude alone writes nothing under .agents/skills, no AGENTS.md and only the claude entries', async () => {
+  it('claude alone writes nothing under .agents/skills, writes the AGENTS.md block and no CLAUDE.md', async () => {
     const { fs, deps } = makeDeps();
     const result = await run(['--tool', 'claude'], deps);
     expect(result.ok).toBe(true);
     const files = Object.keys(projectSnapshot(fs));
     expect(files.some((f) => f.includes(`${path.sep}.agents${path.sep}`))).toBe(false);
-    expect(files).not.toContain(abs('AGENTS.md'));
-    expect(files).toContain(abs('CLAUDE.md'));
+    expect(files).toContain(abs('AGENTS.md'));
+    expect(files).not.toContain(abs('CLAUDE.md'));
     const rec = await record(fs);
     expect(rec.tools).toEqual(['claude']);
-    expect(rec.files.filter((f) => f.owner !== 'base').every((f) => f.owner === 'claude')).toBe(true);
+    expect(rec.files.filter((f) => f.owner !== 'base').map((f) => `${f.owner}:${f.path}`).sort()).toEqual([
+      'agents:AGENTS.md',
+      'claude:.claude/skills/frontx-ecosystem/SKILL.md',
+      'claude:.claude/skills/frontx-other/SKILL.md',
+      'claude:.claude/skills/frontx-setup/SKILL.md',
+    ]);
+    expect(rec.blocks).toEqual([{ path: 'AGENTS.md', owner: 'agents', begin: beginMarker('agents'), end: endMarker('agents') }]);
+  });
+
+  it('claude, then cursor, then every tool: the block is written once and the record settles', async () => {
+    const { fs, deps } = makeDeps();
+    expect((await run(['--tool', 'claude'], deps)).ok).toBe(true);
+    const agentsAfterClaude = fs.text(abs('AGENTS.md'));
+    expect(agentsAfterClaude).toContain(beginMarker('agents'));
+
+    fs.writes.length = 0;
+    const cursor = await run(['--tool', 'cursor'], deps);
+    expect(cursor.ok).toBe(true);
+    expect(fs.text(abs('AGENTS.md'))).toBe(agentsAfterClaude);
+    expect(fs.writes).not.toContain(abs('AGENTS.md'));
+    for (const dir of POINTER_DIRS) expect(fs.text(abs(`${dir}/SKILL.md`))).toBeDefined();
+    const afterCursor = await record(fs);
+    expect(afterCursor.tools).toEqual(['claude', 'cursor']);
+    expect(afterCursor.files.filter((f) => f.owner !== 'base').map((f) => `${f.owner}:${f.path}`).sort()).toEqual([
+      'agents:.agents/skills/frontx-ecosystem/SKILL.md',
+      'agents:.agents/skills/frontx-other/SKILL.md',
+      'agents:.agents/skills/frontx-setup/SKILL.md',
+      'agents:AGENTS.md',
+      'claude:.claude/skills/frontx-ecosystem/SKILL.md',
+      'claude:.claude/skills/frontx-other/SKILL.md',
+      'claude:.claude/skills/frontx-setup/SKILL.md',
+    ]);
+    expect(afterCursor.blocks).toEqual([{ path: 'AGENTS.md', owner: 'agents', begin: beginMarker('agents'), end: endMarker('agents') }]);
+
+    const before = projectSnapshot(fs);
+    fs.writes.length = 0;
+    const all = await run([], deps);
+    expect(all.ok && all.message).toContain('Tool files: wrote 0, updated 0, unchanged 7, removed 0.');
+    expect(fs.removals).toEqual([]);
+    const afterAll = await record(fs);
+    expect(afterAll.tools).toEqual(['claude', 'cursor', 'windsurf', 'copilot', 'openai', 'opencode']);
+    expect([...afterAll.files].sort((a, b) => a.path.localeCompare(b.path))).toEqual([...afterCursor.files].sort((a, b) => a.path.localeCompare(b.path)));
+    expect(afterAll.blocks).toEqual(afterCursor.blocks);
+    const changed = Object.keys(projectSnapshot(fs)).filter((k) => projectSnapshot(fs)[k] !== before[k]);
+    expect(changed).toEqual([abs('.frontx/base/install-record.json')]);
+
+    const recordBytes = fs.text(abs('.frontx/base/install-record.json'));
+    expect((await run([], deps)).ok).toBe(true);
+    expect(fs.text(abs('.frontx/base/install-record.json'))).toBe(recordBytes);
   });
 
   it('cursor then openai leaves one set of four pointers recorded once', async () => {
@@ -265,7 +319,8 @@ describe('--tool', () => {
     expect(fs.writes.some((w) => w.includes(`${path.sep}.agents${path.sep}`) || w === abs('AGENTS.md'))).toBe(false);
     expect(fs.removals).toEqual([]);
     const after = await record(fs);
-    expect(after.files.filter((f) => f.owner === 'agents')).toEqual(before.files.filter((f) => f.owner === 'agents'));
+    const byPath = (a: { path: string }, b: { path: string }): number => a.path.localeCompare(b.path);
+    expect(after.files.filter((f) => f.owner === 'agents').sort(byPath)).toEqual(before.files.filter((f) => f.owner === 'agents').sort(byPath));
     expect(after.blocks.filter((b) => b.owner === 'agents')).toEqual(before.blocks.filter((b) => b.owner === 'agents'));
     expect(after.tools).toEqual([...TOOL_KEYS]);
     expect(after.files.filter((f) => f.owner === 'claude')).toEqual(before.files.filter((f) => f.owner === 'claude'));
@@ -285,11 +340,11 @@ describe('--tool', () => {
 
 describe('malformed markers', () => {
   it.each([
-    ['an unterminated begin marker', 'CLAUDE.md', `user\n${beginMarker('claude')}\nnever closed\n`, 'unterminated begin marker', 2],
+    ['an unterminated begin marker', 'AGENTS.md', `user\n${beginMarker('agents')}\nnever closed\n`, 'unterminated begin marker', 2],
     ['an orphaned end marker', 'AGENTS.md', `one\ntwo\n${endMarker('agents')}\n`, 'orphaned end marker', 3],
     [
       'a second block of one owner',
-      'CLAUDE.md',
+      'AGENTS.md',
       `${beginMarker('claude')}\na\n${endMarker('claude')}\n${beginMarker('claude')}\nb\n${endMarker('claude')}\n`,
       'second block of one owner',
       4,
@@ -314,13 +369,22 @@ describe('malformed markers', () => {
     expect(fs.removals).toEqual([]);
   });
 
-  it('writes nothing on a first run in a project whose CLAUDE.md is malformed', async () => {
+  it('writes nothing on a first run in a project whose AGENTS.md is malformed', async () => {
     const { fs, deps } = makeDeps();
-    fs.put(abs('CLAUDE.md'), `${beginMarker('claude')}\n`);
+    fs.put(abs('AGENTS.md'), `${beginMarker('agents')}\n`);
     const result = await run([], deps);
     expect(result.ok).toBe(false);
     expect(fs.writes).toEqual([]);
-    expect(Object.keys(projectSnapshot(fs))).toEqual([abs('CLAUDE.md')]);
+    expect(Object.keys(projectSnapshot(fs))).toEqual([abs('AGENTS.md')]);
+  });
+
+  it('does not refuse a run over a CLAUDE.md with a malformed marker, and leaves it byte-identical', async () => {
+    const { fs, deps } = makeDeps();
+    fs.put(abs('CLAUDE.md'), `${beginMarker('claude')}\n`);
+    const result = await run([], deps);
+    expect(result.ok).toBe(true);
+    expect(fs.text(abs('CLAUDE.md'))).toBe(`${beginMarker('claude')}\n`);
+    expect(fs.writes).not.toContain(abs('CLAUDE.md'));
   });
 });
 
@@ -342,10 +406,17 @@ describe('plan-tool-files with an injected install surface', () => {
     }
   });
 
-  it('writes nothing for a run whose tools all have no location', async () => {
+  it('writes no pointer for a run whose tools all have no location, and still plans the AGENTS.md block', async () => {
     const result = await plan({}, ['cursor']);
     expect(result.ok && result.plan.writes).toEqual([]);
-    expect(result.ok && result.plan.blockFiles).toEqual([]);
+    expect(result.ok && result.plan.blockFiles.map((b) => b.path)).toEqual(['AGENTS.md']);
+  });
+
+  it('plans the AGENTS.md block, and no CLAUDE.md, for a run selecting claude alone', async () => {
+    const result = await plan({ claude: { owner: 'claude', folder: '.claude/skills' } }, ['claude']);
+    expect(result.ok && result.plan.blocks.map((b) => `${b.path}:${b.owner}`)).toEqual(['AGENTS.md:agents']);
+    expect(result.ok && result.plan.blockFiles.map((b) => b.path)).toEqual(['AGENTS.md']);
+    expect(result.ok && result.plan.rewrittenOwners).toEqual(['claude']);
   });
 
   it('serves every tool by pointers: no rules-file entries are planned for any tool, injected surface or not', async () => {
@@ -402,5 +473,181 @@ describe('invalid bundled skill through init', () => {
       expect(result.message).toContain('disk full');
     }
     expect(fs.text(abs('.frontx/base/install-record.json'))).toBe(earlier);
+  });
+});
+
+const HINT = (files: string): string =>
+  `Hint: Claude Code reads ${files} instead of AGENTS.md, which holds the FrontX rules. ` +
+  'Add the line @AGENTS.md to CLAUDE.md at the project root so Claude Code also reads them.';
+
+describe('a project that has its own CLAUDE.md (inst-init-if-claude-rules)', () => {
+  it('leaves CLAUDE.md byte-identical and reports the hint naming it, exiting successfully', async () => {
+    const { fs, deps } = makeDeps();
+    fs.put(abs('CLAUDE.md'), '# My Claude rules\n');
+    const result = await run([], deps);
+    expect(result.ok).toBe(true);
+    expect(fs.text(abs('CLAUDE.md'))).toBe('# My Claude rules\n');
+    expect(fs.writes).not.toContain(abs('CLAUDE.md'));
+    expect(result.ok && result.message).toContain(HINT('CLAUDE.md'));
+  });
+
+  it('names .claude/CLAUDE.md and CLAUDE.local.md too, in that order', async () => {
+    const { fs, deps } = makeDeps();
+    fs.put(abs('.claude/CLAUDE.md'), 'mine\n');
+    fs.put(abs('CLAUDE.local.md'), 'mine too\n');
+    const result = await run(['--tool', 'claude'], deps);
+    expect(result.ok && result.message).toContain(HINT('.claude/CLAUDE.md, CLAUDE.local.md'));
+    expect(fs.text(abs('.claude/CLAUDE.md'))).toBe('mine\n');
+    expect(fs.text(abs('CLAUDE.local.md'))).toBe('mine too\n');
+  });
+
+  it.each([
+    ['CLAUDE.md', 'See @AGENTS.md for the rules.\n'],
+    ['CLAUDE.md', '@./AGENTS.md\n'],
+    ['.claude/CLAUDE.md', '@../AGENTS.md\n'],
+    ['CLAUDE.local.md', 'notes\n@AGENTS.md\n'],
+  ])('reports no hint when %s already imports AGENTS.md (%j)', async (file, text) => {
+    const { fs, deps } = makeDeps();
+    fs.put(abs('CLAUDE.md'), 'mine\n');
+    fs.put(abs(file), text);
+    const result = await run([], deps);
+    expect(result.ok).toBe(true);
+    expect(result.ok && result.message).not.toContain('Hint:');
+  });
+
+  it('reports no hint when Claude Code is not among the generated tools', async () => {
+    const { fs, deps } = makeDeps();
+    fs.put(abs('CLAUDE.md'), 'mine\n');
+    const result = await run(['--tool', 'cursor'], deps);
+    expect(result.ok).toBe(true);
+    expect(result.ok && result.message).not.toContain('Hint:');
+  });
+
+  it('reports no hint when the project has none of the three files', async () => {
+    const { deps } = makeDeps();
+    const result = await run([], deps);
+    expect(result.ok && result.message).not.toContain('Hint:');
+  });
+
+  it('skips a file that cannot be read or is not valid UTF-8, without failing the run', async () => {
+    const { fs, deps } = makeDeps();
+    fs.put(abs('CLAUDE.md'), 'unreadable');
+    fs.failingReads.add(abs('CLAUDE.md'));
+    fs.put(abs('CLAUDE.local.md'), new Uint8Array([0x63, 0x61, 0x66, 0xe9, 0x0a]));
+    const result = await run([], deps);
+    expect(result.ok).toBe(true);
+    expect(result.ok && result.message).not.toContain('Hint:');
+    fs.put(abs('.claude/CLAUDE.md'), 'readable\n');
+    const again = await run([], deps);
+    expect(again.ok && again.message).toContain(HINT('.claude/CLAUDE.md'));
+  });
+});
+
+describe('a record listing a claude block in CLAUDE.md (inst-pt-if-claude-block)', () => {
+  const POINTER_TEXT = 'FrontX rules for this project: read `.frontx/base/AGENTS.md` and follow it.';
+
+  /** A project as an init that wrote a claude block into CLAUDE.md left it: `created` lists CLAUDE.md in files. */
+  async function withClaudeBlock(claudeBytes: string | Uint8Array | undefined, created: boolean) {
+    const { fs, deps } = makeDeps();
+    expect((await run([], deps)).ok).toBe(true);
+    const rec = await record(fs);
+    rec.blocks.push({ path: 'CLAUDE.md', owner: 'claude', begin: beginMarker('claude'), end: endMarker('claude') });
+    if (created) rec.files.push({ path: 'CLAUDE.md', owner: 'claude' });
+    fs.put(abs('.frontx/base/install-record.json'), JSON.stringify(rec, null, 2));
+    if (claudeBytes !== undefined) fs.put(abs('CLAUDE.md'), claudeBytes);
+    fs.writes.length = 0;
+    fs.removals.length = 0;
+    return { fs, deps };
+  }
+  const onlyBlock = applyMarkedBlock(undefined, 'claude', POINTER_TEXT).content;
+
+  it('is accepted by the record guard', async () => {
+    const { fs } = await withClaudeBlock(onlyBlock, true);
+    const read = await readInstallRecord(PROJECT, fs);
+    expect(read.ok).toBe(true);
+  });
+
+  it('removes a CLAUDE.md init created that holds only the block, and lists no CLAUDE.md entry', async () => {
+    const { fs, deps } = await withClaudeBlock(onlyBlock, true);
+    const result = await run([], deps);
+    expect(result.ok).toBe(true);
+    expect(fs.text(abs('CLAUDE.md'))).toBeUndefined();
+    expect(fs.removals).toContain(abs('CLAUDE.md'));
+    expect(result.ok && result.message).toContain('CLAUDE.md: removed the frontx:ai-content:claude block and the file');
+    expect(result.ok && result.message).toContain('removed 1.');
+    expect(result.ok && result.message).not.toContain('Hint:');
+    const rec = await record(fs);
+    expect(rec.blocks.map((b) => b.path)).toEqual(['AGENTS.md']);
+    expect(rec.files.some((f) => f.path === 'CLAUDE.md')).toBe(false);
+  });
+
+  it.each([
+    ['text with a final line break', 'mine\n', 'mine\n'],
+    ['text without a final line break', 'mine', 'mine\n'],
+    ['CRLF text', 'line one\r\nline two\r\n', 'line one\r\nline two\r\n'],
+  ])('removes the block and its separating blank line from a person\'s CLAUDE.md holding %s, keeping every other byte', async (_label, own, expected) => {
+    const appended = `${applyMarkedBlock(own, 'claude', POINTER_TEXT).content}after the block\n`;
+    const { fs, deps } = await withClaudeBlock(appended, false);
+    const result = await run([], deps);
+    expect(result.ok).toBe(true);
+    expect(fs.text(abs('CLAUDE.md'))).toBe(`${expected}after the block\n`);
+    expect(result.ok && result.message).toContain('CLAUDE.md: removed the frontx:ai-content:claude block; the rest of the file is unchanged');
+    expect(result.ok && result.message).toContain(HINT('CLAUDE.md'));
+    const rec = await record(fs);
+    expect(rec.blocks.map((b) => b.path)).toEqual(['AGENTS.md']);
+    expect(rec.files.some((f) => f.path === 'CLAUDE.md')).toBe(false);
+  });
+
+  it('keeps a CLAUDE.md init created once the person added text to it', async () => {
+    const { fs, deps } = await withClaudeBlock(`${onlyBlock}my own line\n`, true);
+    expect((await run([], deps)).ok).toBe(true);
+    expect(fs.text(abs('CLAUDE.md'))).toBe('my own line\n');
+    expect((await record(fs)).files.some((f) => f.path === 'CLAUDE.md')).toBe(false);
+  });
+
+  it('removes the block in a run for another tool too', async () => {
+    const { fs, deps } = await withClaudeBlock(`mine\n\n${onlyBlock}`, false);
+    expect((await run(['--tool', 'cursor'], deps)).ok).toBe(true);
+    expect(fs.text(abs('CLAUDE.md'))).toBe('mine\n');
+    expect((await record(fs)).blocks.map((b) => `${b.path}:${b.owner}`)).toEqual(['AGENTS.md:agents']);
+  });
+
+  it.each([
+    ['missing', undefined, 'it does not exist'],
+    ['not valid UTF-8', new Uint8Array([0x63, 0x61, 0x66, 0xe9, 0x0a, ...new TextEncoder().encode(onlyBlock)]), 'it is not valid UTF-8'],
+    ['an unterminated begin marker', `mine\n${beginMarker('claude')}\nno end\n`, 'its markers are malformed (line 2: unterminated begin marker for the frontx:ai-content:claude block)'],
+    ['no claude block', 'mine only\n', 'it holds no frontx:ai-content:claude block'],
+  ])('leaves a CLAUDE.md that is %s alone, drops it from the record and reports it', async (_label, bytes, reason) => {
+    const { fs, deps } = await withClaudeBlock(bytes, true);
+    const before = fs.files.get(abs('CLAUDE.md'));
+    const result = await run([], deps);
+    expect(result.ok).toBe(true);
+    expect(fs.files.get(abs('CLAUDE.md'))).toEqual(before);
+    expect(fs.writes).not.toContain(abs('CLAUDE.md'));
+    expect(fs.removals).not.toContain(abs('CLAUDE.md'));
+    expect(result.ok && result.message).toContain(
+      `CLAUDE.md: the install record lists a frontx:ai-content:claude block, but ${reason}, so the file was left as it is and dropped from the install record.`,
+    );
+    const rec = await record(fs);
+    expect(rec.blocks.map((b) => b.path)).toEqual(['AGENTS.md']);
+    expect(rec.files.some((f) => f.path === 'CLAUDE.md')).toBe(false);
+  });
+
+  it('leaves a CLAUDE.md that cannot be read alone and reports why', async () => {
+    const { fs, deps } = await withClaudeBlock(onlyBlock, true);
+    fs.failingReads.add(abs('CLAUDE.md'));
+    const result = await run([], deps);
+    expect(result.ok).toBe(true);
+    expect(result.ok && result.message).toContain('but it could not be read (EISDIR');
+    expect(fs.text(abs('CLAUDE.md'))).toBe(onlyBlock);
+  });
+
+  it('settles: the run after the removal changes nothing and writes the same record', async () => {
+    const { fs, deps } = await withClaudeBlock(`mine\n\n${onlyBlock}`, false);
+    await run([], deps);
+    const snapshot = projectSnapshot(fs);
+    const again = await run([], deps);
+    expect(again.ok && again.message).not.toContain('frontx:ai-content:claude');
+    expect(projectSnapshot(fs)).toEqual(snapshot);
   });
 });
