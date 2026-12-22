@@ -94,10 +94,9 @@ describe('upgrade and the bundle list on the real filesystem', () => {
   it('lists the bundle the target version adds, touches only the text between the markers, and a rollback removes it again', async () => {
     const project = tmp();
     await initProject(project);
-    // Text a developer put around the init block, which an upgrade must not change.
-    for (const file of ['AGENTS.md', 'CLAUDE.md']) {
-      fs.writeFileSync(path.join(project, file), `# mine\n\n${read(project, file)}\nafter the block\n`);
-    }
+    // Text a developer put around the init block, which an upgrade must not change, and a CLAUDE.md of the project.
+    fs.writeFileSync(path.join(project, 'AGENTS.md'), `# mine\n\n${read(project, 'AGENTS.md')}\nafter the block\n`);
+    fs.writeFileSync(path.join(project, 'CLAUDE.md'), '# ours\n@AGENTS.md\n');
     const before = { agents: read(project, 'AGENTS.md'), claude: read(project, 'CLAUDE.md') };
     fs.mkdirSync(path.join(project, 'src'), { recursive: true });
     fs.writeFileSync(path.join(project, 'src/App.tsx'), 'v1');
@@ -123,13 +122,12 @@ describe('upgrade and the bundle list on the real filesystem', () => {
     expect(read(project, 'src/App.tsx')).toBe('v2');
 
     const listed = composeBlockText(['.frontx/ai/my-template/']);
-    for (const [file, original] of [['AGENTS.md', before.agents], ['CLAUDE.md', before.claude]] as const) {
-      const now = read(project, file);
-      expect(now).toContain(listed);
-      expect(now.startsWith('# mine\n\n')).toBe(true);
-      expect(now.endsWith('\nafter the block\n')).toBe(true);
-      expect(now).not.toBe(original);
-    }
+    const now = read(project, 'AGENTS.md');
+    expect(now).toContain(listed);
+    expect(now.startsWith('# mine\n\n')).toBe(true);
+    expect(now.endsWith('\nafter the block\n')).toBe(true);
+    expect(now).not.toBe(before.agents);
+    expect(read(project, 'CLAUDE.md')).toBe(before.claude);
 
     const rolled = await rollbackChangeSet(result.snapshot, project, {
       readProjectFile: deps.readProjectFile,

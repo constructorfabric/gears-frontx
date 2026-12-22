@@ -583,8 +583,8 @@ describe('readManifestFromContent — bundle envelope unwrap', () => {
   });
 });
 
-// Root rules files (`AGENTS.md`, `CLAUDE.md` at the project root) belong to the AI
-// tooling and are not template-declarable
+// Root rules files (`AGENTS.md`, `CLAUDE.md` at the project root) are not
+// template-declarable: `AGENTS.md` carries the AI tooling's block, `CLAUDE.md` is the project's
 // (cpt-frontx-algo-template-manifest-validate-contract, §1.2 "Reserved root rules files").
 describe('root rules files are not template-declarable', () => {
   const withBoundaries = (
@@ -623,10 +623,14 @@ describe('root rules files are not template-declarable', () => {
     expect(violations[0].message).toContain(`"${path}"`);
   });
 
-  it('says root rules files belong to the AI tooling and names the .frontx/ai/<template-identity>/ bundle', () => {
-    const [violation] = violationsOf(withBoundaries(['AGENTS.md']));
-    expect(violation.message).toContain('root rules files belong to the AI tooling');
-    expect(violation.message).toContain('.frontx/ai/<template-identity>/');
+  it('says root rules files are not template-declarable, names both, and names the .frontx/ai/<template-identity>/ bundle', () => {
+    for (const entry of ['AGENTS.md', 'claude.md']) {
+      const [violation] = violationsOf(withBoundaries([entry]));
+      expect(violation.message).toContain('root rules files are not template-declarable');
+      expect(violation.message).toContain('(AGENTS.md, CLAUDE.md)');
+      expect(violation.message).toContain('CLAUDE.md belongs to the project');
+      expect(violation.message).toContain('.frontx/ai/<template-identity>/');
+    }
   });
 
   it.each(['docs/AGENTS.md', 'docs/agents.md', 'docs/CLAUDE.md', 'AGENTS.md.bak', 'MY-AGENTS.md', 'AGENTS.mdx', 'docs/'])(
@@ -652,7 +656,7 @@ describe('root rules files are not template-declarable', () => {
       'ownershipBoundaries.exclusiveSubtrees[1]',
     ]);
     expect(violations[0].message).toContain('reserved namespace');
-    expect(violations[1].message).toContain('root rules files belong to the AI tooling');
+    expect(violations[1].message).toContain('root rules files are not template-declarable');
   });
 
   it('frontx validate fails on a template directory declaring AGENTS.md, naming the path', async () => {
@@ -669,7 +673,7 @@ describe('root rules files are not template-declarable', () => {
     for (const content of [manifest, JSON.stringify({ $frontxTemplateFiles: { 'frontx-template.json': manifest } })]) {
       const result = readManifestFromContent(content);
       expect(result.ok).toBe(false);
-      if (!result.ok) expect(result.message).toContain('root rules files belong to the AI tooling');
+      if (!result.ok) expect(result.message).toContain('root rules files are not template-declarable');
     }
   });
 
@@ -697,6 +701,6 @@ describe('root rules files are not template-declarable', () => {
     expect(result.ok).toBe(false);
     if (result.ok) return;
     expect(result.reason).toBe('resolve-error');
-    if (result.reason === 'resolve-error') expect(result.message).toContain('root rules files belong to the AI tooling');
+    if (result.reason === 'resolve-error') expect(result.message).toContain('root rules files are not template-declarable');
   });
 });

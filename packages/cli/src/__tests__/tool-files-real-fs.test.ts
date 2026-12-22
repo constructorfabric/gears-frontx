@@ -63,7 +63,39 @@ function tree(dir: string, base = dir): Record<string, string> {
 }
 
 describe('frontx init per-tool files on the real filesystem', () => {
-  it('writes pointers and blocks, keeps user text, re-runs byte-identically and lists everything in the record', async () => {
+  for (const args of [[], ['--tool', 'claude'], ['--tool', 'cursor']]) {
+    it(`creates AGENTS.md and no CLAUDE.md in an empty folder (init ${args.join(' ') || 'with every tool'})`, async () => {
+      const root = tmp();
+      const bundle = path.join(root, 'bundle');
+      const project = path.join(root, 'project');
+      fs.mkdirSync(project);
+      writeBundle(bundle, true);
+      const result = await initCommand(args, depsFor(project, bundle));
+      expect(result.ok).toBe(true);
+      expect(fs.readFileSync(path.join(project, 'AGENTS.md'), 'utf8')).toContain(beginMarker('agents'));
+      expect(fs.existsSync(path.join(project, 'CLAUDE.md'))).toBe(false);
+      expect(fs.readdirSync(project).filter((name) => /^claude/i.test(name))).toEqual([]);
+    });
+  }
+
+  it('leaves a CLAUDE.md of the project byte-identical and reports the hint naming it', async () => {
+    const root = tmp();
+    const bundle = path.join(root, 'bundle');
+    const project = path.join(root, 'project');
+    fs.mkdirSync(project);
+    writeBundle(bundle, true);
+    fs.writeFileSync(path.join(project, 'CLAUDE.md'), '# Our Claude notes\r\nkeep me\n');
+    const result = await initCommand([], depsFor(project, bundle));
+    expect(result.ok).toBe(true);
+    expect(fs.readFileSync(path.join(project, 'CLAUDE.md'), 'utf8')).toBe('# Our Claude notes\r\nkeep me\n');
+    expect(result.ok && result.message).toContain('Hint: Claude Code reads CLAUDE.md instead of AGENTS.md');
+    expect(result.ok && result.message).toContain('Add the line @AGENTS.md to CLAUDE.md at the project root');
+    fs.appendFileSync(path.join(project, 'CLAUDE.md'), '@AGENTS.md\n');
+    const again = await initCommand([], depsFor(project, bundle));
+    expect(again.ok && again.message).not.toContain('Hint:');
+  });
+
+  it('writes pointers and the AGENTS.md block, keeps user text, re-runs byte-identically and lists everything in the record', async () => {
     const root = tmp();
     const bundle = path.join(root, 'bundle');
     const project = path.join(root, 'project');
@@ -80,7 +112,7 @@ describe('frontx init per-tool files on the real filesystem', () => {
     expect(tree(project)).toEqual(afterFirst);
 
     expect(fs.readFileSync(path.join(project, 'AGENTS.md'), 'utf8').startsWith(`${userTop}\n${beginMarker('agents')}\n`)).toBe(true);
-    expect(fs.readFileSync(path.join(project, 'CLAUDE.md'), 'utf8')).toContain(endMarker('claude'));
+    expect(fs.existsSync(path.join(project, 'CLAUDE.md'))).toBe(false);
     const pointer = fs.readFileSync(path.join(project, '.agents', 'skills', 'frontx-ecosystem', 'SKILL.md'), 'utf8');
     expect(pointer).toContain('name: frontx-ecosystem\ndescription: "Routes: a request"\n');
 
@@ -88,18 +120,18 @@ describe('frontx init per-tool files on the real filesystem', () => {
     const listed = new Set(record.files.map((f) => f.path));
     const onDisk = Object.keys(afterFirst).filter((k) => !k.endsWith('/') && k !== 'AGENTS.md');
     for (const file of onDisk) expect(listed.has(file)).toBe(true);
-    expect(record.blocks.map((b) => `${b.path}:${b.owner}`)).toEqual(['AGENTS.md:agents', 'CLAUDE.md:claude']);
+    expect(record.blocks.map((b) => `${b.path}:${b.owner}`)).toEqual(['AGENTS.md:agents']);
     expect(listed.has('AGENTS.md')).toBe(false);
   });
 
-  it('leaves the project directory byte-identical when CLAUDE.md holds a malformed marker', async () => {
+  it('leaves the project directory byte-identical when AGENTS.md holds a malformed marker', async () => {
     const root = tmp();
     const bundle = path.join(root, 'bundle');
     const project = path.join(root, 'project');
     fs.mkdirSync(project);
     writeBundle(bundle, true);
-    fs.writeFileSync(path.join(project, 'CLAUDE.md'), `mine\n${beginMarker('claude')}\nunclosed\n`);
-    fs.writeFileSync(path.join(project, 'AGENTS.md'), 'fine\n');
+    fs.writeFileSync(path.join(project, 'AGENTS.md'), `mine\n${beginMarker('agents')}\nunclosed\n`);
+    fs.writeFileSync(path.join(project, 'CLAUDE.md'), 'fine\n');
     const before = tree(project);
     const result = await initCommand([], depsFor(project, bundle));
     expect(result.ok).toBe(false);

@@ -28,18 +28,22 @@ async function listRecursive(dir: string, prefix: string): Promise<string[]> {
 /**
  * Replaces the file whole: the bytes go to a temporary file beside the target,
  * which is then renamed onto it, so a write that fails leaves the earlier
- * content and no partial file is ever seen. A symbolic link is written
- * through, not replaced, and an existing file keeps its mode.
+ * content and no partial file is ever seen. The write lands at the path the
+ * given path resolves to through symbolic links, so a link is written through
+ * and kept, also when its target does not exist yet: the target is then
+ * created, with its missing directories. An existing file keeps its mode. The
+ * caller has checked that the resolved path stays inside the project.
  */
 async function replaceWhole(absolutePath: string, bytes: Uint8Array): Promise<void> {
-  let target = absolutePath;
+  let target: string;
   let mode: number | undefined;
   try {
     target = await fs.realpath(absolutePath);
     mode = (await fs.stat(target)).mode & 0o777;
   } catch (error) {
     if (!isErrnoCode(error, 'ENOENT') && !isErrnoCode(error, 'ENOTDIR')) throw error;
-    await fs.mkdir(path.dirname(absolutePath), { recursive: true });
+    target = await resolveThroughLinks(absolutePath);
+    await fs.mkdir(path.dirname(target), { recursive: true });
   }
   const temporary = path.join(path.dirname(target), `.${path.basename(target)}.frontx-${process.pid}-${randomBytes(4).toString('hex')}.tmp`);
   try {

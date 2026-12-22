@@ -174,10 +174,9 @@ describe('seed into a project frontx init has set up', () => {
     const source = path.join(project, '.frontx', 'base', 'sources', 'default-source.json');
     fs.writeFileSync(source, 'edited by the developer');
     fs.rmSync(path.join(project, '.frontx', 'base', 'install-record.json'));
-    // The root rules files are left out of this scenario: a file that existed before init is listed only through its block,
+    // The root rules file is left out of this scenario: a file that existed before init is listed only through its block,
     // and how seed treats it is the seed guard's own specification.
     fs.rmSync(path.join(project, 'AGENTS.md'));
-    fs.rmSync(path.join(project, 'CLAUDE.md'));
     const rerun = await init();
     expect(rerun.ok).toBe(true);
     if (rerun.ok) expect(rerun.message).toContain('Left alone (edited');
@@ -198,7 +197,7 @@ describe('seed into a project frontx init has set up', () => {
     expect((await init()).ok).toBe(true);
     const before = snapshot(project, ['.frontx', '.claude', '.agents']);
     const agentsBefore = fs.readFileSync(path.join(project, 'AGENTS.md'), 'utf8');
-    const claudeBefore = fs.readFileSync(path.join(project, 'CLAUDE.md'), 'utf8');
+    expect(fs.existsSync(path.join(project, 'CLAUDE.md'))).toBe(false);
 
     const result = await seed(project, plain);
 
@@ -206,7 +205,7 @@ describe('seed into a project frontx init has set up', () => {
     expect(fs.readFileSync(path.join(project, 'plain', 'index.ts'), 'utf8')).toBe('export const a = 1;');
     expect(snapshot(project, ['.frontx/base', '.claude', '.agents'])).toEqual(before);
     expect(fs.readFileSync(path.join(project, 'AGENTS.md'), 'utf8')).toBe(agentsBefore);
-    expect(fs.readFileSync(path.join(project, 'CLAUDE.md'), 'utf8')).toBe(claudeBefore);
+    expect(fs.existsSync(path.join(project, 'CLAUDE.md'))).toBe(false);
   });
 
   it('refuses an initialised folder holding one stray file, naming it and not the recorded entries', async () => {
@@ -472,7 +471,9 @@ describe('a template declaring a root rules file is refused by the manifest cont
           const { project, init } = workspace();
           if (initialised) await init();
           const before = initialised ? snapshot(project, ['.frontx', '.claude', '.agents']) : {};
-          const rootBefore = initialised ? readRoot(project, file) : undefined;
+          // init writes AGENTS.md and never CLAUDE.md.
+          const rootBefore = fs.existsSync(path.join(project, file)) ? readRoot(project, file) : undefined;
+          expect(rootBefore === undefined).toBe(!initialised || file === 'CLAUDE.md');
 
           const result = command === 'seed' ? await seed(project, entry) : await add(project, entry);
 
@@ -487,12 +488,9 @@ describe('a template declaring a root rules file is refused by the manifest cont
           expect(fs.existsSync(path.join(project, 'plain-two'))).toBe(false);
           expect(fs.existsSync(path.join(project, 'plain-three'))).toBe(false);
           expect(fs.existsSync(path.join(project, '.frontx', 'provenance.json'))).toBe(false);
-          if (initialised) {
-            expect(snapshot(project, ['.frontx', '.claude', '.agents'])).toEqual(before);
-            expect(readRoot(project, file)).toBe(rootBefore);
-          } else {
-            expect(fs.existsSync(path.join(project, file))).toBe(false);
-          }
+          if (initialised) expect(snapshot(project, ['.frontx', '.claude', '.agents'])).toEqual(before);
+          if (rootBefore !== undefined) expect(readRoot(project, file)).toBe(rootBefore);
+          else expect(fs.existsSync(path.join(project, file))).toBe(false);
         });
       }
     }
@@ -546,7 +544,6 @@ describe('seed and add rewrite the bundle list in the root rules blocks', () => 
     const { project, init } = workspace();
     await init();
     const agentsBefore = readRoot(project, 'AGENTS.md');
-    const claudeBefore = readRoot(project, 'CLAUDE.md');
     const recordBefore = snapshot(project, ['.frontx/base', '.claude', '.agents']);
 
     const result = await seed(project, bundleA);
@@ -556,9 +553,8 @@ describe('seed and add rewrite the bundle list in the root rules blocks', () => 
     expect(result.warnings).toEqual([]);
     expect(rewrites).toEqual([project]);
     expect(blockOf(readRoot(project, 'AGENTS.md'))).toBe(listedBlock('agents', 'bundle-a'));
-    expect(blockOf(readRoot(project, 'CLAUDE.md'), 'claude')).toBe(listedBlock('claude', 'bundle-a'));
     expect(outsideBlock(readRoot(project, 'AGENTS.md'), 'agents')).toBe(outsideBlock(agentsBefore, 'agents'));
-    expect(outsideBlock(readRoot(project, 'CLAUDE.md'), 'claude')).toBe(outsideBlock(claudeBefore, 'claude'));
+    expect(fs.existsSync(path.join(project, 'CLAUDE.md'))).toBe(false);
     expect(snapshot(project, ['.frontx/base', '.claude', '.agents'])).toEqual(recordBefore);
     expect(fs.readFileSync(path.join(project, '.frontx', 'ai', 'bundle-a', 'guide.md'), 'utf8')).toBe('a');
     expect(fs.existsSync(path.join(project, '.frontx', 'provenance.json'))).toBe(true);
@@ -580,15 +576,26 @@ describe('seed and add rewrite the bundle list in the root rules blocks', () => 
     expect(result.warnings).toEqual([]);
     expect(rewrites).toHaveLength(2);
     expect(blockOf(readRoot(project, 'AGENTS.md'))).toBe(listedBlock('agents', 'bundle-a', 'bundle-b'));
-    expect(blockOf(readRoot(project, 'CLAUDE.md'), 'claude')).toBe(listedBlock('claude', 'bundle-a', 'bundle-b'));
     expect(fs.readFileSync(recordPath, 'utf8')).toBe(recordBefore);
+  });
+
+  it('add leaves a CLAUDE.md of the project byte-identical while it rewrites the AGENTS.md list', async () => {
+    const { project, init } = workspace();
+    await init();
+    expect((await seed(project, bundleB)).ok).toBe(true);
+    fs.writeFileSync(path.join(project, 'CLAUDE.md'), '# ours\n@AGENTS.md\n');
+
+    const result = await add(project, bundleA, [bundleA, bundleB]);
+
+    expect(result.ok).toBe(true);
+    expect(blockOf(readRoot(project, 'AGENTS.md'))).toBe(listedBlock('agents', 'bundle-a', 'bundle-b'));
+    expect(readRoot(project, 'CLAUDE.md')).toBe('# ours\n@AGENTS.md\n');
   });
 
   it('seed and add of a template without a bundle attempt no rewrite and leave the root files untouched', async () => {
     const { project, init } = workspace();
     await init();
     const agents = readRoot(project, 'AGENTS.md');
-    const claude = readRoot(project, 'CLAUDE.md');
 
     const seeded = await seed(project, plain);
     expect(seeded.ok).toBe(true);
@@ -598,7 +605,6 @@ describe('seed and add rewrite the bundle list in the root rules blocks', () => 
 
     expect(rewrites).toEqual([]);
     expect(readRoot(project, 'AGENTS.md')).toBe(agents);
-    expect(readRoot(project, 'CLAUDE.md')).toBe(claude);
   });
 
   it('writes no root rules file in a project where init never ran', async () => {
@@ -652,7 +658,7 @@ describe('seed and add rewrite the bundle list in the root rules blocks', () => 
       expect(result.warnings[0]).toContain(path.join(project, 'AGENTS.md'));
       expect(result.warnings[0]).toContain('could not be read');
       expect(fs.existsSync(path.join(project, '.frontx', 'provenance.json'))).toBe(true);
-      expect(blockOf(readRoot(project, 'CLAUDE.md'), 'claude')).toBe(listedBlock('claude', 'bundle-a'));
+      expect(fs.existsSync(path.join(project, 'CLAUDE.md'))).toBe(false);
     });
 
     it(`${command} succeeds with a warning when the rewrite itself fails`, async () => {
@@ -677,7 +683,6 @@ describe('seed and add rewrite the bundle list in the root rules blocks', () => 
         const { project, init } = workspace();
         await init();
         break_(project);
-        const claudeBefore = readRoot(project, 'CLAUDE.md');
         const agentsExists = fs.existsSync(path.join(project, 'AGENTS.md'));
         const agentsBefore = agentsExists ? readRoot(project, 'AGENTS.md') : undefined;
 
@@ -688,11 +693,10 @@ describe('seed and add rewrite the bundle list in the root rules blocks', () => 
         expect(result.warnings).toHaveLength(1);
         expect(result.warnings[0]).toContain(path.join(project, 'AGENTS.md'));
         expect(result.warnings[0]).toContain(text);
-        // The apply stands: template files and provenance are in place, the other root file is rewritten.
+        // The apply stands: template files and provenance are in place, and no other root file is written.
         expect(fs.readFileSync(path.join(project, '.frontx', 'ai', 'bundle-a', 'guide.md'), 'utf8')).toBe('a');
         expect(fs.existsSync(path.join(project, '.frontx', 'provenance.json'))).toBe(true);
-        expect(blockOf(readRoot(project, 'CLAUDE.md'), 'claude')).toBe(listedBlock('claude', 'bundle-a'));
-        expect(readRoot(project, 'CLAUDE.md')).not.toBe(claudeBefore);
+        expect(fs.existsSync(path.join(project, 'CLAUDE.md'))).toBe(false);
         if (agentsExists) expect(readRoot(project, 'AGENTS.md')).toBe(agentsBefore);
         else expect(fs.existsSync(path.join(project, 'AGENTS.md'))).toBe(false);
       });

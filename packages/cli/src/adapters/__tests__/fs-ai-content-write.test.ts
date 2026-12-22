@@ -1,5 +1,6 @@
 // `writeBytes` replaces a file whole (cpt-frontx-algo-ai-content-install-rewrite-bundle-list, inst-rb-rewrite):
-// no partial file is ever visible, a symlinked file is written through, and a failed write leaves the earlier content.
+// no partial file is ever visible, a symlinked file is written through and the link kept, also when its target
+// does not exist yet, and a failed write leaves the earlier content.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -40,12 +41,32 @@ describe('createFsAiContentFs writeBytes', () => {
 
   it('writes through a symlinked file instead of replacing the link', async () => {
     const dir = tmp();
-    fs.writeFileSync(path.join(dir, 'AGENTS.md'), 'old');
-    fs.symlinkSync('AGENTS.md', path.join(dir, 'CLAUDE.md'));
-    await createFsAiContentFs().writeBytes(path.join(dir, 'CLAUDE.md'), bytes('new'));
-    expect(fs.lstatSync(path.join(dir, 'CLAUDE.md')).isSymbolicLink()).toBe(true);
-    expect(fs.readFileSync(path.join(dir, 'AGENTS.md'), 'utf8')).toBe('new');
-    expect(fs.readdirSync(dir).sort()).toEqual(['AGENTS.md', 'CLAUDE.md']);
+    fs.writeFileSync(path.join(dir, 'RULES.md'), 'old');
+    fs.symlinkSync('RULES.md', path.join(dir, 'AGENTS.md'));
+    await createFsAiContentFs().writeBytes(path.join(dir, 'AGENTS.md'), bytes('new'));
+    expect(fs.lstatSync(path.join(dir, 'AGENTS.md')).isSymbolicLink()).toBe(true);
+    expect(fs.readFileSync(path.join(dir, 'RULES.md'), 'utf8')).toBe('new');
+    expect(fs.readdirSync(dir).sort()).toEqual(['AGENTS.md', 'RULES.md']);
+  });
+
+  it('creates the target of a link whose target does not exist yet, with its folders, and keeps the link', async () => {
+    const dir = tmp();
+    fs.symlinkSync('docs/rules/RULES.md', path.join(dir, 'AGENTS.md'));
+    await createFsAiContentFs().writeBytes(path.join(dir, 'AGENTS.md'), bytes('new'));
+    expect(fs.readlinkSync(path.join(dir, 'AGENTS.md'))).toBe('docs/rules/RULES.md');
+    expect(fs.readFileSync(path.join(dir, 'docs/rules/RULES.md'), 'utf8')).toBe('new');
+    expect(fs.readdirSync(path.join(dir, 'docs/rules'))).toEqual(['RULES.md']);
+    expect(fs.readdirSync(dir).sort()).toEqual(['AGENTS.md', 'docs']);
+  });
+
+  it('follows a chain of links to a target that does not exist yet', async () => {
+    const dir = tmp();
+    fs.symlinkSync('RULES.md', path.join(dir, 'hop'));
+    fs.symlinkSync('hop', path.join(dir, 'AGENTS.md'));
+    await createFsAiContentFs().writeBytes(path.join(dir, 'AGENTS.md'), bytes('new'));
+    expect(fs.lstatSync(path.join(dir, 'AGENTS.md')).isSymbolicLink()).toBe(true);
+    expect(fs.lstatSync(path.join(dir, 'hop')).isSymbolicLink()).toBe(true);
+    expect(fs.readFileSync(path.join(dir, 'RULES.md'), 'utf8')).toBe('new');
   });
 
   it.skipIf(process.getuid?.() === 0)('keeps the earlier content and leaves no temporary file when the write fails', async () => {

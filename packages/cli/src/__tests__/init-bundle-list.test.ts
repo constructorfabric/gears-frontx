@@ -47,15 +47,15 @@ const applied = (id: string, subtrees: string[] | string) =>
 const blockOf = (owner: string, inner: string): string => `${beginMarker(owner)}\n${inner}\n${endMarker(owner)}\n`;
 
 describe('frontx init and the bundle list', () => {
-  it('writes the pointer only into both root rules files with no provenance file', async () => {
+  it('writes the pointer only into the AGENTS.md block, and no CLAUDE.md, with no provenance file', async () => {
     const { fs, deps } = makeDeps();
     expect((await initCommand([], deps)).ok).toBe(true);
     const pointer = composeBlockText([]);
     expect(fs.text(abs('AGENTS.md'))).toBe(blockOf('agents', pointer));
-    expect(fs.text(abs('CLAUDE.md'))).toBe(blockOf('claude', pointer));
+    expect(fs.text(abs('CLAUDE.md'))).toBeUndefined();
   });
 
-  it('writes the pointer followed by one item per applied template with a bundle, in identity order, in each block', async () => {
+  it('writes the pointer followed by one item per applied template with a bundle, in identity order, in the AGENTS.md block', async () => {
     const { fs, deps } = makeDeps();
     fs.put(
       abs('.frontx/provenance.json'),
@@ -72,7 +72,7 @@ describe('frontx init and the bundle list', () => {
     expect((await initCommand([], deps)).ok).toBe(true);
     const text = composeBlockText(['.frontx/ai/alpha/', '.frontx/ai/zeta/']);
     expect(fs.text(abs('AGENTS.md'))).toBe(blockOf('agents', text));
-    expect(fs.text(abs('CLAUDE.md'))).toBe(blockOf('claude', text));
+    expect(fs.text(abs('CLAUDE.md'))).toBeUndefined();
     expect(text).toContain('- `.frontx/ai/alpha/`\n- `.frontx/ai/zeta/`');
   });
 

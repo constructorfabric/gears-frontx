@@ -60,7 +60,7 @@ description: "Agent navigation rules for FrontX ecosystem package boundaries, CL
 
 ## When a project's root rules list template guidance folders
 
-- The FrontX block of a project's root `AGENTS.md` (and `CLAUDE.md`) lists, under "Applied templates keep their guidance for agents in these folders:", one `.frontx/ai/<template-identity>/` folder per applied template that ships one. The folder is that template's bundle
+- The FrontX block of a project's root `AGENTS.md` lists, under "Applied templates keep their guidance for agents in these folders:", one `.frontx/ai/<template-identity>/` folder per applied template that ships one. The folder is that template's bundle
 - Open the folder's `extension.json`. Each of its `entries` carries `id`, `category` and a `path` relative to the folder
 - Read every `guidelines` entry before working on ground that template owns
 - Use its `skills` and `workflows` entries for the tasks they name. A request to create a project or add a unit is still routed first, as the routing section of `SKILL.md` states; an entry carrying `stage` runs as `guidelines/extension-steps.md` states

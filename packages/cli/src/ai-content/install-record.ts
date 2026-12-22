@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import path from 'node:path';
 
 import { resolvedOutside } from './containment';
-import { AGENTS_OWNER, CLAUDE_OWNER, INSTALL_SURFACE, ROOT_AGENTS_FILE, ROOT_CLAUDE_FILE } from './install-surface';
+import { INSTALL_SURFACE, RECORDED_ROOT_FILES } from './install-surface';
 import { BASE_DIR, INSTALL_RECORD_PATH, INSTALL_RECORD_VERSION } from './types';
 import type { AiContentFs, InstallRecord, RecordBlock, RecordFile } from './types';
 
@@ -57,13 +57,18 @@ function unsafeForm(recordedPath: string): string | undefined {
   return undefined;
 }
 
-/** The skills folder of each tool owner the install surface table names, and the owner's root rules file. */
+/**
+ * The skills folder of each tool owner the install surface table names, and the
+ * root file a record may list for that owner: `AGENTS.md` for `agents`, which
+ * every run writes its block into, and `CLAUDE.md` for `claude`, which a run
+ * only removes a recorded block from.
+ */
 function toolOwnerLocations(): Map<string, { folder: string | undefined; rootFile: string | undefined }> {
   const owners = new Map<string, { folder: string | undefined; rootFile: string | undefined }>();
   for (const entry of Object.values(INSTALL_SURFACE)) {
     owners.set(entry.owner, { folder: entry.folder, rootFile: undefined });
   }
-  for (const [owner, rootFile] of [[AGENTS_OWNER, ROOT_AGENTS_FILE], [CLAUDE_OWNER, ROOT_CLAUDE_FILE]] as const) {
+  for (const [owner, rootFile] of RECORDED_ROOT_FILES) {
     const known = owners.get(owner);
     if (known !== undefined) known.rootFile = rootFile;
   }
@@ -209,11 +214,12 @@ export interface BuildRecordInput {
   earlier: InstallRecord | undefined;
   /** The base entries produced by this run, the record's own entry excluded. */
   baseFiles: RecordFile[];
-  /** The selected tools' entries produced by this run. */
+  /** The selected tools' pointer entries, and `AGENTS.md` when `frontx init` created it, produced by this run. */
   toolFiles: RecordFile[];
+  /** The blocks of this run; no earlier block is kept, since every run plans the block whatever the selection. */
   toolBlocks: RecordBlock[];
   selectedTools: readonly string[];
-  /** The owners whose earlier entries this run replaces; defaults to the selected tools. */
+  /** The owners whose earlier pointer entries this run replaces; defaults to the selected tools. */
   rewrittenOwners?: readonly string[];
   version: string;
 }
@@ -223,8 +229,7 @@ export interface BuildRecordInput {
 export function buildInstallRecord(input: BuildRecordInput): InstallRecord {
   const { earlier, selectedTools } = input;
   const rewritten = input.rewrittenOwners ?? selectedTools;
-  const keptFiles = (earlier?.files ?? []).filter((f) => f.owner !== 'base' && !rewritten.includes(f.owner));
-  const keptBlocks = (earlier?.blocks ?? []).filter((b) => b.owner !== 'base' && !rewritten.includes(b.owner));
+  const rootFiles = new Set(RECORDED_ROOT_FILES.values());
 
   // @cpt-begin:cpt-frontx-algo-ai-content-install-write-record:p1:inst-wr-build
   const files: RecordFile[] = [
@@ -236,8 +241,8 @@ export function buildInstallRecord(input: BuildRecordInput): InstallRecord {
   // @cpt-end:cpt-frontx-algo-ai-content-install-write-record:p1:inst-wr-build
 
   // @cpt-begin:cpt-frontx-algo-ai-content-install-write-record:p1:inst-wr-merge
-  files.push(...keptFiles);
-  blocks.push(...keptBlocks);
+  // Root file entries and blocks belong to every run, so only other owners' pointer entries are kept.
+  files.push(...(earlier?.files ?? []).filter((f) => f.owner !== 'base' && !rewritten.includes(f.owner) && !rootFiles.has(f.path)));
   // @cpt-end:cpt-frontx-algo-ai-content-install-write-record:p1:inst-wr-merge
 
   // @cpt-begin:cpt-frontx-algo-ai-content-install-write-record:p1:inst-wr-version

@@ -1,6 +1,8 @@
 // @cpt-dod:cpt-frontx-dod-ai-content-install-bundle-list:p1
 // The AI content installer's entry point for other components: rewrites the
-// bundle list in the root rules blocks the install record lists. It reads the
+// bundle list in the `agents` block the install record lists in the root
+// `AGENTS.md`; a recorded `claude` block in `CLAUDE.md` is left for `frontx init`
+// to remove, so `CLAUDE.md` is never written here. It reads the
 // install record and the provenance records and writes no record. Seed, add,
 // upgrade and rollback call it after the provenance records are written and
 // when the set of applied templates with a bundle changed. It has no
@@ -9,6 +11,7 @@ import path from 'node:path';
 
 import { composeBlockText, deriveBundleList } from './bundle-list';
 import { readInstallRecord } from './install-record';
+import { AGENTS_OWNER, ROOT_AGENTS_FILE } from './install-surface';
 import { applyMarkedBlock, decodeBlockFile, findMarkerProblem, hasBlock } from './marked-block';
 import type { MarkerProblem } from './marked-block';
 import type { AiContentFs, ProvenanceReader } from './types';
@@ -19,7 +22,7 @@ export interface RewriteBundleListPorts {
 }
 
 export interface RewriteBundleListResult {
-  /** The root rules files whose text between the markers was rewritten, in the record's order. */
+  /** `AGENTS.md` when the text between its markers was rewritten. */
   rewritten: string[];
   /** One message for each failure that left a file (or every file) unchanged; never fails the caller. */
   warnings: string[];
@@ -66,8 +69,9 @@ export async function rewriteBundleList(projectDir: string, ports: RewriteBundle
     // @cpt-end:cpt-frontx-algo-ai-content-install-rewrite-bundle-list:p1:inst-rb-return-record-refused
   }
   // @cpt-end:cpt-frontx-algo-ai-content-install-rewrite-bundle-list:p1:inst-rb-if-record-refused
+  const blocks = (read.record?.blocks ?? []).filter((b) => b.owner === AGENTS_OWNER && b.path === ROOT_AGENTS_FILE);
   // @cpt-begin:cpt-frontx-algo-ai-content-install-rewrite-bundle-list:p1:inst-rb-if-no-block
-  if (read.record === undefined || read.record.blocks.length === 0) {
+  if (blocks.length === 0) {
     // @cpt-begin:cpt-frontx-algo-ai-content-install-rewrite-bundle-list:p1:inst-rb-return-no-block
     return result;
     // @cpt-end:cpt-frontx-algo-ai-content-install-rewrite-bundle-list:p1:inst-rb-return-no-block
@@ -89,7 +93,7 @@ export async function rewriteBundleList(projectDir: string, ports: RewriteBundle
   // @cpt-end:cpt-frontx-algo-ai-content-install-rewrite-bundle-list:p1:inst-rb-compose
 
   // @cpt-begin:cpt-frontx-algo-ai-content-install-rewrite-bundle-list:p1:inst-rb-foreach-block
-  for (const block of read.record.blocks) {
+  for (const block of blocks) {
     const absolute = path.join(projectDir, ...block.path.split('/'));
     let bytes: Uint8Array | undefined;
     try {
