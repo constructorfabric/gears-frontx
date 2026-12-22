@@ -61,4 +61,53 @@ describe('createFsAiContentFs', () => {
     expect(await ports.resolveReal(path.join(dir, 'link', 'not', 'yet'))).toBe(path.join(target, 'not', 'yet'));
     expect(await ports.resolveReal(path.join(dir, 'plain', 'x'))).toBe(path.join(dir, 'plain', 'x'));
   });
+
+  describe('resolveReal on links that do not resolve yet', () => {
+    const root = (): string => fs.realpathSync(tmp());
+
+    it('follows a dangling final link to where it points', async () => {
+      const dir = root();
+      fs.symlinkSync('../victim.txt', path.join(dir, 'link'));
+      expect(await createFsAiContentFs().resolveReal(path.join(dir, 'link'))).toBe(path.join(path.dirname(dir), 'victim.txt'));
+    });
+
+    it('follows a dangling intermediate link and joins the remainder on', async () => {
+      const dir = root();
+      fs.symlinkSync('../gone', path.join(dir, 'link'));
+      expect(await createFsAiContentFs().resolveReal(path.join(dir, 'link', 'a', 'b'))).toBe(path.join(path.dirname(dir), 'gone', 'a', 'b'));
+    });
+
+    it('applies .. in a link target to the resolved prefix, through a folder that does not exist yet', async () => {
+      const dir = root();
+      fs.symlinkSync('x/y/../../../out', path.join(dir, 'link'));
+      expect(await createFsAiContentFs().resolveReal(path.join(dir, 'link'))).toBe(path.join(path.dirname(dir), 'out'));
+    });
+
+    it('follows chains and absolute targets', async () => {
+      const dir = root();
+      fs.symlinkSync(path.join(dir, 'two'), path.join(dir, 'one'));
+      fs.symlinkSync('inner/file', path.join(dir, 'two'));
+      expect(await createFsAiContentFs().resolveReal(path.join(dir, 'one'))).toBe(path.join(dir, 'inner', 'file'));
+    });
+
+    it('resolves a cycle and a chain past the bound to the file system root, without hanging', async () => {
+      const dir = root();
+      fs.symlinkSync('b', path.join(dir, 'a'));
+      fs.symlinkSync('a', path.join(dir, 'b'));
+      const ports = createFsAiContentFs();
+      expect(await ports.resolveReal(path.join(dir, 'a'))).toBe(path.parse(dir).root);
+      for (let i = 0; i < 45; i += 1) fs.symlinkSync(`n${i + 1}`, path.join(dir, `n${i}`));
+      fs.writeFileSync(path.join(dir, 'n45'), 'end');
+      expect(await ports.resolveReal(path.join(dir, 'n0'))).toBe(path.parse(dir).root);
+      expect(await ports.resolveReal(path.join(dir, 'n10'))).toBe(path.join(dir, 'n45'));
+    });
+
+    it('reads a cyclic link as absent instead of throwing', async () => {
+      const dir = root();
+      fs.symlinkSync('a', path.join(dir, 'a'));
+      const ports = createFsAiContentFs();
+      expect(await ports.readBytes(path.join(dir, 'a'))).toBeUndefined();
+      expect(await ports.pathKind(path.join(dir, 'a'))).toBe('missing');
+    });
+  });
 });
