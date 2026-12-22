@@ -670,6 +670,28 @@ describe('TableHead column resize', () => {
     document.body.style.userSelect = '';
   });
 
+  it('gives the page its own cursor and user-select back when a drag ends, is cancelled or unmounts', () => {
+    const { unmount } = renderResizable();
+    stubWidths([200, 200]);
+    const handle = screen.getByRole('separator');
+    document.body.style.cursor = 'wait';
+    document.body.style.userSelect = 'text';
+    fireEvent(handle, pointerEvent('pointerdown', { clientX: 0 }));
+    fireEvent(handle, pointerEvent('pointerup', { clientX: 0 }));
+    expect(document.body.style.cursor).toBe('wait');
+    expect(document.body.style.userSelect).toBe('text');
+    fireEvent(handle, pointerEvent('pointerdown', { clientX: 0 }));
+    fireEvent(handle, pointerEvent('pointercancel', { clientX: 0 }));
+    expect(document.body.style.cursor).toBe('wait');
+    expect(document.body.style.userSelect).toBe('text');
+    fireEvent(handle, pointerEvent('pointerdown', { clientX: 0 }));
+    unmount();
+    expect(document.body.style.cursor).toBe('wait');
+    expect(document.body.style.userSelect).toBe('text');
+    document.body.style.cursor = '';
+    document.body.style.userSelect = '';
+  });
+
   it('releases the page lock when the drag ends and when the header unmounts', () => {
     const { unmount } = renderResizable();
     stubWidths([200, 200]);

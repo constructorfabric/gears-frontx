@@ -229,6 +229,34 @@ interface TableColumnResizerProps {
 }
 
 /*
+ * The cursor and the text selection are locked for the DURATION of a drag,
+ * not for the pointer's position: without it, dragging past the handle turns
+ * the pointer back into a caret and starts selecting the header labels it
+ * crosses. The lock is the page's, so it is counted across every handle: the
+ * first drag saves what the page had and the last one to end puts it back.
+ */
+const pageLock = { count: 0, cursor: '', userSelect: '' };
+
+function lockPage(locked: boolean): void {
+  const { style } = document.body;
+  if (locked) {
+    if (pageLock.count === 0) {
+      pageLock.cursor = style.cursor;
+      pageLock.userSelect = style.userSelect;
+      style.cursor = 'col-resize';
+      style.userSelect = 'none';
+    }
+    pageLock.count += 1;
+    return;
+  }
+  pageLock.count -= 1;
+  if (pageLock.count === 0) {
+    style.cursor = pageLock.cursor;
+    style.userSelect = pageLock.userSelect;
+  }
+}
+
+/*
  * The trailing-edge resize handle. Rendered inside its own <th>, which is
  * what it measures and resizes; the geometry (the grab width and the
  * overhang, and the last column's fully-inside variant) is the
@@ -294,17 +322,6 @@ function TableColumnResizer({ minWidth }: TableColumnResizerProps) {
   const valueMax = Math.max(bounds?.max ?? 0, valueNow);
 
   /*
-   * The cursor and the text selection are locked for the DURATION of the
-   * drag, not for the pointer's position: without it, dragging past the
-   * handle turns the pointer back into a caret and starts selecting the
-   * header labels it crosses.
-   */
-  const lockPage = (locked: boolean) => {
-    document.body.style.cursor = locked ? 'col-resize' : '';
-    document.body.style.userSelect = locked ? 'none' : '';
-  };
-
-  /*
    * Pointer capture is what keeps the drag alive once the pointer leaves
    * the 8px handle, but it is not what the drag depends on: a pointer id
    * the platform does not consider active throws, and the drag still has to
@@ -352,6 +369,9 @@ function TableColumnResizer({ minWidth }: TableColumnResizerProps) {
     if (!(cell instanceof HTMLTableCellElement) || event.button !== 0) {
       return;
     }
+    // A press while this handle already holds an open drag ends that drag
+    // first, so the page lock is not taken twice for one pointer.
+    endDrag();
     // Brings the handle's side in line before the drag steps.
     growthSignOf(event.currentTarget);
     const cells = freezeColumns(cell);
