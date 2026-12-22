@@ -432,10 +432,12 @@ where that direction takes the pointer's travel since the press. A change of the
 boundary to the position the new direction gives for the press: a drag
 from x 200 to x 240 in a left-to-right table of 200 px columns (240/160),
 the table turned right to left and a 1 px move to x 239 give 161/239. A
-drag ends once, on the first of a pointerup or pointercancel the handle
-receives (it holds the pointer's capture for them), the loss of that
-capture, or a move of its pointer with no button down; that move's
-position is not applied, and every ending keeps the last width applied.
+drag ends once, on the first of a pointerup or pointercancel of its
+own pointer that the handle receives (it holds that pointer's
+capture for them), the loss of that capture, a move of that pointer
+with no button down, or a new primary press on the handle; that
+move's position is not applied, and every ending keeps the last width
+applied. An ending event of another pointer leaves the drag on.
 A drag locks body's inline `cursor` and `user-select`. When the last
 active column drag ends, including through header unmounting, each of
 body's inline `cursor` and `user-select` declarations is restored to its
