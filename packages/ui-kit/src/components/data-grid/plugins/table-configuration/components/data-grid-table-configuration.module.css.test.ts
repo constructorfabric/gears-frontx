@@ -3,7 +3,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it, onTestFinished } from 'vitest';
 
-import { declarationMap, extractRules } from '../../../../../__test-utils__/css-rules';
+import { declarationMap, extractRules, splitConditionalBlocks } from '../../../../../__test-utils__/css-rules';
 
 // jsdom has no layout engine and applies no stylesheet, so what lets the panel fit its popover, be
 // sized by a consumer and show its controls is only observable in the CSS text.
@@ -150,15 +150,17 @@ describe('data-grid-table-configuration.module.css', () => {
       const pressedPin = fixture.querySelector('.pin') as Element;
       // `:hover` and `:focus` read as the always-true `[data-hover]`
       // attribute, so a rule keyed on the row's hover or the pin's own hover
-      // both reach the fixture. `:has(:focus-visible)` reads as the attribute
+      // both reach the fixture. `:focus-visible` is read as an active arm
+      // too: a rule keyed on the pin's own keyboard focus must not ring a
+      // pressed pin, and the fixture's pin carries the attribute the same
+      // way. `:has(:focus-visible)` reads as the attribute
       // too, and before the comma split: it is an active arm of the row
       // condition like the bare pseudo-classes, and its `:focus-visible`
       // argument sits a paren level deeper than the split reads, so a
       // fragment cut out of `:is(:hover, :focus, :has(:focus-visible))`
-      // would neither parse nor match. Only the bare pseudo-classes are
-      // rewritten: the negative lookahead leaves `:focus-visible` and
+      // would neither parse nor match. The negative lookahead still leaves
       // `:focus-within` alone, which a `[data-hover]` substitution would turn
-      // into the invalid `[data-hover]-visible` and silently drop from the
+      // into the invalid `[data-hover]-within` and silently drop from the
       // check. The
       // attribute is appended into every functional pseudo-class's argument
       // list (`:is` and `:where`, not just the first one), and each list is
@@ -175,7 +177,7 @@ describe('data-grid-table-configuration.module.css', () => {
           .flatMap((member) => {
             const plain = member
               .trim()
-              .replace(/:(?:hover|focus)(?![\w-])/g, '[data-hover]');
+              .replace(/:(?:hover|focus-visible|focus)(?![\w-])/g, '[data-hover]');
             if (!/:(?:is|where)\(/.test(plain)) {
               return [plain];
             }
@@ -226,23 +228,21 @@ describe('data-grid-table-configuration.module.css', () => {
       expect(pressedHoverArms).toEqual([]);
     });
 
-    it('rings a keyboard-focused unpressed pin like a hovered one, and never a pressed pin', () => {
-      // The row is highlighted from the keyboard too, so its pin follows the row there as well:
-      // the boundary rule keys on the row holding a focused control, not on the pin's own focus,
-      // and a pressed pin keeps its inverted pair with no ring.
-      expect(
-        rule(
-          '.configurationItem:is(:hover, :focus, :has(:focus-visible)) .pin:not([data-pressed]):is(:hover, :focus-visible)',
-        ).get('box-shadow'),
-      ).toBe('0 0 0 var(--border-width) var(--accent-foreground)');
-      // No rule paints a pressed pin with a ring: with the unpressed arms (`:not(...)`) taken
-      // out, no box-shadow rule's selector still names the pressed state.
-      const pressedRings = extractRules(readFileSync(css, 'utf-8'))
-        .filter((candidate) => candidate.body.includes('box-shadow'))
-        .filter((candidate) =>
-          candidate.selector.replace(/:not\([^()]*\)/g, '').includes('[data-pressed]'),
-        );
-      expect(pressedRings.map((arm) => arm.selector)).toEqual([]);
+    it('draws a focused control\'s ring in the row\'s text colour on a highlighted row', () => {
+      // A focus ring in --ring or --primary-ring sits about 1:1 against the highlight in the light
+      // theme, and the 2px gap between a control and its ring is the highlight too, so on a
+      // highlighted row the ring takes the row's text colour, the pair of the fill. Forced colours
+      // keep the kit's own Highlight ring.
+      const selector =
+        ".configurationItem:is(:hover, :focus, :has(:focus-visible)) :is([role='switch'], .pin):focus-visible";
+      // The override is keyed to the forced-colours media query, so it is read out of that block,
+      // not beside the rules that always apply.
+      const { base, blocks } = splitConditionalBlocks(readFileSync(css, 'utf-8'));
+      expect(extractRules(base).some((candidate) => candidate.selector === selector)).toBe(false);
+      const forced = blocks.filter((block) => block.prelude === '@media (forced-colors: none)');
+      expect(forced).toHaveLength(1);
+      const arm = extractRules(forced[0].inner).find((candidate) => candidate.selector === selector);
+      expect(arm && declarationMap(arm.body).get('outline-color')).toBe('var(--accent-foreground)');
     });
 
     it('keeps the pin icon readable: the row\'s text colour, unless the button has its own fill', () => {

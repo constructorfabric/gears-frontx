@@ -139,10 +139,8 @@
  * the highlight (5.29:1 light, 12.00:1 dark) rather than against the fill behind it. A
  * pressed pin keeps its inverted pair under the pointer: the kit's Toggle holds a pressed
  * control's paint on hover on purpose, and the inverted pair already contrasts with the
- * highlight. A keyboard-focused unpressed pin wears the same boundary, since its row is
- * highlighted from the keyboard too. In forced colours the highlight fill and a box-shadow are
- * both replaced by the system's colours, so the boundary has nothing to separate there and none
- * is drawn.
+ * highlight. In forced colours the highlight fill is replaced by a system colour and a
+ * box-shadow is not drawn, so no boundary shows there.
  */
 .configurationItem:is(:hover, :focus, :has(:focus-visible)) [role='switch'][data-checked] {
   box-shadow: 0 0 0 var(--border-width) var(--accent-foreground);
@@ -159,6 +157,18 @@
 
 .configurationItem:is(:hover, :focus, :has(:focus-visible)) .pin:not([data-pressed]):is(:hover, :focus-visible) {
   box-shadow: 0 0 0 var(--border-width) var(--accent-foreground);
+}
+
+/*
+ * A focus ring in --ring or --primary-ring sits about 1:1 against the highlight in the light
+ * theme, and the 2px gap between a control and its ring is the highlight too, so on a
+ * highlighted row the ring takes the row's text colour, the pair of the fill. Forced colours
+ * keep the kit's own Highlight ring.
+ */
+@media (forced-colors: none) {
+  .configurationItem:is(:hover, :focus, :has(:focus-visible)) :is([role='switch'], .pin):focus-visible {
+    outline-color: var(--accent-foreground);
+  }
 }
 
 .label {
