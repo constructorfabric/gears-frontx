@@ -209,6 +209,7 @@ describe('read-record (cpt-frontx-algo-ai-content-install-read-record)', () => {
       ['extra file in a pointer folder', { path: '.claude/skills/frontx-x/extra.md', owner: 'claude' }, 'claude'],
       ['nested pointer folder', { path: '.claude/skills/frontx-x/y/SKILL.md', owner: 'claude' }, 'claude'],
       ['claude owner on AGENTS.md', { path: 'AGENTS.md', owner: 'claude' }, 'claude'],
+      ['claude owner on CLAUDE.md', { path: 'CLAUDE.md', owner: 'claude' }, 'claude'],
       ['unknown owner', { path: 'README.md', owner: 'mystery' }, 'mystery'],
     ])('refuses a files entry: %s', async (_name, entry, owner) => {
       const { fs } = makeDeps();
@@ -225,6 +226,8 @@ describe('read-record (cpt-frontx-algo-ai-content-install-read-record)', () => {
     it.each([
       ['README.md', 'agents'],
       ['AGENTS.md', 'claude'],
+      ['CLAUDE.md', 'claude'],
+      ['CLAUDE.md', 'agents'],
       ['AGENTS.md', 'mystery'],
     ])('refuses a blocks entry on %s owned by %s', async (p, owner) => {
       const { fs } = makeDeps();
@@ -244,9 +247,8 @@ describe('read-record (cpt-frontx-algo-ai-content-install-read-record)', () => {
             { path: '.claude/skills/frontx-setup/SKILL.md', owner: 'claude' },
             { path: '.agents/skills/frontx-setup/SKILL.md', owner: 'agents' },
             { path: 'AGENTS.md', owner: 'agents' },
-            { path: 'CLAUDE.md', owner: 'claude' },
           ],
-          [block('AGENTS.md', 'agents'), block('CLAUDE.md', 'claude')],
+          [block('AGENTS.md', 'agents')],
         ),
       );
       expect((await readInstallRecord(PROJECT, fs)).ok).toBe(true);
@@ -380,7 +382,7 @@ describe('write-record (cpt-frontx-algo-ai-content-install-write-record)', () =>
   it('keeps the pointer entries of tools not selected, keeps no earlier block or root file entry, and unions the tool keys', () => {
     const withRootFiles: InstallRecord = {
       ...earlier,
-      files: [...earlier.files, { path: 'AGENTS.md', owner: 'cursor' }, { path: 'CLAUDE.md', owner: 'cursor' }],
+      files: [...earlier.files, { path: 'AGENTS.md', owner: 'cursor' }],
     };
     const record = buildInstallRecord({
       earlier: withRootFiles, baseFiles: [{ path: '.frontx/base/AGENTS.md', owner: 'base' }], toolFiles: [], toolBlocks: [],

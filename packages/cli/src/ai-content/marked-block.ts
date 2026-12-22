@@ -150,22 +150,3 @@ export function removeBlockText(current: string, owner: string): string {
   const span = scan(current).spans.get(owner);
   return span === undefined ? current : `${current.slice(0, span.innerStart)}${current.slice(span.innerEnd)}`;
 }
-
-/**
- * Removes the owner's block whole: its begin marker line, the text between the
- * markers, its end marker line with its line break, and the one blank line
- * directly before the begin marker line when there is one, which an append
- * adds. Every other character is kept. Returns the text unchanged when there is
- * no block.
- */
-export function removeWholeBlock(current: string, owner: string): string {
-  const span = scan(current).spans.get(owner);
-  if (span === undefined) return current;
-  let start = span.outerStart;
-  const before = current.slice(0, start);
-  if (before.endsWith('\n')) {
-    const previousLineStart = before.lastIndexOf('\n', before.length - 2) + 1;
-    if (/^\r?\n$/.test(before.slice(previousLineStart))) start = previousLineStart;
-  }
-  return `${current.slice(0, start)}${current.slice(span.outerEnd)}`;
-}

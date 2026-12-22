@@ -1,8 +1,8 @@
 // `frontx init` against the real filesystem with symbolic links in the project
 // (cpt-frontx-algo-ai-content-install-plan-tool-files, cpt-frontx-flow-ai-content-install-init):
 // a planned path that resolves outside the project is refused before any write,
-// links inside the project are written through and kept, a CLAUDE.md is never
-// written, and a recorded claude block is removed from the one physical file.
+// links inside the project are written through and kept, and a CLAUDE.md is never
+// written.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -11,7 +11,7 @@ import { validateContentManifest } from '@gears-frontx/ai-tooling';
 import type { ContentManifest } from '@gears-frontx/ai-tooling';
 import { createFsAiContentFs } from '../adapters/fs-ai-content';
 import { readProvenanceRecords } from '../adapters/provenance-io';
-import { beginMarker, endMarker } from '../ai-content/marked-block';
+import { beginMarker } from '../ai-content/marked-block';
 import { rewriteBundleList } from '../ai-content/rewrite-bundle-list';
 import { INSTALL_RECORD_PATH } from '../ai-content/types';
 import type { InitDeps, InstallRecord } from '../ai-content/types';
@@ -227,58 +227,6 @@ describe('frontx init refuses a planned path that resolves outside the project',
     expect(result.warnings[0]).toContain('AGENTS.md');
     expect(fs.readFileSync(victim, 'utf8')).toBe('precious\n');
   });
-});
-
-describe('frontx init with a recorded claude block in a CLAUDE.md that is one physical file with AGENTS.md', () => {
-  const provenance = JSON.stringify([
-    {
-      templateIdentity: 'mine',
-      scaffoldedFromVersion: '1.0.0',
-      sourceSpec: 'github:x/y',
-      occupiedOwnershipBoundary: { exclusiveSubtrees: ['.frontx/ai/mine/'], sharedFiles: [] },
-    },
-  ]);
-  const POINTER_TEXT = 'FrontX rules for this project: read `.frontx/base/AGENTS.md` and follow it.';
-  const blockOf = (owner: string): string => `${beginMarker(owner)}\n${POINTER_TEXT}\n${endMarker(owner)}\n`;
-
-  for (const [name, real, link] of [
-    ['CLAUDE.md linked to AGENTS.md', 'AGENTS.md', 'CLAUDE.md'],
-    ['AGENTS.md linked to CLAUDE.md', 'CLAUDE.md', 'AGENTS.md'],
-  ] as const) {
-    it(`removes the claude block in the same single write, keeps the agents block and the link: ${name}`, async () => {
-      const { project, bundle } = setup();
-      expect((await initCommand(['--tool', 'cursor'], depsFor(project, bundle))).ok).toBe(true);
-      fs.rmSync(path.join(project, 'AGENTS.md'));
-      // The physical file as an init that wrote both blocks into it left it.
-      fs.writeFileSync(path.join(project, real), `# Mine\n\nuser text\n\n${blockOf('agents')}\n${blockOf('claude')}`);
-      fs.symlinkSync(real, path.join(project, link));
-      const rec = record(project);
-      rec.files = rec.files.filter((f) => f.path !== 'AGENTS.md');
-      rec.blocks.push({ path: 'CLAUDE.md', owner: 'claude', begin: beginMarker('claude'), end: endMarker('claude') });
-      fs.writeFileSync(path.join(project, INSTALL_RECORD_PATH), JSON.stringify(rec));
-
-      const first = await initCommand([], depsFor(project, bundle));
-      expect(first.ok, JSON.stringify(first)).toBe(true);
-      expect(first.ok && first.message).not.toContain('Hint:');
-      expect(fs.readFileSync(path.join(project, real), 'utf8')).toBe(`# Mine\n\nuser text\n\n${blockOf('agents')}`);
-      expect(fs.lstatSync(path.join(project, link)).isSymbolicLink()).toBe(true);
-      const after = record(project);
-      expect(after.blocks.map((b) => `${b.path}:${b.owner}`)).toEqual(['AGENTS.md:agents']);
-      expect(after.files.some((f) => f.path === 'CLAUDE.md')).toBe(false);
-
-      const snapshot = tree(project);
-      const second = await initCommand([], depsFor(project, bundle));
-      expect(second.ok).toBe(true);
-      expect(tree(project)).toEqual(snapshot);
-
-      fs.writeFileSync(path.join(project, '.frontx/provenance.json'), provenance);
-      const rewrite = await rewriteBundleList(project, { fs: createFsAiContentFs(), readProvenanceRecords });
-      expect(rewrite.warnings).toEqual([]);
-      const listed = fs.readFileSync(path.join(project, real), 'utf8');
-      expect(count(listed, '- `.frontx/ai/mine/`')).toBe(1);
-      expect(listed.startsWith('# Mine\n\nuser text\n')).toBe(true);
-    });
-  }
 });
 
 describe('frontx init writes through an AGENTS.md link that stays inside the project', () => {

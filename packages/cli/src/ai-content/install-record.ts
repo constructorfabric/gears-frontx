@@ -60,8 +60,7 @@ function unsafeForm(recordedPath: string): string | undefined {
 /**
  * The skills folder of each tool owner the install surface table names, and the
  * root file a record may list for that owner: `AGENTS.md` for `agents`, which
- * every run writes its block into, and `CLAUDE.md` for `claude`, which a run
- * only removes a recorded block from.
+ * every run writes its block into, and none for any other owner.
  */
 function toolOwnerLocations(): Map<string, { folder: string | undefined; rootFile: string | undefined }> {
   const owners = new Map<string, { folder: string | undefined; rootFile: string | undefined }>();
