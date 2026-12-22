@@ -101,13 +101,26 @@ describe('data-grid-table-configuration.module.css', () => {
       expect(hover.get('color')).toBe('var(--accent-foreground)');
     });
 
+    it('highlights the row that holds the keyboard-focused control like a hovered row', () => {
+      // The keyboard path highlights the row through the control it holds, not through the row's
+      // own focus, so the fill and the text colour are the hover pair verbatim.
+      expect(rule('.configurationItem:has(:focus-visible)').get('background-color')).toBe(
+        'var(--accent)',
+      );
+      expect(rule('.configurationItem:has(:focus-visible)').get('color')).toBe(
+        'var(--accent-foreground)',
+      );
+    });
+
     it('keeps a switch that is on visible, which in the light theme is the accent fill itself', () => {
       // The ring is in the row's text colour, the one that reads on the fill in both themes.
       expect(
-        rule(".configurationItem:is(:hover, :focus) [role='switch'][data-checked]").get('box-shadow'),
+        rule(".configurationItem:is(:hover, :focus, :has(:focus-visible)) [role='switch'][data-checked]").get(
+          'box-shadow',
+        ),
       ).toBe('0 0 0 var(--border-width) var(--accent-foreground)');
       // An off switch already contrasts with the fill, so it gets no ring.
-      expect(() => rule(".configurationItem:is(:hover, :focus) [role='switch']")).toThrow();
+      expect(() => rule(".configurationItem:is(:hover, :focus, :has(:focus-visible)) [role='switch']")).toThrow();
     });
 
     it('paints a pressed pin as the row\'s pair inverted, with no box-shadow ring', () => {
@@ -117,7 +130,7 @@ describe('data-grid-table-configuration.module.css', () => {
       // the row's text colour, glyph in the fill colour. The Toggle declares no box-shadow of its
       // own, and its focus outline sits 2px outside the box, so nothing draws a ring around the
       // pressed pin on the highlight: the inverted pair already reads against the highlight.
-      const pressed = rule('.configurationItem:is(:hover, :focus) .pin[data-pressed]');
+      const pressed = rule('.configurationItem:is(:hover, :focus, :has(:focus-visible)) .pin[data-pressed]');
       expect(pressed.get('background-color')).toBe('var(--accent-foreground)');
       expect(pressed.get('color')).toBe('var(--accent)');
       expect(pressed.get('box-shadow')).toBeUndefined();
@@ -137,10 +150,16 @@ describe('data-grid-table-configuration.module.css', () => {
       const pressedPin = fixture.querySelector('.pin') as Element;
       // `:hover` and `:focus` read as the always-true `[data-hover]`
       // attribute, so a rule keyed on the row's hover or the pin's own hover
-      // both reach the fixture. Only the bare pseudo-classes are rewritten:
-      // the negative lookahead leaves `:focus-visible` and `:focus-within`
-      // alone, which a `[data-hover]` substitution would turn into the
-      // invalid `[data-hover]-visible` and silently drop from the check. The
+      // both reach the fixture. `:has(:focus-visible)` reads as the attribute
+      // too, and before the comma split: it is an active arm of the row
+      // condition like the bare pseudo-classes, and its `:focus-visible`
+      // argument sits a paren level deeper than the split reads, so a
+      // fragment cut out of `:is(:hover, :focus, :has(:focus-visible))`
+      // would neither parse nor match. Only the bare pseudo-classes are
+      // rewritten: the negative lookahead leaves `:focus-visible` and
+      // `:focus-within` alone, which a `[data-hover]` substitution would turn
+      // into the invalid `[data-hover]-visible` and silently drop from the
+      // check. The
       // attribute is appended into every functional pseudo-class's argument
       // list (`:is` and `:where`, not just the first one), and each list is
       // also tried as a whole replaced by the attribute, so both arm orders
@@ -151,6 +170,7 @@ describe('data-grid-table-configuration.module.css', () => {
       // would split wrong, and this stylesheet declares none.
       const asHovered = (selector: string): string[] =>
         selector
+          .replace(/:has\(:focus-visible\)/g, '[data-hover]')
           .split(/,(?![^(]*\))/)
           .flatMap((member) => {
             const plain = member
@@ -189,7 +209,9 @@ describe('data-grid-table-configuration.module.css', () => {
       // is the same ring the checked switch of the row wears. A pressed pin takes no ring: it
       // keeps its inverted pair under the pointer, the kit Toggle's own pressed-on-hover stance.
       expect(
-        rule('.configurationItem:is(:hover, :focus) .pin:not([data-pressed]):hover').get('box-shadow'),
+        rule(
+          '.configurationItem:is(:hover, :focus, :has(:focus-visible)) .pin:not([data-pressed]):is(:hover, :focus-visible)',
+        ).get('box-shadow'),
       ).toBe('0 0 0 var(--border-width) var(--accent-foreground)');
       // And the pressed rule stays hover-independent: no arm keys on the
       // pressed pin's own hover (the row's hover alone decides its paint).
@@ -204,11 +226,30 @@ describe('data-grid-table-configuration.module.css', () => {
       expect(pressedHoverArms).toEqual([]);
     });
 
+    it('rings a keyboard-focused unpressed pin like a hovered one, and never a pressed pin', () => {
+      // The row is highlighted from the keyboard too, so its pin follows the row there as well:
+      // the boundary rule keys on the row holding a focused control, not on the pin's own focus,
+      // and a pressed pin keeps its inverted pair with no ring.
+      expect(
+        rule(
+          '.configurationItem:is(:hover, :focus, :has(:focus-visible)) .pin:not([data-pressed]):is(:hover, :focus-visible)',
+        ).get('box-shadow'),
+      ).toBe('0 0 0 var(--border-width) var(--accent-foreground)');
+      // No rule paints a pressed pin with a ring: with the unpressed arms (`:not(...)`) taken
+      // out, no box-shadow rule's selector still names the pressed state.
+      const pressedRings = extractRules(readFileSync(css, 'utf-8'))
+        .filter((candidate) => candidate.body.includes('box-shadow'))
+        .filter((candidate) =>
+          candidate.selector.replace(/:not\([^()]*\)/g, '').includes('[data-pressed]'),
+        );
+      expect(pressedRings.map((arm) => arm.selector)).toEqual([]);
+    });
+
     it('keeps the pin icon readable: the row\'s text colour, unless the button has its own fill', () => {
       expect(
-        rule('.configurationItem:is(:hover, :focus) .pin:not(:hover):not([data-pressed])').get(
-          'color',
-        ),
+        rule(
+          '.configurationItem:is(:hover, :focus, :has(:focus-visible)) .pin:not(:hover):not([data-pressed])',
+        ).get('color'),
       ).toBe('inherit');
     });
   });
