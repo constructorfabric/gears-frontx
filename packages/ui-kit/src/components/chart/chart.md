@@ -94,7 +94,11 @@ without shifting the fallback for the entries around it: each entry's step
 follows its own index, not its position among the uncoloured ones.
 
 A consumer can still reference any other kit token (`var(--primary)`,
-`var(--info)`, ...), a literal colour, or their own palette.
+`var(--info)`, ...), a literal colour, or their own palette. A series toned
+warning reads `--warning-foreground`, not `--warning`: the base tone reads
+1.96-2.15:1 on the light surfaces, below the 3:1 a graphical mark needs,
+while `--warning-foreground` reads 6.47:1 on the page and 7.09:1 on a card
+and equals `--warning` in the dark theme.
 `--color-<key>` is unchanged: it is the per-instance custom property
 `ChartStyle` writes for each series, which the palette steps are one
 possible value for.
