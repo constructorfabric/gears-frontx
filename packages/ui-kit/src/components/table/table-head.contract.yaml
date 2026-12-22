@@ -64,7 +64,12 @@ invariants:
       when it holds text and 32px when it does not; `resizeMinWidth`
       replaces this column's floor while its own handle is dragged, and
       when the previous column's handle shrinks it the 72px / 32px floor
-      applies. The last column also stops where the table would drop below
+      applies. A resize clamps each of the two columns at the smaller of
+      that floor and the column's width when the operation starts: a drag
+      fixes it at the press, an arrow key takes it afresh at each press.
+      A column already below its floor can therefore grow but is not
+      narrowed further, and no step moves it to its floor against the
+      input. The last column also stops where the table would drop below
       its own min-width (960px in the collection view), so the width the
       handle announces is the one on screen. The
       handle is named "<heading text> width" ("Column width" when the
@@ -74,7 +79,8 @@ invariants:
       the column's width in pixels (read at mount and whenever the handle
       takes focus, live while it resizes), aria-valuemin the floor the
       resize clamps to (lowered to the width when the layout renders the
-      column narrower than that) and aria-valuemax the table's width.
+      column narrower than that, and for the length of a drag the floor
+      fixed at its press) and aria-valuemax the table's width.
       The handle sits on the boundary a resize moves, which belongs to
       the table: the column's right edge in a left-to-right table and
       its left edge in a right-to-left one, whatever the `dir` of a
@@ -126,7 +132,13 @@ invariants:
       change of the table's direction during an active drag moves the
       boundary to the position the new direction gives for the press:
       240/160 becomes 161/239 on a 1 px move. A
-      drag ends on a pointerup or pointercancel the handle receives. A table with a resizable heading whose `dir` markup is
+      drag ends once, on the first of a pointerup or pointercancel the
+      handle receives, the loss of its pointer capture, or a move of its
+      pointer with no button down; that move's position is not applied,
+      and every ending keeps the last width applied. When a drag ends,
+      by any of these or by the header unmounting, the page's own
+      `cursor` and `user-select` are back as they were before it. A table
+      with a resizable heading whose `dir` markup is
       opposite to its container's takes an `auto` inline-end margin of
       no specificity, so one narrower than its container sits at its own
       start; a table whose container has its `dir` takes none. Table
@@ -176,13 +188,13 @@ deprecations: {}
 
 attestations:
   a11y:
-    outcome: failed
+    outcome: verified
     by: >-
       With `resizable`, table.tsx renders a focusable role="separator"
-      with no aria-valuenow, which WAI-ARIA requires on a focusable
-      separator; the width is only in its aria-label. The heading itself
-      is sound: table.test.tsx asserts two columnheaders and the handle's
-      "Name width" / "Name width, 240 pixels" aria-label
+      that carries aria-valuenow, aria-valuemin and aria-valuemax, which
+      WAI-ARIA requires on a focusable separator. table.test.tsx asserts
+      two columnheaders, the handle's "Name width" / "Name width, 240
+      pixels" aria-label, and the three value attributes kept in range
   rtl:
     outcome: unknown
     by: >-
