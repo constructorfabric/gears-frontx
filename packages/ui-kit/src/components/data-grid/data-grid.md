@@ -230,9 +230,11 @@ renders scaled clears the column's stored width, so a label or end slot that
 changes under the scale leaves no floor from an earlier measurement. A grid
 whose every column has a definite pixel track (a `width`, a lone `minWidth` or
 `maxWidth`, a measured `min-content` column, a plugin extra column with a plain
-px width) measures no label and writes its floor under a scale as well: a
-`min-content` column's track is read off its layout box, which a scale does not
-change. A scale applied or removed changes no layout size and triggers no
+px width) measures no label and writes its floor under a scale as well, unless a registered
+`header-cell-label` renderer is not one the kit ships or the grid has a column group, either
+of which leaves the floor unwritten whatever the columns declare: a `min-content` column's
+track is read off its layout box, which a scale does not change. A scale applied or
+removed changes no layout size and triggers no
 measurement, so the stored state stands until the next one: a floor measured
 unscaled keeps feeding the table under a scale applied later, and a column
 first measured under a scale stays unmeasured until a re-measure taken

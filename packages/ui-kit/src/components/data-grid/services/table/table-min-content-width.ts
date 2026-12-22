@@ -277,7 +277,8 @@ export function columnFloorPx<TItem extends DataGridItem>(
  * rendered width differing from its offsetWidth by at least 1 px (its measurement is cleared,
  * see `DataGridHeaderCell`), any column group --
  * makes the whole floor null. A grid whose every column has a definite pixel track measures no
- * label, and its floor is written under a scale as well. The caller writes nothing then, and
+ * label, and its floor is written under a scale as well, unless the registered label renderer is
+ * not one the kit ships or the grid has a column group. The caller writes nothing then, and
  * the engine's own sizing stands: a sum
  * that misses a column can be narrower than that sizing, and a floor written below it would lower
  * the table's minimum instead of raising it. A sum that covers every column is never narrower
