@@ -333,11 +333,19 @@ describe('computeTableMinInlineSize', () => {
     ).toBe(400);
   });
 
+  it('counts a number string with whitespace around it as its px track', () => {
+    expect(
+      computeTableMinInlineSize([{ id: 'status', label: 'Status', width: ' 80 ' }], [], new Map()),
+    ).toBe(
+      computeTableMinInlineSize([{ id: 'status', label: 'Status', width: '80' }], [], new Map()),
+    );
+  });
+
   it('counts a bare number string and an Npx string, which the style resolver emits valid CSS for', () => {
     // The predicate accepts exactly what `resolveColumnStyle` turns into a valid px declaration:
-    // a bare number string becomes `200px` there (see resolve-column-style.test.ts's string
-    // pixel width case) and an `Npx` string passes through, so the track the sum substitutes is
-    // the track the engine sizes the column at.
+    // a bare number string becomes `200px` there, trimmed (`' 200 '` becomes `200px` too; see
+    // resolve-column-style.test.ts's string pixel width case) and an `Npx` string passes
+    // through, so the track the sum substitutes is the track the engine sizes the column at.
     expect(
       computeTableMinInlineSize([{ id: 'status', label: 'Status', width: '200' }], [], new Map()),
     ).toBe(200);
@@ -347,12 +355,10 @@ describe('computeTableMinInlineSize', () => {
   });
 
   it('leaves the floor unwritten for a width whose px form carries whitespace', () => {
-    // Whitespace is part of neither accepted form, so neither value is a plain px length for the
-    // floor and the floor is unwritten: CSS rejects both here (the sum's forms carry no
-    // whitespace), so the engine sizes the column by its own algorithm while the sum would count
-    // a track for it. The grid stays uncovered and the engine's own floor stands.
+    // `'80 px'` and `' 80px '`: whitespace inside the value or around the `px` form is part of
+    // neither form. The resolver passes both through, so the sum does not count a track for them.
     expect(
-      computeTableMinInlineSize([{ id: 'status', label: 'Status', width: ' 80 ' }], [], new Map()),
+      computeTableMinInlineSize([{ id: 'status', label: 'Status', width: ' 80px ' }], [], new Map()),
     ).toBeNull();
     expect(
       computeTableMinInlineSize([{ id: 'status', label: 'Status', width: '80 px' }], [], new Map()),

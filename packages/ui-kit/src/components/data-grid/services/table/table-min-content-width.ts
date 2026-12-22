@@ -169,17 +169,18 @@ export function isRenderedScaled(element: Element): boolean {
 
 /**
  * The one predicate that decides whether a column's width value is a pixel track the floor counts,
- * and reads its px value out of it: a finite non-negative number, or a string that is exactly a
- * non-negative integer or decimal (`'200'`, `'37.5'`), or exactly such a number followed by `px`
+ * and reads its px value out of it: a finite non-negative number, or a string that is a
+ * non-negative integer or decimal with optional whitespace around it (`'200'`, `'37.5'`,
+ * `' 80 '`), or exactly such a number followed by `px`
  * with no whitespace anywhere (`'80px'`). These are the values `resolveColumnStyle` turns into
  * a valid px declaration -- a number is interpolated (`80` becomes `80px`), a bare number string
- * is (`'200'` becomes `200px`), and an `Npx` string passes through -- so the track the sum
+ * is, trimmed (`'200'` becomes `200px`, `' 80 '` becomes `80px`), and an `Npx` string passes
+ * through -- so the track the sum
  * substitutes is the track the engine really sizes the column at. Everything else reads as null,
  * and one null column leaves the whole floor unwritten -- never a substituted track:
  *
- * - `' 80 '` and `'80 px'`: the whitespace is part of neither form, so neither value is a plain px
- *   length for the floor, and CSS rejects both, so the engine sizes the column by its own
- *   algorithm while the sum would count a track for it.
+ * - `'80 px'` and `' 80px '`: whitespace inside the value or around the `px` form is part of
+ *   neither form. The resolver passes both through, so the sum does not count a track for them.
  * - `'80PX'` and `'1e2px'`: outside the `px` form. The resolver passes both through and an engine
  *   reads both as px lengths (a unit is case-insensitive, and `1e2px` is 100 px), but the sum
  *   cannot compute them; an uncovered grid keeps the engine's own floor, which never sits below
@@ -195,8 +196,9 @@ export function isRenderedScaled(element: Element): boolean {
 function pxLength(value: number | string | undefined): number | null {
   if (value === undefined) return null;
   if (typeof value === 'number') return Number.isFinite(value) && value >= 0 ? value : null;
-  if (/^\d+(\.\d+)?$/.test(value)) {
-    const parsed = Number(value);
+  const trimmed = value.trim();
+  if (/^\d+(\.\d+)?$/.test(trimmed)) {
+    const parsed = Number(trimmed);
     return Number.isFinite(parsed) ? parsed : null;
   }
   if (/^\d+(\.\d+)?px$/.test(value)) {
