@@ -354,11 +354,23 @@ column has no neighbour, so dragging it changes the table's width instead:
 the table can end up narrower than its container, or wider (the wrapper
 then scrolls). It still stops at the table's own `min-width` (the collection
 view's 960 px), so what the handle announces is always the width on
-screen. The handle is an 8 px grab area straddling the trailing edge, drawn
+screen. Where the wrapper is scrolled to its end and a resize narrows the
+table, the browser clamps the scroll position, so the other columns move
+and the grabbed edge does not stay under the pointer; this holds for any
+wrapper the table overflows, in a left-to-right and in a right-to-left
+table. The handle is an 8 px grab area straddling the trailing edge, drawn
 as a 1 px `--border` hairline that thickens to 2 px `--primary` while
 hovered, focused or dragged. It is focusable, carries `role="separator"`,
 and its accessible name reports the column's current pixel width live;
-arrow keys move the boundary 12 px per press.
+arrow keys move the boundary 12 px per press. A resize clamps each of the
+two columns at the smaller of its floor (72 px with text, 32 px without,
+or the column's own `resizeMinWidth` under its own handle) and its width
+when the operation starts, fixed at the press for a drag and taken afresh
+at each arrow key: a column already below its floor can grow but is not
+narrowed further, and the table's `min-width` stop still applies. While a
+drag lasts, `aria-valuemin` is the floor fixed at its press. A resize
+writes the widths of the headings: a table whose columns are sized by
+`col` elements is not supported, and its columns do not follow the handle.
 
 The supported contract for direction is narrow. The table's direction is
 set by `dir` on `Table` or an ancestor, or by the props of `Table`: `dir`,
@@ -419,8 +431,14 @@ reads the table's computed direction then, and a move puts the boundary
 where that direction takes the pointer's travel since the press. A change of the table's direction during an active drag moves the
 boundary to the position the new direction gives for the press: a drag
 from x 200 to x 240 in a left-to-right table of 200 px columns (240/160),
-the table turned right to left and a 1 px move to x 239 give 161/239. A drag ends on a pointerup or pointercancel the
-handle receives, which it holds the pointer's capture for.
+the table turned right to left and a 1 px move to x 239 give 161/239. A
+drag ends once, on the first of a pointerup or pointercancel the handle
+receives (it holds the pointer's capture for them), the loss of that
+capture, or a move of its pointer with no button down; that move's
+position is not applied, and every ending keeps the last width applied.
+The page's `cursor` and `user-select`, which a drag locks, are back as
+they were before it when it ends, by any of these or by the header
+unmounting.
 
 A table with a resizable heading whose `dir` markup is opposite to its
 container's (a native `<table>` with a `dir` of its own) takes an `auto`
