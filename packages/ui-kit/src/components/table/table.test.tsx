@@ -708,6 +708,23 @@ describe('TableHead column resize', () => {
     expect(cells[2]?.style.width).toBe('200px');
   });
 
+  it('an ending event of another pointer leaves the drag on', () => {
+    threeColumns();
+    const cells = stubWidths([200, 200, 200]);
+    const handle = screen.getAllByRole('separator')[0] as HTMLElement;
+    fireEvent(handle, pointerEvent('pointerdown', { clientX: 200, pointerId: 1 }));
+    fireEvent(handle, pointerEvent('pointerdown', { clientX: 200, pointerId: 2 }));
+    fireEvent(handle, pointerEvent('lostpointercapture', { pointerId: 1 }));
+    fireEvent(handle, pointerEvent('pointermove', { clientX: 220, pointerId: 2 }));
+    expect(cells[0]?.style.width).toBe('220px');
+    expect(cells[1]?.style.width).toBe('180px');
+    expect(document.body.style.cursor).toBe('col-resize');
+    fireEvent(handle, pointerEvent('pointerup', { pointerId: 1 }));
+    expect(document.body.style.cursor).toBe('col-resize');
+    fireEvent(handle, pointerEvent('pointerup', { pointerId: 2 }));
+    expect(document.body.style.cursor).toBe('');
+  });
+
   it('an ordinary release ends the drag once', () => {
     const { unmount } = renderResizable();
     stubWidths([200, 200]);
