@@ -436,9 +436,12 @@ drag ends once, on the first of a pointerup or pointercancel the handle
 receives (it holds the pointer's capture for them), the loss of that
 capture, or a move of its pointer with no button down; that move's
 position is not applied, and every ending keeps the last width applied.
-The page's `cursor` and `user-select`, which a drag locks, are back as
-they were before it when it ends, by any of these or by the header
-unmounting.
+A drag locks body's inline `cursor` and `user-select`. When the last
+active column drag ends, including through header unmounting, each of
+body's inline `cursor` and `user-select` declarations is restored to its
+value and priority saved before the first active drag only if its
+current serialized value and priority still match those written by the
+drag lock; otherwise that declaration is left unchanged.
 
 A table with a resizable heading whose `dir` markup is opposite to its
 container's (a native `<table>` with a `dir` of its own) takes an `auto`
