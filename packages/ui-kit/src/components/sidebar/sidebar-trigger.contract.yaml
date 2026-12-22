@@ -97,9 +97,11 @@ attestations:
       no aria-controls, that two Sidebars' sheets closed on a mobile viewport
       report false and two Sidebars' sheets open on one report true with no
       aria-controls, that a none Sidebar beside a collapsible one reports the
-      provider's open state with no aria-controls on both viewports, and false
-      on a mobile one while the collapsible one's open sheet waits for a
-      portal target with only the fixed panel mounted, that a
+      provider's open state with no aria-controls on a desktop viewport, and on
+      a mobile one follows the collapsible one's popup, again with no
+      aria-controls: true while its open sheet's popup is mounted and false
+      while that open sheet waits for a portal target with only the fixed
+      panel mounted, that a
       provider with no Sidebar reports the open state on a desktop viewport
       and false on a mobile one, that a consumer ref object on a lone Sidebar
       receives the element aria-controls names on the desktop panel, the
