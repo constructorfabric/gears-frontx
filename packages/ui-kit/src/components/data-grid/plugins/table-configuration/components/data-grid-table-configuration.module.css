@@ -122,8 +122,7 @@
  * instead - fill in the row's text colour, glyph in the fill colour - which reads as pressed
  * in both themes and carries no ring of its own: the Toggle declares no box-shadow (only a
  * transition), and its focus outline sits 2px outside the box. The two classes, the row state
- * (whose `:is` list peaks at its `:has(:focus-visible)` arm, worth two pseudo-classes) and the
- * pressed attribute put the selector at (0,5,0), above every Toggle arm that repaints
+ * and the pressed attribute put the selector at (0,4,0), above every Toggle arm that repaints
  * a pressed pin and applies here - `.toggle[data-pressed]` and its explicit :hover restatement
  * are (0,2,0) and (0,3,0) - so the inverted pair wins regardless of stylesheet order; the
  * outline/steel variant arms reach (0,4,0) but do not apply, because the pin renders Toggle's
