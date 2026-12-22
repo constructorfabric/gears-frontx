@@ -396,6 +396,17 @@ describe('Attachment parts', () => {
       expect(keyed).toEqual(['.attachment.orientationVertical .attachmentAction:focus-visible']);
     });
   });
+
+  describe('Vertical card actions placement', () => {
+    const rule = declaredIn(import.meta.url, 'attachment.module.css');
+
+    it('places the actions of a vertical card on its inline end', () => {
+      expect(
+        rule('.attachment.orientationVertical .attachmentActions', 'inset-inline-end'),
+      ).toBe('var(--space-3)');
+      expect(rule('.attachment.orientationVertical .attachmentActions', 'right')).toBeUndefined();
+    });
+  });
 });
 
 describe('AttachmentGroup', () => {

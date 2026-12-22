@@ -311,7 +311,7 @@
 .attachment.orientationVertical .attachmentActions {
   position: absolute;
   top: var(--space-3);
-  right: var(--space-3);
+  inset-inline-end: var(--space-3);
   gap: var(--space-1);
 }
 
