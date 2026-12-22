@@ -573,6 +573,71 @@ describe('TableHead column resize', () => {
     expect(handle.getAttribute('aria-valuenow')).toBe('100');
   });
 
+  it('a step the clamp gives nothing to leaves fractional widths as they are', () => {
+    renderResizable();
+    const cells = stubWidths([100.75, 50]);
+    const handle = screen.getByRole('separator');
+    fireEvent.keyDown(handle, { key: 'ArrowRight' });
+    // The neighbour's floor is its own width, so the step has nothing to
+    // give and the pair keeps its measured widths.
+    expect(cells[0]?.style.width).toBe('100.75px');
+    expect(cells[1]?.style.width).toBe('50px');
+    expect(handle.getAttribute('aria-valuenow')).toBe('101');
+  });
+
+  it('a step that stops at a fractional ceiling writes that ceiling', () => {
+    renderResizable();
+    const cells = stubWidths([100, 80.25]);
+    const handle = screen.getByRole('separator');
+    fireEvent.keyDown(handle, { key: 'ArrowRight' });
+    expect(cells[0]?.style.width).toBe('108.25px');
+    expect(cells[1]?.style.width).toBe('72px');
+  });
+
+  it('a drag back to the press restores both widths', () => {
+    renderResizable();
+    const cells = stubWidths([200.25, 199.75]);
+    const handle = screen.getByRole('separator');
+    fireEvent(handle, pointerEvent('pointerdown', { clientX: 200 }));
+    fireEvent(handle, pointerEvent('pointermove', { clientX: 230 }));
+    expect(cells[0]?.style.width).toBe('230.25px');
+    expect(cells[1]?.style.width).toBe('169.75px');
+    fireEvent(handle, pointerEvent('pointermove', { clientX: 200 }));
+    expect(cells[0]?.style.width).toBe('200.25px');
+    expect(cells[1]?.style.width).toBe('199.75px');
+    // A move of less than half a pixel does not carry the boundary back.
+    fireEvent(handle, pointerEvent('pointermove', { clientX: 200.125 }));
+    expect(cells[0]?.style.width).toBe('200.25px');
+    expect(cells[1]?.style.width).toBe('199.75px');
+    expect(handle.getAttribute('aria-valuenow')).toBe('200');
+    fireEvent(handle, pointerEvent('pointerup', {}));
+  });
+
+  it('a narrowing step does not round a column below its own width', () => {
+    render(
+      <Table style={{ tableLayout: 'fixed' }}>
+        <TableHeader>
+          <TableRow>
+            <TableHead resizable style={{ width: '80.25px' }} resizeMinWidth={100}>
+              Name
+            </TableHead>
+            <TableHead style={{ width: '200px' }}>Owner</TableHead>
+          </TableRow>
+        </TableHeader>
+      </Table>,
+    );
+    const cells = screen.getAllByRole('columnheader');
+    for (const column of cells) {
+      vi.spyOn(column, 'getBoundingClientRect').mockImplementation(
+        () => ({ width: Number.parseFloat(column.style.width) }) as DOMRect,
+      );
+    }
+    const handle = screen.getByRole('separator');
+    fireEvent.keyDown(handle, { key: 'ArrowLeft' });
+    expect(cells[0]?.style.width).toBe('80.25px');
+    expect(cells[1]?.style.width).toBe('200px');
+  });
+
   it('a column below its own floor keeps its width at a press and a narrowing move, and can grow', () => {
     threeColumns([undefined, { resizeMinWidth: 100 }]);
     const cells = stubWidths([320, 80, 200]);
@@ -848,9 +913,14 @@ describe('TableHead column resize', () => {
     const handle = screen.getByRole('separator');
     fireEvent.keyDown(handle, { key: 'ArrowRight' });
     expect(cells[0]?.style.width).toBe('92px');
-    // The next press re-measures, and the stub still reports 80.
+    expect(cells[1]?.style.width).toBe('188px');
+    // Each press measures afresh: the stub reports the widths the previous
+    // press wrote, and the column, still below its floor, is not narrowed
+    // from the 92 px it has.
+    stubWidths([92, 188]);
     fireEvent.keyDown(handle, { key: 'ArrowLeft' });
-    expect(cells[0]?.style.width).toBe('80px');
+    expect(cells[0]?.style.width).toBe('92px');
+    expect(cells[1]?.style.width).toBe('188px');
   });
 
   it('a move with no button down ends the drag without applying its position', () => {
