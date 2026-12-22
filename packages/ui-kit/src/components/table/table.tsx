@@ -204,13 +204,18 @@ function applyWidths(
     neighbourStart === null || !neighbour
       ? Number.POSITIVE_INFINITY
       : selfStart + neighbourStart - minNeighbour;
-  const next = Math.round(Math.min(Math.max(selfStart + delta, minSelf), ceiling));
+  // A step moves the boundary by a whole number of pixels from where the
+  // operation started, and the clamp is applied after that rounding: a
+  // fractional starting width, floor or ceiling is kept as it is, so the
+  // rounding carries neither column across its limit nor moves the
+  // boundary against the input.
+  const next = Math.min(Math.max(selfStart + Math.round(delta), minSelf), ceiling);
   self.style.width = `${next}px`;
   if (neighbour && neighbourStart !== null) {
     neighbour.style.width = `${selfStart + neighbourStart - next}px`;
   }
   pinTableWidth(cells);
-  return next;
+  return Math.round(next);
 }
 
 interface DragState {
