@@ -158,8 +158,8 @@ export function measureFlexibleHeaderWidth(contentRow: HTMLElement, cell: Elemen
  * the caller does not keep it while this holds. A box whose layout width reads 0 reads as unscaled
  * whatever its rectangle reports: an engine reports 0 for both on a box nothing renders, and a
  * test environment that has no layout reports 0 for `offsetWidth` beside a stubbed rectangle. A
- * scale whose effect on the box stays under 1 px is not detected, and a read of that box is then
- * off by less than 1 px.
+ * scale that leaves the rendered width less than 1 px off the rounded offsetWidth is not
+ * detected, and a read of that box then carries the scale.
  */
 export function isRenderedScaled(element: Element): boolean {
   const layoutWidth = (element as HTMLElement).offsetWidth;
