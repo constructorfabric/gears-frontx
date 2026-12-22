@@ -173,10 +173,9 @@ export function isRenderedScaled(element: Element): boolean {
  * substitutes is the track the engine really sizes the column at. Everything else reads as null,
  * and one null column leaves the whole floor unwritten -- never a substituted track:
  *
- * - `' 80 '` and `'80 px'`: the whitespace is part of neither form. `resolveColumnStyle` emits
- *   ` 80 px` for the first (it interpolates the value it was given) and passes the second through,
- *   and CSS rejects both, so the engine sizes the column by its own algorithm while the sum would
- *   count a track for it.
+ * - `' 80 '` and `'80 px'`: the whitespace is part of neither form, so neither value is a plain px
+ *   length for the floor, and CSS rejects both, so the engine sizes the column by its own
+ *   algorithm while the sum would count a track for it.
  * - `'80PX'` and `'1e2px'`: outside the `px` form. The resolver passes both through and an engine
  *   reads both as px lengths (a unit is case-insensitive, and `1e2px` is 100 px), but the sum
  *   cannot compute them; an uncovered grid keeps the engine's own floor, which never sits below
