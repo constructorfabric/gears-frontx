@@ -1040,7 +1040,9 @@ import { DataGridTableConfigurationPlugin } from '@gears-frontx/ui-kit/data-grid
 Every column has a switch for its visibility and a pin button for keeping it at the inline
 start while the table scrolls sideways. The pin button shows while its row is hovered or has
 keyboard focus, and always while the column is pinned. The row that holds the keyboard-focused
-control takes the same highlight as a hovered row. A group is a section: a pin button for the
+control takes the same highlight as a hovered row. That highlight and the boundary of a
+keyboard-focused unpressed pin button need `:has()`; an engine without it shows the pin button
+on keyboard focus and paints neither. A group is a section: a pin button for the
 group, then a switch for each column in it, with no pin button of their own. Pinning the group
 pins its heading and all its columns together, and unpinning reverses it. The switch of the last
 visible column is locked so the table is never empty, and a column's own `visibleToggleDisabled`
