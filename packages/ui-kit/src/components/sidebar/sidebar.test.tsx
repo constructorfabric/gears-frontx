@@ -484,6 +484,28 @@ describe('sidebar.module.css horizontal geometry', () => {
     expect(declared(".wrapper > .root[data-side='left']", 'order')).toBeUndefined();
     expect(declared(".wrapper > .root[data-side='right']", 'order')).toBeUndefined();
   });
+
+  /*
+   * The fixed panel of a floating or inset icon rail adds 2px for its own
+   * border, so the spacer must reserve the same width or the panel's box
+   * lies over SidebarInset. Both widths are read and compared so a change
+   * to either side of that coupling fails here.
+   */
+  it('reserves the fixed panel\'s width for an icon rail in the floating and inset variants', () => {
+    // Both rules group their two variants into one comma-separated
+    // selector, so the rules are found by a fragment of that selector
+    // rather than an exact match.
+    const widthOf = (fragment: string) =>
+      declarationMap(sidebarRules.find((rule) => rule.selector.includes(fragment))?.body ?? '').get(
+        'width',
+      );
+    for (const variant of ['floating', 'inset'] as const) {
+      const gap = widthOf(`[data-collapsible='icon'][data-variant='${variant}'] .gap`);
+      const container = widthOf(`[data-variant='${variant}'][data-collapsible='icon'] .container`);
+      expect(gap, `the ${variant} spacer matches the panel's width`).toBe(container);
+      expect(gap).toContain('+ 2px');
+    }
+  });
 });
 
 describe('SidebarProvider open state', () => {

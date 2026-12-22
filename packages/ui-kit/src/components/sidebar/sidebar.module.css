@@ -158,10 +158,12 @@
 
 /* Floating/inset variants reserve extra room around the icon rail for
    their own margin (see .container below); the flush "sidebar" variant
-   doesn't. */
+   doesn't. The same + 2px the fixed panel below adds for these two
+   variants, so the panel's box ends where the reserved space ends and
+   does not lie over SidebarInset. */
 .wrapper .root[data-collapsible='icon'][data-variant='floating'] .gap,
 .wrapper .root[data-collapsible='icon'][data-variant='inset'] .gap {
-  width: calc(var(--sidebar-width-icon) + var(--space-4));
+  width: calc(var(--sidebar-width-icon) + var(--space-4) + 2px);
 }
 
 .wrapper .root[data-collapsible='icon'][data-variant='sidebar'] .gap {
