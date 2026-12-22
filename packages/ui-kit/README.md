@@ -30,6 +30,11 @@ without this import they are inert and the components simply render without
 the effect. Import it once alongside `theme.css` if you use either
 component, or want the utilities for your own markup.
 
+The right-to-left forms of `scroll-fade-x`, `scroll-fade-s`, `scroll-fade-e`
+and `shimmer` follow the element's HTML direction (`:dir(rtl)`): a `dir`
+attribute on the element or one it inherits from an ancestor, `dir="auto"`
+included. A CSS `direction` alone does not mirror them.
+
 Known limit of the scroll fade inside a shadow root: the fade eases with
 the scroll position only where its `@property` registrations apply, and a
 browser ignores `@property` rules in a shadow root's own stylesheet. A
