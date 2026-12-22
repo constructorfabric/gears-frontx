@@ -303,8 +303,10 @@ has turned `false`. A ref the consumer puts on that `Sidebar` hands it the eleme
 mode in use carries - the desktop panel, or the sheet's popup while it is
 mounted - which is the element whose presence the built-in report reads. A
 callback ref that returns a cleanup has that cleanup run when the element
-unmounts or the ref changes, and the built-in report stops counting the
-element at the same moment.
+unmounts or the ref changes. When the element unmounts, the built-in report
+stops counting it at the same moment. When only the ref changes while the
+panel stays mounted, the replacing ref takes the element in the same commit,
+so the report keeps counting it and the trigger keeps naming the panel.
 Throws outside
 a `SidebarProvider` — there is no sensible default a bare consumer of the
 hook could fall back to.
