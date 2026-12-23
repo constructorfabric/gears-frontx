@@ -118,6 +118,8 @@ its own - it composes existing kit primitives (`sheet`, `button`, `input`,
   (`latest`) release instead: the full MVP component set, #495 approving the
   package's architecture ownership, traceability, and version policy. The
   CDSL artifacts that used to be on this list now exist under `architecture/`.
+  Stable versions have since been published to `latest` from `main`, so the
+  gate describes how the plan was made and holds no release back.
 
 ## Component set (MVP, 31 components)
 
