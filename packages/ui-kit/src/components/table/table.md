@@ -355,16 +355,19 @@ layout and pins the table's width to the sum of its columns. The last
 column has no neighbour, so dragging it changes the table's width instead:
 the table can end up narrower than its container, or wider (the wrapper
 then scrolls). It still stops at the table's own `min-width` (the collection
-view's 960 px), so what the handle announces is always the width the
-column renders at, in CSS pixels. Where the wrapper is scrolled to its end
-and a resize narrows the table, the browser clamps the scroll position, so
-the other columns move and the grabbed edge does not stay under the
-pointer; this holds for any
+view's 960 px), so the column renders at the width the resize wrote. The
+handle announces `aria-valuenow`, `aria-valuemin` and `aria-valuemax` in
+the nearest whole CSS pixels, and the column itself can sit at a
+fractional width. Where the wrapper is scrolled to its end and a resize
+narrows the table, the browser clamps the scroll position, so the other
+columns move and the grabbed edge does not stay under the pointer; this
+holds for any
 wrapper the table overflows, in a left-to-right and in a right-to-left
 table. The handle is an 8 px grab area straddling the trailing edge, drawn
 as a 1 px `--border` hairline that thickens to 2 px `--primary` while
 hovered, focused or dragged. It is focusable, carries `role="separator"`,
-and its accessible name reports the column's current pixel width live;
+and its accessible name reports the column's current width live, rounded
+to a whole CSS pixel;
 arrow keys move the boundary 12 px per press. A resize clamps each of the
 two columns at the smaller of its floor (72 px with text, 32 px without,
 or the column's own `resizeMinWidth` under its own handle) and its width

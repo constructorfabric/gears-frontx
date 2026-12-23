@@ -70,13 +70,15 @@ invariants:
       A column already below its floor can therefore grow but is not
       narrowed further, and no step moves it to its floor against the
       input. The last column also stops where the table would drop below
-      its own min-width (960px in the collection view), so the width the
-      handle announces is the one the column renders at, in CSS pixels. The
+      its own min-width (960px in the collection view), so the column
+      renders at the width the resize wrote. The
       handle is named "<heading text> width" ("Column width" when the
       heading has no text), with the current width in pixels appended once
       a drag starts or an arrow key moves it. As a focusable separator it
-      also carries the value assistive technology reads: aria-valuenow is
-      the column's width in pixels (read at mount and whenever the handle
+      also carries the value assistive technology reads, each of the
+      three and the width in the name in the nearest whole CSS pixels,
+      while the column itself can sit at a fractional width: aria-valuenow is
+      the column's width (read at mount and whenever the handle
       takes focus, live while it resizes), aria-valuemin the floor the
       resize clamps to (lowered to the width when the layout renders the
       column narrower than that, and for the length of a drag the floor

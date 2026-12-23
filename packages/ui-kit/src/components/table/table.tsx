@@ -178,8 +178,8 @@ function pinTableWidth(cells: HTMLTableCellElement[]): void {
  * change the table's width, so only the last one also has to respect a
  * `min-width` on the table (the collection view's 960px): below that the
  * browser would widen the table back and spread the difference over every
- * column, and the width the handle announced would no longer be the one on
- * screen. A column that renders below its own floor when the operation
+ * column, and the column would no longer render at the width the resize
+ * wrote. A column that renders below its own floor when the operation
  * starts keeps that width as its floor, so a resize lets it grow and never
  * narrows it further.
  */
