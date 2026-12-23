@@ -227,9 +227,11 @@ describe('change-set classification over any (baseline, target, local)', () => {
             changeSet.clean.filter((e) => e.path === p).length + changeSet.conflicts.filter((e) => e.path === p).length;
           expect(occurrences).toBe(differs ? 1 : 0);
           if (!differs) continue;
-          // A file the developer deleted reads as "not modified" (see the
-          // known-failure example on deleted files below).
-          const localSameAsBaseline = userDeleted(p) || (s.local[p] ?? null) === (baseline[p] ?? null);
+          // How a file the developer deleted is classified is the open
+          // question of #807, covered by the known-failure test below, so this
+          // property does not pin today's answer.
+          if (userDeleted(p)) continue;
+          const localSameAsBaseline = (s.local[p] ?? null) === (baseline[p] ?? null);
           const isConflict = changeSet.conflicts.some((e) => e.path === p);
           expect(isConflict).toBe(!localSameAsBaseline);
         }
