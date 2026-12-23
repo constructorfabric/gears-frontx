@@ -52,9 +52,10 @@ function minWidthOf(cell: HTMLTableCellElement, override: number | undefined): n
  * may serialise it to fewer digits than it lays out with. So the rect is
  * taken wherever the two agree, and the used value where an ancestor's
  * `zoom` or transform, or a content-box cell, sets them apart: a rect
- * written back there would move the column. An element with no box
- * (`display: none`, a detached table) renders at no width: its computed
- * `width` is the declared one, not a used one, so it reads its empty rect.
+ * written back there would move the column. An empty rect reads as no
+ * width, whatever the computed `width` says: an element with no box
+ * (`display: none`, a detached table) has no used width, only a declared
+ * one or none, and one scaled to nothing is read as it renders.
  */
 const SAME_WIDTH_TOLERANCE = 0.01;
 
@@ -353,14 +354,13 @@ function TableColumnResizer({ minWidth }: TableColumnResizerProps) {
     }
     const cells = headerCellsOf(cell);
     const now = Math.round(renderedWidthOf(cell));
-    // Before the first resize no column has an inline width yet, so the
-    // floor reads each other column's rendered width, as the drag will once
-    // it freezes them.
-    const widthOf = (column: HTMLTableCellElement) => frozenWidthOf(column) || renderedWidthOf(column);
+    // The floor reads each other column's rendered width, which is the one
+    // the first resize freezes and a later one finds written: a declared
+    // width a column does not render at is not what the resize clamps to.
     const table = cell.closest('table');
     setBounds({
       now,
-      min: Math.round(minSelfOf(cells, cells.indexOf(cell), minWidth, widthOf)),
+      min: Math.round(minSelfOf(cells, cells.indexOf(cell), minWidth, renderedWidthOf)),
       max: Math.round(table ? renderedWidthOf(table) : 0),
     });
     // A width already announced follows the column (a neighbour's drag may

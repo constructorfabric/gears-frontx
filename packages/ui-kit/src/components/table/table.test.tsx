@@ -716,6 +716,27 @@ describe('TableHead column resize', () => {
     fireEvent(handle, pointerEvent('pointerup', {}));
   });
 
+  it("counts a hidden column at no width in the last column's floor before any resize", () => {
+    const { container } = render(
+      <Table style={{ minWidth: 800 }}>
+        <TableHeader>
+          <TableRow>
+            <TableHead>Name</TableHead>
+            <TableHead style={{ display: 'none', width: 200 }}>Owner</TableHead>
+            <TableHead resizable>Role</TableHead>
+          </TableRow>
+        </TableHeader>
+      </Table>,
+    );
+    Array.from(container.querySelectorAll('th')).forEach((cell, index) => {
+      vi.spyOn(cell, 'getBoundingClientRect').mockImplementation(() => ({ width: [300, 0, 500][index] }) as DOMRect);
+    });
+    const handle = screen.getByRole('separator');
+    fireEvent.focus(handle);
+    expect(handle.getAttribute('aria-valuenow')).toBe('500');
+    expect(handle.getAttribute('aria-valuemin')).toBe('500');
+  });
+
   it('freezes a hidden column with a declared width at no width', () => {
     const { container } = render(
       <Table>
