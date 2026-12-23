@@ -55,7 +55,7 @@ export function parseStoredSession(
   // The identifier goes onto records, so any other stored value counts as no session.
   if (typeof session.id !== 'string' || session.id === '') return;
 
-  // Both times must be timestamps not later than now: the reset rule compares the start time.
+  // Both times must be timestamps not later than now, so a stored session never outlives its window.
   if (!isPastTimeStamp(session.startTime) || !isPastTimeStamp(session.lastActivity)) return;
 
   // if the session has already ended, return null

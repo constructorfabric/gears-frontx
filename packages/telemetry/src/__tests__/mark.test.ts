@@ -2,7 +2,8 @@
 // of cpt-frontx-telemetry-dod-microfrontend-reporting-mfe-limit.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { TelemetryConnector } from '../connectors/types';
-import { nothingStored } from './helpers/consentSource';
+import { consentOptions, sharedAnswer } from './helpers/consentAnswer';
+import { settle } from './helpers/settle';
 import { telemetryElementHookKey } from '../plugins/autocapture/elementHook';
 import { createTelemetryWithBuildKind } from '../services/telemetry';
 import type { TelemetryApiPayload, TelemetryRecord } from '../utils/eventTypes';
@@ -36,7 +37,7 @@ function setup(extra: Record<string, unknown> = {}) {
       namespace: 'shell',
       connectors: [connector],
       ...extra,
-      consent: { source: nothingStored, ...(extra.consent as object | undefined) },
+      consent: { ...consentOptions(sharedAnswer()), ...(extra.consent as object | undefined) },
     } as never,
     'production',
   );
@@ -58,6 +59,7 @@ describe('the microfrontend mark through the client', () => {
     for (let i = 0; i < 501; i += 1) telemetry.receiveReport(report(`billing.e${i}`));
     expect(records.filter((r) => r.name.startsWith('billing.'))).toEqual([]);
     telemetry.setConsent('granted');
+    settle();
     const got = records.filter((r) => r.name.startsWith('billing.')).map((r) => r.name);
     expect(got).toEqual(Array.from({ length: 500 }, (_, i) => `billing.e${i + 1}`));
     telemetry.destroy();
@@ -119,6 +121,7 @@ describe('the microfrontend mark through the client', () => {
     telemetry.receiveReport(report('billing.mid'));
     telemetry.logEvent('shell.after');
     telemetry.setConsent('granted');
+    settle();
     const names = records
       .map((r) => r.name)
       .filter((n) => n === 'shell.before' || n === 'autocapture_click' || n === 'billing.mid' || n === 'shell.after');
@@ -132,6 +135,7 @@ describe('the microfrontend mark through the client', () => {
     clickInside();
     for (let i = 0; i < 1000; i += 1) telemetry.logEvent(`fill${i}`);
     telemetry.setConsent('granted');
+    settle();
     expect(records.some((r) => r.name === 'autocapture_click')).toBe(false);
     expect(records.filter((r) => r.name.startsWith('fill'))).toHaveLength(1000);
     telemetry.destroy();

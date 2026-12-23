@@ -7,6 +7,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { TelemetryRecord } from '../utils/eventTypes';
 import { entry, errors, has, hide, hook, make, plugin, report, setup, state } from './helpers/gapClient';
+import { settle } from './helpers/settle';
 
 setup();
 
@@ -42,6 +43,7 @@ describe('the page view later records name', () => {
     window.history.pushState(null, '', '/while-denied');
     client.setConsent('granted');
     client.logEvent('after');
+    settle();
     expect(views).toEqual([]);
     expect(causes).toHaveProperty('after', undefined);
     window.history.pushState(null, '', '/after');
@@ -68,6 +70,7 @@ describe('the page view later records name', () => {
     window.history.pushState(null, '', '/held');
     client.setConsent('granted');
     client.logEvent('after');
+    settle();
     expect(views).toHaveLength(1);
     expect(causes.after).toBe(views[0]);
   });

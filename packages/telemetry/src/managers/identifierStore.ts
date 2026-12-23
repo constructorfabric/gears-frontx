@@ -1,23 +1,33 @@
-// The identifier store: the one module that reads, writes or removes the session key and the
-// device key in browser storage. The session manager and the device plugin go through it.
+// The identifier store: the one module that reads, writes or removes the session key, the device
+// key and the markers key in browser storage. The session manager and the device plugin go through
+// it. In a client with application connectors it records beside the stored pair the two consent
+// markers it was written with, takes up a stored pair only when those markers are the current ones,
+// and takes up and writes nothing while an own change of this tab is not yet stored.
 // @cpt-flow:cpt-frontx-telemetry-flow-identifier-storage-follow-consent:p1
 // @cpt-flow:cpt-frontx-telemetry-flow-identifier-storage-returning-user:p1
 // @cpt-flow:cpt-frontx-telemetry-flow-identifier-storage-reset:p1
 // @cpt-state:cpt-frontx-telemetry-state-identifier-storage-mode:p1
+// @cpt-state:cpt-frontx-telemetry-state-identifier-storage-pause:p1
 // @cpt-state:cpt-frontx-telemetry-state-identifier-storage-reset:p2
 // @cpt-dod:cpt-frontx-telemetry-dod-identifier-storage-shipped-without-connectors:p1
 // @cpt-dod:cpt-frontx-telemetry-dod-identifier-storage-mode-follows-consent:p1
 // @cpt-dod:cpt-frontx-telemetry-dod-identifier-storage-memory-start:p1
 // @cpt-dod:cpt-frontx-telemetry-dod-identifier-storage-switch-to-storage:p1
 // @cpt-dod:cpt-frontx-telemetry-dod-identifier-storage-switch-to-memory:p1
-// @cpt-dod:cpt-frontx-telemetry-dod-identifier-storage-denial-pair:p1
 // @cpt-dod:cpt-frontx-telemetry-dod-identifier-storage-device-identifier:p1
 // @cpt-dod:cpt-frontx-telemetry-dod-identifier-storage-session:p1
+// @cpt-dod:cpt-frontx-telemetry-dod-identifier-storage-marker-rule:p1
+// @cpt-dod:cpt-frontx-telemetry-dod-identifier-storage-unsettled:p1
+// @cpt-dod:cpt-frontx-telemetry-dod-identifier-storage-adoption:p1
+// @cpt-dod:cpt-frontx-telemetry-dod-identifier-storage-new-pair:p1
 // @cpt-dod:cpt-frontx-telemetry-dod-identifier-storage-identity-reset:p1
+// @cpt-dod:cpt-frontx-telemetry-dod-identifier-storage-pause:p1
+// @cpt-dod:cpt-frontx-telemetry-dod-identifier-storage-tabs-disagree:p1
 // @cpt-dod:cpt-frontx-telemetry-dod-identifier-storage-storage-failure:p1
 // @cpt-dod:cpt-frontx-telemetry-dod-identifier-storage-single-owner:p1
 // @cpt-dod:cpt-frontx-telemetry-dod-identifier-storage-destroy:p1
 // @cpt-dod:cpt-frontx-telemetry-dod-identifier-storage-ordering:p1
+// @cpt-dod:cpt-frontx-telemetry-dod-identifier-storage-identifier-oracle:p1
 // @cpt-dod:cpt-frontx-telemetry-dod-identifier-storage-checks-pass:p1
 // @cpt-dod:cpt-frontx-telemetry-dod-event-collection-session:p1
 import type { TelemetryConsentState } from '../connectors/types';
@@ -28,29 +38,80 @@ import { getLocalStorageKey } from '../utils/utils';
 
 export type IdentifierStorageMode = 'not-started' | 'memory' | 'storage' | 'closed';
 
+/** The revocation marker and the reset marker a stored pair was written with, or the current ones. */
+export type IdentifierMarkers = { revocation: string; reset: string };
+
+/**
+ * What the consent gate says about one consent call it tells the store: whether it is an own change
+ * of this tab or a state read from the consent source, whether it is a denial (a change of the
+ * effective state to denied), and whether it moved the effective state away from granted.
+ */
+export type ConsentCall = { origin: 'own' | 'read'; denial: boolean; fromGranted: boolean };
+
+/** What the first successful read after a pause gave: the consent answer and both markers. */
+export type PauseEndRead = { answer: TelemetryConsentState; markers: IdentifierMarkers };
+
+/** A state read from the consent source that is not a denial. */
+const READ: ConsentCall = { origin: 'read', denial: false, fromGranted: false };
+
 /** What a test on the store module reads; not part of the public API. */
 export type IdentifierStoreInternals = {
   mode: IdentifierStorageMode;
   deviceId: string | undefined;
   session: TelemetrySession | undefined;
-  resetMarker: 'none' | 'pending' | 'applied';
-  resetTime: number | undefined;
+  /** The reset marker state machine: none, pending, unsettled or applied. */
+  resetMarker: 'none' | 'pending' | 'unsettled' | 'applied';
+  /** The current markers, or undefined before the client gave any. */
+  markers: IdentifierMarkers | undefined;
+  unsettled: boolean;
+  paused: boolean;
+  /** A session write, a stale-session removal or a markers write failed and no later one succeeded. */
   sessionWriteFailed: boolean;
   deviceStillToWrite: boolean;
+  /** A settle during a pause left its write to the end of the pause. */
+  writeOwed: boolean;
+  /** The store gave up browser storage for the page. */
+  givenUp: boolean;
+  /** A reset found from another tab owes the write of its new pair to the next handover of both markers. */
+  resetWriteOwed: boolean;
 };
 
 export type IdentifierStore = {
   /** True in a client with application connectors: the mode follows the consent gate. */
   followsConsent: boolean;
-  /** The consent gate's start pass gives the first mode. */
-  start: (effective: TelemetryConsentState) => void;
+  /** The consent gate's start pass gives the first mode, with the consent answer read at start. */
+  start: (effective: TelemetryConsentState, answer?: TelemetryConsentState) => void;
   /**
-   * The consent gate tells the effective state after every valid `setConsent`. `denial` says that
-   * the call changed it to denied, which also replaces the session and the device identifier.
+   * The consent gate tells the effective state for every own `setConsent` call and every state
+   * read it applies that changes the effective state or is not granted. Without `call` it is a
+   * state read that is not a denial.
    */
-  consentState: (effective: TelemetryConsentState, denial?: boolean) => void;
-  /** Replaces the session and the device identifier. */
-  resetIdentity: () => void;
+  consentState: (effective: TelemetryConsentState, call?: ConsentCall) => void;
+  /**
+   * The client gives the markers it treats as current, one or both, with whether an own change of
+   * this tab is still outstanding or unsaved. An unsettled store with no own change left settles.
+   */
+  markers: (given: Partial<IdentifierMarkers>, ownOutstanding: boolean) => void;
+  /** "Own change settled, with these markers": the client took them as applied, with no own change left. */
+  settle: (markers: IdentifierMarkers) => void;
+  /**
+   * The consent gate's pause started: the store keeps its values in memory and neither reads,
+   * writes nor removes stored ones because of the failure. A denial and a reset apply as usual.
+   */
+  pause: () => void;
+  /**
+   * The pause ended; `effective` is the state the end of the pause gives, `read` the answer and
+   * the markers read. A store that never started takes those markers and its first mode, else the
+   * mode `effective` gives.
+   */
+  endPause: (effective: TelemetryConsentState, read?: PauseEndRead) => void;
+  /**
+   * The consent check or a consent write found a denial this tab missed: the store drops its
+   * in-memory pair and makes a new one, and switches to memory mode, without removing the stored keys.
+   */
+  missedDenial: () => void;
+  /** Replaces the session and the device identifier; `origin` says whether it is the client's own reset. */
+  resetIdentity: (origin?: 'own' | 'found') => void;
   /** The consent gate's destroy drop closes the store. */
   destroy: () => void;
   getSession: () => TelemetrySession | undefined;
@@ -59,6 +120,33 @@ export type IdentifierStore = {
   /** Internal accessor for the store's own tests. */
   internals: () => IdentifierStoreInternals;
 };
+
+/** What a write is asked to do. */
+type WriteAsk = { session?: boolean; device?: boolean; markersOnly?: boolean; overStale?: boolean };
+
+/** What the marker rule decides about a stored pair. */
+type Acceptance = 'nothing' | 'accepted' | 'adopted' | 'absent';
+
+/** The recorded markers as read: the raw value, or that the read threw. */
+type MarkersRead = { raw: string | null; threw: boolean };
+
+/** The markers a value under the markers key holds, or undefined when it cannot be parsed as both. */
+function parseMarkers(raw: string): IdentifierMarkers | undefined {
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    if (
+      typeof parsed === 'object' &&
+      parsed !== null &&
+      typeof (parsed as IdentifierMarkers).revocation === 'string' &&
+      typeof (parsed as IdentifierMarkers).reset === 'string'
+    ) {
+      return parsed as IdentifierMarkers;
+    }
+  } catch {
+    // Not JSON: counts as markers that differ.
+  }
+  return undefined;
+}
 
 export function createIdentifierStore(params: {
   config: TelemetryConfigNormalized;
@@ -69,15 +157,40 @@ export function createIdentifierStore(params: {
   const { config, logger, followsConsent } = params;
   const sessionKey = getSessionKey(config.storagePrefix);
   const deviceKey = getLocalStorageKey('device_id', config.storagePrefix);
+  // The same key builder and storage prefix as the two keys above, so the same storage scope.
+  const markersKey = getLocalStorageKey('identifier_markers', config.storagePrefix);
 
   let mode: IdentifierStorageMode = 'not-started';
   let heldDeviceId: string | undefined;
   let heldSession: TelemetrySession | undefined;
+  // The markers the client gave as current; the store never reads the consent source.
+  let current: IdentifierMarkers | undefined;
+  // From an own change until the client says it settled: no stored pair is accepted and nothing is written.
+  let unsettled = false;
+  // A reset called before start, applied at start before anything is read.
   let resetPending = false;
+  // A reset was applied, or the store settled: the reset marker state machine is in applied.
   let resetApplied = false;
-  let resetTime: number | undefined;
-  let sessionWriteFailed = false;
+  // A session write, a stale-session removal or a markers write failed and no later session write
+  // with its markers write succeeded.
+  let writeFailed = false;
   let deviceStillToWrite = false;
+  // Set from the gate's pause until its end: nothing stored is read, written or removed because of the failure.
+  let paused = false;
+  // A settle during a pause: the end of the pause writes the held pair.
+  let writeOwed = false;
+  // A write over a stale stored session failed and so did the removal of the keys after it.
+  let givenUp = false;
+  // Set only while start runs: adoption is possible then, and again later only while an adoption made
+  // at start has not had its markers written beside the pair.
+  let starting = false;
+  // An adoption whose markers write has not succeeded yet: the adopted pair is kept and adopted again.
+  let adoptionUnmarked = false;
+  // A reset found from another tab in browser-storage mode: its new pair is written at the next
+  // handover of both markers, after the state read of the same check or write has been applied.
+  let resetWriteOwed = false;
+  // The consent answer read at start, which adoption needs to be granted itself.
+  let startAnswer: TelemetryConsentState | undefined;
   // The collector-only client reads the device identifier once, at the device plugin's setup.
   let shippedDeviceId: string | undefined;
 
@@ -85,6 +198,11 @@ export function createIdentifierStore(params: {
     followsConsent,
     start,
     consentState,
+    markers,
+    settle,
+    pause,
+    endPause,
+    missedDenial,
     resetIdentity,
     destroy,
     getSession,
@@ -94,20 +212,17 @@ export function createIdentifierStore(params: {
       mode,
       deviceId: followsConsent ? heldDeviceId : shippedDeviceId,
       session: heldSession,
-      resetMarker: resetApplied ? 'applied' : resetPending ? 'pending' : 'none',
-      resetTime,
-      sessionWriteFailed,
+      resetMarker: resetPending ? 'pending' : unsettled ? 'unsettled' : resetApplied ? 'applied' : 'none',
+      markers: current && { ...current },
+      unsettled,
+      paused,
+      sessionWriteFailed: writeFailed,
       deviceStillToWrite,
+      writeOwed,
+      givenUp,
+      resetWriteOwed,
     }),
   };
-
-  // A denial counts as a reset here. The reset time is that of the last of either.
-  // A stored session that started earlier than the reset time is from before the reset. One that
-  // started at the reset time or later is taken: it is this client's own, or the session of
-  // another tab that applied the same reset, and the tabs then share it.
-  function absentUnderResetRule(session: TelemetrySession) {
-    return resetTime !== undefined && session.startTime < resetTime;
-  }
 
   function makeSession(now: number): TelemetrySession {
     return { id: crypto.randomUUID(), startTime: now, lastActivity: now };
@@ -119,21 +234,73 @@ export function createIdentifierStore(params: {
       : undefined;
   }
 
-  /** Reads and parses the stored session record; throws when the read throws. */
-  function readStoredSession() {
-    return parseStoredSession(localStorage.getItem(sessionKey), config.sessionDuration);
+  /** Reads the raw stored session; throws when the read throws. */
+  function readSessionRaw() {
+    return localStorage.getItem(sessionKey);
+  }
+
+  /** Reads the markers key; a read that throws is reported as such, never thrown. */
+  function readMarkers(): MarkersRead {
+    try {
+      return { raw: localStorage.getItem(markersKey), threw: false };
+    } catch {
+      return { raw: null, threw: true };
+    }
+  }
+
+  // The marker rule: whether a stored pair is accepted, adopted, absent, or nothing is stored.
+  // @cpt-algo:cpt-frontx-telemetry-algo-identifier-storage-accept:p1
+  function accept(hasValue: boolean, recorded: MarkersRead): Acceptance {
+    // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-accept:p1:inst-ac-nothing
+    if (!hasValue) {
+      return 'nothing';
+    }
+    // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-accept:p1:inst-ac-nothing
+    // An unsettled store, a start that applied a reset whose write is not stored included, accepts nothing.
+    // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-accept:p1:inst-ac-reset-at-start
+    if (unsettled) {
+      return 'absent';
+    }
+    // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-accept:p1:inst-ac-reset-at-start
+    const parsed = recorded.raw === null ? undefined : parseMarkers(recorded.raw);
+    // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-accept:p1:inst-ac-equal
+    if (parsed && current && parsed.revocation === current.revocation && parsed.reset === current.reset) {
+      return 'accepted';
+    }
+    // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-accept:p1:inst-ac-equal
+    // A value that cannot be parsed and a read that threw count as markers that differ, never as none.
+    // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-accept:p1:inst-ac-differ
+    if (recorded.raw !== null || recorded.threw) {
+      return 'absent';
+    }
+    // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-accept:p1:inst-ac-differ
+    // No markers beside the pair: an earlier version of the package wrote it.
+    // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-accept:p1:inst-ac-no-markers
+    // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-accept:p1:inst-ac-adopt
+    // @cpt-begin:cpt-frontx-telemetry-flow-identifier-storage-returning-user:p1:inst-ru-adopt
+    if ((starting || adoptionUnmarked) && startAnswer === 'granted' && current?.revocation === '' && current.reset === '') {
+      return 'adopted';
+    }
+    // @cpt-end:cpt-frontx-telemetry-flow-identifier-storage-returning-user:p1:inst-ru-adopt
+    // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-accept:p1:inst-ac-adopt
+    // A grant only through `unsetCountsAsGranted`, a non-empty marker and any time after start.
+    // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-accept:p1:inst-ac-not-adopted
+    return 'absent';
+    // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-accept:p1:inst-ac-not-adopted
+    // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-accept:p1:inst-ac-no-markers
   }
 
   /**
-   * Reads both keys for a switch to browser storage, each on its own: a read that throws is
-   * logged and that value counts as not stored, whatever the other read gave.
+   * Reads the three keys for a switch to browser storage, each on its own: a read that throws is
+   * logged and that value counts as not stored, whatever the other reads gave. A markers read that
+   * throws counts as markers that differ.
    */
   function readStoredPair() {
     let storedDeviceId: string | null = null;
-    let storedSession: TelemetrySession | undefined;
+    let sessionRaw: string | null = null;
+    let recorded: MarkersRead;
     // What an earlier page load stored under a grant is found here.
     // @cpt-begin:cpt-frontx-telemetry-flow-identifier-storage-returning-user:p1:inst-ru-user-returns
-    // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-switch-to-storage:p1:inst-sw-read
     // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-switch-to-storage:p1:inst-sw-read-failed
     try {
       storedDeviceId = localStorage.getItem(deviceKey);
@@ -141,31 +308,30 @@ export function createIdentifierStore(params: {
       logger.logError('Telemetry: reading the stored device identifier failed.', error);
     }
     try {
-      storedSession = readStoredSession();
+      sessionRaw = readSessionRaw();
     } catch (error) {
       logger.logError('Telemetry: reading the stored session failed.', error);
     }
+    try {
+      recorded = { raw: localStorage.getItem(markersKey), threw: false };
+    } catch (error) {
+      logger.logError('Telemetry: reading the stored identifier markers failed.', error);
+      recorded = { raw: null, threw: true };
+    }
     // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-switch-to-storage:p1:inst-sw-read-failed
-    // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-switch-to-storage:p1:inst-sw-read
     // @cpt-end:cpt-frontx-telemetry-flow-identifier-storage-returning-user:p1:inst-ru-user-returns
-    return { storedDeviceId, storedSession };
+    return {
+      storedDeviceId,
+      storedSession: parseStoredSession(sessionRaw, config.sessionDuration),
+      hasValue: !!storedDeviceId || sessionRaw !== null,
+      recorded,
+    };
   }
 
-  // The new pair of a reset or a denial. From here on no stored device identifier is taken over and a
-  // stored session from before this moment is absent. A client that holds no session yet, before the
-  // first refresh, makes none: that refresh makes it, and the session-start event is recorded.
-  function replaceHeldPair() {
-    const now = Date.now();
-    resetApplied = true;
-    resetTime = now;
-    heldDeviceId = crypto.randomUUID();
-    heldSession = heldSession && makeSession(now);
-  }
-
-  function removeKeys(keys = [sessionKey, deviceKey]) {
-    // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-switch-to-memory:p1:inst-sm-remove
+  /** Removes the three keys without reading them; each removal that throws is logged. */
+  function removeKeys() {
     // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-switch-to-memory:p1:inst-sm-remove-failed
-    for (const key of keys) {
+    for (const key of [sessionKey, deviceKey, markersKey]) {
       try {
         localStorage.removeItem(key);
       } catch (error) {
@@ -173,79 +339,72 @@ export function createIdentifierStore(params: {
       }
     }
     // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-switch-to-memory:p1:inst-sm-remove-failed
-    // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-switch-to-memory:p1:inst-sm-remove
   }
 
   // @cpt-algo:cpt-frontx-telemetry-algo-identifier-storage-start:p1
-  function start(effective: TelemetryConsentState) {
+  function start(effective: TelemetryConsentState, answer?: TelemetryConsentState) {
     // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-start:p1:inst-st-check-closed
     if (mode !== 'not-started' || !followsConsent) {
       return;
     }
     // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-start:p1:inst-st-check-closed
-    // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-start:p1:inst-st-pending-reset
-    // @cpt-begin:cpt-frontx-telemetry-state-identifier-storage-reset:p2:inst-rm-apply-at-start
-    // @cpt-begin:cpt-frontx-telemetry-flow-identifier-storage-reset:p1:inst-rs-before-start
-    const resetAtStart = resetPending;
-    if (resetAtStart) {
-      resetPending = false;
-      resetApplied = true;
-      resetTime = Date.now();
-    }
-    // @cpt-end:cpt-frontx-telemetry-flow-identifier-storage-reset:p1:inst-rs-before-start
-    // @cpt-end:cpt-frontx-telemetry-state-identifier-storage-reset:p2:inst-rm-apply-at-start
-    // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-start:p1:inst-st-pending-reset
-    // A denied start is a denial the client applies: the pair made below is not the stored one, and
-    // a later grant takes up none from before it.
-    // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-start:p1:inst-st-denied
-    // @cpt-begin:cpt-frontx-telemetry-state-identifier-storage-reset:p2:inst-rm-denied-start
-    if (effective === 'denied') {
-      resetApplied = true;
-      resetTime = Date.now();
-    }
-    // @cpt-end:cpt-frontx-telemetry-state-identifier-storage-reset:p2:inst-rm-denied-start
-    // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-start:p1:inst-st-denied
-    // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-start:p1:inst-st-check-granted
-    // @cpt-begin:cpt-frontx-telemetry-flow-identifier-storage-follow-consent:p1:inst-fc-start
-    // @cpt-begin:cpt-frontx-telemetry-flow-identifier-storage-returning-user:p1:inst-ru-start
-    if (effective === 'granted') {
-      // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-start:p1:inst-st-start-storage
-      // @cpt-begin:cpt-frontx-telemetry-state-identifier-storage-mode:p1:inst-md-start-storage
-      const written = switchToStorage();
-      // @cpt-end:cpt-frontx-telemetry-state-identifier-storage-mode:p1:inst-md-start-storage
-      // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-start:p1:inst-st-start-storage
-      // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-start:p1:inst-st-reset-write-failed
-      if (resetAtStart && !written) {
+    starting = true;
+    startAnswer = answer;
+    try {
+      // A reset called before start is applied before anything is read: the stored pair goes unread,
+      // and the store stays unsettled unless the client already said the reset's write was stored.
+      // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-start:p1:inst-st-pending-reset
+      // @cpt-begin:cpt-frontx-telemetry-state-identifier-storage-reset:p2:inst-rm-apply-at-start
+      // @cpt-begin:cpt-frontx-telemetry-state-identifier-storage-reset:p2:inst-rm-apply-at-start-settled
+      // @cpt-begin:cpt-frontx-telemetry-flow-identifier-storage-reset:p1:inst-rs-before-start
+      if (resetPending) {
+        resetPending = false;
+        resetApplied = true;
         removeKeys();
-        deviceStillToWrite = true;
+        heldDeviceId = crypto.randomUUID();
+        heldSession = undefined;
       }
-      // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-start:p1:inst-st-reset-write-failed
-      // Start can stop before the first refresh, which would otherwise be what replaces the session
-      // from before the reset; the next page load would take that session up.
-      // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-start:p1:inst-st-reset-session
-      if (resetAtStart && written && heldSession === undefined) {
-        removeKeys([sessionKey]);
+      // @cpt-end:cpt-frontx-telemetry-flow-identifier-storage-reset:p1:inst-rs-before-start
+      // @cpt-end:cpt-frontx-telemetry-state-identifier-storage-reset:p2:inst-rm-apply-at-start-settled
+      // @cpt-end:cpt-frontx-telemetry-state-identifier-storage-reset:p2:inst-rm-apply-at-start
+      // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-start:p1:inst-st-pending-reset
+      // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-start:p1:inst-st-check-granted
+      // @cpt-begin:cpt-frontx-telemetry-flow-identifier-storage-follow-consent:p1:inst-fc-start
+      // @cpt-begin:cpt-frontx-telemetry-flow-identifier-storage-returning-user:p1:inst-ru-start
+      if (effective === 'granted') {
+        // A write in this switch that failed is handled by the write itself, which leaves no stale
+        // stored session beside the current markers.
+        // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-start:p1:inst-st-start-storage
+        // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-start:p1:inst-st-reset-write-failed
+        // @cpt-begin:cpt-frontx-telemetry-state-identifier-storage-mode:p1:inst-md-start-storage
+        switchToStorage();
+        // @cpt-end:cpt-frontx-telemetry-state-identifier-storage-mode:p1:inst-md-start-storage
+        // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-start:p1:inst-st-reset-write-failed
+        // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-start:p1:inst-st-start-storage
       }
-      // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-start:p1:inst-st-reset-session
+      // @cpt-end:cpt-frontx-telemetry-flow-identifier-storage-returning-user:p1:inst-ru-start
+      // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-start:p1:inst-st-check-granted
+      // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-start:p1:inst-st-check-not-granted
+      else {
+        // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-start:p1:inst-st-remove-keys
+        // @cpt-begin:cpt-frontx-telemetry-state-identifier-storage-mode:p1:inst-md-start-memory
+        // @cpt-begin:cpt-frontx-telemetry-state-identifier-storage-mode:p1:inst-md-locked
+        switchToMemory(true);
+        // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-start:p1:inst-st-remove-keys
+        // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-start:p1:inst-st-make-device
+        heldDeviceId = crypto.randomUUID();
+        // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-start:p1:inst-st-make-device
+        // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-start:p1:inst-st-no-session
+        heldSession = undefined;
+        // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-start:p1:inst-st-no-session
+        // @cpt-end:cpt-frontx-telemetry-state-identifier-storage-mode:p1:inst-md-locked
+        // @cpt-end:cpt-frontx-telemetry-state-identifier-storage-mode:p1:inst-md-start-memory
+      }
+      // @cpt-end:cpt-frontx-telemetry-flow-identifier-storage-follow-consent:p1:inst-fc-start
+      // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-start:p1:inst-st-check-not-granted
+    } finally {
+      starting = false;
     }
-    // @cpt-end:cpt-frontx-telemetry-flow-identifier-storage-returning-user:p1:inst-ru-start
-    // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-start:p1:inst-st-check-granted
-    // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-start:p1:inst-st-check-not-granted
-    else {
-      // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-start:p1:inst-st-remove-keys
-      // @cpt-begin:cpt-frontx-telemetry-state-identifier-storage-mode:p1:inst-md-start-memory
-      switchToMemory();
-      // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-start:p1:inst-st-remove-keys
-      // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-start:p1:inst-st-make-device
-      heldDeviceId = crypto.randomUUID();
-      // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-start:p1:inst-st-make-device
-      // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-start:p1:inst-st-no-session
-      heldSession = undefined;
-      // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-start:p1:inst-st-no-session
-      // @cpt-end:cpt-frontx-telemetry-state-identifier-storage-mode:p1:inst-md-start-memory
-    }
-    // @cpt-end:cpt-frontx-telemetry-flow-identifier-storage-follow-consent:p1:inst-fc-start
-    // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-start:p1:inst-st-check-not-granted
     // Either branch set the mode, so the store has left not started.
     // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-start:p1:inst-st-mark-started
     // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-start:p1:inst-st-return
@@ -255,12 +414,21 @@ export function createIdentifierStore(params: {
   }
 
   // @cpt-algo:cpt-frontx-telemetry-algo-identifier-storage-consent-state:p1
-  function consentState(effective: TelemetryConsentState, denial = false) {
+  function consentState(effective: TelemetryConsentState, call: ConsentCall = READ) {
     // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-consent-state:p1:inst-cs-check-closed
     if (mode === 'closed' || !followsConsent) {
       return;
     }
     // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-consent-state:p1:inst-cs-check-closed
+    // Before anything below, so a switch to browser storage takes up and writes nothing until the
+    // change is stored; also before start in a client that started paused, and during a pause.
+    // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-consent-state:p1:inst-cs-own
+    // @cpt-begin:cpt-frontx-telemetry-state-identifier-storage-reset:p2:inst-rm-own
+    if (call.origin === 'own') {
+      unsettled = true;
+    }
+    // @cpt-end:cpt-frontx-telemetry-state-identifier-storage-reset:p2:inst-rm-own
+    // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-consent-state:p1:inst-cs-own
     // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-consent-state:p1:inst-cs-check-started
     // @cpt-begin:cpt-frontx-telemetry-state-identifier-storage-mode:p1:inst-md-before-start
     // @cpt-begin:cpt-frontx-telemetry-flow-identifier-storage-follow-consent:p1:inst-fc-consent-before-start
@@ -270,9 +438,25 @@ export function createIdentifierStore(params: {
     // @cpt-end:cpt-frontx-telemetry-flow-identifier-storage-follow-consent:p1:inst-fc-consent-before-start
     // @cpt-end:cpt-frontx-telemetry-state-identifier-storage-mode:p1:inst-md-before-start
     // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-consent-state:p1:inst-cs-check-started
+    // During a pause only a denial applies; a grant or unknown waits for the end of the pause.
+    // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-consent-state:p1:inst-cs-check-paused
+    // @cpt-begin:cpt-frontx-telemetry-state-identifier-storage-pause:p1:inst-pm-other-state
+    if (paused && effective !== 'denied') {
+      return;
+    }
+    // @cpt-end:cpt-frontx-telemetry-state-identifier-storage-pause:p1:inst-pm-other-state
+    // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-consent-state:p1:inst-cs-check-paused
     // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-consent-state:p1:inst-cs-check-granted
     // @cpt-begin:cpt-frontx-telemetry-flow-identifier-storage-follow-consent:p1:inst-fc-set-consent
     if (effective === 'granted') {
+      // A store that gave up browser storage stays in memory, and the switch does not run.
+      // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-consent-state:p1:inst-cs-given-up
+      // @cpt-begin:cpt-frontx-telemetry-state-identifier-storage-mode:p1:inst-md-given-up
+      if (givenUp) {
+        return;
+      }
+      // @cpt-end:cpt-frontx-telemetry-state-identifier-storage-mode:p1:inst-md-given-up
+      // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-consent-state:p1:inst-cs-given-up
       // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-consent-state:p1:inst-cs-to-storage
       // @cpt-begin:cpt-frontx-telemetry-state-identifier-storage-mode:p1:inst-md-memory-storage
       // @cpt-begin:cpt-frontx-telemetry-flow-identifier-storage-follow-consent:p1:inst-fc-granted
@@ -290,25 +474,28 @@ export function createIdentifierStore(params: {
       // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-consent-state:p1:inst-cs-stay-storage
     }
     // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-consent-state:p1:inst-cs-check-granted
-    // In memory already, this removes both keys again, also when the client never had a grant.
     // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-consent-state:p1:inst-cs-check-not-granted
-    // Only a change to denied replaces the held pair; a change to unknown keeps it.
+    // @cpt-begin:cpt-frontx-telemetry-flow-identifier-storage-follow-consent:p1:inst-fc-not-granted
+    // Only a denial, as the gate says, drops the held pair; a change to unknown keeps it, so a later
+    // grant stores it. No session-start event is recorded for the next session.
     // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-consent-state:p1:inst-cs-new-pair
-    // @cpt-begin:cpt-frontx-telemetry-state-identifier-storage-reset:p2:inst-rm-denial
-    if (denial) {
-      replaceHeldPair();
+    // @cpt-begin:cpt-frontx-telemetry-state-identifier-storage-pause:p1:inst-pm-denial
+    if (call.denial) {
+      heldDeviceId = crypto.randomUUID();
+      heldSession = undefined;
     }
-    // @cpt-end:cpt-frontx-telemetry-state-identifier-storage-reset:p2:inst-rm-denial
+    // @cpt-end:cpt-frontx-telemetry-state-identifier-storage-pause:p1:inst-pm-denial
     // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-consent-state:p1:inst-cs-new-pair
+    // A read, a denial and an own change from granted remove the stored pair, also in memory already
+    // and when the client never had a grant; an own change that leaves the state as it is removes nothing.
     // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-consent-state:p1:inst-cs-to-memory
     // @cpt-begin:cpt-frontx-telemetry-state-identifier-storage-mode:p1:inst-md-storage-memory
     // @cpt-begin:cpt-frontx-telemetry-state-identifier-storage-mode:p1:inst-md-memory-memory
-    // @cpt-begin:cpt-frontx-telemetry-flow-identifier-storage-follow-consent:p1:inst-fc-not-granted
-    switchToMemory();
-    // @cpt-end:cpt-frontx-telemetry-flow-identifier-storage-follow-consent:p1:inst-fc-not-granted
+    switchToMemory(call.origin === 'read' || call.denial || call.fromGranted);
     // @cpt-end:cpt-frontx-telemetry-state-identifier-storage-mode:p1:inst-md-memory-memory
     // @cpt-end:cpt-frontx-telemetry-state-identifier-storage-mode:p1:inst-md-storage-memory
     // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-consent-state:p1:inst-cs-to-memory
+    // @cpt-end:cpt-frontx-telemetry-flow-identifier-storage-follow-consent:p1:inst-fc-not-granted
     // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-consent-state:p1:inst-cs-check-not-granted
     // @cpt-end:cpt-frontx-telemetry-flow-identifier-storage-follow-consent:p1:inst-fc-set-consent
     // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-consent-state:p1:inst-cs-return
@@ -316,40 +503,251 @@ export function createIdentifierStore(params: {
     // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-consent-state:p1:inst-cs-return
   }
 
-  /** Returns false when a write it made failed. */
+  // The markers the client treats as current, at the moments the consent-source feature names.
+  // @cpt-algo:cpt-frontx-telemetry-algo-identifier-storage-markers:p1
+  function markers(given: Partial<IdentifierMarkers>, ownOutstanding: boolean) {
+    // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-markers:p1:inst-mk-check-closed
+    if (mode === 'closed' || !followsConsent) {
+      return;
+    }
+    // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-markers:p1:inst-mk-check-closed
+    // Equal markers change nothing; changed ones make a pair recorded with the earlier markers count
+    // as absent from the next read on, so the next refresh writes the held pair with these.
+    // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-markers:p1:inst-mk-take
+    // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-markers:p1:inst-mk-same
+    // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-markers:p1:inst-mk-changed
+    // @cpt-begin:cpt-frontx-telemetry-state-identifier-storage-reset:p2:inst-rm-again
+    takeMarkers(given);
+    // @cpt-end:cpt-frontx-telemetry-state-identifier-storage-reset:p2:inst-rm-again
+    // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-markers:p1:inst-mk-changed
+    // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-markers:p1:inst-mk-same
+    // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-markers:p1:inst-mk-take
+    // How a store settles when its last own changes were discarded for another tab's denial. Only
+    // both markers, given after what the read or the write found was applied, settle it: one marker
+    // alone comes just before a found reset or denial makes the new pair, and a settle there would
+    // write the pair from before it under the new marker.
+    // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-markers:p1:inst-mk-settle
+    if (unsettled && !ownOutstanding && current !== undefined && given.revocation !== undefined && given.reset !== undefined) {
+      settle(current);
+    }
+    // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-markers:p1:inst-mk-settle
+    // The write a found reset owes, made here once what the read found has been applied, and only
+    // in browser-storage mode, settled, outside a pause.
+    // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-identity-reset:p1:inst-ir-write
+    if (resetWriteOwed && given.revocation !== undefined && given.reset !== undefined) {
+      resetWriteOwed = false;
+      if (mode === 'storage' && !unsettled && !paused) {
+        writeFoundReset();
+      }
+    }
+    // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-identity-reset:p1:inst-ir-write
+    // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-markers:p1:inst-mk-return
+    return;
+    // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-markers:p1:inst-mk-return
+  }
+
+  // Before a baseline only both markers together can be current.
+  function takeMarkers(given: Partial<IdentifierMarkers>) {
+    const revocation = given.revocation ?? current?.revocation;
+    const reset = given.reset ?? current?.reset;
+    if (revocation !== undefined && reset !== undefined) {
+      current = { revocation, reset };
+    }
+  }
+
+  // "Own change settled, with these markers".
+  // @cpt-algo:cpt-frontx-telemetry-algo-identifier-storage-settle:p1
+  function settle(markersStored: IdentifierMarkers) {
+    // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-settle:p1:inst-se-check-closed
+    if (mode === 'closed' || !followsConsent) {
+      return;
+    }
+    // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-settle:p1:inst-se-check-closed
+    // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-settle:p1:inst-se-markers
+    takeMarkers(markersStored);
+    // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-settle:p1:inst-se-markers
+    // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-settle:p1:inst-se-unmark
+    // @cpt-begin:cpt-frontx-telemetry-state-identifier-storage-reset:p2:inst-rm-settle
+    // @cpt-begin:cpt-frontx-telemetry-flow-identifier-storage-follow-consent:p1:inst-fc-settle
+    unsettled = false;
+    resetApplied = true;
+    // The settle writes the held pair, which carries a found reset's new pair too.
+    resetWriteOwed = false;
+    if (mode === 'not-started') {
+      return;
+    }
+    // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-settle:p1:inst-se-unmark
+    // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-settle:p1:inst-se-paused
+    // @cpt-begin:cpt-frontx-telemetry-state-identifier-storage-pause:p1:inst-pm-settle
+    if (paused) {
+      writeOwed = true;
+      return;
+    }
+    // @cpt-end:cpt-frontx-telemetry-state-identifier-storage-pause:p1:inst-pm-settle
+    // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-settle:p1:inst-se-paused
+    // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-settle:p1:inst-se-write
+    if (mode === 'storage') {
+      writeHeldPair();
+    }
+    // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-settle:p1:inst-se-write
+    // @cpt-end:cpt-frontx-telemetry-flow-identifier-storage-follow-consent:p1:inst-fc-settle
+    // @cpt-end:cpt-frontx-telemetry-state-identifier-storage-reset:p2:inst-rm-settle
+    // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-settle:p1:inst-se-return
+    return;
+    // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-settle:p1:inst-se-return
+  }
+
+  // Writes the held session and device identifier, then the current markers, over the stored pair,
+  // which counts as absent unless its markers equal the current ones.
+  function writeHeldPair() {
+    const recorded = readMarkers();
+    const parsed = recorded.raw === null ? undefined : parseMarkers(recorded.raw);
+    const equal = !!parsed && !!current && parsed.revocation === current.revocation && parsed.reset === current.reset;
+    heldDeviceId ??= crypto.randomUUID();
+    return write({ session: true, device: true, overStale: !equal });
+  }
+
+  // The owed write of a found reset: the new pair over the stored one, which counts as absent. When it
+  // fails, browser storage keeps no pair from before the reset; the next refresh writes the new one.
+  function writeFoundReset() {
+    // With no session held, the stored one is removed, so the markers never sit beside an earlier session.
+    const ok = write({ session: true, device: true, overStale: heldSession === undefined });
+    // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-identity-reset:p1:inst-ir-write-failed
+    if (!ok && mode === 'storage') {
+      removeKeys();
+      writeFailed = true;
+      deviceStillToWrite = true;
+    }
+    // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-identity-reset:p1:inst-ir-write-failed
+  }
+
+  // @cpt-algo:cpt-frontx-telemetry-algo-identifier-storage-pause:p1
+  function pause() {
+    // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-pause:p1:inst-pa-check-closed
+    if (mode === 'closed' || !followsConsent) {
+      return;
+    }
+    // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-pause:p1:inst-pa-check-closed
+    // The mode and the held values stay; the session read, the refresh and the write work as in memory.
+    // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-pause:p1:inst-pa-mark
+    // @cpt-begin:cpt-frontx-telemetry-state-identifier-storage-pause:p1:inst-pm-pause
+    // @cpt-begin:cpt-frontx-telemetry-flow-identifier-storage-follow-consent:p1:inst-fc-pause
+    paused = true;
+    // @cpt-end:cpt-frontx-telemetry-flow-identifier-storage-follow-consent:p1:inst-fc-pause
+    // @cpt-end:cpt-frontx-telemetry-state-identifier-storage-pause:p1:inst-pm-pause
+    // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-pause:p1:inst-pa-mark
+    // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-pause:p1:inst-pa-return
+    return;
+    // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-pause:p1:inst-pa-return
+  }
+
+  // A denial another tab stored that this tab missed. The stored pair stays: it may be the pair of a
+  // grant another tab made after the denial, and the marker rule decides whether it is taken up.
+  // @cpt-algo:cpt-frontx-telemetry-algo-identifier-storage-missed-denial:p1
+  function missedDenial() {
+    // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-missed-denial:p1:inst-mi-check-closed
+    if (mode === 'closed' || mode === 'not-started' || !followsConsent) {
+      return;
+    }
+    // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-missed-denial:p1:inst-mi-check-closed
+    // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-missed-denial:p1:inst-mi-memory
+    // @cpt-begin:cpt-frontx-telemetry-state-identifier-storage-mode:p1:inst-md-missed-denial
+    // @cpt-begin:cpt-frontx-telemetry-flow-identifier-storage-follow-consent:p1:inst-fc-missed-denial
+    mode = 'memory';
+    // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-missed-denial:p1:inst-mi-memory
+    // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-missed-denial:p1:inst-mi-new-pair
+    heldDeviceId = crypto.randomUUID();
+    heldSession = undefined;
+    // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-missed-denial:p1:inst-mi-new-pair
+    // @cpt-end:cpt-frontx-telemetry-flow-identifier-storage-follow-consent:p1:inst-fc-missed-denial
+    // @cpt-end:cpt-frontx-telemetry-state-identifier-storage-mode:p1:inst-md-missed-denial
+    // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-missed-denial:p1:inst-mi-return
+    return;
+    // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-missed-denial:p1:inst-mi-return
+  }
+
+  // @cpt-algo:cpt-frontx-telemetry-algo-identifier-storage-end-pause:p1
+  function endPause(effective: TelemetryConsentState, read?: PauseEndRead) {
+    // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-end-pause:p1:inst-ep-check-paused
+    if (!paused || mode === 'closed') {
+      return;
+    }
+    // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-end-pause:p1:inst-ep-check-paused
+    // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-end-pause:p1:inst-ep-unmark
+    // @cpt-begin:cpt-frontx-telemetry-state-identifier-storage-pause:p1:inst-pm-end
+    paused = false;
+    // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-end-pause:p1:inst-ep-unmark
+    // A client that started paused: the markers read are current before acceptance or adoption.
+    // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-end-pause:p1:inst-ep-first-mode
+    if (mode === 'not-started') {
+      if (read !== undefined) {
+        takeMarkers(read.markers);
+      }
+      start(effective, read?.answer);
+    }
+    // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-end-pause:p1:inst-ep-first-mode
+    // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-end-pause:p1:inst-ep-mode
+    else {
+      consentState(effective);
+    }
+    // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-end-pause:p1:inst-ep-mode
+    // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-end-pause:p1:inst-ep-write-reset
+    if (writeOwed && mode === 'storage' && !unsettled) {
+      writeHeldPair();
+    }
+    // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-end-pause:p1:inst-ep-write-reset
+    // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-end-pause:p1:inst-ep-return
+    writeOwed = false;
+    return;
+    // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-end-pause:p1:inst-ep-return
+    // @cpt-end:cpt-frontx-telemetry-state-identifier-storage-pause:p1:inst-pm-end
+  }
+
   // @cpt-algo:cpt-frontx-telemetry-algo-identifier-storage-switch-to-storage:p1
-  function switchToStorage(): boolean {
-    let written = true;
+  function switchToStorage() {
     // Set before any write below: the write writes nothing outside browser-storage mode.
     // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-switch-to-storage:p1:inst-sw-set-mode
     mode = 'storage';
     // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-switch-to-storage:p1:inst-sw-set-mode
-    const { storedDeviceId, storedSession } = readStoredPair();
+    // While unsettled nothing is read, taken over or written; the settle writes the held pair.
+    // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-switch-to-storage:p1:inst-sw-read
+    if (unsettled) {
+      heldDeviceId ??= crypto.randomUUID();
+      return;
+    }
+    const stored = readStoredPair();
+    // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-switch-to-storage:p1:inst-sw-read
+    // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-switch-to-storage:p1:inst-sw-accept
+    const verdict = accept(stored.hasValue, stored.recorded);
+    const taken = verdict === 'accepted' || verdict === 'adopted';
+    const asked: WriteAsk = {};
+    // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-switch-to-storage:p1:inst-sw-accept
     // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-switch-to-storage:p1:inst-sw-check-device
-    if (storedDeviceId && !resetApplied) {
+    if (taken && stored.storedDeviceId) {
       // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-switch-to-storage:p1:inst-sw-take-device
       // @cpt-begin:cpt-frontx-telemetry-flow-identifier-storage-returning-user:p1:inst-ru-take-over
-      heldDeviceId = storedDeviceId;
+      heldDeviceId = stored.storedDeviceId;
       // @cpt-end:cpt-frontx-telemetry-flow-identifier-storage-returning-user:p1:inst-ru-take-over
       // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-switch-to-storage:p1:inst-sw-take-device
     }
     // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-switch-to-storage:p1:inst-sw-check-device
-    // A client that has applied a reset cannot tell whether the stored one is from before it.
+    // A stored pair that counts as absent, from before a denial or a reset or from a tab that has
+    // not applied one, gives nothing: this client keeps its own.
     // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-switch-to-storage:p1:inst-sw-own-device
     else {
       // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-switch-to-storage:p1:inst-sw-make-device
       heldDeviceId ??= crypto.randomUUID();
       // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-switch-to-storage:p1:inst-sw-make-device
       // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-switch-to-storage:p1:inst-sw-write-device
-      written = write({ device: true }) && written;
+      asked.device = true;
       // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-switch-to-storage:p1:inst-sw-write-device
     }
     // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-switch-to-storage:p1:inst-sw-own-device
     // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-switch-to-storage:p1:inst-sw-check-session
-    if (storedSession && !absentUnderResetRule(storedSession)) {
+    if (taken && stored.storedSession) {
       // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-switch-to-storage:p1:inst-sw-take-session
       // @cpt-begin:cpt-frontx-telemetry-flow-identifier-storage-returning-user:p1:inst-ru-take-over
-      heldSession = storedSession;
+      heldSession = stored.storedSession;
       // @cpt-end:cpt-frontx-telemetry-flow-identifier-storage-returning-user:p1:inst-ru-take-over
       // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-switch-to-storage:p1:inst-sw-take-session
     }
@@ -357,19 +755,38 @@ export function createIdentifierStore(params: {
     // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-switch-to-storage:p1:inst-sw-check-held-session
     else if (heldSession) {
       // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-switch-to-storage:p1:inst-sw-write-session
-      written = write({ session: true }) && written;
+      asked.session = true;
       // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-switch-to-storage:p1:inst-sw-write-session
     }
     // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-switch-to-storage:p1:inst-sw-check-held-session
+    // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-switch-to-storage:p1:inst-sw-remove-stale-session
+    asked.overStale = verdict === 'absent';
+    // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-switch-to-storage:p1:inst-sw-remove-stale-session
+    // An adoption is complete once the markers are written; until then the pair stays adopted.
+    // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-switch-to-storage:p1:inst-sw-adopt-markers
+    // @cpt-begin:cpt-frontx-telemetry-flow-identifier-storage-returning-user:p1:inst-ru-adopt
+    asked.markersOnly = verdict === 'adopted';
+    adoptionUnmarked = verdict === 'adopted';
+    // @cpt-end:cpt-frontx-telemetry-flow-identifier-storage-returning-user:p1:inst-ru-adopt
+    // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-switch-to-storage:p1:inst-sw-adopt-markers
+    // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-switch-to-storage:p1:inst-sw-write-asked
+    write(asked);
+    // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-switch-to-storage:p1:inst-sw-write-asked
     // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-switch-to-storage:p1:inst-sw-return
-    return written;
+    return;
     // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-switch-to-storage:p1:inst-sw-return
   }
 
   // @cpt-algo:cpt-frontx-telemetry-algo-identifier-storage-switch-to-memory:p1
-  function switchToMemory() {
-    removeKeys();
-    // The switch itself changes neither held value.
+  function switchToMemory(remove: boolean) {
+    // Without reading any of the three keys.
+    // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-switch-to-memory:p1:inst-sm-remove
+    if (remove) {
+      removeKeys();
+    }
+    // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-switch-to-memory:p1:inst-sm-remove
+    // The held device identifier and the held session stay as they are; after a denial they are the
+    // new pair the store made before this switch.
     // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-switch-to-memory:p1:inst-sm-keep
     // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-switch-to-memory:p1:inst-sm-set-mode
     mode = 'memory';
@@ -410,10 +827,12 @@ export function createIdentifierStore(params: {
       // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-device-identifier:p1:inst-dv-shipped-return
     }
     // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-device-identifier:p1:inst-dv-check-shipped
-    // Never read from browser storage here: only start and a switch to browser storage read it.
-    // The start gives the store a device identifier before any plugin asks. A caller that asks
-    // without a start, which the client never does, still gets a value and not none.
+    // Only before the store has started, in a client that started paused: made and held in memory,
+    // nothing read or written, and the store's start can replace it.
+    // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-device-identifier:p1:inst-dv-make-before-start
     heldDeviceId ??= crypto.randomUUID();
+    // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-device-identifier:p1:inst-dv-make-before-start
+    // Never read from browser storage here: only start and a switch to browser storage read it.
     // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-device-identifier:p1:inst-dv-return-held
     // @cpt-begin:cpt-frontx-telemetry-flow-identifier-storage-follow-consent:p1:inst-fc-record
     return heldDeviceId;
@@ -421,26 +840,35 @@ export function createIdentifierStore(params: {
     // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-device-identifier:p1:inst-dv-return-held
   }
 
+  // Where the stored session is valid and the stored pair accepted, it is taken over as the held one.
+  function readStoredForSession(): { stored: TelemetrySession | undefined; verdict: Acceptance } {
+    const sessionRaw = readSessionRaw();
+    const recorded = readMarkers();
+    // The device key is not read here: an empty session key beside markers is still a stored pair.
+    const verdict = accept(sessionRaw !== null || recorded.raw !== null, recorded);
+    return { stored: parseStoredSession(sessionRaw, config.sessionDuration), verdict };
+  }
+
   // @cpt-algo:cpt-frontx-telemetry-algo-identifier-storage-session-read:p1
   function getSession(): TelemetrySession | undefined {
     // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-session-read:p1:inst-sr-shipped
     if (!followsConsent) {
       try {
-        return readStoredSession();
+        return parseStoredSession(readSessionRaw(), config.sessionDuration);
       } catch {
         return undefined;
       }
     }
     // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-session-read:p1:inst-sr-shipped
     // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-session-read:p1:inst-sr-memory
-    if (mode !== 'storage') {
+    if (mode !== 'storage' || paused || unsettled) {
       return heldWithinWindow();
     }
     // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-session-read:p1:inst-sr-memory
-    let stored: TelemetrySession | undefined;
+    let read: ReturnType<typeof readStoredForSession>;
     // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-session-read:p1:inst-sr-read
     try {
-      stored = readStoredSession();
+      read = readStoredForSession();
     }
     // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-session-read:p1:inst-sr-read
     // A failed session read on a record or a refresh is not logged.
@@ -449,23 +877,22 @@ export function createIdentifierStore(params: {
       return heldWithinWindow();
     }
     // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-session-read:p1:inst-sr-read-failed
-    const storedAbsent = stored !== undefined && absentUnderResetRule(stored);
     // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-session-read:p1:inst-sr-check-stored
-    if (stored && !storedAbsent) {
-      // Tabs on the same storage share one session.
+    if (read.stored && (read.verdict === 'accepted' || read.verdict === 'adopted')) {
+      // Tabs on the same storage under the same markers share one session.
       // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-session-read:p1:inst-sr-take-stored
       // While writes fail the stored copy lacks the activity since, so the same session keeps the later.
       const active = heldWithinWindow();
       heldSession =
-        sessionWriteFailed && active?.id === stored.id && active.lastActivity > stored.lastActivity
+        writeFailed && active?.id === read.stored.id && active.lastActivity > read.stored.lastActivity
           ? active
-          : stored;
+          : read.stored;
       return heldSession;
       // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-session-read:p1:inst-sr-take-stored
     }
     // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-session-read:p1:inst-sr-check-stored
     // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-session-read:p1:inst-sr-held-after-failure
-    if (storedAbsent || sessionWriteFailed) {
+    if (read.verdict === 'absent' || writeFailed) {
       const held = heldWithinWindow();
       if (held) {
         return held;
@@ -521,6 +948,18 @@ export function createIdentifierStore(params: {
     // @cpt-end:cpt-frontx-telemetry-algo-event-collection-session-refresh:p1:inst-write-session
   }
 
+  // The refresh in memory: the held session continues within the window, or a new one is made.
+  function refreshInMemory(now: number) {
+    // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-session-refresh:p1:inst-sf-memory-continue
+    const held = heldWithinWindow();
+    // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-session-refresh:p1:inst-sf-memory-continue
+    // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-session-refresh:p1:inst-sf-memory-new
+    // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-session-refresh:p1:inst-sf-memory-return
+    heldSession = held ? { ...held, lastActivity: now } : makeSession(now);
+    // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-session-refresh:p1:inst-sf-memory-return
+    // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-session-refresh:p1:inst-sf-memory-new
+  }
+
   // @cpt-algo:cpt-frontx-telemetry-algo-identifier-storage-session-refresh:p1
   function refreshSession() {
     // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-session-refresh:p1:inst-sf-shipped
@@ -529,30 +968,27 @@ export function createIdentifierStore(params: {
       return;
     }
     // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-session-refresh:p1:inst-sf-shipped
+    const now = Date.now();
+    // Before the store has started, in a client that started paused: in memory, nothing read or written.
     // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-session-refresh:p1:inst-sf-check-started
+    // @cpt-begin:cpt-frontx-telemetry-state-identifier-storage-mode:p1:inst-md-before-start
     if (mode === 'not-started') {
+      refreshInMemory(now);
       return;
     }
+    // @cpt-end:cpt-frontx-telemetry-state-identifier-storage-mode:p1:inst-md-before-start
     // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-session-refresh:p1:inst-sf-check-started
-    const now = Date.now();
     // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-session-refresh:p1:inst-sf-check-memory
-    if (mode !== 'storage') {
-      // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-session-refresh:p1:inst-sf-memory-continue
-      const held = heldWithinWindow();
-      // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-session-refresh:p1:inst-sf-memory-continue
-      // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-session-refresh:p1:inst-sf-memory-new
-      // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-session-refresh:p1:inst-sf-memory-return
-      heldSession = held ? { ...held, lastActivity: now } : makeSession(now);
+    if (mode !== 'storage' || paused || unsettled) {
+      refreshInMemory(now);
       return;
-      // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-session-refresh:p1:inst-sf-memory-return
-      // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-session-refresh:p1:inst-sf-memory-new
     }
     // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-session-refresh:p1:inst-sf-check-memory
-    let stored: TelemetrySession | undefined;
+    let read: ReturnType<typeof readStoredForSession> | undefined;
     let readThrew = false;
     // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-session-refresh:p1:inst-sf-read
     try {
-      stored = readStoredSession();
+      read = readStoredForSession();
     }
     // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-session-refresh:p1:inst-sf-read
     // A failed session read on a record or a refresh is not logged.
@@ -561,40 +997,52 @@ export function createIdentifierStore(params: {
       readThrew = true;
     }
     // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-session-refresh:p1:inst-sf-read-failed
-    const storedAbsent = stored !== undefined && absentUnderResetRule(stored);
+    const absent = read?.verdict === 'absent';
     let continued: TelemetrySession | undefined;
     // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-session-refresh:p1:inst-sf-continue-stored
-    if (stored && !storedAbsent) {
-      continued = stored;
+    if (read?.stored && (read.verdict === 'accepted' || read.verdict === 'adopted')) {
+      continued = read.stored;
     }
     // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-session-refresh:p1:inst-sf-continue-stored
     // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-session-refresh:p1:inst-sf-continue-held
-    else if (storedAbsent || sessionWriteFailed || readThrew) {
+    else if (absent || writeFailed || readThrew) {
       continued = heldWithinWindow();
     }
     // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-session-refresh:p1:inst-sf-continue-held
     // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-session-refresh:p1:inst-sf-new
-    // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-session-refresh:p1:inst-sf-write
     heldSession = continued
       ? { id: continued.id, startTime: continued.startTime, lastActivity: now }
       : makeSession(now);
     // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-session-refresh:p1:inst-sf-new
-    write({ session: true });
+    // The markers this write records then sit beside this store's own pair, not another tab's identifiers.
+    // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-session-refresh:p1:inst-sf-absent-device
+    const asked: WriteAsk = { session: true, device: absent, overStale: absent, markersOnly: read?.verdict === 'adopted' };
+    // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-session-refresh:p1:inst-sf-absent-device
+    // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-session-refresh:p1:inst-sf-write
+    write(asked);
     // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-session-refresh:p1:inst-sf-write
     // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-session-refresh:p1:inst-sf-return
     return;
     // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-session-refresh:p1:inst-sf-return
   }
 
-  /** Writes what was asked in browser-storage mode. Returns false when a write failed. */
+  /**
+   * Writes what was asked in browser-storage mode, the current markers last. Returns false when a
+   * write or a removal failed; nothing written because of the mode is not a failure.
+   */
   // @cpt-algo:cpt-frontx-telemetry-algo-identifier-storage-write:p1
-  function write(asked: { session?: boolean; device?: boolean }): boolean {
-    let written = true;
+  function write(asked: WriteAsk): boolean {
+    // Only browser-storage mode writes, and not during a pause, while unsettled or before the
+    // client gave any markers, since a pair written without markers would look like an earlier version's.
     // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-write:p1:inst-wr-check-mode
-    if (mode !== 'storage') {
-      return written;
+    if (mode !== 'storage' || paused || unsettled || current === undefined) {
+      return true;
     }
     // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-write:p1:inst-wr-check-mode
+    let ok = true;
+    let wrote = false;
+    let sessionWritten = false;
+    let staleFailed = false;
     // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-write:p1:inst-wr-check-session
     if (asked.session && heldSession) {
       // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-write:p1:inst-wr-write
@@ -602,14 +1050,17 @@ export function createIdentifierStore(params: {
         localStorage.setItem(sessionKey, JSON.stringify(heldSession));
         // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-write:p1:inst-wr-write
         // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-write:p1:inst-wr-clear-session-failure
-        sessionWriteFailed = false;
+        writeFailed = false;
+        sessionWritten = true;
+        wrote = true;
         // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-write:p1:inst-wr-clear-session-failure
       }
       // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-write:p1:inst-wr-catch
       catch (error) {
         logger.logError('Telemetry: writing the session to browser storage failed.', error);
-        sessionWriteFailed = true;
-        written = false;
+        writeFailed = true;
+        staleFailed = true;
+        ok = false;
       }
       // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-write:p1:inst-wr-catch
     }
@@ -619,6 +1070,7 @@ export function createIdentifierStore(params: {
       // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-write:p1:inst-wr-write-device
       try {
         localStorage.setItem(deviceKey, heldDeviceId);
+        wrote = true;
         // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-write:p1:inst-wr-write-device
         // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-write:p1:inst-wr-clear-device-pending
         deviceStillToWrite = false;
@@ -632,20 +1084,73 @@ export function createIdentifierStore(params: {
         // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-write:p1:inst-wr-remember
         deviceStillToWrite = true;
         // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-write:p1:inst-wr-remember
-        written = false;
+        ok = false;
       }
       // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-write:p1:inst-wr-catch-device
     }
     // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-write:p1:inst-wr-check-device
+    // A session stored beside a pair that counts as absent is removed when no session of this
+    // store replaces it, so the markers written below never sit beside another tab's session.
+    // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-write:p1:inst-wr-remove-stale
+    if (asked.overStale && !sessionWritten && !staleFailed) {
+      try {
+        localStorage.removeItem(sessionKey);
+      } catch (error) {
+        logger.logError('Telemetry: removing a stale stored session failed.', error);
+        writeFailed = true;
+        staleFailed = true;
+        ok = false;
+      }
+    }
+    // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-write:p1:inst-wr-remove-stale
+    // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-write:p1:inst-wr-stale-failed
+    // @cpt-begin:cpt-frontx-telemetry-state-identifier-storage-mode:p1:inst-md-give-up
+    if (asked.overStale && staleFailed) {
+      writeFailed = true;
+      deviceStillToWrite = true;
+      let removalError: unknown;
+      let removalFailed = false;
+      for (const key of [sessionKey, deviceKey, markersKey]) {
+        try {
+          localStorage.removeItem(key);
+        } catch (error) {
+          if (!removalFailed) {
+            removalError = error;
+          }
+          removalFailed = true;
+        }
+      }
+      if (removalFailed) {
+        logger.logError('Telemetry: removing the stored identifiers failed; they stay in memory for the page.', removalError);
+        givenUp = true;
+        mode = 'memory';
+      }
+      return false;
+    }
+    // @cpt-end:cpt-frontx-telemetry-state-identifier-storage-mode:p1:inst-md-give-up
+    // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-write:p1:inst-wr-stale-failed
+    // Written after the pair, and only when every write and removal of it succeeded.
+    // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-write:p1:inst-wr-markers
+    if (ok && (wrote || asked.markersOnly)) {
+      try {
+        localStorage.setItem(markersKey, JSON.stringify({ revocation: current.revocation, reset: current.reset }));
+        adoptionUnmarked = false;
+      } catch (error) {
+        logger.logError('Telemetry: writing the identifier markers to browser storage failed.', error);
+        writeFailed = true;
+        ok = false;
+      }
+    }
+    // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-write:p1:inst-wr-markers
     // The held values stay as they are either way.
     // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-write:p1:inst-wr-return
-    return written;
+    return ok;
     // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-write:p1:inst-wr-return
   }
 
   // One operation with no knowledge of tabs.
   // @cpt-algo:cpt-frontx-telemetry-algo-identifier-storage-identity-reset:p1
-  function resetIdentity() {
+  function resetIdentity(origin: 'own' | 'found' = 'own') {
     // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-identity-reset:p1:inst-ir-check-closed
     // @cpt-begin:cpt-frontx-telemetry-flow-identifier-storage-reset:p1:inst-rs-call
     if (mode === 'closed' || !followsConsent) {
@@ -659,44 +1164,62 @@ export function createIdentifierStore(params: {
     // @cpt-begin:cpt-frontx-telemetry-state-identifier-storage-reset:p2:inst-rm-pending-again
     if (mode === 'not-started') {
       resetPending = true;
+      if (origin === 'own') {
+        unsettled = true;
+      }
       return;
     }
     // @cpt-end:cpt-frontx-telemetry-state-identifier-storage-reset:p2:inst-rm-pending-again
     // @cpt-end:cpt-frontx-telemetry-state-identifier-storage-reset:p2:inst-rm-pending
     // @cpt-end:cpt-frontx-telemetry-state-identifier-storage-mode:p1:inst-md-before-start
     // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-identity-reset:p1:inst-ir-before-start
+    const now = Date.now();
+    // An own reset leaves the store unsettled; for a reset from another tab the client already gave
+    // the reset marker read as the current one, so a pair recorded with an earlier one counts as absent.
     // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-identity-reset:p1:inst-ir-remember
+    // @cpt-begin:cpt-frontx-telemetry-state-identifier-storage-reset:p2:inst-rm-own
     // @cpt-begin:cpt-frontx-telemetry-state-identifier-storage-reset:p2:inst-rm-apply
-    // @cpt-begin:cpt-frontx-telemetry-state-identifier-storage-reset:p2:inst-rm-again
+    // @cpt-begin:cpt-frontx-telemetry-state-identifier-storage-reset:p2:inst-rm-found-while-unsettled
+    if (origin === 'own') {
+      unsettled = true;
+    }
+    resetApplied = true;
+    // @cpt-end:cpt-frontx-telemetry-state-identifier-storage-reset:p2:inst-rm-found-while-unsettled
+    // @cpt-end:cpt-frontx-telemetry-state-identifier-storage-reset:p2:inst-rm-apply
+    // @cpt-end:cpt-frontx-telemetry-state-identifier-storage-reset:p2:inst-rm-own
+    // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-identity-reset:p1:inst-ir-remember
     // No session-start event is recorded for it, as for a session renewed after inactivity.
     // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-identity-reset:p1:inst-ir-make-pair
     // @cpt-begin:cpt-frontx-telemetry-flow-identifier-storage-reset:p1:inst-rs-after-start
-    replaceHeldPair();
+    // A client that holds no session yet makes none here, so before the first refresh the
+    // session-start event is still recorded with the session that refresh makes.
+    heldDeviceId = crypto.randomUUID();
+    heldSession = heldSession && makeSession(now);
     // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-identity-reset:p1:inst-ir-make-pair
-    // @cpt-end:cpt-frontx-telemetry-state-identifier-storage-reset:p2:inst-rm-again
-    // @cpt-end:cpt-frontx-telemetry-state-identifier-storage-reset:p2:inst-rm-apply
-    // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-identity-reset:p1:inst-ir-remember
-    // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-identity-reset:p1:inst-ir-check-storage
-    if (mode === 'storage') {
-      // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-identity-reset:p1:inst-ir-write
-      // @cpt-begin:cpt-frontx-telemetry-state-identifier-storage-mode:p1:inst-md-storage-storage
-      const written = write({ session: true, device: true });
-      // @cpt-end:cpt-frontx-telemetry-state-identifier-storage-mode:p1:inst-md-storage-storage
-      // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-identity-reset:p1:inst-ir-write
-      // Browser storage keeps no pair from before the reset; the next refresh writes the new one.
-      // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-identity-reset:p1:inst-ir-write-failed
-      if (!written) {
-        removeKeys();
-        sessionWriteFailed = true;
-        deviceStillToWrite = true;
-      }
-      // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-identity-reset:p1:inst-ir-write-failed
+    // The reset causes this removal, not a failed read, so it happens during a pause too.
+    // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-identity-reset:p1:inst-ir-paused
+    // @cpt-begin:cpt-frontx-telemetry-state-identifier-storage-pause:p1:inst-pm-reset
+    // @cpt-begin:cpt-frontx-telemetry-state-identifier-storage-mode:p1:inst-md-storage-storage
+    if (paused || origin === 'own') {
+      removeKeys();
+      return;
     }
+    // @cpt-end:cpt-frontx-telemetry-state-identifier-storage-mode:p1:inst-md-storage-storage
+    // @cpt-end:cpt-frontx-telemetry-state-identifier-storage-pause:p1:inst-pm-reset
+    // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-identity-reset:p1:inst-ir-paused
+    // Nothing is written here: the state read of the same check or write may not be granted. The
+    // write is owed to the handover of both markers that ends it.
+    // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-identity-reset:p1:inst-ir-check-storage
+    // @cpt-begin:cpt-frontx-telemetry-state-identifier-storage-mode:p1:inst-md-storage-storage
+    if (mode === 'storage') {
+      resetWriteOwed = true;
+    }
+    // @cpt-end:cpt-frontx-telemetry-state-identifier-storage-mode:p1:inst-md-storage-storage
     // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-identity-reset:p1:inst-ir-check-storage
     // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-identity-reset:p1:inst-ir-memory-remove
     // @cpt-begin:cpt-frontx-telemetry-state-identifier-storage-mode:p1:inst-md-memory-memory
     else {
-      switchToMemory();
+      switchToMemory(true);
     }
     // @cpt-end:cpt-frontx-telemetry-state-identifier-storage-mode:p1:inst-md-memory-memory
     // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-identity-reset:p1:inst-ir-memory-remove
@@ -720,11 +1243,13 @@ export function createIdentifierStore(params: {
     // From here on nothing is read, written or removed; a session read gives the held session.
     // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-destroy:p1:inst-ds-close
     // @cpt-begin:cpt-frontx-telemetry-state-identifier-storage-mode:p1:inst-md-close
+    // @cpt-begin:cpt-frontx-telemetry-state-identifier-storage-pause:p1:inst-pm-close
     // @cpt-begin:cpt-frontx-telemetry-flow-identifier-storage-follow-consent:p1:inst-fc-destroy
     if (followsConsent) {
       mode = 'closed';
     }
     // @cpt-end:cpt-frontx-telemetry-flow-identifier-storage-follow-consent:p1:inst-fc-destroy
+    // @cpt-end:cpt-frontx-telemetry-state-identifier-storage-pause:p1:inst-pm-close
     // @cpt-end:cpt-frontx-telemetry-state-identifier-storage-mode:p1:inst-md-close
     // @cpt-end:cpt-frontx-telemetry-algo-identifier-storage-destroy:p1:inst-ds-close
     // @cpt-begin:cpt-frontx-telemetry-algo-identifier-storage-destroy:p1:inst-ds-return

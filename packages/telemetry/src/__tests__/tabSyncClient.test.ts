@@ -12,8 +12,9 @@ import { createTelemetryWithBuildKind } from '../services/telemetry';
 import type { TelemetryUserId } from '../utils/eventTypes';
 import type { LogEvent, TelemetryConfig, TelemetryPlugin } from '../utils/types';
 import { channelStandIn } from './helpers/channelStandIn';
-import { storedAnswer } from './helpers/consentSource';
-import { DEVICE_KEY, SESSION_KEY, storageStandIn, storedSession } from './helpers/storageStandIn';
+import { consentOptions, sharedAnswer } from './helpers/consentAnswer';
+import { settle } from './helpers/settle';
+import { DEVICE_KEY, MARKERS_KEY, SESSION_KEY, storageStandIn, storedSession } from './helpers/storageStandIn';
 
 // One event log shared by the stand-ins, the connectors and two spied internals.
 const shared = vi.hoisted(() => ({ log: [] as string[] }));
@@ -97,7 +98,7 @@ type Stamped = { session?: string; device?: string; user?: unknown };
 // The page: one browser storage, one channel stand-in and one stored consent answer that every
 // client of a test shares.
 function page(initial: Record<string, string> = {}) {
-  const answer = storedAnswer();
+  const answer = sharedAnswer();
   const storage = storageStandIn(initial);
   vi.stubGlobal('localStorage', storage.storage);
   const getItem = storage.storage.getItem.bind(storage.storage);
@@ -142,25 +143,17 @@ function page(initial: Record<string, string> = {}) {
       onShutdown,
       ...options.connector,
     };
-    const source = vi.fn(answer.source);
+    const source = vi.fn(answer.consentSource);
     const telemetry = createTelemetryWithBuildKind(
       {
         ...baseConfig,
         connectors: options.connector === null ? [] : [connector],
         ...options.config,
-        consent: { source, ...options.config?.consent },
+        consent: consentOptions({ consentSource: source, consentWriter: answer.consentWriter }, options.config?.consent),
       },
       options.build ?? 'production',
     ).plugin(probe);
     built.push(telemetry);
-    // The application stores its answer before it tells the client, also from a connector handler.
-    const setConsent = telemetry.setConsent;
-    telemetry.setConsent = (state) => {
-      if (state === 'unknown' || state === 'granted' || state === 'denied') {
-        answer.write(state);
-      }
-      setConsent(state);
-    };
     const record = (): Stamped | undefined => {
       const made = logEvent?.('probe');
       return made && { session: made.context_session_id, device: made.context_device_id, user: made.context_user_id };
@@ -173,11 +166,17 @@ function page(initial: Record<string, string> = {}) {
     session: (JSON.parse(storage.data.get(SESSION_KEY) ?? 'null') as { id: string } | null)?.id,
   });
   const posted = () => channel.posts().map((call) => call.value);
-  return { storage, channel, client, stored, posted, answer };
+  // Grants the lock requests of the consent writes, then delivers the messages that were posted.
+  const deliver = () => {
+    settle();
+    channel.deliverAll();
+    settle();
+  };
+  return { storage, channel, client, stored, posted, answer, deliver };
 }
 
-// A started client with the given consent, identified as `user`. Unknown sets nothing before
-// start, so the client starts under the stored answer.
+// A started client with the given consent, identified as `user`. The client starts under the
+// answer stored before start; a state the application sets before start would be replaced by it.
 function started(
   p: ReturnType<typeof page>,
   tag: string,
@@ -187,7 +186,7 @@ function started(
 ) {
   const c = p.client(tag, { config });
   if (consent !== 'unknown') {
-    c.telemetry.setConsent(consent);
+    p.answer.store({ ...p.answer.stored(), state: consent });
   }
   c.telemetry.start();
   if (user) {
@@ -241,7 +240,8 @@ describe('only a client with application connectors has tab sync', () => {
     expect(p.channel.calls).toEqual([]);
     c.telemetry.start();
     expect(p.channel.of('construct')).toHaveLength(1);
-    expect(p.posted()).toEqual([{ kind: 'consent' }, { kind: 'reset' }]);
+    p.deliver();
+    expect(p.posted()).toEqual([{ kind: 'reset' }]);
   });
 });
 
@@ -260,7 +260,7 @@ describe('the channel name', () => {
     const p = page();
     const make = (tag: string, storagePrefix: string) => {
       const c = p.client(tag, { config: { storagePrefix } });
-      c.telemetry.setConsent('granted');
+      p.answer.store({ ...p.answer.stored(), state: 'granted' });
       c.telemetry.start();
       c.telemetry.identify('u');
       return c;
@@ -268,9 +268,9 @@ describe('the channel name', () => {
     const a1 = make('a1', 'a');
     const a2 = make('a2', 'a');
     const b = make('b', 'b');
-    p.channel.deliverAll();
+    p.deliver();
     a1.telemetry.resetIdentity();
-    p.channel.deliverAll();
+    p.deliver();
     expect(a2.record()?.user).toBeUndefined();
     expect(b.record()?.user).toBe('u');
     expect(a2.onIdentityChange).toHaveBeenLastCalledWith(undefined);
@@ -283,14 +283,14 @@ describe('a reset from another tab ends the open flow attempt', () => {
     const p = page();
     const make = (tag: string, storagePrefix: string) => {
       const c = p.client(tag, { config: { storagePrefix } });
-      c.telemetry.setConsent('granted');
+      p.answer.store({ ...p.answer.stored(), state: 'granted' });
       c.telemetry.start();
       return c;
     };
     const a1 = make('a1', 'a');
     const a2 = make('a2', 'a');
     const b = make('b', 'b');
-    p.channel.deliverAll();
+    p.deliver();
     const flowNames = (c: typeof a1) =>
       c.onRecord.mock.calls.map(([record]) => (record as { name: string }).name).filter((name) => name.startsWith('frontx.flow_'));
     const inA2 = a2.telemetry.createFlowTracker({ flowId: 'checkout', steps: ['address'] });
@@ -298,7 +298,7 @@ describe('a reset from another tab ends the open flow attempt', () => {
     inA2.start();
     inB.start();
     a1.telemetry.resetIdentity();
-    p.channel.deliverAll();
+    p.deliver();
     inA2.stepCompleted();
     inB.stepCompleted();
     expect(flowNames(a2)).toEqual(['frontx.flow_started']);
@@ -310,7 +310,7 @@ describe('the channel opens before the store reads', () => {
   it('opens after dispatch and before the first storage call', () => {
     const p = page({ [DEVICE_KEY]: 'stored-device', [SESSION_KEY]: storedSession('stored-session', T0 - SECOND) });
     const c = p.client('a');
-    c.telemetry.setConsent('granted');
+    p.answer.store({ ...p.answer.stored(), state: 'granted' });
     shared.log.length = 0;
     c.telemetry.start();
     expect(c.record()).toMatchObject({ device: 'stored-device', session: 'stored-session' });
@@ -337,6 +337,7 @@ describe('a posted message', () => {
       stamped.add(value);
     }
     stamped.delete(undefined);
+    settle();
     const values = p.posted();
     expect(values).toEqual([{ kind: 'consent' }, { kind: 'consent' }, { kind: 'reset' }]);
     for (const value of values) {
@@ -349,20 +350,28 @@ describe('a posted message', () => {
 });
 
 describe('own consent calls', () => {
-  it('are announced after the store has acted and before the connector hears', () => {
+  // A grant reaches the connector at once; the store writes the pair only once the grant is
+  // stored, then the write is announced.
+  it('reach the connector at once, and are announced after the write', () => {
     const p = page();
     const c = started(p, 'a', 'unknown');
     shared.log.length = 0;
     c.telemetry.setConsent('granted');
     const log = shared.log.filter((entry) => !entry.startsWith('storage:get'));
-    expect(log.slice(0, 2).sort()).toEqual([`storage:set:${DEVICE_KEY}`, `storage:set:${SESSION_KEY}`]);
-    expect(log.slice(2)).toEqual(['channel:post', 'a:consent:granted']);
+    expect(log).toEqual(['a:consent:granted']);
+    settle();
+    const sets = shared.log.filter((entry) => entry.startsWith('storage:set'));
+    expect(sets.slice(0, 2).sort()).toEqual([`storage:set:${DEVICE_KEY}`, `storage:set:${SESSION_KEY}`]);
+    expect(sets[2]).toBe(`storage:set:${MARKERS_KEY}`);
+    expect(shared.log.at(-1)).toBe('channel:post');
     shared.log.length = 0;
     c.telemetry.setConsent('denied');
     const removals = shared.log.filter((entry) => entry.startsWith('storage:remove'));
-    expect(removals).toHaveLength(2);
-    expect(shared.log.slice(-2)).toEqual(['channel:post', 'a:consent:denied']);
-    expect(shared.log.indexOf('channel:post')).toBeGreaterThan(shared.log.lastIndexOf(removals[1]));
+    expect(removals).toHaveLength(3);
+    expect(shared.log.slice(-1)).toEqual(['a:consent:denied']);
+    expect(shared.log).not.toContain('channel:post');
+    settle();
+    expect(shared.log.at(-1)).toBe('channel:post');
   });
 
   it('are announced also when the effective state stays the same, and not for an invalid value', () => {
@@ -372,6 +381,7 @@ describe('own consent calls', () => {
     c.telemetry.setConsent('denied');
     c.telemetry.setConsent('denied');
     c.telemetry.setConsent('yes' as TelemetryConsentState);
+    settle();
     expect(p.posted().slice(before)).toEqual([{ kind: 'consent' }, { kind: 'consent' }]);
     expect(c.onConsentChange).toHaveBeenCalledTimes(1);
   });
@@ -394,61 +404,89 @@ describe('own consent calls', () => {
     expect(shared.log).toContain('hook:destroy');
     c.telemetry.setConsent('denied');
     c.telemetry.resetIdentity();
+    settle();
     expect(p.posted()).toEqual([]);
   });
 });
 
 describe('own resets', () => {
-  it('are announced after the new pair is written and before the cleared identity reaches the connector', () => {
+  // An own reset removes the stored pair before the connector hears of it; the new pair is written
+  // once the reset is stored, and then the write is announced.
+  it('reach the connector after the stored pair is removed, and are announced after the write and the new pair', () => {
     const p = page();
     const c = started(p, 'a', 'granted', 'u');
     shared.log.length = 0;
     c.telemetry.resetIdentity();
     const log = shared.log.filter((entry) => !entry.startsWith('storage:get'));
-    expect(log.slice(0, 2).sort()).toEqual([`storage:set:${DEVICE_KEY}`, `storage:set:${SESSION_KEY}`]);
-    expect(log.slice(2)).toEqual(['channel:post', 'a:identity:cleared']);
+    expect(log).toEqual([
+      `storage:remove:${SESSION_KEY}`,
+      `storage:remove:${DEVICE_KEY}`,
+      `storage:remove:${MARKERS_KEY}`,
+      'a:identity:cleared',
+    ]);
+    settle();
+    const after = shared.log.filter((entry) => !entry.startsWith('storage:get')).slice(4);
+    expect(after.slice(-2)).toEqual([`storage:set:${MARKERS_KEY}`, 'channel:post']);
+    expect(after.filter((entry) => entry.startsWith('storage:set')).slice(0, 2).sort()).toEqual([
+      `storage:set:${DEVICE_KEY}`,
+      `storage:set:${SESSION_KEY}`,
+    ]);
   });
 
-  it.each(['unknown', 'denied'] as const)('remove both keys, then post, with no identity change while %s', (consent) => {
+  // A reset carries no identity: the cleared identity reaches the connector inside the call whatever
+  // the consent state.
+  it.each(['unknown', 'denied'] as const)('remove both keys and pass the cleared identity inside the call, then post after the write, while %s', (consent) => {
     const p = page();
     const c = started(p, 'a', consent, 'u');
     shared.log.length = 0;
     c.telemetry.resetIdentity();
-    expect(shared.log).toEqual([`storage:remove:${SESSION_KEY}`, `storage:remove:${DEVICE_KEY}`, 'channel:post']);
-    expect(c.onIdentityChange).not.toHaveBeenCalled();
+    expect(shared.log).toEqual([
+      `storage:remove:${SESSION_KEY}`,
+      `storage:remove:${DEVICE_KEY}`,
+      `storage:remove:${MARKERS_KEY}`,
+      'a:identity:cleared',
+    ]);
+    settle();
+    expect(shared.log).toEqual([
+      `storage:remove:${SESSION_KEY}`,
+      `storage:remove:${DEVICE_KEY}`,
+      `storage:remove:${MARKERS_KEY}`,
+      'a:identity:cleared',
+      'channel:post',
+    ]);
+    expect(c.onIdentityChange.mock.calls).toEqual([[undefined]]);
   });
 });
 
-describe('pending announcements', () => {
-  it('are posted once per kind right after the start pass, in the order first asked for', () => {
+describe('a reset called before start', () => {
+  it('is written once and announced once, after the start pass and the first storage call', () => {
     const p = page();
     const c = p.client('a');
     c.telemetry.resetIdentity();
     c.telemetry.setConsent('granted');
     c.telemetry.resetIdentity();
-    const listeners = vi.spyOn(window, 'addEventListener').mockImplementation((type) => {
-      shared.log.push(`window:${type}`);
-    });
     c.telemetry.start();
-    listeners.mockRestore();
-    expect(p.posted()).toEqual([{ kind: 'reset' }, { kind: 'consent' }]);
+    settle();
+    expect(p.posted()).toEqual([{ kind: 'reset' }]);
+    expect(p.answer.writes).toHaveLength(1);
     const firstPost = shared.log.indexOf('channel:post');
     expect(shared.log.findIndex((entry) => entry.startsWith('storage:'))).toBeLessThan(firstPost);
-    expect(shared.log.indexOf('a:consent:granted')).toBeLessThan(firstPost);
-    expect(shared.log.lastIndexOf('channel:post')).toBeLessThan(shared.log.indexOf('window:pagehide'));
+    expect(shared.log.indexOf('a:consent:unknown')).toBeLessThan(firstPost);
   });
 
-  it('put the consent message first when consent was asked for first', () => {
+  it('is announced alone: a consent state set before start is neither written nor announced', () => {
     const p = page();
     const c = p.client('a');
     c.telemetry.setConsent('granted');
     c.telemetry.resetIdentity();
     c.telemetry.start();
-    expect(p.posted()).toEqual([{ kind: 'consent' }, { kind: 'reset' }]);
+    settle();
+    expect(p.posted()).toEqual([{ kind: 'reset' }]);
   });
 
-  it('take in a call a connector handler makes during the start pass', () => {
+  it('is announced alone when a connector handler makes a consent call during the start pass', () => {
     const p = page();
+    p.answer.store({ ...p.answer.stored(), state: 'denied' });
     const c = p.client('a', {
       connector: {
         onConsentChange: (state) => {
@@ -460,21 +498,25 @@ describe('pending announcements', () => {
       },
     });
     c.telemetry.resetIdentity();
-    c.telemetry.setConsent('denied');
     c.telemetry.start();
-    // The handler's call joins the consent announcement kept before start: one message, not two.
-    expect(p.posted()).toEqual([{ kind: 'reset' }, { kind: 'consent' }]);
-    // Nothing is posted until the pass has ended, which is after the queued call has run.
+    settle();
+    // The handler's call is written, after the pass and before the reset, and not announced.
+    expect(p.answer.writes.map((write) => write.state)).toEqual(['granted', 'granted']);
+    expect(p.posted()).toEqual([{ kind: 'reset' }]);
     expect(shared.log.indexOf('channel:post')).toBeGreaterThan(shared.log.indexOf('a:consent:granted'));
-    expect(shared.log.filter((entry) => entry === 'channel:post')).toHaveLength(2);
   });
 
-  it('are dropped when the start pass throws, and start throws that error', () => {
+  it('is dropped when the start pass throws, and start throws that error', () => {
     const p = page();
     const failure = new Error('no random values');
+    let armed = true;
     const c = p.client('a', {
       connector: {
         onConsentChange: () => {
+          if (!armed) {
+            return;
+          }
+          armed = false;
           vi.spyOn(crypto, 'randomUUID').mockImplementation(() => {
             throw failure;
           });
@@ -482,7 +524,6 @@ describe('pending announcements', () => {
         },
       },
     });
-    c.telemetry.setConsent('granted');
     c.telemetry.resetIdentity();
     let thrown: unknown;
     try {
@@ -491,24 +532,30 @@ describe('pending announcements', () => {
       thrown = error;
     }
     expect(thrown).toBe(failure);
+    settle();
     expect(p.posted()).toEqual([]);
-    // The pending ones are gone and later calls are posted at once, not kept pending for ever.
+    expect(p.answer.writes).toEqual([]);
+    // Nothing is kept: later calls are written and posted as usual.
     vi.mocked(crypto.randomUUID).mockRestore();
     c.telemetry.setConsent('denied');
+    settle();
     expect(p.posted()).toEqual([{ kind: 'consent' }]);
+    expect(p.answer.writes.map((write) => write.state)).toEqual(['denied']);
   });
 
-  it('are dropped when a connector destroys the client during the start pass', () => {
+  it('is dropped when a connector destroys the client during the start pass', () => {
     const p = page();
     const c = p.client('a', { connector: { onConsentChange: () => c.telemetry.destroy() } });
     c.telemetry.setConsent('granted');
     c.telemetry.resetIdentity();
     c.telemetry.start();
+    settle();
     expect(p.posted()).toEqual([]);
+    expect(p.answer.writes).toEqual([]);
     expect(p.channel.of('close')).toHaveLength(1);
   });
 
-  it('are dropped when the channel cannot be opened', () => {
+  it('is written when the channel cannot be opened, and nothing is posted', () => {
     const p = page();
     p.channel.fail.construct = true;
     const c = p.client('a');
@@ -517,6 +564,8 @@ describe('pending announcements', () => {
     c.telemetry.start();
     p.channel.fail.construct = false;
     c.telemetry.setConsent('denied');
+    settle();
+    expect(p.answer.writes.map((write) => write.state)).toEqual(['unknown', 'denied']);
     expect(p.posted()).toEqual([]);
   });
 });
@@ -525,10 +574,10 @@ describe('a received change is not announced again', () => {
   it('one reset among three clients posts one message', () => {
     const p = page();
     const clients = ['a', 'b', 'c'].map((tag) => started(p, tag, 'granted', 'u'));
-    p.channel.deliverAll();
+    p.deliver();
     const before = p.posted().length;
     clients[0].telemetry.resetIdentity();
-    p.channel.deliverAll();
+    p.deliver();
     const posts = p.channel.posts().slice(before);
     expect(posts.map((call) => call.value)).toEqual([{ kind: 'reset' }]);
     expect(posts[0].instance).toBe(p.channel.instances[0]);
@@ -552,13 +601,12 @@ describe('a received change is not announced again', () => {
         },
       },
     });
-    b.telemetry.setConsent('granted');
     b.telemetry.start();
     b.telemetry.identify('u');
-    p.channel.deliverAll();
+    p.deliver();
     const before = p.posted().length;
     a.telemetry.resetIdentity();
-    p.channel.deliverAll();
+    p.deliver();
     expect(p.posted().slice(before)).toEqual([{ kind: 'reset' }]);
     const now = b.record();
     expect(afterReceived).toHaveLength(1);
@@ -574,14 +622,14 @@ describe('a received reset', () => {
     const p = page();
     const a = started(p, 'a', 'granted', 'u');
     const b = started(p, 'b', 'granted', 'u');
-    p.channel.deliverAll();
+    p.deliver();
     const old = [a.record(), b.record()];
     const before = new Set(old.flatMap((r) => [r?.session, r?.device]));
     a.telemetry.resetIdentity();
     const aAfterOwn = a.record();
     vi.setSystemTime(T0 + SECOND);
     b.onIdentityChange.mockClear();
-    p.channel.deliverAll();
+    p.deliver();
     const bAfter = b.record();
     expect(bAfter?.user).toBeUndefined();
     expect(before.has(bAfter?.session)).toBe(false);
@@ -599,39 +647,52 @@ describe('a received reset', () => {
   it('leaves three tabs on the stored session when delivered in the same millisecond', () => {
     const p = page();
     const clients = ['a', 'b', 'c'].map((tag) => started(p, tag, 'granted', 'u'));
-    p.channel.deliverAll();
+    p.deliver();
     clients[0].telemetry.resetIdentity();
-    p.channel.deliverAll();
+    p.deliver();
     const sessions = clients.map((c) => c.record()?.session);
     expect(new Set(sessions).size).toBe(1);
     expect(sessions[0]).toBe(p.stored().session);
   });
 
-  it('holds the cleared identity in an unknown tab until a grant passes it', () => {
+  it('passes the cleared identity inside the check in an unknown tab, whose record pending before it never passes', () => {
     const p = page();
     // The stored answer is unknown: the first tab counts it as granted, the second does not.
     const a = started(p, 'a', 'unknown', 'u', { consent: { unsetCountsAsGranted: true } });
     const b = started(p, 'b', 'unknown', 'u');
-    p.channel.deliverAll();
+    p.deliver();
+    b.telemetry.logEvent('made-before-reset');
     a.telemetry.resetIdentity();
-    p.channel.deliverAll();
+    settle();
     expect(b.onIdentityChange).not.toHaveBeenCalled();
-    b.telemetry.setConsent('granted');
+    // The message makes the second tab run its check, which applies the reset in the same task.
+    b.source.mockClear();
+    p.channel.deliverAll();
+    expect(b.source).toHaveBeenCalledTimes(1);
     expect(b.onIdentityChange.mock.calls).toEqual([[undefined]]);
+    b.telemetry.setConsent('granted');
+    settle();
+    vi.advanceTimersByTime(10);
+    settle();
+    expect(b.onConsentChange.mock.calls.at(-1)).toEqual(['granted']);
+    expect(b.onIdentityChange.mock.calls).toEqual([[undefined]]);
+    const names = b.onRecord.mock.calls.map(([record]) => (record as { name: string }).name);
+    expect(names).not.toContain('made-before-reset');
   });
 
-  it('passes nothing in a denied tab, which removes both keys', () => {
+  it('passes the cleared identity inside the check in a denied tab, which removes both keys', () => {
     const p = page();
     const a = started(p, 'a', 'granted', 'u');
     const b = started(p, 'b', 'denied', 'u');
     // The second tab's consent message is still in flight to the first, so the tabs disagree.
     const [, bInstance] = p.channel.instances;
     a.telemetry.resetIdentity();
+    settle();
     expect(p.stored().device).toBeDefined();
     while (p.channel.deliverNext(bInstance)) {
       // Delivers the reset to the second tab only.
     }
-    expect(b.onIdentityChange).not.toHaveBeenCalled();
+    expect(b.onIdentityChange.mock.calls).toEqual([[undefined]]);
     expect(p.stored()).toEqual({ device: undefined, session: undefined });
     // The granted tab's next refresh writes its session again, and no device identifier.
     window.dispatchEvent(new Event('click'));
@@ -644,58 +705,101 @@ describe('a received reset', () => {
     const p = page();
     const a = started(p, 'a', 'granted', 'u');
     started(p, 'b', 'granted', 'u');
-    p.channel.deliverAll();
+    p.deliver();
     a.telemetry.resetIdentity();
+    settle();
     const failure = new Error('no random values');
     vi.spyOn(crypto, 'randomUUID').mockImplementation(() => {
       throw failure;
     });
     errors.mockClear();
-    expect(() => p.channel.deliverAll()).not.toThrow();
+    expect(() => p.channel.deliverAll()).not.toThrow(); // settled above
     expect(errors).toHaveBeenCalledTimes(1);
     expect(errors.mock.calls[0]).toContain(failure);
   });
 });
 
 describe('a message a script posts', () => {
-  it('is applied when it is a reset, and only makes each client read its source when it is a consent message', () => {
+  // cpt-frontx-telemetry-dod-tab-sync-forged
+  it('only makes each client read its source, and changes nothing unless a marker changed', () => {
     const p = page();
     // The stored answer is unknown: the first tab counts it as granted, the second does not.
     const a = started(p, 'a', 'unknown', 'u', { consent: { unsetCountsAsGranted: true } });
     const b = started(p, 'b', 'unknown', 'u');
-    p.channel.deliverAll();
-    const before = new Set([a.record(), b.record()].flatMap((r) => [r?.session, r?.device]));
-    a.onIdentityChange.mockClear();
+    p.deliver();
+    const clients = [a, b];
+    const before = clients.map((c) => c.record());
     const script = new p.channel.BroadcastChannel('telemetry_tab_sync');
+    for (const message of [{ kind: 'reset' }, { kind: 'consent' }]) {
+      for (const c of clients) {
+        c.onConsentChange.mockClear();
+        c.onIdentityChange.mockClear();
+        c.onRecord.mockClear();
+        c.source.mockClear();
+      }
+      script.postMessage(message);
+      p.deliver();
+      clients.forEach((c, index) => {
+        expect(c.source).toHaveBeenCalledTimes(1);
+        expect(c.onConsentChange).not.toHaveBeenCalled();
+        expect(c.onIdentityChange).not.toHaveBeenCalled();
+        expect(c.onRecord).not.toHaveBeenCalled();
+        const made = c.record();
+        expect(made?.user).toBe('u');
+        expect(made?.device).toBe(before[index]?.device);
+        // The unknown tab tells its store again and removes both keys, as for any consent state
+        // that is not granted, so the granted tab makes its session again on its next record.
+        if (index === 1) {
+          expect(made?.session).toBe(before[index]?.session);
+        }
+      });
+      expect(p.channel.posts().filter((call) => call.instance !== script)).toEqual([]);
+    }
+
+    // The stored reset marker changes as another tab's write would: a forged message now finds it.
+    p.answer.store({ ...p.answer.stored(), reset: 'another-tab-reset' });
+    a.onIdentityChange.mockClear();
+    b.onIdentityChange.mockClear();
     script.postMessage({ kind: 'reset' });
-    p.channel.deliverAll();
-    for (const c of [a, b]) {
+    p.deliver();
+    clients.forEach((c, index) => {
       const made = c.record();
       expect(made?.user).toBeUndefined();
-      expect(before.has(made?.session)).toBe(false);
-      expect(before.has(made?.device)).toBe(false);
-    }
+      expect(made?.session).not.toBe(before[index]?.session);
+      expect(made?.device).not.toBe(before[index]?.device);
+    });
+    // A reset passes the cleared identity whatever the consent state, so the unknown tab is told too.
     expect(a.onIdentityChange.mock.calls).toEqual([[undefined]]);
-    expect(b.onIdentityChange).not.toHaveBeenCalled();
+    expect(b.onIdentityChange.mock.calls).toEqual([[undefined]]);
+    expect(p.channel.posts().filter((call) => call.instance !== script)).toEqual([]);
+    // The same marker read again applies nothing.
+    const again = clients.map((c) => c.record());
+    script.postMessage({ kind: 'reset' });
+    p.deliver();
+    const afterAgain = clients.map((c) => c.record());
+    expect(afterAgain[1]).toEqual(again[1]);
+    expect(afterAgain[0]?.device).toBe(again[0]?.device);
+    expect(afterAgain[0]?.user).toBe(again[0]?.user);
+    expect(a.onIdentityChange).toHaveBeenCalledTimes(1);
+    expect(b.onIdentityChange).toHaveBeenCalledTimes(1);
+  });
 
-    for (const c of [a, b]) {
-      c.onConsentChange.mockClear();
-      c.onIdentityChange.mockClear();
-      c.onRecord.mockClear();
-      c.source.mockClear();
-    }
-    script.postMessage({ kind: 'consent', state: 'denied' });
-    p.channel.deliverAll();
-    for (const c of [a, b]) {
-      expect(c.source).toHaveBeenCalledTimes(1);
-      expect(c.onConsentChange).not.toHaveBeenCalled();
-      expect(c.onIdentityChange).not.toHaveBeenCalled();
-      expect(c.onRecord).not.toHaveBeenCalled();
-    }
-    a.record();
-    b.record();
-    expect(a.onRecord).toHaveBeenCalledTimes(1);
-    expect(b.onRecord).not.toHaveBeenCalled();
+  // cpt-frontx-telemetry-dod-tab-sync-forged: tabs that agree on consent keep the whole pair.
+  it('leaves the pair of each tab, and the identity, as it was when the tabs agree on consent', () => {
+    const p = page();
+    const a = started(p, 'a', 'granted', 'u');
+    const b = started(p, 'b', 'granted', 'u');
+    p.deliver();
+    const before = [a.record(), b.record()];
+    const script = new p.channel.BroadcastChannel('telemetry_tab_sync');
+    script.postMessage({ kind: 'reset' });
+    script.postMessage({ kind: 'consent' });
+    p.deliver();
+    expect([a.record(), b.record()]).toEqual(before);
+    expect(a.source).toHaveBeenCalledTimes(3);
+    expect(b.source).toHaveBeenCalledTimes(3);
+    expect(a.onIdentityChange).toHaveBeenCalledTimes(1);
+    expect(b.onIdentityChange).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -736,6 +840,7 @@ describe('no channel, or a channel that fails', () => {
     errors.mockClear();
     expect(() => c.telemetry.setConsent('granted')).not.toThrow();
     expect(() => c.telemetry.resetIdentity()).not.toThrow();
+    settle();
     expect(errors).toHaveBeenCalledTimes(2);
     expect(c.onConsentChange).toHaveBeenLastCalledWith('granted');
     expect(c.onIdentityChange).toHaveBeenLastCalledWith(undefined);
@@ -765,7 +870,7 @@ describe('nothing after destroy', () => {
         });
       },
     });
-    c.telemetry.setConsent('granted');
+    p.answer.store({ ...p.answer.stored(), state: 'granted' });
     c.telemetry.start();
     shared.log.length = 0;
     c.telemetry.destroy();

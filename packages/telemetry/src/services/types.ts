@@ -59,9 +59,9 @@ export type TelemetryService<C extends object = TelemetryNoCatalog> = {
    */
   setConsent: (state: TelemetryConsentState) => void;
   /**
-   * Clears the identity `identify` set. Returns nothing and never throws. Connectors: while consent
-   * is granted they get a cleared identity; while it is unknown a cleared identity is held and
-   * passed on a grant; while it is denied nothing reaches them.
+   * Clears the identity `identify` set. Returns nothing and never throws. After start
+   * connectors get a cleared identity inside the call, whatever the consent state; in a client whose
+   * gate is locked they get nothing.
    */
   resetIdentity: () => void;
   /**

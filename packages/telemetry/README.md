@@ -23,10 +23,10 @@ Importing the package on a server is safe - a client just collects nothing. When
 undefined, `start()`, `plugin()`, `identify()`, `setConsent()`, `resetIdentity()`,
 `receiveReport()`, `destroy()` and every record call, those of a flow tracker included, do nothing
 and return what they always return: no user id or consent state is kept, no event is queued or
-held, no timer is set, the consent source is not read and no connector is called.
-`acceptsReports()` still answers. A microfrontend reporter does not check for `window`: on a server
-it buffers records and hands them over once its accepts-reports source answers `true`, so give it no
-such answer there.
+held, no timer is set, the consent source and the consent writer are not called and no connector is
+called. `acceptsReports()` still answers. A microfrontend reporter does not check for `window`: on a
+server it buffers records and hands them over once its accepts-reports source answers `true`, so
+give it no such answer there.
 
 ## Usage
 
@@ -97,7 +97,7 @@ only passes calls through.
 | `sessionDuration`   | `number`  | `1800000`  | Inactivity window in milliseconds before a new session id is minted. 30 minutes.                                                                                  |
 | `connectors`        | `TelemetryConnector[]` | `[]` | Application connectors that receive every record. See *Connectors*. |
 | `collector`         | `boolean` | `true` without connectors | Switches the shipped collector (queue and POST) on or off in a client without connectors. Ignored with connectors, where the collector is always off. |
-| `consent`           | `{ source?: () => TelemetryConsentState; unsetCountsAsGranted?: boolean; holdWhileUnknown?: boolean }` | `{ unsetCountsAsGranted: false, holdWhileUnknown: true }` | `source` returns the consent answer the application stored; required with connectors, and without it a client with connectors is locked to denied. The two flags set how the consent gate treats connectors while consent is unknown. See *Consent*. |
+| `consent`           | `{ consentSource?: () => TelemetryConsentSnapshot; consentWriter?: (snapshot: TelemetryConsentSnapshot) => void; unsetCountsAsGranted?: boolean; holdWhileUnknown?: boolean }` | `{ unsetCountsAsGranted: false, holdWhileUnknown: true }` | `consentSource` returns the consent answer the application stored and `consentWriter` stores it; both are required with connectors, and a client with connectors that lacks either, or runs in a browser without the Web Locks API, is locked to denied. The two flags set how the consent gate treats connectors while consent is unknown. See *Consent*. |
 | `namespace`         | `string`  | none       | Required when a catalog is given; must equal the catalog's first name segment. See *Declared events*. |
 | `apiVersion`        | `number`  | `1`        | Event envelope version. `2` hoists fields shared by every record in a multi-record batch into `meta`, and drops `context_user_id` and `context_tenant_id`.         |
 
@@ -119,14 +119,15 @@ only passes calls through.
 | `reportError(kind)`    | `undefined`       | Record `frontx.error_occurred` with `error_kind` only. Never throws.                |
 | `createFlowTracker(declaration)` | `TelemetryFlowTracker` | A tracker for one declared flow (`TelemetryFlowDeclaration`), recording the eight `frontx.flow_*` events. Never throws. See *Flows*. |
 | `acceptsReports()`     | `boolean`         | Whether this client takes reports anywhere. Fixed at construction.                  |
+| `receiveReport(payload)` | `void`          | Check a payload a microfrontend's reporter sent and record each accepted entry with the microfrontend's declared attribution. Never throws; a refused payload or entry is dropped and logged. See *Microfrontend reporting*. |
 | `getRecords()`         | `TelemetryRecord[]` | The latest enriched records (up to 1000) in a development build; `[]` in production. |
 | `buildKind`            | `'development' \| 'production'` | Which build of the package this is. A property, not a method. Assert it in a test to learn whether your toolchain resolves the `development` export condition. |
-| `setConsent(state)`    | `void`            | Set the consent state: `'unknown'`, `'granted'` or `'denied'`. Governs what connectors receive and, in a client with connectors, where the device id and the session are kept. Never throws; an invalid value is ignored and logged. See *Consent*. |
-| `resetIdentity()`      | `void`            | Clear the user id from later events and tell connectors the identity is cleared, as consent allows. With connectors, also replace the session and the device id. Never throws. |
+| `setConsent(state)`    | `void`            | Set the consent state: `'unknown'`, `'granted'` or `'denied'`. Governs what connectors receive and, in a client with connectors, where the device id and the session are kept. Never throws; an invalid value is ignored and logged. In a client with connectors the change is stored through the consent writer under a Web Lock and then announced to the other tabs. See *Consent*. |
+| `resetIdentity()`      | `void`            | Clear the user id from later events and, after start, tell connectors the identity is cleared, whatever the consent state. With connectors, also replace the session and the device id, store a new reset marker through the consent writer and announce the reset to the other tabs. Never throws. |
 | `plugin(...plugins)`   | `TelemetryService`| Register plugins. Falsy entries are ignored, so `cond && myPlugin()` is safe.       |
 | `destroy()`            | `void`            | Run the `destroy` hooks, send the queue, then, if the client was started, call every connector's `onFlush` and `onShutdown`, remove listeners (page listeners included), stop collecting. |
 
-All methods except `logEvent`, `record`, the dialog, action and error calls, `createFlowTracker`, `acceptsReports`, `getRecords`, `setConsent`, `resetIdentity` and `destroy` are chainable.
+All methods except `logEvent`, `record`, the dialog, action and error calls, `createFlowTracker`, `acceptsReports`, `receiveReport`, `getRecords`, `setConsent`, `resetIdentity` and `destroy` are chainable.
 
 `acceptsReports()` is `false` only in a production build whose client has no application
 connector and the collector switched off; it is `true` in every other case: an application
@@ -172,7 +173,10 @@ governs what connectors receive:
   records (the hold counts records, not bytes); when a limit is full the oldest record under it is
   dropped (a development build says so once). The latest identity is held
   too. A grant passes the consent
-  change, then the held identity, then the held records in order. With
+  change, then the held identity, then the held records in order, at most 100 records in one
+  browser task, each further portion in a later task. A portion runs only while consent is granted
+  and the consent source can be read, and the client checks the consent source before each portion.
+  With
   `consent.holdWhileUnknown: false` those records are dropped instead of held.
 - **Denied**: nothing reaches connectors except the consent change itself, and whatever was held
   is dropped. The client replaces the session and the device id with new ones, as `resetIdentity()`
@@ -194,47 +198,83 @@ so nothing is held.
 
 #### The consent source
 
-A client with connectors needs `consent.source`: a synchronous function that returns the answer the
-application stored, `'unknown'`, `'granted'` or `'denied'`. Store the answer where every tab of the
-application reads it, such as `localStorage`, and store it before you call `setConsent`.
+A client with connectors needs two functions in `consent`: `consentSource` returns the answer the
+application stored, and `consentWriter` stores a new one. Both work on one snapshot,
+`TelemetryConsentSnapshot`: the state (`'unknown'`, `'granted'` or `'denied'`) and two markers, each
+a string. The client makes the markers, and it asks the writer to store the three values together,
+so that the source returns them in every tab of the application from then on. Both functions are
+synchronous, and the writer makes no network call. Before anything is stored the source returns
+state `'unknown'` and an empty string for each marker. Keep the snapshot where every tab reads it,
+such as one `localStorage` key.
 
 ```ts
+const KEY = 'app_consent';
+
 const telemetry = createTelemetry({
   appName: 'shell',
   appVersion: '1.0.0',
   connectors: [backendConnector],
-  consent: { source: () => readStoredConsent() ?? 'unknown' },
+  consent: {
+    consentSource: () =>
+      JSON.parse(localStorage.getItem(KEY) ?? '{"state":"unknown","revocation":"","reset":""}'),
+    consentWriter: (snapshot) => localStorage.setItem(KEY, JSON.stringify(snapshot)),
+  },
 });
 
 function onConsentAnswer(answer: 'granted' | 'denied') {
-  storeConsent(answer);
   telemetry.setConsent(answer);
 }
 ```
 
+The client makes two markers. The revocation marker changes when consent changes to denied from a
+state that is not denied; the reset marker changes at every `resetIdentity()`. Another tab that
+finds a changed marker applies the denial or the reset it missed. A marker never appears in a
+record, a connector call or a tab message.
+
+- **A client stores every change it makes.** Every valid `setConsent` call after start and every
+  `resetIdentity()` call is stored through the writer inside the exclusive Web Lock
+  `telemetry_<storagePrefix>_consent` (`telemetry_consent` without a prefix), in call order. No
+  network call and no connector handler runs inside the lock. The change takes effect in the tab at
+  once and is announced to the other tabs only after the write has finished. A write that fails
+  (the read inside the lock or the writer throws) is logged, shows a development notice, and is tried
+  again at a later successful check, ahead of any later write. When the failed write schedules a
+  release, the first check after it, normally the release's own, does not try the write again and
+  the next successful check does, so a writer that keeps failing does not loop. A consent state set
+  before `start()` is not stored; resets called before `start()` are stored once, after start.
 - **At `start()`** the client reads the source once, after it opened its tab channel and before the
   connectors learn the state. It reads it also when `setConsent` was called before `start()`, and
-  the source's answer wins: another tab may have stored a different answer in the meantime. The
-  earlier call still counts for an identity given before start and is still announced to the other
-  tabs. A returning user whose stored answer is `'granted'` starts granted and keeps the stored
-  device id and session.
-- **When another tab calls `setConsent`** the client reads the source again and applies the
-  answer, without telling the other tabs again. The message can arrive before the other tab's write is
-  visible, so the client reads the source twice more, 100 milliseconds and 1 second after the latest
-  message, and applies an answer that changed. See *Other tabs*.
-- **A failing source counts as denied.** A source that throws, or returns anything else, a promise
-  included, counts as denied, also with `unsetCountsAsGranted` on; the client logs it (with
-  `verbose`) and never throws. An async function is therefore always denied.
+  the source's answer wins: that earlier call is neither stored nor announced. The markers read
+  become the baseline and nothing is replayed for them. A returning user whose stored answer is
+  `'granted'` starts granted and keeps the stored device id and session. The backup check starts
+  right after the start pass.
+- **The consent check** reads the source and applies what it finds: first a reset another tab made,
+  then a denial it made, then the state, and then it takes the markers as applied. The client runs
+  it on every tab message, every second while the page runs (the backup check), when the page
+  becomes visible or is shown again, before each release portion, before the page-hide pass and
+  before an immediate record when the last check is more than one second old. A check waits while a
+  write of this tab is outstanding. What a check applies is neither stored nor announced, and a
+  message alone never changes consent. A denial made in one page therefore stops delivery in
+  another page within one second, also when no tab message arrives.
+- **A source that cannot be read pauses the gate.** A source that throws, or returns anything else
+  than a snapshot, a promise included, pauses the gate, at start and at every later read, also with
+  `unsetCountsAsGranted` on; the client never throws, and a development build
+  shows a notice, at most once a minute while the reads fail. During the pause connectors are
+  told `'unknown'` once, nothing is released or added, records are dropped and stored identifiers
+  stay as they are. A denial the application sets then takes effect at once; the pause ends at the
+  first successful read. A failing source never ends in a grant.
 - A `setConsent` call the source makes while it runs takes effect first, and the source's answer
   after it. A `destroy()` it makes leaves the answer unapplied. An event it records while it runs
   at start reaches no connector, and an `identify`, `resetIdentity` or `setConsent` call it makes
   then is handled as one made before start.
-- **Without a source** a client with connectors is locked: its effective consent state is denied
-  whatever `setConsent` sets, so connectors get `onConsentChange('denied')` once at start and after
-  that no record, no identity change and no consent change. It opens no tab channel, and a
-  development build says so once at start. The configuration type requires the source with
-  connectors, so this happens only when the type is bypassed.
-- A client without connectors never reads a source and needs none.
+- **A client with connectors is locked** when it has no `consentSource`, no `consentWriter`, runs in
+  a browser without the Web Locks API, or reads a snapshot without both markers at start. Its
+  effective consent state is denied whatever `setConsent` sets, so connectors get
+  `onConsentChange('denied')` once at start and after that no record, no identity change and no
+  consent change. It writes nothing, runs no consent check and posts nothing, and a development
+  build says so once, naming the cause. The configuration type requires both functions with
+  connectors, so the first two causes happen only when the type is bypassed.
+- A client without connectors never reads a source, calls a writer or uses a Web Lock, and needs
+  neither.
 
 Whether records made before an answer may be kept and passed on after a grant is the application's
 decision under its own privacy rules. Set `consent.holdWhileUnknown: false` to keep no
@@ -251,40 +291,44 @@ identity given before start if the state allows it. `onConsentChange` is called 
 the effective state changes; setting the same state passes nothing.
 
 `identify(id)` keeps stamping later records as before, and passes the identity to connectors as
-consent allows. `resetIdentity()` clears the stamp and passes a cleared identity (`undefined`):
-at once when granted, held for the grant when unknown, dropped when denied. In a client with
+consent allows. `resetIdentity()` clears the stamp and, after start, passes a cleared identity
+(`undefined`) at once, whatever the consent state, because it carries no identity. In a client with
 connectors it also replaces the session and the device id with new ones, so the next user's records
 share neither with the previous user's.
 
 A call to `setConsent`, `identify` or `resetIdentity` made from a connector handler waits until the
-current gate step finishes, then runs in order. After `destroy()` nothing reaches connectors.
+current gate step finishes, then runs in order. A change a connector handler asks for is stored but
+not announced. After `destroy()` nothing reaches connectors.
 
 #### Other tabs
 
 A client with connectors and a consent source tells the application's other open tabs about
 `resetIdentity()` and `setConsent`, over a `BroadcastChannel` named `telemetry_tab_sync` (`telemetry_<storagePrefix>_tab_sync`
 with a prefix). The message says only which of the two happened. It carries no consent state, no
-user id, no device id and no session.
+marker, no user id, no device id and no session. A tab that gets a message of either kind runs the
+consent check; the message itself changes nothing.
 
-- **`resetIdentity()` reaches every open tab.** Each tab that gets the message clears its user id,
-  replaces its own session and device id, and passes the cleared identity to its connectors as its
-  own consent state allows. Tabs under a grant end on one stored session; each keeps its own device
-  id until its next page load. The other tabs stay anonymous until their own code calls `identify`.
-- **`setConsent` reaches every open tab through the consent source.** The message tells the other
-  tabs that consent changed; each reads its consent source and applies the answer it returns,
-  so store the answer before you call `setConsent`. A tab reads the answer as it is when the message
-  arrives and at two later reads, up to 1 second after it, so a denial followed at once by a grant
-  can reach it as the grant alone.
+- **`resetIdentity()` reaches every open tab.** Each tab whose check finds a changed reset marker
+  clears its user id, replaces its own session and device id, and passes the cleared identity to its
+  connectors, once for each reset. Tabs under a grant end on one
+  stored session; each keeps its own device id until its next page load. The other tabs stay
+  anonymous until their own code calls `identify`.
+- **`setConsent` reaches every open tab through the consent source.** Each tab reads its consent
+  source and applies the answer it returns. A tab reads the answer as it is when it checks, and a
+  changed revocation marker makes it apply a denial it missed, so a denial followed at once by a grant
+  reaches it as a denial and then the grant.
 - A change made in a connector handler while a change from another tab is being applied takes
   effect in that tab only.
 - A message takes a moment to arrive, and a tab that is closed, frozen or in the back/forward cache
-  gets none. A record made in that gap carries the tab's earlier user id and device id. Under a grant
-  it can already carry the new session id, which the tab reads from `localStorage`.
-- Any script on the origin can post on the channel. It cannot change consent that way, but it can
-  make every tab reset its identity.
-- Without `BroadcastChannel`, or when the channel cannot be opened, nothing crosses between tabs;
-  a development build says so in the console; the source is still read at start. A client without
-  connectors, or with connectors and no consent source, opens no channel.
+  gets none. A running tab finds the change on its next check, within one second; a suspended page
+  finds it when the browser next runs the page. A record made in that gap carries the tab's earlier
+  identity and identifiers.
+- Any script on the origin can post on the channel. It cannot change consent or reset an identity
+  that way, because a check changes a tab only when a stored marker changed.
+- Without `BroadcastChannel`, or when the channel cannot be opened, no message crosses between
+  tabs; a development build says so in the console; the client still starts, reads the source at
+  start, stores its own changes, and the other tabs find them on their next check. A client without
+  connectors, or a locked client, opens no channel.
 
 The shipped collector does not read the consent state, so an application that uses only the
 collector delivers as before. Gate it yourself by calling `start()` only once the user has agreed.
@@ -419,25 +463,18 @@ example that no connector is configured). The inspector shows every record the a
 before the consent rules, so it also lists records the gate holds or drops; it is not a log of what
 connectors received. In production `getRecords()` returns `[]`.
 
-## Changes in 0.4.0
+## Changes in 0.4.0 and 0.5.0
 
-0.4.0 is the first of three releases that add delivery to application connectors. From 0.5.0 the client reads and stores the consent answer through the application, checks it every second, pauses while it cannot be read, releases held records in portions and drops records made before a reset. From 0.6.0 a denial or a reset survives a page that unloads right after the call, microfrontend records and flow attempts end with the user or the consent they were made under, `identify` with a different user counts as a reset, and declared events over 2 KB are dropped. An application that relies on any of these waits for that release.
+0.5.0 is the second of three releases that add delivery to application connectors. From 0.6.0 a denial or a reset survives a page that unloads right after the call, microfrontend records and flow attempts end with the user or the consent they were made under, `identify` with a different user counts as a reset, and declared events over 2 KB are dropped. An application that relies on any of these waits for 0.6.0.
 
-0.4.0 has these known gaps:
+0.5.0 has these known gaps:
 
 - A microfrontend record made under user A can be credited to user B when it arrives after the user changed; 0.6.0 closes this.
 - A flow attempt open in a microfrontend goes on after a reset or a denial, so its later records carry the attempt id from before; 0.6.0 closes this.
-- A consent source that throws once, at start or on a read after another tab changed consent, counts as a denial, so the held records are dropped and the stored device id and session are deleted; 0.5.0 closes this.
-- A tab learns of another tab's consent change from a message and reads the answer up to 1 second after it. A tab that gets no message, because it is frozen, in the back/forward cache or without `BroadcastChannel`, or that sees the answer later than that, keeps its earlier consent state until the next message, its own `setConsent` or a page load; 0.5.0 closes this.
-- A grant delivers all held records inside the `setConsent` call; 0.5.0 closes this.
 - `identify` with a different user keeps the same session and device id, so call `resetIdentity()` first when the user changes; 0.6.0 closes this.
 - A declared event the shell records with more than 2 KB of data is delivered, not dropped; 0.6.0 closes this.
-- A record held while consent is unknown, made before a `resetIdentity()`, is passed on a later grant without its user fields, not dropped; 0.5.0 closes this.
-- A consent state set with `setConsent` before `start()` is announced to the other tabs right after the start pass, although the consent source's answer has replaced it; 0.5.0 closes this.
-- Setting a consent state that is not granted again removes both stored identifier keys again, including ones another tab stored under a grant; 0.5.0 closes this.
-- When connector handlers make more than 100 `setConsent`, `identify` or `resetIdentity` calls during one consent change, the calls past the limit are dropped except the last consent change. A denial that a later consent change follows and a `resetIdentity()` among the dropped calls are not run, so connectors are not told of that denial or that reset and the device id stays; 0.5.0 closes this.
 
-0.4.0 changes the following:
+0.4.0 and 0.5.0 change the following:
 
 - Consent: connectors receive records and identity changes only as consent allows. New
   `setConsent(state)` and `resetIdentity()` client methods, a `consent` option
@@ -460,12 +497,22 @@ connectors received. In production `getRecords()` returns `[]`.
 - Identifier storage: a client with connectors keeps the device id and the session in
   `localStorage` only while consent is granted, and in memory otherwise. `resetIdentity()` and a
   denial replace both in such a client. A client without connectors stores them as before.
-- Consent source: `consent.source`, a synchronous function that returns the stored consent answer,
-  and the `TelemetryConsentSource` type. Required with connectors; read at start and when another
-  tab changes consent. A client with connectors and no source is locked to denied. See *Consent*.
+- Consent source and writer: `consent.consentSource`, a synchronous function that returns the stored
+  consent snapshot (the state and two markers), `consent.consentWriter`, which stores one, and the
+  `TelemetryConsentSnapshot`, `TelemetryConsentSource` and `TelemetryConsentWriter` types. Both
+  are required with connectors. The client makes a revocation marker and a reset marker, and stores
+  every change it makes through the writer inside a Web Lock. A client with connectors and no
+  source, no writer or no Web Locks API is locked to denied. See *Consent*.
+- Consent check: the client reads the source on every tab message, every second, when the page
+  becomes visible or is shown, before each release portion, before the page-hide pass and before a
+  stale immediate record. A changed marker applies a missed denial or reset, so a denial in one page
+  stops delivery in another within one second without a tab message. A source that cannot be read
+  pauses the consent gate instead of denying.
+- Release in portions: a grant releases the held records at most 100 in one task, in arrival order.
 - Tab sync: a client with connectors tells the application's other open tabs about
-  `resetIdentity()` and `setConsent` over a `BroadcastChannel`. Each tab a reset reaches clears its
-  user id and replaces its own session and device id. See *Other tabs*.
+  `resetIdentity()` and `setConsent` over a `BroadcastChannel`, after the write has stored the change.
+  A message makes the receiving tab run its consent check, and a tab applies a reset once when the
+  reset marker changed. See *Other tabs*.
 - Autocapture reads less: the text of an anchor, button or label leaves out what a `textarea`,
   `select`, `input` or editable region inside it holds. Such a control (an `input` of type `button`,
   `checkbox`, `submit` or `reset` excepted), and every element inside an editable region, gives only `name`, `id` and `aria-label`: no text, `href`, `class`, `title` or
@@ -484,8 +531,8 @@ connectors received. In production `getRecords()` returns `[]`.
 - The plugin context's `logEvent` returns `TelemetryRecord | undefined`. It is `undefined` only
   in a production build with no connector and the collector off, where plugins are never set up.
 - `TelemetryConfig` is an intersection that holds a union, which ties `connectors` to
-  `consent.source`. An interface cannot extend it, and `Omit<TelemetryConfig, ...>` passed
-  back to `createTelemetry` fails to compile. Extend or pick from `TelemetryConfigCommon`, which has
+  `consent.consentSource` and `consent.consentWriter`. An interface cannot extend it, and
+  `Omit<TelemetryConfig, ...>` passed back to `createTelemetry` fails to compile. Extend or pick from `TelemetryConfigCommon`, which has
   every option but `connectors`, `consent` and `namespace`.
 
 ## Microfrontend reporting
@@ -688,14 +735,16 @@ any subtree that renders personal data.
 
 ### Identifiers the SDK stores
 
-Two keys in `localStorage`, both owned by the SDK. `storagePrefix` is inserted into each when set,
-so a second client on the same origin can keep its own. A client with connectors keeps them there
-only while consent is granted; the rules follow the table.
+Two keys in `localStorage`, both owned by the SDK, and a third beside them in a client with
+connectors. `storagePrefix` is inserted into each when set, so a second client on the same origin
+can keep its own. A client with connectors keeps them there only while consent is granted; the
+rules follow the table.
 
 | key | holds | lifetime |
 | --- | --- | --- |
 | `telemetry_device_id` | a UUID sent as `context_device_id` on **every** record | persists until the key is removed; with connectors, also removed whenever consent is not granted and replaced by a denial and by `resetIdentity()` |
 | `telemetry_session` | the current session id, start time and last activity | replaced when `sessionDuration` elapses without activity; with connectors, also removed whenever consent is not granted and replaced by a denial and by `resetIdentity()` |
+| `telemetry_identifier_markers` | with connectors only: the two consent markers the stored pair was written with | written after the pair and removed with it |
 
 `context_device_id` is a persistent pseudonymous identifier: it is not derived from anything the
 user typed, and `identify()` does not affect it, but it does correlate every event from this browser
@@ -705,17 +754,24 @@ assessment, and disclose it wherever you disclose cookies.
 A client with connectors writes the two keys only while consent is granted:
 
 - **Granted** (set before or after `start()`, or unknown with `consent.unsetCountsAsGranted: true`):
-  both keys are in `localStorage`. A stored device id and a stored session that is still active are
-  taken over, so a returning user keeps them. Have the consent source return `'granted'` for that;
-  its answer at start replaces a `setConsent` call made before `start()`, and a client that starts
-  without the grant removes the stored keys.
-- **Unknown or denied**: both keys are removed, and removed again each time such a state is set.
-  Records still carry a device id and a session. They live in memory and end with the page.
-- A denial replaces both, as a reset does, so a later grant stores a new pair. A change to unknown
-  keeps them.
-- `resetIdentity()` replaces both. Under a grant the new pair is written; otherwise it stays in
-  memory.
+  both keys are in `localStorage`, recorded with the consent markers they belong to. A stored device
+  id and a stored session that is still active are taken over only when their markers are the
+  current ones, so a returning user keeps them and no tab takes up a pair from before a denial or a
+  reset. Have the consent source return `'granted'` for that; its answer at start replaces a
+  `setConsent` call made before `start()`, and a client that starts without the grant removes the
+  stored keys. A pair an earlier version stored, with no markers beside it, is taken over once, at
+  a start under a stored grant whose markers are both empty.
+- A grant set with `setConsent` is written once the consent writer has stored it; until a tab's own
+  consent change or reset is stored, that tab takes up and writes no stored pair.
+- **Unknown or denied**: the keys are removed, and removed again each time the consent source is read
+  with such a state; a change from granted removes them at once. A denial also gives a new device
+  id and session. Records still carry a device id and a session. They live in memory and end with
+  the page.
+- `resetIdentity()` replaces both and removes the stored ones at once. Under a grant the new pair is
+  written once the reset is stored; otherwise it stays in memory.
 - When `localStorage` throws, records keep their identifiers from memory.
+- Every client on one origin and storage prefix must use the same `consent.unsetCountsAsGranted`;
+  with different settings they keep removing each other's stored pair while the answer is unknown.
 
 A client without connectors, which sends through the collector only, writes both keys from
 `start()` whatever the consent state, and `resetIdentity()` leaves them as they are. For that

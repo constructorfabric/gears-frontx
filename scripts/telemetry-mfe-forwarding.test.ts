@@ -11,6 +11,7 @@
  * and a test-only edge from gts-plugin to telemetry would be hidden coupling between core members.
  * The scripts project defines no build kind, so the package runs as its production build.
  */
+import * as workerThreads from 'node:worker_threads';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   ActionHandler,
@@ -128,8 +129,35 @@ class ScriptedHandler extends MfeHandler {
 
 type SourceListener = (answer: boolean) => void;
 
+/**
+ * A client with application connectors needs the Web Locks API, or its gate is locked. Node's own
+ * `locks` stand in for the browser's when this Node has them; otherwise a minimal stand-in grants
+ * each request in a later macrotask.
+ */
+function installWebLocks(): void {
+  const nodeLocks = (workerThreads as { locks?: unknown }).locks;
+  const locks =
+    nodeLocks ??
+    ({
+      request: (_name: string, callback: (lock: unknown) => unknown) =>
+        new Promise((resolve, reject) => {
+          setTimeout(() => {
+            try {
+              resolve(callback({}));
+            } catch (error) {
+              reject(error);
+            }
+          }, 0);
+        }),
+    } satisfies { request: unknown });
+  Object.defineProperty(navigator, 'locks', { value: locks, configurable: true, writable: true });
+}
+
 /** The shell client with a collecting connector, consent granted so records pass the gate. */
 function shellClient() {
+  installWebLocks();
+  // The answer the application stored: granted, as the source returns it at start.
+  const stored = { state: 'granted' as const, revocation: '', reset: '' };
   const records: Array<Record<string, unknown>> = [];
   const connector: TelemetryConnector = {
     onRecord: (record) => void records.push(record as unknown as Record<string, unknown>),
@@ -140,10 +168,8 @@ function shellClient() {
     autocapture: false,
     navigationCapture: false,
     connectors: [connector],
-    // Nothing is stored at start; the shell grants right after start.
-    consent: { source: () => 'unknown' },
+    consent: { consentSource: () => stored, consentWriter: () => undefined },
   }).start();
-  client.setConsent('granted');
   return { client, records };
 }
 

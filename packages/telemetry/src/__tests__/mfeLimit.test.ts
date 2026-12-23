@@ -3,6 +3,7 @@ import { createConsentGate } from '../connectors/consentGate';
 import type { ConsentChangeDeps } from '../connectors/consentGate';
 import { createInspector } from '../inspector/inspector';
 import type { BuildKind } from '../build-kind/kind';
+import { currentMessageChannel } from './helpers/messageChannel';
 
 const rec = (name: string, extra: object = {}) => Object.freeze({ name, ...extra }) as never;
 
@@ -19,7 +20,7 @@ function make(kind: BuildKind = 'development', consent?: { holdWhileUnknown?: bo
     isDispatchOpen: () => true,
   };
   const add = (name: string, marked: boolean, extra: object = {}) =>
-    gate.applyRules(rec(name, extra), deps, marked);
+    gate.applyRules(rec(name, extra), deps, gate.accessor.generation(), marked);
   const names = () => gate.testHooks.heldRecords().map((r) => (r as { name: string }).name);
   return { gate, notice, deps, dispatched, add, names };
 }
@@ -65,6 +66,8 @@ describe('mfe limit: release and drops', () => {
     add('c', false);
     add('d', true, { context_mfe_produced_time: 1 });
     gate.setConsent('granted', deps);
+    expect(dispatched).toEqual([]);
+    currentMessageChannel()?.deliverAll();
     expect(dispatched.map((r) => r.name)).toEqual(['a', 'b', 'c', 'd']);
   });
 

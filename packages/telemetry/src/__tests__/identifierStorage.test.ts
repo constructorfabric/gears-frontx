@@ -9,12 +9,12 @@ import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { TelemetryConnector, TelemetryConsentState } from '../connectors/types';
 import { createTelemetryWithBuildKind } from '../services/telemetry';
-import type { TelemetryService } from '../services/types';
 import type { TelemetryRecord } from '../utils/eventTypes';
 import type { LogEvent, TelemetryConfig, TelemetryPlugin } from '../utils/types';
-import { DEVICE_KEY, SESSION_KEY, storageStandIn, storedSession } from './helpers/storageStandIn';
-import { ownStoredAnswer } from './helpers/consentSource';
+import { DEVICE_KEY, MARKERS_KEY, SESSION_KEY, storageStandIn, storedMarkers, storedSession } from './helpers/storageStandIn';
+import { consentOptions, sharedAnswer } from './helpers/consentAnswer';
 import * as gaps from './helpers/gapClient';
+import { settle } from './helpers/settle';
 
 const T0 = new Date('2030-01-01T00:00:00Z').getTime();
 const MINUTE = 60_000;
@@ -61,6 +61,7 @@ function harness(
     initial?: Record<string, string>;
     connectors?: TelemetryConnector[];
     config?: Partial<TelemetryConfig>;
+    snapshot?: Parameters<typeof sharedAnswer>[0];
   } = {},
 ) {
   const stand = storageStandIn(options.initial);
@@ -82,19 +83,33 @@ function harness(
       consentCalls.push({ state, keys: [...stand.data.keys()].sort() });
     },
   };
-  const owned = ownStoredAnswer<TelemetryService>();
-  const telemetry = owned.follow(
-    createTelemetryWithBuildKind(
-      {
-        ...baseConfig,
-        connectors: options.connectors ?? [connector],
-        ...options.config,
-        consent: { source: owned.source, ...options.config?.consent },
-      },
-      'development',
-    ).plugin(probe),
-  );
+  const owned = sharedAnswer(options.snapshot);
+  const telemetry = createTelemetryWithBuildKind(
+    {
+      ...baseConfig,
+      connectors: options.connectors ?? [connector],
+      ...options.config,
+      consent: consentOptions(owned, options.config?.consent),
+    },
+    'development',
+  ).plugin(probe);
   built.push(telemetry);
+  // A state the application sets before start is replaced by the answer the source returns at
+  // start, so a test that means 'granted before start' has that answer stored, as an earlier
+  // visit would have left it. After start the client's own consent write stores each call.
+  let started = false;
+  const start = telemetry.start;
+  telemetry.start = () => {
+    started = true;
+    return start();
+  };
+  const setConsent = telemetry.setConsent;
+  telemetry.setConsent = (state) => {
+    if (!started && (state === 'unknown' || state === 'granted' || state === 'denied')) {
+      owned.store({ ...owned.stored(), state });
+    }
+    setConsent(state);
+  };
   const record = () => {
     const made = logEvent?.('probe');
     return made && { session: made.context_session_id, device: made.context_device_id };
@@ -107,7 +122,9 @@ function harness(
     window.dispatchEvent(new Event('click'));
     vi.advanceTimersByTime(200);
   };
-  return { ...stand, telemetry, record, stored, names, consentCalls, activity };
+  // The backup consent check, which runs once a second.
+  const tick = () => vi.advanceTimersByTime(1000);
+  return { ...stand, telemetry, record, stored, names, consentCalls, activity, answer: owned, tick };
 }
 
 const collectorOnly = { connectors: [] as TelemetryConnector[] };
@@ -181,27 +198,31 @@ describe('the mode follows the effective state', () => {
     );
   });
 
-  it('writes on a grant, removes on unknown keeping the pair, and makes a new pair on a denial', () => {
+  // A grant is recorded once it is stored; a denial removes the pair at once and makes a new one;
+  // unknown after a grant removes the pair at once and keeps the held one.
+  it('writes on a stored grant, removes and renews on a denial, and removes on unknown keeping the pair', () => {
     const h = harness();
     h.telemetry.start();
     const first = h.record();
     expect(h.data.size).toBe(0);
     h.telemetry.setConsent('granted');
-    expect(h.stored()).toEqual(first);
-    expect(h.record()).toEqual(first);
-    h.telemetry.setConsent('unknown');
     expect(h.data.size).toBe(0);
     expect(h.record()).toEqual(first);
-    h.telemetry.setConsent('granted');
+    settle();
     expect(h.stored()).toEqual(first);
+    expect(h.record()).toEqual(first);
     h.telemetry.setConsent('denied');
     expect(h.data.size).toBe(0);
-    const second = h.record();
-    expect(second?.device).not.toBe(first?.device);
-    expect(second?.session).not.toBe(first?.session);
+    const renewed = h.record();
+    expect(renewed?.device).not.toBe(first?.device);
+    expect(renewed?.session).not.toBe(first?.session);
+    settle();
     h.telemetry.setConsent('granted');
-    expect(h.stored()).toEqual(second);
-    expect(h.record()).toEqual(second);
+    settle();
+    expect(h.stored()).toEqual(renewed);
+    h.telemetry.setConsent('unknown');
+    expect(h.data.size).toBe(0);
+    expect(h.record()).toEqual(renewed);
   });
 });
 
@@ -265,25 +286,45 @@ describe('a returning user with a stored grant', () => {
 describe('identity reset through the client', () => {
   it('from a start consent handler on a first visit: the session-start event is still recorded', () => {
     const holder: { reset?: () => void } = {};
-    const h = harness({ connectors: [{ onConsentChange: () => holder.reset?.() }] });
+    const h = harness({ snapshot: { state: 'granted' }, connectors: [{ onConsentChange: () => holder.reset?.() }] });
     holder.reset = () => h.telemetry.resetIdentity();
-    h.telemetry.setConsent('granted');
     h.telemetry.start();
     expect(h.names.filter((name) => name === 'session_start')).toHaveLength(1);
+    settle();
     expect(h.stored()).toEqual(h.record());
   });
 
-  it('under granted: a new stored pair and no session-start event', () => {
+  it('found from another tab before the first refresh: no session from before it stays stored', () => {
+    const h = harness({ snapshot: { state: 'granted', revocation: 'r1', reset: 's1' } });
+    h.telemetry.plugin({
+      name: 'broken',
+      setup: () => {
+        throw new Error('setup failed');
+      },
+    });
+    expect(() => h.telemetry.start()).toThrow('setup failed');
+    h.data.set(SESSION_KEY, storedSession('earlier-session', T0));
+    h.answer.store({ state: 'granted', revocation: 'r1', reset: 's2' });
+    h.tick();
+    expect(h.stored().session).toBeUndefined();
+    expect(h.stored().device).toBeTruthy();
+  });
+
+  it('under granted: none of the keys until the reset is stored, then the new pair, and no session-start event', () => {
     const h = harness();
     h.telemetry.setConsent('granted');
     h.telemetry.start();
     const before = h.record();
     const starts = h.names.filter((name) => name === 'session_start').length;
     h.telemetry.resetIdentity();
+    expect(h.data.size).toBe(0);
     const after = h.record();
     expect(after?.device).not.toBe(before?.device);
     expect(after?.session).not.toBe(before?.session);
+    expect(h.data.size).toBe(0);
+    settle();
     expect(h.stored()).toEqual(after);
+    expect(JSON.parse(h.data.get(MARKERS_KEY) ?? '{}')).toEqual({ revocation: '', reset: h.answer.stored().reset });
     h.activity();
     expect(h.record()).toEqual(after);
     // The store gives the session plugin nothing to record a start for; this also guards the
@@ -311,6 +352,9 @@ describe('identity reset through the client', () => {
     h.telemetry.resetIdentity();
     expect(h.data.size).toBe(0);
     const after = h.record();
+    // The reset is stored, and the write of the new pair at the settle fails.
+    settle();
+    expect(h.data.size).toBe(0);
     h.fail.set = false;
     h.activity();
     expect(h.stored()).toEqual(after);
@@ -324,9 +368,13 @@ describe('identity reset through the client', () => {
     h.telemetry.resetIdentity();
     expect(h.calls).toEqual([]);
     h.telemetry.start();
+    // The stored pair is removed unread and nothing is written until the reset is stored.
+    expect(h.calls.every((call) => call.op === 'remove')).toBe(true);
     const made = h.record();
     expect(made?.device).not.toBe('old-device');
     expect(made?.session).not.toBe('old-session');
+    expect(h.data.size).toBe(0);
+    settle();
     expect(h.stored()).toEqual(made);
     expect(h.names.filter((name) => name === 'session_start')).toHaveLength(1);
   });
@@ -343,17 +391,21 @@ describe('identity reset through the client', () => {
     expect(h.record()?.device).not.toBe('old-device');
   });
 
-  it('never stamps a session that started before the reset and appears later', () => {
+  it('never stamps a pair recorded with the earlier reset marker that appears later', () => {
     const h = harness();
     h.telemetry.setConsent('granted');
     h.telemetry.start();
     vi.advanceTimersByTime(MINUTE);
     h.telemetry.resetIdentity();
+    settle();
     const after = h.record();
     h.data.set(SESSION_KEY, storedSession('before-reset', T0, Date.now()));
-    expect(h.record()?.session).toBe(after?.session);
+    h.data.set(DEVICE_KEY, 'before-reset-device');
+    h.data.set(MARKERS_KEY, storedMarkers('', ''));
+    expect(h.record()).toEqual(after);
     h.activity();
-    expect(h.stored().session).toBe(after?.session);
+    expect(h.stored()).toEqual(after);
+    expect(h.record()).toEqual(after);
   });
 });
 
@@ -400,24 +452,31 @@ describe('storage failures keep records whole', () => {
     errors.mockClear();
     h.fail.set = true;
     h.telemetry.setConsent('granted');
-    // The device write, the session write, and the device write tried again with the session.
-    expect(errors).toHaveBeenCalledTimes(3);
+    // Nothing is written before the grant is stored; at the settle the session write and the
+    // device write fail, and the markers are not written.
+    expect(errors).not.toHaveBeenCalled();
+    settle();
+    expect(errors).toHaveBeenCalledTimes(2);
+    expect(h.data.has(MARKERS_KEY)).toBe(false);
     h.fail.set = false;
     errors.mockClear();
     h.fail.remove = true;
     h.telemetry.setConsent('denied');
-    expect(errors).toHaveBeenCalledTimes(2);
+    // One for each of the three keys.
+    expect(errors).toHaveBeenCalledTimes(3);
     h.fail.remove = false;
+    settle();
+    // A switch to browser storage that reads: another tab's grant found by the consent check.
+    h.answer.store({ ...h.answer.stored(), state: 'granted' });
     errors.mockClear();
     h.fail.get = true;
-    h.telemetry.setConsent('granted');
-    // One for each of the two reads.
-    expect(errors).toHaveBeenCalledTimes(2);
+    h.tick();
+    // One for each of the three reads of the switch; the consent source itself is not browser storage.
+    expect(errors).toHaveBeenCalledTimes(3);
   });
 
   it('an active session goes on past the window of its last stored copy while writes fail', () => {
-    const h = harness();
-    h.telemetry.setConsent('granted');
+    const h = harness({ snapshot: { state: 'granted' } });
     h.telemetry.start();
     const first = h.record();
     h.fail.set = true;
@@ -432,9 +491,9 @@ describe('storage failures keep records whole', () => {
     const lastActivity = T0 - MINUTE;
     for (const id of [7, { a: 1 }, null, '']) {
       const h = harness({
+        snapshot: { state: 'granted' },
         initial: { [SESSION_KEY]: JSON.stringify({ id, startTime: lastActivity, lastActivity }) },
       });
-      h.telemetry.setConsent('granted');
       h.telemetry.start();
       const session = h.record()?.session;
       expect(typeof session).toBe('string');
@@ -457,30 +516,47 @@ describe('storage failures keep records whole', () => {
 });
 
 describe('the gate tells the store first', () => {
+  // An own grant is recorded only once it is stored, so the grant a connector sees with both keys
+  // is one the consent check reads from another tab: the store writes before the connector hears it.
   it('a connector sees no key at start under unknown and on a denial, and both on a grant', () => {
     const h = harness({
       initial: { [DEVICE_KEY]: 'old-device', [SESSION_KEY]: storedSession('old-session', T0 - MINUTE) },
     });
     h.telemetry.start();
     h.record();
-    h.telemetry.setConsent('granted');
+    h.answer.store({ ...h.answer.stored(), state: 'granted' });
+    h.tick();
     h.telemetry.setConsent('denied');
     expect(h.consentCalls).toEqual([
       { state: 'unknown', keys: [] },
-      { state: 'granted', keys: [DEVICE_KEY, SESSION_KEY].sort() },
+      { state: 'granted', keys: [DEVICE_KEY, MARKERS_KEY, SESSION_KEY].sort() },
       { state: 'denied', keys: [] },
     ]);
   });
 
-  it('removes the keys again when denied is set twice, while the connector hears one change', () => {
+  it('removes the keys again when denied is read again, while the connector hears one change', () => {
     const h = harness();
     h.telemetry.start();
     h.telemetry.setConsent('denied');
+    settle();
+    h.data.set(DEVICE_KEY, 'outside-device');
+    h.data.set(SESSION_KEY, storedSession('outside-session', T0));
+    h.tick();
+    expect(h.data.size).toBe(0);
+    expect(h.consentCalls.map((call) => call.state)).toEqual(['unknown', 'denied']);
+  });
+
+  it('a denial set again by this tab removes nothing', () => {
+    const h = harness();
+    h.telemetry.setConsent('granted');
+    h.telemetry.start();
+    h.record();
+    h.telemetry.setConsent('denied');
+    expect(h.data.size).toBe(0);
     h.data.set(DEVICE_KEY, 'outside-device');
     h.data.set(SESSION_KEY, storedSession('outside-session', T0));
     h.telemetry.setConsent('denied');
-    expect(h.data.size).toBe(0);
-    expect(h.consentCalls.map((call) => call.state)).toEqual(['unknown', 'denied']);
+    expect(h.stored()).toEqual({ device: 'outside-device', session: 'outside-session' });
   });
 
   it('does nothing in browser storage after destroy', () => {

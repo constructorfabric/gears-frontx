@@ -46,6 +46,7 @@ function setup({ buildKind, connectors = [], collector, inspector = {} }: SetupO
     notice: vi.fn(),
     ...inspector,
   };
+  const gate = createConsentGate({ consent: { unsetCountsAsGranted: true }, inspector: insp });
   const context: TelemetryContext = {
     config,
     hooks,
@@ -53,13 +54,8 @@ function setup({ buildKind, connectors = [], collector, inspector = {} }: SetupO
     buildKind,
     getTelemetryState: () => telemetryState,
     dispatch,
-    gateStage: createGateStage(
-      connectors,
-      dispatch.dispatchRecord,
-      logger,
-      createConsentGate({ consent: { unsetCountsAsGranted: true }, inspector: insp }),
-      () => false,
-    ),
+    gateStage: createGateStage(connectors, dispatch.dispatchRecord, logger, gate, () => false),
+    generation: gate.accessor.generation,
     inspector: insp,
   };
   const manager = createEventsManager(context);

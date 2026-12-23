@@ -7,6 +7,7 @@ import { createTelemetryReporter } from '../reporter';
 import type { TelemetryReportPayload } from '../reporting/payload';
 import { createTelemetryWithBuildKind } from '../services/telemetry';
 import type { TelemetryRecord } from '../utils/eventTypes';
+import { consentOptions, sharedAnswer } from './helpers/consentAnswer';
 
 const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: () => Promise.resolve({}) });
 let errors: ReturnType<typeof vi.spyOn>;
@@ -37,7 +38,7 @@ function client(options: { buildKind?: BuildKind; collectorOnly?: boolean } = {}
       appVersion: '1',
       autocapture: false,
       navigationCapture: false,
-      consent: { source: () => 'granted' },
+      consent: consentOptions(sharedAnswer({ state: 'granted' })),
       url: 'https://collector.test/events',
       namespace: 'shell',
       connectors: options.collectorOnly ? [] : [connector],

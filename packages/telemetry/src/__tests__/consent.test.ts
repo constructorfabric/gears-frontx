@@ -6,11 +6,11 @@ import type { BuildKind } from '../build-kind/kind';
 import { createConsentGate, type IdentityDeps } from '../connectors/consentGate';
 import type { TelemetryConnector, TelemetryConsentState } from '../connectors/types';
 import { createTelemetryWithBuildKind } from '../services/telemetry';
-import type { TelemetryService } from '../services/types';
 import type { TelemetryRecord } from '../utils/eventTypes';
 import type { TelemetryConfig } from '../utils/types';
-import { nothingStored, ownStoredAnswer } from './helpers/consentSource';
+import { consentOptions, sharedAnswer } from './helpers/consentAnswer';
 import * as gaps from './helpers/gapClient';
+import { settle } from './helpers/settle';
 
 const baseConfig: TelemetryConfig = {
   appName: 'app',
@@ -65,16 +65,16 @@ afterEach(() => {
 
 describe.each<BuildKind>(['production', 'development'])('consent through the client (%s)', (buildKind) => {
   function client(calls: Call[], extra: Partial<TelemetryConfig> = {}, connector?: TelemetryConnector) {
-    const stored = ownStoredAnswer<TelemetryService>();
-    return stored.follow(createTelemetryWithBuildKind(
+    const stored = sharedAnswer();
+    return createTelemetryWithBuildKind(
       {
         ...baseConfig,
         connectors: [connector ?? recordingConnector(calls)],
         ...extra,
-        consent: { source: stored.source, ...extra.consent },
+        consent: consentOptions(stored, extra.consent),
       },
       buildKind,
-    ));
+    );
   }
 
   it('no record and no identity reach a connector before a grant', () => {
@@ -101,6 +101,13 @@ describe.each<BuildKind>(['production', 'development'])('consent through the cli
     telemetry.setConsent('granted');
     telemetry.logEvent('three');
 
+    // The grant passes the consent change and the held identity inside the call, and no record;
+    // the record made while records are pending goes behind them.
+    expect(visible(calls, ['one', 'two', 'three'])).toEqual([
+      { handler: 'onConsentChange', value: 'granted' },
+      { handler: 'onIdentityChange', value: 'user-1' },
+    ]);
+    settle();
     expect(visible(calls, ['one', 'two', 'three'])).toEqual([
       { handler: 'onConsentChange', value: 'granted' },
       { handler: 'onIdentityChange', value: 'user-1' },
@@ -122,6 +129,7 @@ describe.each<BuildKind>(['production', 'development'])('consent through the cli
     calls.length = 0;
 
     telemetry.setConsent('granted');
+    settle();
 
     const released = visible(calls, names)
       .filter((c) => c.handler === 'onRecord')
@@ -299,8 +307,9 @@ describe.each<BuildKind>(['production', 'development'])('consent through the cli
       name: 'parting',
       setup: (ctx) => ctx.addHook('destroy', () => telemetry.logEvent('parting_event')),
     });
-    telemetry.setConsent('granted');
     telemetry.start();
+    telemetry.setConsent('granted');
+    settle();
     calls.length = 0;
     telemetry.destroy();
 
@@ -350,7 +359,7 @@ describe.each<BuildKind>(['production', 'development'])('consent through the cli
       },
     };
     const telemetry = createTelemetryWithBuildKind(
-      { ...baseConfig, verbose: true, connectors: [throwing, recordingConnector(calls)], consent: { source: nothingStored } },
+      { ...baseConfig, verbose: true, connectors: [throwing, recordingConnector(calls)], consent: consentOptions(sharedAnswer()) },
       buildKind,
     );
     telemetry.start();
@@ -406,7 +415,7 @@ describe('destroy drop (gate level)', () => {
     const d = deps(open, { value: false }, calls);
     gate.identify('kept', d);
     open.value = true;
-    gate.applyRules({ name: 'held' } as TelemetryRecord, d);
+    gate.applyRules({ name: 'held' } as TelemetryRecord, d, gate.accessor.generation());
     gate.testHooks.holdIdentity({ id: 'held' });
     gate.runBusy(() => {
       gate.setConsent('granted', d);
@@ -474,6 +483,7 @@ describe('behaviour that mutation testing found unguarded', () => {
     const client = gaps.make({}, { holdWhileUnknown: false }).start();
     client.setConsent('granted');
     client.logEvent('x');
+    settle();
     expect(gaps.has('x')).toBe(true);
   });
 
@@ -483,6 +493,7 @@ describe('behaviour that mutation testing found unguarded', () => {
     client.logEvent('x');
     client.setConsent('maybe' as never);
     client.setConsent('granted');
+    settle();
     expect(gaps.has('x')).toBe(true);
   });
 
@@ -515,7 +526,7 @@ describe('behaviour that mutation testing found unguarded', () => {
     client.resetIdentity();
     client.setConsent('unknown');
     client.setConsent('granted');
-    expect(gaps.state.log).toEqual(['denied', 'unknown', 'granted']);
+    expect(gaps.state.log).toEqual(['denied', 'id:undefined', 'unknown', 'granted']);
   });
 
   it('a kept identity passed at start lowers the re-grant marker', () => {
@@ -530,6 +541,6 @@ describe('behaviour that mutation testing found unguarded', () => {
 
   it('a collector-only client without a source shows no lock notice', () => {
     gaps.make({ connectors: [], consent: undefined }, {}, 'development').start();
-    expect(gaps.infos('consent.source')).toEqual([]);
+    expect(gaps.infos('Application connectors are configured')).toEqual([]);
   });
 });

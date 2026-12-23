@@ -17,7 +17,8 @@ function gateFor(
     consent: { unsetCountsAsGranted: true },
     inspector: { notice: vi.fn() },
   });
-  return createGateStage(connectors, d.dispatchRecord, log, gate, () => false);
+  const stage = createGateStage(connectors, d.dispatchRecord, log, gate, () => false);
+  return (record: never) => stage(record, gate.accessor.generation());
 }
 
 function setup(connectors: TelemetryConnector[]) {

@@ -4,8 +4,10 @@ import type {
   TelemetryConfig,
   TelemetryConnector,
   TelemetryConsentOptions,
+  TelemetryConsentSnapshot,
   TelemetryConsentSource,
   TelemetryConsentState,
+  TelemetryConsentWriter,
 } from '../index';
 
 const base = { appName: 'app', appVersion: '1' };
@@ -22,16 +24,21 @@ function positives() {
       return void known;
     },
   };
-  // The consent source: required with connectors, optional without them.
-  const source: TelemetryConsentSource = () => 'unknown';
-  const withSource: TelemetryConfig = { ...base, connectors: [connector], consent: { source } };
+  // The consent source and writer: both required with connectors, optional without them.
+  const consentSource: TelemetryConsentSource = () => ({ state: 'unknown', revocation: '', reset: '' });
+  const consentWriter: TelemetryConsentWriter = (snapshot: TelemetryConsentSnapshot) => void snapshot;
+  const withSource: TelemetryConfig = { ...base, connectors: [connector], consent: { consentSource, consentWriter } };
   const withSourceAndFlags: TelemetryConfig = {
     ...base,
     connectors: [connector],
-    consent: { source: () => 'granted', unsetCountsAsGranted: true },
+    consent: {
+      consentSource: () => ({ state: 'granted', revocation: 'r', reset: 'x' }),
+      consentWriter,
+      unsetCountsAsGranted: true,
+    },
   };
   const noConnectorNoSource: TelemetryConfig = { ...base, connectors: [] };
-  const noConnectorWithSource: TelemetryConfig = { ...base, consent: { source } };
+  const noConnectorWithSource: TelemetryConfig = { ...base, consent: { consentSource, consentWriter } };
   return [
     none,
     both,
@@ -43,7 +50,7 @@ function positives() {
     noConnectorNoSource,
     noConnectorWithSource,
     createTelemetry({ ...base, consent: { holdWhileUnknown: true } }),
-    createTelemetry({ ...base, connectors: [connector], consent: { source } }),
+    createTelemetry({ ...base, connectors: [connector], consent: { consentSource, consentWriter } }),
   ];
 }
 
@@ -57,17 +64,25 @@ function negatives() {
     // @ts-expect-error a state handler cannot take a number
     onConsentChange: (state: number) => void state,
   };
-  // @ts-expect-error a connector needs a consent source
+  const consentSource: TelemetryConsentSource = () => ({ state: 'unknown', revocation: '', reset: '' });
+  const consentWriter: TelemetryConsentWriter = () => undefined;
+  // @ts-expect-error a connector needs a consent source and a consent writer
   const noSource: TelemetryConfig = { ...base, connectors: [connector] };
-  // @ts-expect-error a connector needs a consent source, also beside the consent flags
-  const flagsOnly: TelemetryConfig = { ...base, connectors: [connector], consent: { unsetCountsAsGranted: true } };
+  // @ts-expect-error a connector needs a consent source, also beside the consent flags and a writer
+  const flagsOnly: TelemetryConfig = { ...base, connectors: [connector], consent: { consentWriter, unsetCountsAsGranted: true } };
+  // @ts-expect-error a connector needs a consent writer beside the source
+  const noWriter: TelemetryConfig = { ...base, connectors: [connector], consent: { consentSource } };
   // @ts-expect-error createTelemetry refuses connectors without a consent source
   const client = createTelemetry({ ...base, connectors: [connector] });
-  // @ts-expect-error a consent source returns a consent state
-  const wrongSource: TelemetryConsentSource = () => 'yes';
+  // @ts-expect-error a consent source returns a snapshot, not a state
+  const wrongSource: TelemetryConsentSource = () => 'granted';
+  // @ts-expect-error a snapshot carries both markers
+  const noMarkers: TelemetryConsentSource = () => ({ state: 'granted' });
   // @ts-expect-error a consent source takes no argument
-  const sourceWithArgument: TelemetryConsentSource = (_stored: string) => 'granted';
-  return [bad, wrong, connector, noSource, flagsOnly, client, wrongSource, sourceWithArgument];
+  const sourceWithArgument: TelemetryConsentSource = (_stored: string) => ({ state: 'granted', revocation: '', reset: '' });
+  // @ts-expect-error a consent writer takes one snapshot
+  const writerWithState: TelemetryConsentWriter = (_state: 'granted') => undefined;
+  return [bad, wrong, connector, noSource, flagsOnly, noWriter, client, wrongSource, noMarkers, sourceWithArgument, writerWithState];
 }
 
 // The compile-time check is `npm run type-check:test`; the vitest case only keeps the functions referenced.

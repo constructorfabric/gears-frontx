@@ -1,13 +1,25 @@
 // Verifies cpt-frontx-telemetry-dod-tab-sync-ordering: every ordering of the tabs' events keeps
 // the three promises, within the limits the tab-sync feature names. Verifies
-// cpt-frontx-telemetry-dod-consent-source-ordering: every client has a consent source that reads
-// one stored answer the tabs share, each consent call writes that answer first, and a consent
-// change in one tab takes effect in the others: after every delivery of a consent message the
-// receiving tab is under the stored answer, and every tab starts under it, also after a consent
-// call before start.
+// cpt-frontx-telemetry-dod-consent-source-ordering: every client, a new one in a destroyed tab
+// included, has a consent source and a consent writer over one shared stored snapshot and the Web
+// Locks stand-in. The grant of a tab's next pending lock request and a tick of its backup check
+// are events, so a write is stored only when its grant comes. A grant event runs the write's read,
+// build and store under the lock, then releases it and runs the write's steps after the lock (the
+// comparison, the announcement, a check that waited, the release request) in the same event, as
+// the continuation of the browser's lock promise does. After every delivery of a message
+// and every tick the receiving tab is under the shared snapshot unless it has an unsaved change,
+// and every tab starts under it, also after a consent call before start, which the read at start
+// replaces and which is neither written nor announced.
 //
-// The test drives real clients, each tab a client on one browser-storage stand-in and one
-// channel stand-in with held delivery, under fake timers. A delivery is its own event, so the
+// A reset is found through the shared answer's reset marker, not through the message: the
+// identifiers that existed at each `resetIdentity()` call are linked to the marker its write stores,
+// and a tab's forbidden set grows when its own consent check (or a consent write's comparison)
+// reads that marker as changed. A delivered message of either kind only makes the tab read: a
+// forged one changes nothing unless the shared snapshot changed.
+//
+// The test drives real clients, each tab a client on one browser-storage stand-in, one channel
+// stand-in with held delivery and one Web Locks stand-in with held grants, under fake timers.
+// A message of the client's own release channel is delivered after every event; it is no event. A delivery is its own event, so the
 // orderings in which a message is still in flight are covered. An event that cannot apply at its
 // place is left out of a sequence: that sequence does what the shorter one does, and that one is
 // run. The first event of a sequence is always the first tab's, since the tabs are alike.
@@ -15,8 +27,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { TelemetryConsentState } from '../connectors/types';
 import { createTelemetryWithBuildKind } from '../services/telemetry';
 import type { TelemetryService } from '../services/types';
-import type { LogEvent, TelemetryPlugin } from '../utils/types';
+import type { LogEvent, TelemetryConsentSnapshot, TelemetryPlugin } from '../utils/types';
 import { channelStandIn, type StandInInstance } from './helpers/channelStandIn';
+import { consentOptions, sharedAnswer } from './helpers/consentAnswer';
+import { installMessageChannel } from './helpers/messageChannel';
+import { currentOwner, withOwner } from './helpers/owner';
+import { settleMessages } from './helpers/settle';
+import { installWebLocks } from './helpers/webLocks';
 import { DEVICE_KEY, SESSION_KEY, storageStandIn, storedSession } from './helpers/storageStandIn';
 
 const T0 = new Date('2030-01-01T00:00:00Z').getTime();
@@ -39,6 +56,8 @@ const TAB_EVENTS = [
   'destroy',
   'new-client',
   'deliver',
+  'grant',
+  'tick',
 ] as const;
 const CHANNEL_EVENTS = ['forge-reset', 'forge-consent', 'forge-malformed'] as const;
 type TabEvent = (typeof TAB_EVENTS)[number];
@@ -47,7 +66,17 @@ type ChannelEvent = (typeof CHANNEL_EVENTS)[number];
 type Step = { tab?: number; event: TabEvent | ChannelEvent; gap: number };
 type Move = Omit<Step, 'gap'>;
 
-type Scenario = { tabs: number; seeded: boolean; unsetCountsAsGranted: boolean };
+// A connector handler that records its calls. A `vi.fn` mock would stay registered with vitest and
+// keep every record it was called with for the whole file, over tens of thousands of clients.
+type CallLog = { (...args: unknown[]): void; mock: { calls: unknown[][] } };
+const callLog = (): CallLog => {
+  const calls: unknown[][] = [];
+  const log = ((...args: unknown[]) => void calls.push(args)) as CallLog;
+  log.mock = { calls };
+  return log;
+};
+
+type Scenario = { tabs: number; seeded: boolean; unsetCountsAsGranted: boolean; dropMessages?: boolean };
 
 /** The identifiers that existed when a reset was made, each with the time it was made. */
 type Snapshot = Map<string, number | undefined>;
@@ -55,9 +84,12 @@ type Snapshot = Map<string, number | undefined>;
 type Tab = {
   telemetry: TelemetryService;
   lifecycle: 'created' | 'started' | 'destroyed';
-  consent: TelemetryConsentState;
-  /** The snapshot of the last reset called before start; posted as one pending announcement. */
+  /** Tags the Web Locks requests, the channel and the backup timer of this client. */
+  owner: number;
+  /** The snapshot of the last reset called before start; its write is requested at start. */
   pendingReset: Snapshot | undefined;
+  /** The snapshots of the resets whose writes are not stored yet, oldest first. */
+  resets: Snapshot[];
   /** The channel instance this tab's client opened at start. */
   instance: StandInInstance | undefined;
   /** Every identifier of a delivered reset's snapshot: none may be stamped as the device again. */
@@ -65,7 +97,7 @@ type Tab = {
   /** The sessions among them that started before the tab applied the reset. */
   forbidden: Set<string>;
   record: () => { session?: string; device?: string } | undefined;
-  spies: ReturnType<typeof vi.fn>[];
+  spies: CallLog[];
 };
 
 class BrokenPromise extends Error {}
@@ -77,9 +109,31 @@ function runOrdering(scenario: Scenario, steps: readonly Step[]) {
       ? { [DEVICE_KEY]: 'seed-device', [SESSION_KEY]: storedSession('seed-session', SEED_SESSION_START) }
       : {},
   );
+  // Fresh stand-ins for every run: their call logs would grow over tens of thousands of runs.
+  const locks = installWebLocks();
+  installMessageChannel();
   vi.stubGlobal('localStorage', stand.storage);
   const channel = channelStandIn();
   vi.stubGlobal('BroadcastChannel', channel.BroadcastChannel);
+  channel.dropPosts(scenario.dropMessages === true);
+  // The backup timers by the client that set them, so a tick runs one tab's backup check. Time
+  // never advances by itself under these fake timers, so a timer runs only as a tick event.
+  const realSetInterval = globalThis.setInterval;
+  const realClearInterval = globalThis.clearInterval;
+  const timers = new Map<unknown, { owner: unknown; callback: () => void }>();
+  globalThis.setInterval = ((callback: () => void, delay?: number, ...rest: unknown[]) => {
+    const handle = (realSetInterval as (...args: unknown[]) => unknown)(callback, delay, ...rest);
+    if (delay === SECOND && currentOwner() !== undefined) {
+      timers.set(handle, { owner: currentOwner(), callback });
+    }
+    return handle;
+  }) as typeof setInterval;
+  globalThis.clearInterval = ((handle: unknown) => {
+    timers.delete(handle);
+    (realClearInterval as (handle: unknown) => void)(handle);
+  }) as typeof clearInterval;
+  let nextOwner = 1;
+  const timerOf = (tab: Tab) => [...timers.values()].find((timer) => timer.owner === tab.owner);
   let now = T0;
   vi.setSystemTime(now);
   // Every identifier that exists so far, with the time it was made: the start time of a session
@@ -94,13 +148,18 @@ function runOrdering(scenario: Scenario, steps: readonly Step[]) {
     made.set(id, now);
     return id;
   });
-  // Which reset message carries which snapshot, by the posted value itself.
-  const snapshots = new Map<unknown, Snapshot>();
+  // Which reset marker was made by which call, with the identifiers that existed at that call.
+  const snapshots = new Map<string, Snapshot>();
+  // What each tab's source returned and its writer stored, in order, for the oracle's own model of
+  // the consent check. A read followed at once by a write of the same tab is the write's read inside the lock.
+  type TabLog = { kind: 'read' | 'write'; snapshot: TelemetryConsentSnapshot };
+  const logs: TabLog[][] = [];
+  const modelApplied: ({ revocation: string; reset: string } | undefined)[] = [];
   let script: StandInInstance | undefined;
   // A pair left behind by a tab destroyed while granted, or seeded by an earlier page load.
   let leftBehind = scenario.seeded;
   // The consent answer the application stored, which every tab's consent source reads.
-  let answer: TelemetryConsentState = 'unknown';
+  const shared = sharedAnswer();
   const tabs: Tab[] = [];
 
   const noteStorage = () => {
@@ -122,9 +181,13 @@ function runOrdering(scenario: Scenario, steps: readonly Step[]) {
   };
   const underOptions = (state: TelemetryConsentState) =>
     state === 'unknown' && scenario.unsetCountsAsGranted ? 'granted' : state;
-  const effective = (tab: Tab) => underOptions(tab.consent);
   // A started tab's effective state as its connector last learned it.
   const observed = (tab: Tab) => tab.spies[1].mock.calls.at(-1)?.[0] as TelemetryConsentState | undefined;
+  const granted = (tab: Tab) => observed(tab) === 'granted';
+  // The state the shared snapshot gives under the options, which a tab without an unsaved change is under.
+  const stored = () => underOptions(shared.stored().state);
+  // A tab has an unsaved change while a write of its client waits for its lock.
+  const unsaved = (tab: Tab) => locks.pending(tab.owner) > 0;
 
   const build = (index: number) => {
     let logEvent: LogEvent | undefined;
@@ -134,7 +197,19 @@ function runOrdering(scenario: Scenario, steps: readonly Step[]) {
         logEvent = context.logEvent;
       },
     };
-    const spies = [vi.fn(), vi.fn(), vi.fn()];
+    const spies = [callLog(), callLog(), callLog()];
+    const log: TabLog[] = [];
+    logs[index] = log;
+    modelApplied[index] = undefined;
+    const source = () => {
+      const read = shared.consentSource();
+      log.push({ kind: 'read', snapshot: { ...read } });
+      return read;
+    };
+    const writer = (next: TelemetryConsentSnapshot) => {
+      log.push({ kind: 'write', snapshot: { ...next } });
+      shared.consentWriter(next);
+    };
     const telemetry = createTelemetryWithBuildKind(
       {
         appName: 'app',
@@ -142,15 +217,19 @@ function runOrdering(scenario: Scenario, steps: readonly Step[]) {
         autocapture: false,
         navigationCapture: false,
         connectors: [{ onRecord: spies[0], onConsentChange: spies[1], onIdentityChange: spies[2] }],
-        consent: { unsetCountsAsGranted: scenario.unsetCountsAsGranted, source: () => answer },
+        consent: consentOptions(
+          { consentSource: source, consentWriter: writer },
+          { unsetCountsAsGranted: scenario.unsetCountsAsGranted },
+        ),
       },
       'production',
     ).plugin(probe);
     const tab: Tab = {
       telemetry,
       lifecycle: 'created',
-      consent: 'unknown',
+      owner: nextOwner++,
       pendingReset: undefined,
+      resets: [],
       instance: undefined,
       existed: new Set(),
       forbidden: new Set(),
@@ -165,8 +244,7 @@ function runOrdering(scenario: Scenario, steps: readonly Step[]) {
   };
 
   // The first promise, on one record of a tab.
-  const checkRecord = (tab: Tab) => {
-    const record = tab.record();
+  const checkRecord = (tab: Tab, record: { session?: string; device?: string } | undefined) => {
     if (!record) {
       throw new BrokenPromise('a started tab made no record');
     }
@@ -183,21 +261,67 @@ function runOrdering(scenario: Scenario, steps: readonly Step[]) {
 
   const connectorCalls = (tab: Tab) => tab.spies.reduce((sum, spy) => sum + spy.mock.calls.length, 0);
   const openInstance = () => tabs.some((tab) => tab.instance && !tab.instance.closed);
-  // A started tab that is not granted removes both keys, which ends the left-behind exception.
+  // A started tab that is not granted after an event that made it start, call `setConsent`, apply
+  // a reset or run its consent check has removed both keys, which ends the left-behind exception.
   const removesKeys = (tab: Tab) => {
-    if (tab.lifecycle === 'started' && effective(tab) !== 'granted') {
+    if (tab.lifecycle === 'started' && !granted(tab)) {
       leftBehind = false;
     }
   };
-  // Links the reset message a call posted, if it posted one, to the snapshot taken before it.
-  const linkPostedReset = (postsBefore: number, taken: Snapshot | undefined) => {
-    const reset = channel
-      .posts()
-      .slice(postsBefore)
-      .find((call) => (call.value as { kind?: unknown }).kind === 'reset');
-    if (reset && taken) {
-      snapshots.set(reset.value, taken);
+  // The tab's consent check, or a consent write's comparison, read a changed reset marker: it
+  // applied the reset that made it. No identifier of the snapshot may come back as the device.
+  const appliesMarker = (tab: Tab, marker: string) => {
+    // A session of the snapshot that started in this very millisecond is not from before the
+    // reset under the reset rule, so it is let through as a session.
+    for (const [id, madeAt] of snapshots.get(marker) ?? []) {
+      tab.existed.add(id);
+      if (madeAt === undefined || madeAt < now) {
+        tab.forbidden.add(id);
+      }
     }
+  };
+  // Replays what each tab's source returned and its writer stored since the last event, in order.
+  const processLogs = () => {
+    tabs.forEach((tab, index) => {
+      const log = logs[index] ?? [];
+      for (let at = 0; at < log.length; at += 1) {
+        const entry = log[at];
+        if (entry.kind === 'write') {
+          // A write that changed the reset marker stores the oldest reset of this client not stored yet.
+          const before = log[at - 1];
+          if (before?.kind === 'read' && before.snapshot.reset !== entry.snapshot.reset) {
+            const taken = tab.resets.shift();
+            if (taken) {
+              snapshots.set(entry.snapshot.reset, taken);
+            }
+          }
+          continue;
+        }
+        if (tab.lifecycle === 'destroyed') {
+          continue;
+        }
+        const read = entry.snapshot;
+        const next = log[at + 1];
+        const applied = modelApplied[index];
+        if (applied === undefined) {
+          // The read at start, or the first read of a client whose read at start failed: the baseline.
+          modelApplied[index] = { revocation: read.revocation, reset: read.reset };
+        } else if (next?.kind === 'write') {
+          // A consent write applies a missed reset itself; a reset write needs nothing more for it.
+          const resetWrite = next.snapshot.reset !== read.reset;
+          if (!resetWrite && read.reset !== applied.reset) {
+            appliesMarker(tab, read.reset);
+          }
+          modelApplied[index] = { revocation: next.snapshot.revocation, reset: next.snapshot.reset };
+        } else {
+          if (read.reset !== applied.reset) {
+            appliesMarker(tab, read.reset);
+          }
+          modelApplied[index] = { revocation: read.revocation, reset: read.reset };
+        }
+      }
+      log.length = 0;
+    });
   };
 
   const applicable = (move: Move): boolean => {
@@ -212,6 +336,10 @@ function runOrdering(scenario: Scenario, steps: readonly Step[]) {
         return tab.lifecycle === 'created';
       case 'record':
         return tab.lifecycle === 'started';
+      case 'grant':
+        return tab.lifecycle === 'started' && unsaved(tab);
+      case 'tick':
+        return tab.lifecycle === 'started' && timerOf(tab) !== undefined;
       case 'deliver':
         return tab.lifecycle === 'started' && !!tab.instance && !tab.instance.closed && tab.instance.held.length > 0;
       default:
@@ -222,13 +350,21 @@ function runOrdering(scenario: Scenario, steps: readonly Step[]) {
   const forge = (event: ChannelEvent) => {
     script ??= new channel.BroadcastChannel(CHANNEL_NAME);
     if (event === 'forge-reset') {
-      const value = { kind: 'reset' };
-      snapshots.set(value, snapshot());
-      script.postMessage(value);
+      script.postMessage({ kind: 'reset' });
     } else if (event === 'forge-consent') {
       script.postMessage({ kind: 'consent', state: 'granted' });
     } else {
       script.postMessage({ kind: 'grant', state: 'granted' });
+    }
+  };
+
+  // The consent-source check after a delivery of a consent or reset message and after a tick: the
+  // tab is under the shared snapshot, unless it had an unsaved change.
+  const checkUnderSnapshot = (tab: Tab, what: string, hadUnsaved: boolean) => {
+    if (!hadUnsaved && observed(tab) !== stored()) {
+      throw new BrokenPromise(
+        `after ${what} the tab is ${String(observed(tab))}, not ${stored()} as the shared snapshot ${shared.stored().state} gives`,
+      );
     }
   };
 
@@ -238,30 +374,29 @@ function runOrdering(scenario: Scenario, steps: readonly Step[]) {
     const kind = (value as { kind?: unknown }).kind;
     const callsBefore = connectorCalls(tab);
     const storageBefore = stand.calls.length;
+    // Nothing the tab applied before is changed in the shared answer, and the state it holds is the stored one.
+    const snapshotNow = shared.stored();
+    const applied = modelApplied[tabs.indexOf(tab)];
+    const hadUnsaved = unsaved(tab);
+    const unchanged =
+      applied !== undefined &&
+      applied.reset === snapshotNow.reset &&
+      applied.revocation === snapshotNow.revocation &&
+      observed(tab) === stored();
     channel.deliverNext(instance);
-    if (kind === 'reset') {
-      // The tab applied the reset now. A session of the snapshot that started in this very
-      // millisecond is not from before the reset under the reset rule, so it is let through as a
-      // session. No identifier of the snapshot may come back as the device.
-      for (const [id, madeAt] of snapshots.get(value) ?? []) {
-        tab.existed.add(id);
-        if (madeAt === undefined || madeAt < now) {
-          tab.forbidden.add(id);
-        }
+    // A message of either kind makes the tab read its source once, and no more: it is now under the
+    // shared snapshot, which is the third promise with sources and the change taking effect in this tab.
+    if (kind === 'consent' || kind === 'reset') {
+      checkUnderSnapshot(tab, `a ${String(kind)} message`, hadUnsaved);
+      // A forged message of either kind changes nothing unless the shared snapshot changed.
+      if (unchanged && connectorCalls(tab) !== callsBefore) {
+        throw new BrokenPromise(`a ${String(kind)} message reached the tab's connector although no marker and no state changed`);
       }
-      removesKeys(tab);
-      return;
-    }
-    // A consent message, forged or not, makes the tab read its source: it is now under the stored
-    // answer, which is the third promise with sources and the change taking effect in this tab.
-    if (kind === 'consent') {
-      tab.consent = answer;
-      if (observed(tab) !== underOptions(answer)) {
-        throw new BrokenPromise(
-          `after a consent message the tab is ${String(observed(tab))}, not ${underOptions(answer)} as the stored answer ${answer} gives`,
-        );
+      processLogs();
+      // A check that waited for an outstanding write applied nothing and removed nothing.
+      if (!hadUnsaved) {
+        removesKeys(tab);
       }
-      removesKeys(tab);
       return;
     }
     // The third promise: a malformed value passes nothing to the tab's connectors and leads to no
@@ -274,65 +409,100 @@ function runOrdering(scenario: Scenario, steps: readonly Step[]) {
     }
   };
 
+  const applyTab = (index: number, event: TabEvent) => {
+    const tab = tabs[index];
+    switch (event) {
+      case 'new-client':
+        build(index);
+        break;
+      case 'start': {
+        const instancesBefore = channel.instances.length;
+        tab.telemetry.start();
+        tab.lifecycle = 'started';
+        // The read at start replaces any state a consent call before start set: the tab starts
+        // under the shared snapshot.
+        if (observed(tab) !== stored()) {
+          throw new BrokenPromise(
+            `the tab started ${String(observed(tab))}, not ${stored()} as the shared snapshot ${shared.stored().state} gives`,
+          );
+        }
+        tab.instance = channel.instances[instancesBefore];
+        // A reset called before start is written after the start pass.
+        if (tab.pendingReset) {
+          tab.resets.push(tab.pendingReset);
+        }
+        tab.pendingReset = undefined;
+        removesKeys(tab);
+        break;
+      }
+      case 'granted':
+      case 'denied':
+      case 'unknown':
+        // After start the client's consent write stores the answer once its lock is granted; before
+        // start the call is replaced by the read at start and nothing is stored.
+        tab.telemetry.setConsent(event);
+        removesKeys(tab);
+        break;
+      case 'reset': {
+        const taken = snapshot();
+        tab.telemetry.resetIdentity();
+        if (tab.lifecycle === 'created') {
+          tab.pendingReset = taken;
+        } else {
+          tab.resets.push(taken);
+          removesKeys(tab);
+        }
+        break;
+      }
+      case 'record': {
+        const record = tab.record();
+        // A check the record's own stale check ran is replayed before the record is judged.
+        processLogs();
+        checkRecord(tab, record);
+        break;
+      }
+      case 'destroy': {
+        const wasGranted = tab.lifecycle === 'started' && granted(tab);
+        tab.telemetry.destroy();
+        // The consent check inside destroy applies what it reads, so a tab can end granted there
+        // and leave its pair as a tab destroyed while granted does.
+        if (wasGranted || (tab.lifecycle === 'started' && granted(tab))) {
+          leftBehind = true;
+        }
+        tab.lifecycle = 'destroyed';
+        break;
+      }
+      case 'deliver':
+        deliver(tab);
+        break;
+      case 'grant':
+        // A write that is stored applies nothing to this tab, so it removes no key.
+        locks.grantNext(tab.owner);
+        break;
+      case 'tick': {
+        const hadUnsaved = unsaved(tab);
+        (timerOf(tab) as { callback: () => void }).callback();
+        processLogs();
+        checkUnderSnapshot(tab, 'a tick of the backup check', hadUnsaved);
+        if (!hadUnsaved) {
+          removesKeys(tab);
+        }
+        break;
+      }
+    }
+  };
+
   const apply = (move: Move) => {
     if (move.tab === undefined) {
       forge(move.event as ChannelEvent);
     } else {
-      const tab = tabs[move.tab];
-      const postsBefore = channel.posts().length;
-      switch (move.event as TabEvent) {
-        case 'new-client':
-          build(move.tab);
-          break;
-        case 'start': {
-          const instancesBefore = channel.instances.length;
-          tab.telemetry.start();
-          tab.lifecycle = 'started';
-          // The read at start replaces any state a consent call before start set.
-          tab.consent = answer;
-          if (observed(tab) !== effective(tab)) {
-            throw new BrokenPromise(`the tab started ${String(observed(tab))}, not ${effective(tab)} as the stored answer ${answer} gives`);
-          }
-          tab.instance = channel.instances[instancesBefore];
-          linkPostedReset(postsBefore, tab.pendingReset);
-          tab.pendingReset = undefined;
-          removesKeys(tab);
-          break;
-        }
-        case 'granted':
-        case 'denied':
-        case 'unknown':
-          answer = move.event as TelemetryConsentState;
-          tab.telemetry.setConsent(move.event as TelemetryConsentState);
-          tab.consent = move.event as TelemetryConsentState;
-          removesKeys(tab);
-          break;
-        case 'reset': {
-          const taken = snapshot();
-          tab.telemetry.resetIdentity();
-          if (tab.lifecycle === 'created') {
-            tab.pendingReset = taken;
-          } else {
-            linkPostedReset(postsBefore, taken);
-            removesKeys(tab);
-          }
-          break;
-        }
-        case 'record':
-          checkRecord(tab);
-          break;
-        case 'destroy':
-          if (tab.lifecycle === 'started' && effective(tab) === 'granted') {
-            leftBehind = true;
-          }
-          tab.telemetry.destroy();
-          tab.lifecycle = 'destroyed';
-          break;
-        case 'deliver':
-          deliver(tab);
-          break;
-      }
+      const index = move.tab;
+      withOwner(tabs[index].owner, () => applyTab(index, move.event as TabEvent));
     }
+    // Every pending message of a client's own release channel is delivered after every event; no
+    // lock is granted but by a grant event.
+    settleMessages();
+    processLogs();
     if (script) {
       script.held = [];
     }
@@ -342,7 +512,7 @@ function runOrdering(scenario: Scenario, steps: readonly Step[]) {
     const startedTabs = tabs.filter((tab) => tab.lifecycle === 'started');
     if (
       startedTabs.length > 0 &&
-      startedTabs.every((tab) => effective(tab) !== 'granted') &&
+      startedTabs.every((tab) => !granted(tab)) &&
       !leftBehind &&
       stand.data.size > 0
     ) {
@@ -372,9 +542,11 @@ function runOrdering(scenario: Scenario, steps: readonly Step[]) {
     pending = tabs.map((tab) => (tab.instance && !tab.instance.closed ? tab.instance.held.length : 0));
   } finally {
     for (const tab of everyBuilt) {
-      tab.telemetry.destroy();
+      withOwner(tab.owner, () => tab.telemetry.destroy());
     }
     minted.mockRestore();
+    globalThis.setInterval = realSetInterval;
+    globalThis.clearInterval = realClearInterval;
   }
   return { following, pendingFor: (tab: number) => pending[tab] };
 }
@@ -438,8 +610,8 @@ afterEach(() => {
 });
 
 describe.each([
-  { tabs: 2, length: 4, atLeast: 5000 },
-  { tabs: 3, length: 3, atLeast: 1000 },
+  { tabs: 2, length: 4, atLeast: 10000 },
+  { tabs: 3, length: 3, atLeast: 2000 },
 ])('every sequence of up to $length events for $tabs tabs', ({ tabs, length, atLeast }) => {
   it.each([false, true])('keeps the three promises, unsetCountsAsGranted %s', (unsetCountsAsGranted) => {
     const scenario: Scenario = { tabs, seeded: false, unsetCountsAsGranted };
@@ -467,58 +639,73 @@ describe.each([
 
 describe('targeted sequences among three tabs', () => {
   const step = (tab: number | undefined, event: Step['event'], gap = 0): Step => ({ tab, event, gap });
-  // Three started tabs with nothing pending: each start posts what was asked for before it.
-  const threeStarted = (third: 'granted' | 'unknown'): Step[] => {
-    const scenario: Scenario = { tabs: 3, seeded: false, unsetCountsAsGranted: false };
+  const scenarioOf = (dropMessages: boolean): Scenario => ({ tabs: 3, seeded: false, unsetCountsAsGranted: false, dropMessages });
+  const scenario = scenarioOf(false);
+  // Three started tabs with nothing pending: the first tab stores a grant after its start, the
+  // second starts under it, and the third either granted before its start, so all three are
+  // granted, or made no consent call before its start and starts under the shared snapshot.
+  const threeStarted = (third: 'granted' | 'unknown', dropMessages = false): Step[] => {
     const steps: Step[] = [
-      step(0, 'granted'),
       step(0, 'start'),
-      step(1, 'granted'),
+      step(0, 'granted'),
+      step(0, 'grant'),
       step(1, 'start'),
       ...(third === 'granted' ? [step(2, 'granted')] : []),
       step(2, 'start'),
     ];
+    // Whatever message is still pending is delivered, so no tab has anything left.
     for (const tab of [0, 1, 2]) {
-      for (let pending = run(scenario, steps).pendingFor(tab); pending > 0; pending -= 1) {
+      for (let pending = run(scenarioOf(dropMessages), steps).pendingFor(tab); pending > 0; pending -= 1) {
         steps.push(step(tab, 'deliver'));
       }
     }
-    // Each start posted one consent message at most, so something was pending and is delivered.
-    expect(steps.length).toBeGreaterThan(third === 'granted' ? 6 : 5);
-    expect([0, 1, 2].map((tab) => run(scenario, steps).pendingFor(tab))).toEqual([0, 0, 0]);
+    expect([0, 1, 2].map((tab) => run(scenarioOf(dropMessages), steps).pendingFor(tab))).toEqual([0, 0, 0]);
     return steps;
   };
-  const scenario: Scenario = { tabs: 3, seeded: false, unsetCountsAsGranted: false };
 
-  it.each(['granted', 'unknown'] as const)(
-    'one reset delivered in both orders with gaps of 0 and 1 ms, third tab %s',
-    (third) => {
-      const setup = threeStarted(third);
-      for (const order of [
-        [1, 2],
-        [2, 1],
-      ]) {
-        for (const resetGap of [0, 1]) {
-          for (const firstGap of [0, 1]) {
-            for (const secondGap of [0, 1]) {
-              const result = run(scenario, [
-                ...setup,
-                step(0, 'reset', resetGap),
-                step(order[0], 'deliver', firstGap),
-                step(order[1], 'deliver', secondGap),
-                step(0, 'record'),
-                step(1, 'record'),
-                step(2, 'record'),
-                step(0, 'record', 1),
-                step(1, 'record'),
-                step(2, 'record'),
-              ]);
-              expect(result.pendingFor(1) + result.pendingFor(2)).toBe(0);
-            }
+  // One reset in the first tab, its write granted, then both other tabs learn of it, each in
+  // both orders and with gaps of 0 and 1 ms between the write and the two ways of learning,
+  // then a record in each tab. Learning is a delivery of the message, or, with every message
+  // dropped, a tick of the backup check.
+  const resetThenLearn = (third: 'granted' | 'unknown', dropMessages: boolean) => {
+    const learn = dropMessages ? 'tick' : 'deliver';
+    const setup = threeStarted(third, dropMessages);
+    for (const order of [
+      [1, 2],
+      [2, 1],
+    ]) {
+      for (const writeGap of [0, 1]) {
+        for (const firstGap of [0, 1]) {
+          for (const secondGap of [0, 1]) {
+            const result = run(scenarioOf(dropMessages), [
+              ...setup,
+              step(0, 'reset'),
+              step(0, 'grant', writeGap),
+              step(order[0], learn, firstGap),
+              step(order[1], learn, secondGap),
+              step(0, 'record'),
+              step(1, 'record'),
+              step(2, 'record'),
+              step(0, 'record', 1),
+              step(1, 'record'),
+              step(2, 'record'),
+            ]);
+            expect(result.pendingFor(1) + result.pendingFor(2)).toBe(0);
           }
         }
       }
-    },
+    }
+  };
+
+  it.each(['granted', 'unknown'] as const)(
+    'one reset delivered in both orders with gaps of 0 and 1 ms, third tab %s',
+    (third) => resetThenLearn(third, false),
+    TIMEOUT_MS,
+  );
+
+  it.each(['granted', 'unknown'] as const)(
+    'one reset with every message dropped, found by the backup check in both orders, third tab %s',
+    (third) => resetThenLearn(third, true),
     TIMEOUT_MS,
   );
 
@@ -535,12 +722,14 @@ describe('targeted sequences among three tabs', () => {
           ...threeStarted(third),
           step(1, 'record', SESSION_DURATION + SECOND),
           step(0, 'reset'),
+          step(0, 'grant'),
           step(order[0], 'deliver'),
           step(order[1], 'deliver'),
           step(0, 'record'),
           step(1, 'record'),
           step(2, 'record'),
           step(2, 'granted'),
+          step(2, 'grant'),
           step(0, 'deliver'),
           step(1, 'deliver'),
           step(2, 'record'),
@@ -549,17 +738,19 @@ describe('targeted sequences among three tabs', () => {
         expect(result.pendingFor(1) + result.pendingFor(2)).toBe(0);
       }
     },
+    TIMEOUT_MS,
   );
 
   it('a granted tab destroyed and another started not granted in the same millisecond', () => {
     for (const second of ['unknown', 'denied'] as const) {
       run(scenario, [
-        step(0, 'granted'),
         step(0, 'start'),
+        step(0, 'granted'),
+        step(0, 'grant'),
         step(0, 'record'),
         step(0, 'destroy'),
-        ...(second === 'denied' ? [step(1, 'denied')] : []),
         step(1, 'start'),
+        ...(second === 'denied' ? [step(1, 'denied'), step(1, 'grant')] : []),
         step(1, 'record'),
       ]);
     }

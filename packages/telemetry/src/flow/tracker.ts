@@ -59,9 +59,13 @@ export type FlowCheck = {
   r: (call: number, reason: number) => void;
   /** Logs a failure inside the package. */
   f: (error: unknown) => void;
-  /** The number of identity resets and denials the client has applied; an attempt opened under another number has ended. */
-  e: () => number;
 };
+
+/**
+ * Reads the generation: in the shell, the consent gate's, which a reset or a denial the client
+ * applies changes. An attempt opened under another generation has ended.
+ */
+export type FlowGeneration = () => number;
 
 /**
  * Builds a tracker over `sink`. The declaration is read once; a tracker whose declaration is
@@ -71,6 +75,7 @@ export function createFlowTracker(
   sink: FlowSink,
   declaration?: unknown,
   check?: FlowCheck,
+  generation?: FlowGeneration,
 ): TelemetryFlowTracker {
   let flowId: unknown;
   let steps: unknown[] | undefined;
@@ -94,12 +99,13 @@ export function createFlowTracker(
   // @cpt-state:cpt-frontx-telemetry-state-flow-events-tracker:p1
   /** The open attempt's identity, never empty: undefined before the first start and after complete or cancel. */
   let attemptId: string | undefined;
-  let current = 0;
-  let sequence = 0;
-  let attemptStart = 0;
-  let stepStart = 0;
-  /** The client's count of resets and denials when the attempt opened; undefined in a microfrontend. */
-  let resets: number | undefined;
+  // Set by every start before any call reads them: a call with no open attempt is refused first.
+  let current: number;
+  let sequence: number;
+  let attemptStart: number;
+  let stepStart: number;
+  /** The generation the attempt took at start; undefined without a read of the generation. */
+  let taken: number | undefined;
 
   // `op` is the call's index into FLOW_EVENT_NAMES. Arguments past a call's parameters are ignored.
   // @cpt-algo:cpt-frontx-telemetry-algo-flow-events-tracker-call:p1
@@ -114,13 +120,13 @@ export function createFlowTracker(
           return undefined;
         }
         // @cpt-end:cpt-frontx-telemetry-algo-flow-events-tracker-call:p1:inst-tc-inert
+        // Before the call takes a number and before any clock read: an attempt opened under another
+        // generation ends with no record, so the steps below see none open.
         // @cpt-begin:cpt-frontx-telemetry-algo-flow-events-tracker-call:p1:inst-tc-reset-ended
         // @cpt-begin:cpt-frontx-telemetry-state-flow-events-tracker:p1:inst-fst-reset
-        // @cpt-begin:cpt-frontx-telemetry-state-flow-events-tracker:p1:inst-fst-denial
-        if (check?.e() !== resets) {
+        if (attemptId && generation?.() !== taken) {
           attemptId = undefined;
         }
-        // @cpt-end:cpt-frontx-telemetry-state-flow-events-tracker:p1:inst-fst-denial
         // @cpt-end:cpt-frontx-telemetry-state-flow-events-tracker:p1:inst-fst-reset
         // @cpt-end:cpt-frontx-telemetry-algo-flow-events-tracker-call:p1:inst-tc-reset-ended
         // @cpt-begin:cpt-frontx-telemetry-algo-flow-events-tracker-call:p1:inst-tc-start
@@ -134,7 +140,7 @@ export function createFlowTracker(
           // @cpt-begin:cpt-frontx-telemetry-state-flow-events-tracker:p1:inst-fst-restart
           // @cpt-begin:cpt-frontx-telemetry-state-flow-events-tracker:p1:inst-fst-reopen
           attemptId = id;
-          resets = check?.e();
+          taken = generation?.();
           current = 0;
           attemptStart = stepStart = now;
           sequence = 0;

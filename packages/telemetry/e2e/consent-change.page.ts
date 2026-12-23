@@ -1,21 +1,32 @@
 import { createTelemetry } from '../src/index';
-import type { TelemetryConsentState } from '../src/index';
+import type { TelemetryConsentSnapshot, TelemetryConsentState } from '../src/index';
 
-// The page of the consent-change end-to-end test: a client whose consent source reads the answer
-// the page stores in `localStorage`, opened in two tabs of one browser context. The connector notes
-// each consent state it is told and each record it receives.
+// The page of the consent-change end-to-end test: a client whose consent source and writer keep the
+// snapshot in `localStorage`, opened in two tabs of one browser context. The connector notes each
+// consent state it is told and each record it receives. Tab messages work here; the tab-reset page
+// drops them.
 
 const ANSWER_KEY = 'app_consent';
 
 const states: string[] = [];
 const received: { name: string; user: unknown }[] = [];
+let draftSize = 0;
+
+const consentSource = (): TelemetryConsentSnapshot =>
+  JSON.parse(localStorage.getItem(ANSWER_KEY) ?? '{"state":"unknown","revocation":"","reset":""}');
+// With a draft size set, a large write goes to `localStorage` just before the snapshot, so a test can
+// check that a consent change stored right after one reaches the other tab.
+const consentWriter = (snapshot: TelemetryConsentSnapshot): void => {
+  if (draftSize > 0) localStorage.setItem('app_draft', 'x'.repeat(draftSize));
+  localStorage.setItem(ANSWER_KEY, JSON.stringify(snapshot));
+};
 
 const client = createTelemetry({
   appName: 'shell',
   appVersion: '1',
   autocapture: false,
   navigationCapture: false,
-  consent: { source: () => (localStorage.getItem(ANSWER_KEY) ?? 'unknown') as TelemetryConsentState },
+  consent: { consentSource, consentWriter },
   connectors: [
     {
       onRecord: (record) => void received.push({ name: record.name, user: record.context_user_id }),
@@ -26,11 +37,8 @@ const client = createTelemetry({
 client.start();
 
 window.__consent = {
-  answer: (state, draftSize = 0) => {
-    // A large write just before the answer makes the answer visible to the other tab later than
-    // the message that announces it.
-    if (draftSize > 0) localStorage.setItem('app_draft', 'x'.repeat(draftSize));
-    localStorage.setItem(ANSWER_KEY, state);
+  answer: (state, size = 0) => {
+    draftSize = size;
     client.setConsent(state);
   },
   identify: (id) => void client.identify(id),

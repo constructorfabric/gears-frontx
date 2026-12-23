@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { BuildKind } from '../build-kind/kind';
 import type { TelemetryConnector } from '../connectors/types';
-import { nothingStored } from './helpers/consentSource';
+import { consentOptions, sharedAnswer } from './helpers/consentAnswer';
 import { createTelemetryWithBuildKind } from '../services/telemetry';
 import type { TelemetryRecord } from '../utils/eventTypes';
 import * as gaps from './helpers/gapClient';
@@ -43,7 +43,7 @@ describe.each<BuildKind>(['production', 'development'])('typed record (%s build)
         appVersion: '1',
         autocapture: false,
         navigationCapture: false,
-        consent: { unsetCountsAsGranted: true, source: nothingStored },
+        consent: consentOptions(sharedAnswer(), { unsetCountsAsGranted: true }),
         url: 'https://collector.test/events',
         namespace: 'shell',
         connectors: [capturing(records)],
@@ -124,7 +124,7 @@ describe('contained enrichment notice (development build)', () => {
         appVersion: '1',
         autocapture: false,
         navigationCapture: false,
-        consent: { unsetCountsAsGranted: true, source: nothingStored },
+        consent: consentOptions(sharedAnswer(), { unsetCountsAsGranted: true }),
         url: 'https://collector.test/events',
         namespace: 'shell',
         connectors: [capturing(records)],

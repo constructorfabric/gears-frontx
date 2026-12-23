@@ -9,12 +9,21 @@ import { createTelemetryReporter } from '../src/reporter';
 const records: Array<Record<string, unknown>> = [];
 const loop = new URLSearchParams(location.search).has('loop');
 
+// The page's consent answer: a source and a writer over one localStorage key of this page.
+const CONSENT_KEY = 'e2e_consent';
+const consentSource = (): { state: 'unknown' | 'granted' | 'denied'; revocation: string; reset: string } => {
+  const stored = localStorage.getItem(CONSENT_KEY);
+  return stored === null ? { state: 'granted', revocation: '', reset: '' } : JSON.parse(stored);
+};
+const consentWriter = (snapshot: { state: 'unknown' | 'granted' | 'denied'; revocation: string; reset: string }): void =>
+  localStorage.setItem(CONSENT_KEY, JSON.stringify(snapshot));
+
 const shell = createTelemetry({
   appName: 'shell',
   appVersion: '1',
   autocapture: false,
   navigationCapture: false,
-  consent: { source: () => 'granted' },
+  consent: { consentSource, consentWriter },
   connectors: [
     {
       onRecord: (record) => {

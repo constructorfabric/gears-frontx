@@ -7,7 +7,7 @@ import { createIdentifierStore } from '../../managers/identifierStore';
 import { createTelemetryWithBuildKind } from '../../services/telemetry';
 import type { TelemetryRecord } from '../../utils/eventTypes';
 import { pageTime } from '../../utils/pageTime';
-import type { TelemetryConfig, TelemetryPlugin, TelemetryPluginContext } from '../../utils/types';
+import type { TelemetryConfig, TelemetryConsentSnapshot, TelemetryPlugin, TelemetryPluginContext } from '../../utils/types';
 import { normalizeOptions } from '../../utils/utils';
 import { storageStandIn } from './storageStandIn';
 
@@ -33,10 +33,19 @@ export function make(more: object = {}, consent: object = {}, kind: BuildKind = 
     state.log.push(what);
     state.on(what);
   };
+  let stored = { revocation: '', reset: '' };
   const config = {
     ...base,
     verbose: true,
-    consent: { source: () => state.answer, ...consent },
+    // The source gives `state.answer` with this client's markers, and the client's writes change both.
+    consent: {
+      consentSource: () => ({ ...stored, state: state.answer }),
+      consentWriter: ({ state: next, ...markers }: TelemetryConsentSnapshot) => {
+        state.answer = next;
+        stored = markers;
+      },
+      ...consent,
+    },
     connectors: [
       {
         onRecord: (record: Readonly<TelemetryRecord>) => {
@@ -85,6 +94,8 @@ export function store() {
     logger: { logError: vi.fn() },
     followsConsent: true,
   });
+  // The markers the client gives at the read at start, before the store's start.
+  identifiers.markers({ revocation: 'r0', reset: 'x0' }, false);
   return { identifiers, data: stand.data };
 }
 

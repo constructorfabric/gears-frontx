@@ -3,7 +3,7 @@ import type { BuildKind } from '../build-kind/kind';
 import type { TelemetryConnector } from '../connectors/types';
 import { createTelemetryWithBuildKind } from '../services/telemetry';
 import type { TelemetryConfig } from '../utils/types';
-import { nothingStored } from './helpers/consentSource';
+import { consentOptions, sharedAnswer } from './helpers/consentAnswer';
 
 const baseConfig = {
   appName: 'app',
@@ -11,7 +11,7 @@ const baseConfig = {
   autocapture: false,
   navigationCapture: false,
   // Consent counts as granted, so these lifecycle tests see records reach connectors at once.
-  consent: { unsetCountsAsGranted: true, source: nothingStored },
+  consent: consentOptions(sharedAnswer(), { unsetCountsAsGranted: true }),
 } satisfies TelemetryConfig;
 
 type Call = { connector: string; handler: string; value?: unknown };

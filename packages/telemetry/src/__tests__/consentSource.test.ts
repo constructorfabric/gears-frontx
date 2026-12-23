@@ -3,17 +3,27 @@
 // cpt-frontx-telemetry-dod-consent-source-option, cpt-frontx-telemetry-dod-consent-source-start-read,
 // cpt-frontx-telemetry-dod-consent-source-failing, cpt-frontx-telemetry-dod-consent-source-reentry,
 // cpt-frontx-telemetry-dod-consent-source-missing and cpt-frontx-telemetry-dod-consent-source-other-tab.
+// The Web Locks stand-in is installed for every test by the setup file.
 // The type half of the option is in consent.types.test.ts, the ordering half in tabSyncOrdering.test.ts.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { BuildKind } from '../build-kind/kind';
-import { LOCK_NOTICE, readConsentSource } from '../connectors/consentSource';
+import { lockNotice, readConsentSource, type ConsentLockCause } from '../connectors/consentSource';
 import type { TelemetryConnector, TelemetryConsentState } from '../connectors/types';
 import { createTelemetryWithBuildKind } from '../services/telemetry';
 import type { TelemetryUserId } from '../utils/eventTypes';
-import type { LogEvent, TelemetryConfig, TelemetryConsentSource, TelemetryPlugin } from '../utils/types';
+import type {
+  LogEvent,
+  TelemetryConfig,
+  TelemetryConsentSnapshot,
+  TelemetryConsentSource,
+  TelemetryPlugin,
+} from '../utils/types';
 import { channelStandIn, type StandInInstance } from './helpers/channelStandIn';
-import { storedAnswer } from './helpers/consentSource';
-import { DEVICE_KEY, SESSION_KEY, storageStandIn, storedSession } from './helpers/storageStandIn';
+import { connectedClient } from './helpers/client';
+import { sharedAnswer } from './helpers/consentAnswer';
+import { currentMessageChannel } from './helpers/messageChannel';
+import { currentWebLocks, removeWebLocks } from './helpers/webLocks';
+import { DEVICE_KEY, MARKERS_KEY, SESSION_KEY, storedMarkers, storageStandIn, storedSession } from './helpers/storageStandIn';
 
 // Lets a test make the consent gate throw while it takes the source's answer at start.
 const shared = vi.hoisted(() => ({ failTake: undefined as Error | undefined }));
@@ -40,7 +50,6 @@ const T0 = new Date('2030-01-01T00:00:00Z').getTime();
 const SECOND = 1000;
 
 const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: () => Promise.resolve({}) });
-let errors: ReturnType<typeof vi.spyOn>;
 let infos: ReturnType<typeof vi.spyOn>;
 const built: { destroy: () => void }[] = [];
 
@@ -54,7 +63,7 @@ beforeEach(() => {
     vi.spyOn(console, method).mockImplementation(() => {});
   }
   infos = vi.spyOn(console, 'info').mockImplementation(() => {});
-  errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+  vi.spyOn(console, 'error').mockImplementation(() => {});
 });
 
 afterEach(() => {
@@ -82,14 +91,22 @@ function page(initial: Record<string, string> = {}) {
   storage.storage.removeItem = (key) => (log.push(`storage:remove:${key}`), removeItem(key));
   const channel = channelStandIn((call) => log.push(`channel:${call.op}`));
   vi.stubGlobal('BroadcastChannel', channel.BroadcastChannel);
-  const answer = storedAnswer();
+  const snapshotStore = sharedAnswer();
+  // The page's one stored snapshot: `read` gives it, `write` sets its state with the markers kept.
+  const answer = {
+    source: snapshotStore.consentSource,
+    read: (): TelemetryConsentSnapshot => snapshotStore.stored(),
+    write: (state: TelemetryConsentState) => snapshotStore.store({ ...snapshotStore.stored(), state }),
+  };
 
   // A client whose connector handlers are spies. Without `source` it reads the stored answer;
-  // `source: null` builds it with no consent source, outside the configuration type.
+  // `source: null` builds it with no consent source and `writer: null` with no consent writer,
+  // outside the configuration type.
   const client = (
     tag: string,
     options: {
       source?: TelemetryConsentSource | null;
+      writer?: null;
       config?: Partial<TelemetryConfig>;
       connectors?: TelemetryConnector[];
       build?: BuildKind;
@@ -121,7 +138,11 @@ function page(initial: Record<string, string> = {}) {
       log.push(`${tag}:identity:${id === undefined ? 'cleared' : 'set'}`);
     });
     const connectors = options.connectors ?? [{ onRecord, onConsentChange, onIdentityChange }];
-    const consent = options.source === null ? { ...options.config?.consent } : { ...options.config?.consent, source };
+    const consent = {
+      ...(options.source === null ? {} : { consentSource: source }),
+      ...(options.writer === null ? {} : { consentWriter: snapshotStore.consentWriter }),
+      ...options.config?.consent,
+    };
     const telemetry = createTelemetryWithBuildKind(
       { appName: 'app', appVersion: '1', autocapture: false, navigationCapture: false, verbose: true, connectors, ...options.config, consent } as TelemetryConfig,
       options.build ?? 'production',
@@ -143,10 +164,11 @@ function page(initial: Record<string, string> = {}) {
       const made = logEvent?.('probe');
       return made && { session: made.context_session_id, device: made.context_device_id };
     };
-    // The application stores its answer, then tells the client.
+    // The application tells the client; the client's consent write stores the answer once the Web
+    // Lock is granted, which the stand-in does here.
     const consentTo = (state: TelemetryConsentState) => {
-      answer.write(state);
       telemetry.setConsent(state);
+      currentWebLocks()?.grantAll();
     };
     const connectorCalls = () =>
       onRecord.mock.calls.length + onConsentChange.mock.calls.length + onIdentityChange.mock.calls.length;
@@ -159,8 +181,11 @@ function page(initial: Record<string, string> = {}) {
   });
   // Every post made by one client's channel instance.
   const postsOf = (instance: StandInInstance | undefined) => channel.posts().filter((call) => call.instance === instance);
-  return { log, storage, channel, answer, client, stored, postsOf };
+  return { log, storage, channel, answer, writes: snapshotStore.writes, client, stored, postsOf };
 }
+
+// A complete snapshot with the given state and empty markers.
+const snap = (state: TelemetryConsentState): TelemetryConsentSnapshot => ({ state, revocation: '', reset: '' });
 
 const seeded = () => ({ [DEVICE_KEY]: 'stored-device', [SESSION_KEY]: storedSession('stored-session', T0 - SECOND) });
 
@@ -184,27 +209,34 @@ describe('the consent source option', () => {
   it('a client without application connectors never reads a source and records as without one', () => {
     const run = (withSource: boolean) => {
       const p = page();
-      const reads = vi.fn((): TelemetryConsentState => 'granted');
+      const reads = vi.fn((): TelemetryConsentSnapshot => snap('granted'));
+      const writes = vi.fn();
       const c = p.client('a', {
         connectors: [],
         source: withSource ? reads : null,
-        config: { url: 'https://collector.test/events' },
+        config: {
+          url: 'https://collector.test/events',
+          consent: withSource ? { consentWriter: writes } : {},
+        },
       });
       c.telemetry.start();
       c.telemetry.logEvent('first');
       c.telemetry.setConsent('granted');
+      c.telemetry.resetIdentity();
       c.telemetry.logEvent('second');
+      vi.advanceTimersByTime(5 * SECOND);
       c.telemetry.destroy();
       built.splice(built.indexOf(c.telemetry), 1);
       const names = fetchMock.mock.calls.flatMap(
         (call) => (JSON.parse(String((call[1] as { body: string }).body)) as { records: { value: { name: string } }[] }).records.map((r) => r.value.name),
       );
       fetchMock.mockClear();
-      return { reads: reads.mock.calls.length, sourceCalls: c.reads.length, names, channel: p.channel.calls.length };
+      return { reads: reads.mock.calls.length, writes: writes.mock.calls.length, sourceCalls: c.reads.length, names, channel: p.channel.calls.length };
     };
     const withSource = run(true);
     const without = run(false);
     expect(withSource.reads).toBe(0);
+    expect(withSource.writes).toBe(0);
     expect(withSource.sourceCalls).toBe(0);
     expect(withSource.names).toContain('first');
     expect(withSource.names).toContain('second');
@@ -225,16 +257,29 @@ describe('the read at start', () => {
     expect(c.reads).toHaveLength(1);
   });
 
+  // A pair with no markers beside it is adopted only under a stored grant; under unknown counted as
+  // granted the pair is kept when it is recorded with the current markers.
   it.each([
-    ['granted', {}],
-    ['unknown', { unsetCountsAsGranted: true }],
-  ] as const)('a returning user whose source returns %s %o keeps the stored identifiers', (state, consent) => {
-    const p = page(seeded());
+    ['granted', {}, {}],
+    ['unknown', { unsetCountsAsGranted: true }, { [MARKERS_KEY]: storedMarkers('', '') }],
+  ] as const)('a returning user whose source returns %s %o keeps the stored identifiers', (state, consent, markers) => {
+    const p = page({ ...seeded(), ...markers });
     p.answer.write(state);
     const c = p.client('a', { config: { consent } });
     c.telemetry.start();
     expect(c.record()).toEqual({ session: 'stored-session', device: 'stored-device' });
     expect(c.onConsentChange.mock.calls).toEqual([['granted']]);
+    expect(p.stored()).toEqual({ session: 'stored-session', device: 'stored-device' });
+  });
+
+  it('a source that returns granted with two non-empty markers keeps a stored session and device recorded with them', () => {
+    const p = page({ ...seeded(), [MARKERS_KEY]: storedMarkers('rev-1', 'reset-1') });
+    p.answer.write('granted');
+    const c = p.client('a', { source: () => ({ state: 'granted', revocation: 'rev-1', reset: 'reset-1', extra: 1 }) as TelemetryConsentSnapshot });
+    c.telemetry.start();
+    expect(c.onConsentChange.mock.calls).toEqual([['granted']]);
+    expect(c.onIdentityChange).not.toHaveBeenCalled();
+    expect(c.record()).toEqual({ session: 'stored-session', device: 'stored-device' });
     expect(p.stored()).toEqual({ session: 'stored-session', device: 'stored-device' });
   });
 
@@ -249,6 +294,7 @@ describe('the read at start', () => {
       c.record();
       expect(c.onRecord).not.toHaveBeenCalled();
       c.consentTo('granted');
+      currentMessageChannel()?.deliverAll();
       const passed = c.onRecord.mock.calls.map(([record]) => record.name);
       expect(passed.includes('probe')).toBe(state === 'unknown');
     }
@@ -283,8 +329,10 @@ describe('the read at start', () => {
     expect(c.onConsentChange.mock.calls).toEqual([['granted']]);
     expect(c.record()).toEqual({ session: 'stored-session', device: 'stored-device' });
     expect(p.stored()).toEqual({ session: 'stored-session', device: 'stored-device' });
-    // The call before start is still announced right after the start pass.
-    expect(p.postsOf(c.instance()).map((call) => call.value)).toEqual([{ kind: 'consent' }]);
+    // The call before start is neither written nor announced.
+    currentWebLocks()?.grantAll();
+    expect(p.writes).toEqual([]);
+    expect(p.postsOf(c.instance())).toEqual([]);
   });
 
   it('is run when the only call before start had an invalid value', () => {
@@ -368,7 +416,7 @@ describe('the user id after a denial read at start', () => {
     expect(passedUserIds(c)).toEqual([undefined, 'u2']);
   });
 
-  it('a record held while consent is unknown after the denial is passed without the id', () => {
+  it('a record held while consent is unknown after the denial is released without the id', () => {
     const p = page();
     p.answer.write('denied');
     const c = p.client('a');
@@ -377,11 +425,26 @@ describe('the user id after a denial read at start', () => {
     c.consentTo('unknown');
     c.record();
     c.consentTo('granted');
+    currentMessageChannel()?.deliverAll();
     expect(passedUserIds(c)).toEqual([undefined]);
   });
 
-  it('a source that throws at start counts as a denial here too', () => {
+  it('a denial read at start with both markers removes the id when a consent check finds the grant', () => {
     const p = page();
+    let answer: TelemetryConsentSnapshot = { state: 'denied', revocation: 'rev-1', reset: 'reset-1' };
+    const c = p.client('a', { source: () => answer });
+    c.telemetry.start();
+    c.telemetry.identify('u1');
+    answer = { ...answer, state: 'granted' };
+    vi.advanceTimersByTime(SECOND);
+    expect(c.onConsentChange.mock.calls).toEqual([['denied'], ['granted']]);
+    c.record();
+    expect(passedUserIds(c)).toEqual([undefined]);
+    expect(c.onIdentityChange).not.toHaveBeenCalled();
+  });
+
+  it('a source that throws at start pauses: the id reaches no connector and the stored identifiers stay', () => {
+    const p = page(seeded());
     const c = p.client('a', {
       source: () => {
         throw new Error('stored answer unreadable');
@@ -389,9 +452,84 @@ describe('the user id after a denial read at start', () => {
     });
     c.telemetry.start();
     c.telemetry.identify('u1');
-    c.telemetry.setConsent('granted');
+    c.consentTo('granted');
+    c.record();
+    currentMessageChannel()?.deliverAll();
+    expect(c.onConsentChange.mock.calls).toEqual([['unknown']]);
+    expect(c.onRecord).not.toHaveBeenCalled();
+    expect(c.onIdentityChange).not.toHaveBeenCalled();
+    expect(p.stored()).toEqual({ session: 'stored-session', device: 'stored-device' });
+  });
+
+  // `during` identifies while the client is paused, `after` once the check has found the denial.
+  it.each([
+    ['during', false],
+    ['after', false],
+    ['during', true],
+    ['after', true],
+  ] as const)('a denial found by the check that ends a pause at start removes an id given %s it, unsetCountsAsGranted %s', (when, unsetCountsAsGranted) => {
+    const p = page();
+    p.answer.write('denied');
+    let failing = true;
+    const c = p.client('a', {
+      source: () => {
+        if (failing) {
+          throw new Error('stored answer unreadable');
+        }
+        return p.answer.source();
+      },
+      config: { consent: { unsetCountsAsGranted } },
+    });
+    c.telemetry.start();
+    if (when === 'during') {
+      c.telemetry.identify('u1');
+    }
+    failing = false;
+    vi.advanceTimersByTime(SECOND);
+    expect(c.onConsentChange.mock.calls).toEqual([['unknown'], ['denied']]);
+    if (when === 'after') {
+      c.telemetry.identify('u1');
+    }
+    c.consentTo('granted');
     c.record();
     expect(passedUserIds(c)).toEqual([undefined]);
+    expect(c.onIdentityChange).not.toHaveBeenCalled();
+  });
+
+  it.each(['denied', 'granted'] as const)('a missed denial the first check finds, with %s stored, removes the id', (state) => {
+    const p = page();
+    p.answer.write('granted');
+    let answer: TelemetryConsentSnapshot | undefined;
+    const c = p.client('a', { source: () => answer ?? p.answer.source() });
+    c.telemetry.start();
+    c.telemetry.identify('u1');
+    answer = { ...p.answer.read(), state, revocation: 'rev-1' };
+    vi.advanceTimersByTime(SECOND);
+    if (state === 'denied') {
+      c.telemetry.identify('u1');
+      answer = { ...answer, state: 'granted' };
+      vi.advanceTimersByTime(SECOND);
+    }
+    expect(c.onConsentChange.mock.calls).toEqual([['granted'], ['denied'], ['granted']]);
+    c.record();
+    expect(passedUserIds(c)).toEqual([undefined]);
+    expect(c.onIdentityChange.mock.calls).toEqual([['u1']]);
+  });
+
+  it('an incomplete snapshot at start locks the gate: no record and no id after a grant', () => {
+    const p = page();
+    let answer = { state: 'granted' } as TelemetryConsentSnapshot;
+    const c = p.client('a', { source: () => answer });
+    c.telemetry.start();
+    c.telemetry.identify('u1');
+    answer = snap('granted');
+    c.consentTo('granted');
+    vi.advanceTimersByTime(SECOND);
+    c.record();
+    currentMessageChannel()?.deliverAll();
+    expect(c.onConsentChange.mock.calls).toEqual([['denied']]);
+    expect(c.onRecord).not.toHaveBeenCalled();
+    expect(c.onIdentityChange).not.toHaveBeenCalled();
   });
 
   it('with unsetCountsAsGranted on, a denial read at start removes the id once consent is unknown again', () => {
@@ -415,6 +553,7 @@ describe('the user id after a denial read at start', () => {
     c.telemetry.start();
     c.record();
     c.consentTo('granted');
+    currentMessageChannel()?.deliverAll();
     expect(c.onIdentityChange.mock.calls).toEqual([['u1']]);
     expect(passedUserIds(c)).toEqual(['u1']);
   });
@@ -448,22 +587,23 @@ const failingSources: [string, () => unknown][] = [
     throw new Error('stored answer unreadable');
   }],
   ['returns undefined', () => undefined],
-  ["returns 'yes'", () => 'yes'],
-  ['returns an object', () => ({ state: 'granted' })],
-  ['returns a promise of granted', () => Promise.resolve('granted')],
+  ["returns 'granted' as a bare string", () => 'granted'],
+  ['returns an object without a state', () => ({ revocation: '', reset: '' })],
+  ["returns an object whose state is 'yes'", () => ({ state: 'yes', revocation: '', reset: '' })],
+  ['returns a promise of a granted snapshot', () => Promise.resolve(snap('granted'))],
   ['returns a promise that rejects', () => Promise.reject(new Error('read later'))],
 ];
 
-describe.each([false, true])('a failing source counts as denied, unsetCountsAsGranted %s', (unsetCountsAsGranted) => {
+describe.each([false, true])('a failing source pauses the gate, unsetCountsAsGranted %s', (unsetCountsAsGranted) => {
   it.each(failingSources)('at start, a source that %s', async (_name, failing) => {
     const watch = watchUnhandled();
     const p = page(seeded());
     const c = p.client('a', { source: failing as TelemetryConsentSource, config: { consent: { unsetCountsAsGranted } } });
-    errors.mockClear();
     expect(() => c.telemetry.start()).not.toThrow();
-    expect(errors).toHaveBeenCalledTimes(1);
-    expect(c.onConsentChange.mock.calls).toEqual([['denied']]);
-    expect(p.stored()).toEqual({ session: undefined, device: undefined });
+    expect(c.onConsentChange.mock.calls).toEqual([['unknown']]);
+    // The seeded identifiers are neither read nor removed.
+    expect(p.stored()).toEqual({ session: 'stored-session', device: 'stored-device' });
+    expect(p.storage.calls).toEqual([]);
     await settle();
     watch.stop();
     expect(watch.unhandled).not.toHaveBeenCalled();
@@ -475,7 +615,7 @@ describe.each([false, true])('a failing source counts as denied, unsetCountsAsGr
     const a = p.client('a');
     let fail = false;
     const b = p.client('b', {
-      source: () => (fail ? (failing() as TelemetryConsentState) : p.answer.read()),
+      source: () => (fail ? (failing() as TelemetryConsentSnapshot) : p.answer.read()),
       config: { consent: { unsetCountsAsGranted } },
     });
     a.telemetry.start();
@@ -485,11 +625,11 @@ describe.each([false, true])('a failing source counts as denied, unsetCountsAsGr
     fail = true;
     a.consentTo('granted');
     expect(p.stored().device).toBeDefined();
-    errors.mockClear();
+    const storedBefore = p.stored();
     expect(() => p.channel.deliverAll()).not.toThrow();
-    expect(errors).toHaveBeenCalledTimes(1);
-    expect(b.onConsentChange).toHaveBeenLastCalledWith('denied');
-    expect(p.stored()).toEqual({ session: undefined, device: undefined });
+    // The pause: connectors are told unknown, and the stored identifiers are left as they were.
+    expect(b.onConsentChange).toHaveBeenLastCalledWith('unknown');
+    expect(p.stored()).toEqual(storedBefore);
     expect(p.postsOf(b.instance())).toEqual([]);
     await settle();
     watch.stop();
@@ -497,15 +637,18 @@ describe.each([false, true])('a failing source counts as denied, unsetCountsAsGr
   });
 });
 
-it('a source that returns an object whose `then` getter throws counts as denied, and the read does not throw', () => {
-  const logger = { logError: vi.fn() };
-  const source = () => ({
+it('a source that returns an object whose `then` getter throws pauses the client and throws nothing', () => {
+  const { telemetry, calls, answer } = connectedClient({ answer: sharedAnswer({ state: 'granted' }) });
+  answer.failReads({
     get then() {
       throw new Error('then');
     },
   });
-  expect(readConsentSource(source as never, { logger, isDestroyed: () => false })).toBe('denied');
-  expect(logger.logError).toHaveBeenCalledTimes(1);
+  expect(() => telemetry.start()).not.toThrow();
+  telemetry.logEvent('dropped');
+  // A failed read is a pause: connectors are told unknown, never denied, and the record is dropped.
+  expect(calls).toEqual([{ kind: 'consent', state: 'unknown' }]);
+  telemetry.destroy();
 });
 
 describe('calls the source makes while it runs', () => {
@@ -517,7 +660,7 @@ describe('calls the source makes while it runs', () => {
       ref.c = p.client('a', {
         source: () => {
           ref.c?.telemetry.logEvent('made_inside_source');
-          return answer;
+          return snap(answer);
         },
       });
       const c = ref.c;
@@ -542,7 +685,7 @@ describe('calls the source makes while it runs', () => {
     ref.c = p.client('a', {
       source: () => {
         ref.c?.telemetry.logEvent('made_inside_source');
-        return 'unknown';
+        return snap('unknown');
       },
     });
     const c = ref.c;
@@ -559,7 +702,7 @@ describe('calls the source makes while it runs', () => {
       ref.c = p.client('a', {
         source: () => {
           ref.c?.telemetry.identify('user-b');
-          return answer;
+          return snap(answer);
         },
       });
       const c = ref.c;
@@ -581,7 +724,7 @@ describe('calls the source makes while it runs', () => {
     ref.c = p.client('a', {
       source: () => {
         ref.c?.telemetry.resetIdentity();
-        return 'granted';
+        return snap('granted');
       },
     });
     const c = ref.c;
@@ -601,7 +744,7 @@ describe('calls the source makes while it runs', () => {
     ref.c = p.client('a', {
       source: () => {
         ref.c?.telemetry.setConsent('granted');
-        return 'denied';
+        return snap('denied');
       },
     });
     const c = ref.c;
@@ -629,6 +772,7 @@ describe('calls the source makes while it runs', () => {
     armed = true;
     a.consentTo('granted');
     p.channel.deliverAll();
+    currentMessageChannel()?.deliverAll();
     expect(b.onRecord.mock.calls.map(([record]) => record.name)).toContain('made_inside_source');
     expect(b.onConsentChange.mock.calls.at(-1)).toEqual(['granted']);
   });
@@ -639,7 +783,7 @@ describe('calls the source makes while it runs', () => {
     ref.c = p.client('a', {
       source: () => {
         ref.c?.telemetry.setConsent('denied');
-        return 'granted';
+        return snap('granted');
       },
     });
     const c = ref.c;
@@ -658,7 +802,7 @@ describe('calls the source makes while it runs', () => {
       source: () => {
         if (armed) {
           ref.b?.telemetry.setConsent('denied');
-          return 'granted';
+          return snap('granted');
         }
         return p.answer.read();
       },
@@ -680,7 +824,7 @@ describe('calls the source makes while it runs', () => {
     ref.c = p.client('a', {
       source: () => {
         ref.c?.telemetry.destroy();
-        return 'granted';
+        return snap('granted');
       },
     });
     expect(() => ref.c?.telemetry.start()).not.toThrow();
@@ -689,7 +833,7 @@ describe('calls the source makes while it runs', () => {
   });
 
   it.each([
-    ['returns granted', (): unknown => 'granted'],
+    ['returns granted', (): unknown => snap('granted')],
     ['throws', (): unknown => {
       throw new Error('after destroy');
     }],
@@ -706,7 +850,7 @@ describe('calls the source makes while it runs', () => {
           ref.c?.telemetry.destroy();
           after.connector = ref.c?.connectorCalls() ?? -1;
           after.storage = p.storage.calls.length;
-          return then() as TelemetryConsentState;
+          return then() as TelemetryConsentSnapshot;
         },
       });
       expect(() => ref.c?.telemetry.start()).not.toThrow();
@@ -728,7 +872,7 @@ describe('calls the source makes while it runs', () => {
           ref.b?.telemetry.destroy();
           after.connector = ref.b?.connectorCalls() ?? -1;
           after.storage = p.storage.calls.length;
-          return then() as TelemetryConsentState;
+          return then() as TelemetryConsentSnapshot;
         },
       });
       a.telemetry.start();
@@ -746,13 +890,31 @@ describe('calls the source makes while it runs', () => {
   });
 });
 
-describe.each<BuildKind>(['development', 'production'])('no consent source locks the gate (%s)', (build) => {
+// The four causes: each in both builds, with the channel stand-in present.
+const lockCauses: {
+  cause: ConsentLockCause;
+  options: (p: ReturnType<typeof page>) => Parameters<ReturnType<typeof page>['client']>[1];
+  prepare?: () => void;
+  readsAtStart: number;
+}[] = [
+  { cause: 'no-source', options: () => ({ source: null }), readsAtStart: 0 },
+  { cause: 'no-writer', options: () => ({ writer: null }), readsAtStart: 0 },
+  { cause: 'no-web-locks', options: () => ({}), prepare: removeWebLocks, readsAtStart: 0 },
+  {
+    cause: 'incomplete-snapshot',
+    options: () => ({ source: () => ({ state: 'granted', reset: '' }) as unknown as TelemetryConsentSnapshot }),
+    readsAtStart: 1,
+  },
+];
+
+describe.each<BuildKind>(['development', 'production'])('a locked gate (%s)', (build) => {
   const consentNotices = () =>
     infos.mock.calls.map((call: unknown[]) => String(call[0])).filter((text: string) => /consent/i.test(text));
 
-  it('connectors receive denied once and nothing after, with one lock notice and no channel', () => {
+  it.each(lockCauses)('cause $cause: denied once, then nothing, one lock notice naming it', ({ cause, options, prepare, readsAtStart }) => {
+    prepare?.();
     const p = page(seeded());
-    const c = p.client('a', { source: null, build, config: { consent: { unsetCountsAsGranted: true } } });
+    const c = p.client('a', { ...options(p), build, config: { consent: { unsetCountsAsGranted: true } } });
     infos.mockClear();
     c.telemetry.start();
     c.record();
@@ -760,13 +922,32 @@ describe.each<BuildKind>(['development', 'production'])('no consent source locks
     c.telemetry.setConsent('granted');
     c.telemetry.resetIdentity();
     c.record();
+    vi.advanceTimersByTime(5 * SECOND);
     expect(c.onConsentChange.mock.calls).toEqual([['denied']]);
     expect(c.onRecord).not.toHaveBeenCalled();
     expect(c.onIdentityChange).not.toHaveBeenCalled();
-    expect(consentNotices()).toEqual(build === 'development' ? [`[telemetry:dev] ${LOCK_NOTICE}`] : []);
+    expect(consentNotices()).toEqual(build === 'development' ? [`[telemetry:dev] ${lockNotice(cause)}`] : []);
     expect(infos.mock.calls.flat().join(' ')).not.toContain('records for connectors');
-    expect(p.channel.calls).toEqual([]);
+    expect(p.writes).toEqual([]);
+    expect(c.reads).toHaveLength(readsAtStart);
+    expect(p.channel.posts()).toEqual([]);
     expect(p.stored()).toEqual({ session: undefined, device: undefined });
+    if (cause === 'incomplete-snapshot') {
+      // The channel opened for the read at start is closed at once.
+      expect(p.channel.of('construct')).toHaveLength(1);
+      expect(p.channel.of('close')).toHaveLength(1);
+      expect(c.instance()?.closed).toBe(true);
+    } else {
+      expect(p.channel.calls).toEqual([]);
+    }
+  });
+
+  it('the lock notice for each cause is one sentence naming it', () => {
+    for (const { cause } of lockCauses) {
+      expect(lockNotice(cause)).toMatch(
+        /^Application connectors are configured (without consent\.consentSource|without consent\.consentWriter|in a browser without the Web Locks API|but the consent source returned a snapshot without both markers at start), so the effective consent state is denied: connectors receive the denied state once at start, and after that no record, no identity change and no consent change\.$/,
+      );
+    }
   });
 
   it('consent and reset calls before start post nothing after it', () => {
@@ -815,7 +996,10 @@ describe('a change in one tab takes effect in the others', () => {
     expect(pair.device).toBeDefined();
     p.log.length = 0;
     p.channel.deliverAll();
+    // One read on the message; the release portion that passes what was held reads once more.
     expect(b.reads).toHaveLength(1);
+    currentMessageChannel()?.deliverAll();
+    expect(b.reads).toHaveLength(2);
     expect(p.log.filter((entry) => entry.startsWith('b:consent') || entry.startsWith('b:record'))).toEqual([
       'b:consent:granted',
       'b:record:session_start',
@@ -840,7 +1024,7 @@ describe('a change in one tab takes effect in the others', () => {
     const a = p.client('a');
     const b = p.client('b', { config: { consent: { unsetCountsAsGranted: true } } });
     a.telemetry.start();
-    b.consentTo('denied');
+    p.answer.write('denied');
     b.telemetry.start();
     p.channel.deliverAll();
     expect(b.onConsentChange.mock.calls).toEqual([['denied']]);
@@ -876,14 +1060,38 @@ describe('a change in one tab takes effect in the others', () => {
     expect([a.connectorCalls(), b.connectorCalls()]).toEqual(calls);
   });
 
-  it('a denial and a grant at once are read as granted twice, and denied is never passed', () => {
+  // cpt-frontx-telemetry-dod-consent-source-markers
+  it('a denial and a grant at once are read as granted twice, and the missed denial is passed before the grant', () => {
     const { p, a, b } = twoTabs();
     b.reads.length = 0;
     a.consentTo('denied');
     a.consentTo('granted');
     p.channel.deliverAll();
     expect(b.reads).toHaveLength(2);
-    expect(b.reads).toEqual(['granted', 'granted']);
-    expect(b.onConsentChange.mock.calls.map(([state]) => state)).toEqual(['unknown', 'granted']);
+    // The denial made a new revocation marker, which the grant kept.
+    const [first, second] = b.reads as TelemetryConsentSnapshot[];
+    expect(first.state).toBe('granted');
+    expect(first.reset).toBe('');
+    expect(first.revocation).not.toBe('');
+    expect(second).toEqual(first);
+    expect(b.onConsentChange.mock.calls.map(([state]) => state)).toEqual(['unknown', 'denied', 'granted']);
+  });
+});
+
+describe('one read of the source', () => {
+  // cpt-frontx-telemetry-dod-consent-source-failing
+  const throwing = (key: string) => {
+    const value = { state: 'granted', revocation: 'r0', reset: 'x0' } as Record<string, unknown>;
+    Object.defineProperty(value, key, {
+      get: () => {
+        throw new Error(`${key} getter failed`);
+      },
+    });
+    return value;
+  };
+
+  it.each([['state'], ['revocation'], ['reset'], ['then']])('a %s getter that throws is a failed read, not a throw', (key) => {
+    const source = () => throwing(key) as never;
+    expect(readConsentSource(source, { isDestroyed: () => false })).toEqual({ kind: 'failed' });
   });
 });

@@ -64,7 +64,7 @@ A few terms used throughout:
 
 Out of scope, and touched only where a step meets one of these:
 - The consent gate's rules: the one consent state, the hold, identity, the start-time consent pass, and dropping what the gate holds at destroy. These rules belong to the consent feature, which is stacked on this one and built: the consent feature's rules take the pass-through step's place (`cpt-frontx-telemetry-algo-consent-gate-apply-rules`), and the consent feature attaches at one named point in start and one in destroy. The two are released together, so connectors never receive records without a consent check.
-- The microfrontend reporter and receiver. Dispatch offers a flush-request entry that any component can call; the receiver will be one caller.
+- The microfrontend reporter and receiver. Dispatch offers a flush-request entry that any component can call; the receiver is one caller.
 - Flows, dialogs and key actions.
 - Error capture, including its window listeners, which destroy removes at the step this feature names.
 - Measurements. Nothing calls a connector's handler for a measurement.
@@ -244,7 +244,7 @@ The shell then sets, from that value, the accepts-reports signal that microfront
    2. [x] - `p1` - **ELSE** - `inst-collector-off`
       1. [x] - `p1` - Leave the queue untouched, so nothing is queued, drained or posted, whether or not connectors exist - `inst-skip-collector`
    3. [x] - `p1` - **IF** dispatch is open - `inst-check-dispatch-open`
-      1. [x] - `p1` - Hand the record to the consent gate's stage, using `cpt-frontx-telemetry-algo-connector-delivery-gate-pass-through`, and note the record as dropped when the stage says so - `inst-hand-toward-connectors`
+      1. [x] - `p1` - Hand the record to the consent gate's stage, using `cpt-frontx-telemetry-algo-connector-delivery-gate-pass-through`, with the generation the record carries beside the record, as `cpt-frontx-telemetry-algo-consent-gate-record-generation` defines, and note the record as dropped when the stage says so - `inst-hand-toward-connectors`
    4. [x] - `p1` - **ELSE** - `inst-dispatch-not-open`
       1. [x] - `p1` - Leave connectors out: the client has not started yet, so the record is queued for the collector where the collector is on, as shipped, and does not go toward connectors - `inst-skip-connectors-before-start`
    5. [x] - `p1` - **IF** the build is the development build - `inst-check-dev-build-record`
@@ -343,7 +343,7 @@ This is the stage of `cpt-frontx-telemetry-component-consent-gate` that sits bef
 2. [x] - `p1` - **ELSE IF** the trigger is pagehide - `inst-check-pagehide-trigger`
    1. [x] - `p1` - Request a flush in the same way, synchronously inside the event's handler - `inst-flush-on-pagehide`
 3. [x] - `p1` - **ELSE** the trigger is a flush request from a component - `inst-check-request-trigger`
-   1. [x] - `p1` - Request a flush in the same way. Any component can make this call; the microfrontend receiver will make it after a payload the receiver handles while the page is hidden - `inst-flush-on-request`
+   1. [x] - `p1` - Request a flush in the same way. Any component can make this call; the microfrontend receiver makes this call after a payload from which the receiver recorded at least one entry while the page is hidden - `inst-flush-on-request`
 4. [x] - `p1` - **RETURN** nothing. No shutdown request follows a page close, so this flush may be a connector's last call; the shipped forced collector drain on the page becoming hidden is separate and unchanged - `inst-return-page-flush`
 
 ### Client Destroy Additions
@@ -641,7 +641,7 @@ A declared event recorded in the shell **MUST** reach a test connector. A second
 
 ## 6. Acceptance Criteria
 
-- [x] A client built without connectors keeps the collector on and delivers as shipped; a client built with connectors has the collector off unless the application turns it on.
+- [x] A client built without connectors keeps the collector on and delivers as shipped; a client built with connectors has the collector off.
 - [x] With the collector switched on beside application connectors, the collector stays off, and a development build shows a notice saying the switch is ignored.
 - [x] With the collector as the only connector and the delivery flag off, records are enriched and drained, nothing is posted, accepts reports is true, and no no-connector notice is shown.
 - [x] In a production build with no application connector and the collector switched off, start registers no plugin, installs no listener and writes nothing to browser storage, and recording calls return at once.

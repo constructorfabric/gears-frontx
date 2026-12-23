@@ -1,10 +1,10 @@
 // Verifies the tab sync module with a client stand-in: cpt-frontx-telemetry-algo-tab-sync-open,
-// cpt-frontx-telemetry-algo-tab-sync-announce, cpt-frontx-telemetry-algo-tab-sync-post-pending,
+// cpt-frontx-telemetry-algo-tab-sync-announce,
 // cpt-frontx-telemetry-algo-tab-sync-receive, cpt-frontx-telemetry-algo-tab-sync-check-message,
 // cpt-frontx-telemetry-algo-tab-sync-apply, cpt-frontx-telemetry-algo-tab-sync-close and
 // cpt-frontx-telemetry-state-tab-sync-channel
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createConsentGate, type IdentityDeps } from '../connectors/consentGate';
+import { createConsentGate, type ConsentWriteRequest, type IdentityDeps } from '../connectors/consentGate';
 import { createTabSync, tabMessageKind } from '../sync/tabSync';
 import { channelStandIn } from './helpers/channelStandIn';
 
@@ -20,8 +20,7 @@ function harness(options: { storagePrefix?: string; install?: boolean } = {}) {
   }
   const client = {
     destroyed: false,
-    applyReceivedReset: vi.fn(),
-    consentChangedElsewhere: vi.fn(),
+    messageRead: vi.fn(),
   };
   const logError = vi.fn();
   const notice = vi.fn();
@@ -30,8 +29,7 @@ function harness(options: { storagePrefix?: string; install?: boolean } = {}) {
     logger: { logError },
     inspector: { notice },
     isDestroyed: () => client.destroyed,
-    applyReceivedReset: () => client.applyReceivedReset(),
-    consentChangedElsewhere: () => client.consentChangedElsewhere(),
+    messageRead: () => client.messageRead(),
   });
   // The listener the stand-in captured, as a browser would call it.
   const listener = (data: unknown) => stand.fire(stand.instances[0], 'message', data);
@@ -42,7 +40,6 @@ function harness(options: { storagePrefix?: string; install?: boolean } = {}) {
 function opened(options: Parameters<typeof harness>[0] = {}) {
   const h = harness(options);
   h.sync.open();
-  h.sync.postPending(false);
   return h;
 }
 
@@ -59,9 +56,9 @@ describe('the message check', () => {
 describe('the channel at start', () => {
   it('constructs nothing until it is opened', () => {
     const h = harness();
-    h.sync.announce('consent');
+    h.sync.announce('consent', false);
     expect(h.stand.calls).toEqual([]);
-    expect(h.sync.internals()).toMatchObject({ state: 'not-started', pending: ['consent'] });
+    expect(h.sync.internals()).toMatchObject({ state: 'not-started' });
   });
 
   it('names the channel with the shipped key builder', () => {
@@ -75,14 +72,13 @@ describe('the channel at start', () => {
     expect(h.sync.internals().state).toBe('open');
   });
 
-  it('is unavailable without a BroadcastChannel: one notice, nothing logged, the pending dropped', () => {
+  it('is unavailable without a BroadcastChannel: one notice, nothing logged, nothing posted', () => {
     const h = harness({ install: false });
     vi.stubGlobal('BroadcastChannel', undefined);
-    h.sync.announce('reset');
+    h.sync.announce('reset', false);
     h.sync.open();
-    h.sync.postPending(false);
-    h.sync.announce('consent');
-    expect(h.sync.internals()).toMatchObject({ state: 'unavailable', pending: [] });
+    h.sync.announce('consent', false);
+    expect(h.sync.internals()).toMatchObject({ state: 'unavailable' });
     expect(h.notice).toHaveBeenCalledTimes(1);
     expect(h.logError).not.toHaveBeenCalled();
   });
@@ -90,10 +86,10 @@ describe('the channel at start', () => {
   it('is unavailable when the constructor throws', () => {
     const h = harness();
     h.stand.fail.construct = true;
-    h.sync.announce('reset');
+    h.sync.announce('reset', false);
     expect(() => h.sync.open()).not.toThrow();
-    h.sync.postPending(false);
-    expect(h.sync.internals()).toMatchObject({ state: 'unavailable', pending: [] });
+    h.sync.announce('consent', false);
+    expect(h.sync.internals()).toMatchObject({ state: 'unavailable' });
     expect(h.notice).toHaveBeenCalledTimes(1);
     expect(h.logError).not.toHaveBeenCalled();
     expect(h.posted()).toEqual([]);
@@ -120,57 +116,52 @@ describe('the channel at start', () => {
 });
 
 describe('announcements', () => {
-  it('keeps one pending announcement per kind, in the order the first of each was asked for', () => {
+  it('keeps nothing pending: an announcement before the channel is open is dropped for good', () => {
     const h = harness();
-    h.sync.announce('reset');
-    h.sync.announce('consent');
-    h.sync.announce('reset');
+    h.sync.announce('reset', false);
+    h.sync.announce('consent', false);
     h.sync.open();
-    h.sync.announce('consent');
     expect(h.posted()).toEqual([]);
-    h.sync.postPending(false);
-    expect(h.posted()).toEqual([{ kind: 'reset' }, { kind: 'consent' }]);
-    expect(h.sync.internals()).toMatchObject({ pending: [], posted: true });
-  });
-
-  it('posts at once after the pending ones, each message with its kind only', () => {
-    const h = opened();
-    h.sync.announce('consent');
-    h.sync.announce('consent');
-    h.sync.announce('reset');
-    expect(h.posted()).toEqual([{ kind: 'consent' }, { kind: 'consent' }, { kind: 'reset' }]);
-  });
-
-  it('drops the pending announcements when the start pass threw, and posts later ones', () => {
-    const h = harness();
-    h.sync.announce('reset');
-    h.sync.open();
-    h.sync.postPending(true);
-    expect(h.posted()).toEqual([]);
-    h.sync.announce('consent');
+    h.sync.announce('consent', false);
     expect(h.posted()).toEqual([{ kind: 'consent' }]);
   });
 
-  it('logs a post that throws and still posts the next pending kind', () => {
-    const h = harness();
-    h.sync.announce('consent');
-    h.sync.announce('reset');
-    h.sync.open();
-    const post = vi
-      .spyOn(h.stand.instances[0], 'postMessage')
-      .mockImplementationOnce(() => {
-        throw new Error('post blocked');
-      });
-    expect(() => h.sync.postPending(false)).not.toThrow();
-    expect(h.logError).toHaveBeenCalledTimes(1);
-    expect(post.mock.calls).toEqual([[{ kind: 'consent' }], [{ kind: 'reset' }]]);
+  it('posts at once, each message with its kind only, also for the same kind again', () => {
+    const h = opened();
+    h.sync.announce('consent', false);
+    h.sync.announce('consent', false);
+    h.sync.announce('reset', false);
+    expect(h.posted()).toEqual([{ kind: 'consent' }, { kind: 'consent' }, { kind: 'reset' }]);
   });
 
-  it('logs every failed post and never throws to the gate', () => {
+  it('posts nothing for a change a connector handler asked for', () => {
+    const h = opened();
+    h.sync.announce('consent', true);
+    h.sync.announce('reset', true);
+    expect(h.posted()).toEqual([]);
+    h.sync.announce('reset', false);
+    expect(h.posted()).toEqual([{ kind: 'reset' }]);
+  });
+
+  it('posts nothing in a locked tab sync', () => {
+    const stand = channelStandIn();
+    vi.stubGlobal('BroadcastChannel', stand.BroadcastChannel);
+    const sync = createTabSync({
+      logger: { logError: vi.fn() },
+      inspector: { notice: vi.fn() },
+      isDestroyed: () => false,
+      messageRead: vi.fn(),
+      locked: true,
+    });
+    sync.announce('consent', false);
+    expect(stand.calls).toEqual([]);
+  });
+
+  it('logs every failed post and never throws to the client', () => {
     const h = opened();
     h.stand.fail.post = true;
-    expect(() => h.sync.announce('consent')).not.toThrow();
-    expect(() => h.sync.announce('reset')).not.toThrow();
+    expect(() => h.sync.announce('consent', false)).not.toThrow();
+    expect(() => h.sync.announce('reset', false)).not.toThrow();
     expect(h.logError).toHaveBeenCalledTimes(2);
   });
 });
@@ -181,15 +172,18 @@ describe('a received message', () => {
     h.listener({ kind: 'consent' });
     h.listener({ kind: 'consent' });
     h.listener({ kind: 'consent' });
-    expect(h.client.consentChangedElsewhere).toHaveBeenCalledTimes(3);
-    expect(h.client.applyReceivedReset).not.toHaveBeenCalled();
+    expect(h.client.messageRead).toHaveBeenCalledTimes(3);
     expect(h.posted()).toEqual([]);
   });
 
-  it('has the client apply a reset message', () => {
+  // cpt-frontx-telemetry-dod-tab-sync-received-reset: a reset message hands over to the same entry
+  // as a consent message and resets nothing by itself.
+  it('hands a reset message to the same client entry as a consent message, once per message', () => {
     const h = opened();
     h.listener({ kind: 'reset' });
-    expect(h.client.applyReceivedReset).toHaveBeenCalledTimes(1);
+    h.listener({ kind: 'consent' });
+    expect(h.client.messageRead).toHaveBeenCalledTimes(2);
+    expect(h.client.messageRead.mock.calls).toEqual([[], []]);
     expect(h.posted()).toEqual([]);
   });
 
@@ -204,8 +198,7 @@ describe('a received message', () => {
   ])('ignores %s: no hand-off, nothing logged or shown', (_name, value) => {
     const h = opened();
     h.listener(value);
-    expect(h.client.applyReceivedReset).not.toHaveBeenCalled();
-    expect(h.client.consentChangedElsewhere).not.toHaveBeenCalled();
+    expect(h.client.messageRead).not.toHaveBeenCalled();
     expect(h.logError).not.toHaveBeenCalled();
     expect(h.notice).not.toHaveBeenCalled();
   });
@@ -221,34 +214,34 @@ describe('a received message', () => {
       },
     };
     h.listener(message);
-    expect(h.client.applyReceivedReset).toHaveBeenCalledTimes(1);
+    expect(h.client.messageRead).toHaveBeenCalledTimes(1);
     expect(reads).toBe(0);
   });
 
   it('ignores a messageerror event', () => {
     const h = opened();
     h.stand.fire(h.stand.instances[0], 'messageerror', { kind: 'reset' });
-    expect(h.client.applyReceivedReset).not.toHaveBeenCalled();
+    expect(h.client.messageRead).not.toHaveBeenCalled();
     expect(h.logError).not.toHaveBeenCalled();
   });
 
-  it('does not announce a call made while the change is applied, and announces again afterwards', () => {
+  it('is applying while the change is handed over, and a call a handler made is not announced', () => {
     const h = opened();
-    h.client.applyReceivedReset.mockImplementation(() => {
+    h.client.messageRead.mockImplementation(() => {
       expect(h.sync.internals().applying).toBe(true);
-      h.sync.announce('reset');
-      h.sync.announce('consent');
+      h.sync.announce('reset', true);
+      h.sync.announce('consent', true);
     });
     h.listener({ kind: 'reset' });
     expect(h.posted()).toEqual([]);
     expect(h.sync.internals().applying).toBe(false);
-    h.sync.announce('reset');
+    h.sync.announce('reset', false);
     expect(h.posted()).toEqual([{ kind: 'reset' }]);
   });
 
   it('catches and logs a throw from the client, and stops applying', () => {
     const h = opened();
-    h.client.applyReceivedReset.mockImplementation(() => {
+    h.client.messageRead.mockImplementation(() => {
       throw new Error('gate failed');
     });
     expect(() => h.listener({ kind: 'reset' })).not.toThrow();
@@ -260,33 +253,31 @@ describe('a received message', () => {
     const h = opened();
     h.client.destroyed = true;
     h.listener({ kind: 'reset' });
-    expect(h.client.applyReceivedReset).not.toHaveBeenCalled();
+    expect(h.client.messageRead).not.toHaveBeenCalled();
   });
 });
 
 describe('the channel at destroy', () => {
-  it('stops listening, closes, drops the pending announcements and announces nothing afterwards', () => {
+  it('stops listening, closes and announces nothing afterwards', () => {
     const h = harness();
     h.sync.open();
-    h.sync.announce('reset');
     const instance = h.stand.instances[0];
     const captured = [...(instance.listeners.get('message') ?? [])][0];
     h.sync.close();
     expect(h.stand.calls.map((call) => call.op)).toEqual(['construct', 'listen', 'unlisten', 'close']);
-    h.sync.postPending(false);
-    h.sync.announce('consent');
+    h.sync.announce('consent', false);
     expect(h.posted()).toEqual([]);
-    expect(h.sync.internals()).toMatchObject({ state: 'closed', pending: [] });
+    expect(h.sync.internals()).toMatchObject({ state: 'closed' });
     // A browser delivers nothing to a closed channel; a late call of the listener does nothing.
     captured({ data: { kind: 'reset' } });
-    expect(h.client.applyReceivedReset).not.toHaveBeenCalled();
+    expect(h.client.messageRead).not.toHaveBeenCalled();
     h.sync.close();
     expect(h.stand.of('close')).toHaveLength(1);
   });
 
   it('closes a tab sync that never started, with no channel call', () => {
     const h = harness();
-    h.sync.announce('reset');
+    h.sync.announce('reset', false);
     h.sync.close();
     h.sync.open();
     expect(h.stand.calls).toEqual([]);
@@ -309,47 +300,78 @@ describe('the channel at destroy', () => {
   });
 });
 
-describe('the consent gate asks for announcements', () => {
-  const gateWith = (announce: (kind: string) => void) => {
-    const gate = createConsentGate({ inspector: { notice: () => {} }, announce });
+describe('the consent gate asks for the consent write', () => {
+  const gateWith = (options: { open?: boolean; lockCause?: 'no-source' } = {}) => {
+    const requestWrite = vi.fn<(change: ConsentWriteRequest) => void>();
+    const gate = createConsentGate({
+      inspector: { notice: () => {} },
+      requestWrite,
+      lockCause: options.lockCause,
+    });
     const deps: IdentityDeps = {
       dispatchRecord: () => {},
       dispatchConsentChange: () => {},
       dispatchIdentityChange: () => {},
-      isDispatchOpen: () => true,
+      isDispatchOpen: () => options.open ?? true,
       logger: { logError: () => {} },
       isDestroyed: () => false,
       userInfo: { identify: () => {}, clear: () => {} },
     };
-    return { gate, deps };
+    return { gate, deps, requestWrite };
   };
 
-  it('for the application\'s own reset and not for one another tab reports', () => {
-    const announce = vi.fn();
-    const { gate, deps } = gateWith(announce);
+  it('for the application\'s own reset after start, with its marker, and not for one the consent check found', () => {
+    const { gate, deps, requestWrite } = gateWith();
     gate.resetIdentity(deps);
-    expect(announce.mock.calls).toEqual([['reset']]);
-    gate.resetIdentity(deps, 'received');
-    expect(announce).toHaveBeenCalledTimes(1);
+    expect(requestWrite).toHaveBeenCalledTimes(1);
+    const [request] = requestWrite.mock.calls[0];
+    expect(request).toMatchObject({ kind: 'reset', askedByHandler: false });
+    expect(typeof (request as { marker: unknown }).marker).toBe('string');
+    gate.resetIdentity(deps, 'found');
+    expect(requestWrite).toHaveBeenCalledTimes(1);
   });
 
-  it('for every valid consent call, also one that leaves the state the same', () => {
-    const announce = vi.fn();
-    const { gate, deps } = gateWith(announce);
+  it('for a reset before start without a marker, which the client keeps as one flag', () => {
+    const { gate, deps, requestWrite } = gateWith({ open: false });
+    gate.resetIdentity(deps);
+    expect(requestWrite.mock.calls).toEqual([[{ kind: 'reset', marker: undefined, askedByHandler: false }]]);
+  });
+
+  it('for every valid consent call after start, also one that leaves the state the same', () => {
+    const { gate, deps, requestWrite } = gateWith();
     gate.setConsent('denied', deps);
     gate.setConsent('denied', deps);
     gate.setConsent('maybe' as 'denied', deps);
-    expect(announce.mock.calls).toEqual([['consent'], ['consent']]);
+    expect(requestWrite.mock.calls).toEqual([
+      [{ kind: 'consent', state: 'denied', askedByHandler: false }],
+      [{ kind: 'consent', state: 'denied', askedByHandler: false }],
+    ]);
   });
 
-  it('keeps the origin of a reset that waits in the queue', () => {
-    const announce = vi.fn();
-    const { gate, deps } = gateWith(announce);
+  it('for no consent call before start, from the source, or in a locked gate', () => {
+    const before = gateWith({ open: false });
+    before.gate.setConsent('granted', before.deps);
+    expect(before.requestWrite).not.toHaveBeenCalled();
+    const after = gateWith();
+    after.gate.setConsent('granted', after.deps, 'source');
+    expect(after.requestWrite).not.toHaveBeenCalled();
+    const locked = gateWith({ lockCause: 'no-source' });
+    locked.gate.setConsent('granted', locked.deps);
+    locked.gate.resetIdentity(locked.deps);
+    expect(locked.requestWrite).not.toHaveBeenCalled();
+  });
+
+  it('with the origin and the handler flag of a call that waits in the queue', () => {
+    const { gate, deps, requestWrite } = gateWith();
     gate.runBusy(() => {
-      gate.resetIdentity(deps, 'received');
-      gate.resetIdentity(deps);
-      expect(announce).not.toHaveBeenCalled();
+      gate.resetIdentity(deps, 'found');
+      gate.resetIdentity(deps, 'own', true);
+      gate.setConsent('granted', deps, 'own', true);
+      expect(requestWrite).not.toHaveBeenCalled();
     });
-    expect(announce.mock.calls).toEqual([['reset']]);
+    expect(requestWrite.mock.calls.map(([request]) => [request.kind, request.askedByHandler])).toEqual([
+      ['reset', true],
+      ['consent', true],
+    ]);
   });
 });

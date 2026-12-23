@@ -39,7 +39,7 @@ The feature-entry identifier the kit's template places here is deliberately abse
 
 ### 1.1 Overview
 
-Covers declared events: events an application lists in an event catalog, each with the shape of the event's data, which is a record of named JSON-like values. The catalog is a type the application writes and gives to the client as a type parameter, so the catalog exists only for the type checker and adds nothing at runtime. An event name is a list of segments separated by a dot. The first segment of an event name is a namespace, the short name of the shell or the microfrontend that owns the event, and at least one more segment follows. A namespace is 1 to 64 characters: a lower-case letter first, then lower-case letters, digits, `_` or `-`; the catalog check takes the namespace as one segment and does not check the namespace's characters, and the receiver refuses a microfrontend payload whose namespace breaks this rule, as the receiver's own feature specifies. This feature specifies the catalog's rules, the namespace option whose type comes from the catalog, the namespaces no catalog may use, and the typed record call that accepts only declared names and data. The package exports the catalog check as one type, which the client uses now and the microfrontend reporter will use later.
+Covers declared events: events an application lists in an event catalog, each with the shape of the event's data, which is a record of named JSON-like values. The catalog is a type the application writes and gives to the client as a type parameter, so the catalog exists only for the type checker and adds nothing at runtime. An event name is a list of segments separated by a dot. The first segment of an event name is a namespace, the short name of the shell or the microfrontend that owns the event, and at least one more segment follows. A namespace is 1 to 64 characters: a lower-case letter first, then lower-case letters, digits, `_` or `-`; the catalog check takes the namespace as one segment and does not check the namespace's characters, and the receiver refuses a microfrontend payload whose namespace breaks this rule, as the receiver's own feature specifies. This feature specifies the catalog's rules, the namespace option whose type comes from the catalog, the namespaces no catalog may use, and the typed record call that accepts only declared names and data. The package exports the catalog check as one type, which the client and the microfrontend reporter both use.
 
 This feature also specifies how the surfaces this design adds keep a record going, and keep the caller safe, when a plugin fails while the record is being enriched. Such a failure is reported as a development notice, a console message that only the development build shows. Which build runs is a build-kind constant that the package's own build sets in each of its two builds, not the consumer's environment, and unit tests run the client under both values.
 
@@ -135,7 +135,7 @@ Realizes the declared-event and namespace requirements, and the recording-surfac
    1. [x] - `p1` - **RETURN** a type error before the microfrontend is built - `inst-refuse-mfe-catalog`
 4. [x] - `p1` - **RETURN** the catalog accepted, with names an analyst can trace to the microfrontend by each name's first segment - `inst-return-mfe-declared`
 
-The microfrontend reporter, a later feature, takes the microfrontend's catalog through the same catalog-check type and applies the typed-call check to the reporter's declared-event call. Until the reporter exists, the type test for a microfrontend's catalog runs against the catalog-check type directly. The shell's receiver checks names again at runtime, as the receiver's own feature specifies.
+The microfrontend reporter takes the microfrontend's catalog through the same catalog-check type and applies the typed-call check to the reporter's declared-event call. Type tests check a microfrontend's catalog against the catalog-check type directly and through the reporter's options. The shell's receiver checks names again at runtime, as the receiver's own feature specifies.
 
 ## 3. Processes / Business Logic (CDSL)
 
@@ -143,7 +143,7 @@ The microfrontend reporter, a later feature, takes the microfrontend's catalog t
 
 - [x] `p1` - **ID**: `cpt-frontx-telemetry-algo-declared-events-catalog-rules`
 
-The namespace option's type comes from the catalog because TypeScript cannot infer one type argument while another is given explicitly. The application gives the catalog explicitly, so the namespace's type cannot also be inferred from the value passed in the option; the check derives the namespace's type from the catalog instead. The package exports this check as one catalog-check type, which the client uses with the client's namespace option and the microfrontend reporter will use with a microfrontend's namespace.
+The namespace option's type comes from the catalog because TypeScript cannot infer one type argument while another is given explicitly. The application gives the catalog explicitly, so the namespace's type cannot also be inferred from the value passed in the option; the check derives the namespace's type from the catalog instead. The package exports this check as one catalog-check type, which the client uses with the client's namespace option and the microfrontend reporter uses with a microfrontend's namespace.
 
 **Input**: An event catalog type, and the namespace given beside the catalog: the client's namespace option, or a microfrontend's namespace
 
@@ -175,7 +175,7 @@ The namespace option's type comes from the catalog because TypeScript cannot inf
 
 - [x] `p1` - **ID**: `cpt-frontx-telemetry-algo-declared-events-typed-call-check`
 
-**Input**: The name and data passed to a typed record call, and the catalog of the client the call is made on; later also the reporter's
+**Input**: The name and data passed to a typed record call, and the catalog of the client or the reporter the call is made on
 
 **Output**: The call accepted, or a type error before the application runs
 
@@ -264,7 +264,7 @@ The client **MUST** take the application's event catalog as a type parameter, in
 
 - [x] `p1` - **ID**: `cpt-frontx-telemetry-dod-declared-events-namespace`
 
-Every name a catalog declares **MUST** share one first segment, and the namespace option's type **MUST** come from the catalog: the option **MUST** be exactly that segment. A catalog whose names do not share one first segment, a namespace option that does not match that segment, and a catalog given without the namespace option **MUST** each be a type error. A client with no catalog **MUST** need no namespace, so shipped clients compile unchanged. The package **MUST** export the catalog check as one type that both the client and the later microfrontend reporter use. These are type-level rules only; the receiver checks names again at runtime, as the receiver's own feature specifies.
+Every name a catalog declares **MUST** share one first segment, and the namespace option's type **MUST** come from the catalog: the option **MUST** be exactly that segment. A catalog whose names do not share one first segment, a namespace option that does not match that segment, and a catalog given without the namespace option **MUST** each be a type error. A client with no catalog **MUST** need no namespace, so shipped clients compile unchanged. The package **MUST** export the catalog check as one type that both the client and the microfrontend reporter use. These are type-level rules only; the receiver checks names again at runtime, as the receiver's own feature specifies.
 
 **Verification**: Type tests assert that each of these fails to compile: a catalog whose names have two different first segments, a namespace option that does not match the shared segment, and a catalog given without the option. The type tests also assert that a client with no catalog and no namespace option compiles, and that the exported catalog-check type refuses a microfrontend catalog whose names do not start with the microfrontend's namespace.
 

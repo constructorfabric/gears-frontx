@@ -4,7 +4,8 @@ import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
 import { expect, test, type Browser } from '@playwright/test';
 
-// Longer than the last read a client makes after a consent message.
+// The limit the design fixes for a consent change to reach another open tab whose page is running,
+// with room for the consent write before it and a slow machine after it.
 const LATE_ENOUGH_MS = 3000;
 const DRAFT_SIZE = 1_000_000;
 
@@ -62,8 +63,9 @@ test('a denial made right after a large storage write reaches another open tab',
   await second.evaluate((size) => window.__consent.answer('denied', size), DRAFT_SIZE);
   await first.waitForTimeout(LATE_ENOUGH_MS);
 
-  await first.evaluate(() => window.__consent.log('after_denial'));
+  // Read before the tab records anything, since a record can make the tab check the answer itself.
   expect(await first.evaluate(() => window.__consent.states().at(-1))).toBe('denied');
+  await first.evaluate(() => window.__consent.log('after_denial'));
   expect((await first.evaluate(() => window.__consent.received())).map((record) => record.name)).not.toContain(
     'after_denial',
   );

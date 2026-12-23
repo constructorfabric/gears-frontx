@@ -9,6 +9,7 @@ export function createUserInfoManager(context: TelemetryContext) {
   return {
     identify,
     clear,
+    current: () => userId,
   };
 
   function identify(newUserId: TelemetryUserId) {

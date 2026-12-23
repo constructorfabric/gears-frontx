@@ -15,8 +15,10 @@ export type ConnectorDispatch = {
   getDepth: () => number;
   open: () => void;
   close: () => void;
-  dispatchRecord: (frozen: Readonly<TelemetryRecord>) => void;
-  dispatchIdentityChange: (id: TelemetryUserId | undefined) => void;
+  /** `stillOpen` is asked after each record handler returns; false stops the record before the next connector. */
+  dispatchRecord: (frozen: Readonly<TelemetryRecord>, stillOpen?: () => boolean) => void;
+  /** `stillOpen` is asked before each further connector; false stops the identity change there. */
+  dispatchIdentityChange: (id: TelemetryUserId | undefined, stillOpen?: () => boolean) => void;
   dispatchConsentChange: (state: TelemetryConsentState) => void;
   dispatchFlush: () => void;
   dispatchShutdown: () => void;
@@ -61,8 +63,20 @@ export function createConnectorDispatch(connectors: readonly TelemetryConnector[
     // @cpt-end:cpt-frontx-telemetry-algo-connector-delivery-isolated-call:p1:inst-return-isolated
   }
 
+  // Reads one handler inside an isolated call, so a property that throws when it is read is contained
+  // and counts as no handler.
+  function readHandler<H>(read: () => H | undefined): H | undefined {
+    let handler: H | undefined;
+    // @cpt-begin:cpt-frontx-telemetry-algo-connector-delivery-isolated-call:p1:inst-try-handler
+    isolatedCall(() => {
+      handler = read();
+    });
+    // @cpt-end:cpt-frontx-telemetry-algo-connector-delivery-isolated-call:p1:inst-try-handler
+    return handler;
+  }
+
   // @cpt-algo:cpt-frontx-telemetry-algo-connector-delivery-dispatch-record:p1
-  function dispatchRecord(frozen: Readonly<TelemetryRecord>): void {
+  function dispatchRecord(frozen: Readonly<TelemetryRecord>, stillOpen?: () => boolean): void {
     // @cpt-begin:cpt-frontx-telemetry-algo-connector-delivery-dispatch-record:p1:inst-each-connector-record
     for (const connector of connectors) {
       // @cpt-begin:cpt-frontx-telemetry-algo-connector-delivery-dispatch-record:p1:inst-check-open-record
@@ -74,16 +88,17 @@ export function createConnectorDispatch(connectors: readonly TelemetryConnector[
       }
       // @cpt-end:cpt-frontx-telemetry-state-connector-delivery-dispatch:p1:inst-closed-drops-all
       // @cpt-end:cpt-frontx-telemetry-algo-connector-delivery-dispatch-record:p1:inst-check-open-record
-      // The handler is read inside the isolated call, so a property that throws when read is contained too.
-      isolatedCall(() => {
-        // @cpt-begin:cpt-frontx-telemetry-algo-connector-delivery-dispatch-record:p1:inst-skip-no-record-handler
-        const handler = connector.onRecord;
-        if (!handler) return undefined;
-        // @cpt-end:cpt-frontx-telemetry-algo-connector-delivery-dispatch-record:p1:inst-skip-no-record-handler
-        // @cpt-begin:cpt-frontx-telemetry-algo-connector-delivery-dispatch-record:p1:inst-call-record-handler
-        return handler.call(connector, frozen);
-        // @cpt-end:cpt-frontx-telemetry-algo-connector-delivery-dispatch-record:p1:inst-call-record-handler
-      });
+      // @cpt-begin:cpt-frontx-telemetry-algo-connector-delivery-dispatch-record:p1:inst-skip-no-record-handler
+      const handler = readHandler(() => connector.onRecord);
+      if (!handler) continue;
+      // @cpt-end:cpt-frontx-telemetry-algo-connector-delivery-dispatch-record:p1:inst-skip-no-record-handler
+      // @cpt-begin:cpt-frontx-telemetry-algo-connector-delivery-dispatch-record:p1:inst-call-record-handler
+      isolatedCall(() => handler.call(connector, frozen));
+      // @cpt-end:cpt-frontx-telemetry-algo-connector-delivery-dispatch-record:p1:inst-call-record-handler
+      // The caller says whether delivery is still open; when it is not, the record goes to no later connector.
+      if (stillOpen && !stillOpen()) {
+        return;
+      }
     }
     // @cpt-end:cpt-frontx-telemetry-algo-connector-delivery-dispatch-record:p1:inst-each-connector-record
     // @cpt-begin:cpt-frontx-telemetry-algo-connector-delivery-dispatch-record:p1:inst-return-record-dispatched
@@ -92,7 +107,8 @@ export function createConnectorDispatch(connectors: readonly TelemetryConnector[
   }
 
   // @cpt-algo:cpt-frontx-telemetry-algo-connector-delivery-dispatch-signal:p1
-  function dispatchSignal(name: SignalHandlerName, value?: unknown): void {
+  function dispatchSignal(name: SignalHandlerName, value?: unknown, stillOpen?: () => boolean): void {
+    let called = false;
     // The handler name is picked by the entry that called this; onMeasurement is never a SignalHandlerName.
     // @cpt-begin:cpt-frontx-telemetry-algo-connector-delivery-dispatch-signal:p1:inst-each-connector-signal
     for (const connector of connectors) {
@@ -105,15 +121,18 @@ export function createConnectorDispatch(connectors: readonly TelemetryConnector[
       }
       // @cpt-end:cpt-frontx-telemetry-state-connector-delivery-dispatch:p1:inst-closed-drops-all
       // @cpt-end:cpt-frontx-telemetry-algo-connector-delivery-dispatch-signal:p1:inst-check-open-signal
-      isolatedCall(() => {
-        // @cpt-begin:cpt-frontx-telemetry-algo-connector-delivery-dispatch-signal:p1:inst-skip-no-signal-handler
-        const handler = connector[name] as ((v?: unknown) => unknown) | undefined;
-        if (!handler) return undefined;
-        // @cpt-end:cpt-frontx-telemetry-algo-connector-delivery-dispatch-signal:p1:inst-skip-no-signal-handler
-        // @cpt-begin:cpt-frontx-telemetry-algo-connector-delivery-dispatch-signal:p1:inst-call-signal-handler
-        return handler.call(connector, value);
-        // @cpt-end:cpt-frontx-telemetry-algo-connector-delivery-dispatch-signal:p1:inst-call-signal-handler
-      });
+      // @cpt-begin:cpt-frontx-telemetry-algo-connector-delivery-dispatch-signal:p1:inst-skip-no-signal-handler
+      const handler = readHandler(() => connector[name] as ((v?: unknown) => unknown) | undefined);
+      if (!handler) continue;
+      // @cpt-end:cpt-frontx-telemetry-algo-connector-delivery-dispatch-signal:p1:inst-skip-no-signal-handler
+      // The caller says whether the signal still goes on; when it does not, it reaches no later connector.
+      if (called && stillOpen && !stillOpen()) {
+        return;
+      }
+      called = true;
+      // @cpt-begin:cpt-frontx-telemetry-algo-connector-delivery-dispatch-signal:p1:inst-call-signal-handler
+      isolatedCall(() => handler.call(connector, value));
+      // @cpt-end:cpt-frontx-telemetry-algo-connector-delivery-dispatch-signal:p1:inst-call-signal-handler
     }
     // @cpt-end:cpt-frontx-telemetry-algo-connector-delivery-dispatch-signal:p1:inst-each-connector-signal
     // @cpt-begin:cpt-frontx-telemetry-algo-connector-delivery-dispatch-signal:p1:inst-return-signal-dispatched
@@ -149,7 +168,7 @@ export function createConnectorDispatch(connectors: readonly TelemetryConnector[
     dispatchRecord,
     // Each signal entry picks the matching handler; no entry picks the measurement handler.
     // @cpt-begin:cpt-frontx-telemetry-algo-connector-delivery-dispatch-signal:p1:inst-pick-handler
-    dispatchIdentityChange: (id) => dispatchSignal('onIdentityChange', id),
+    dispatchIdentityChange: (id, stillOpen) => dispatchSignal('onIdentityChange', id, stillOpen),
     dispatchConsentChange: (s) => dispatchSignal('onConsentChange', s),
     dispatchFlush: () => dispatchSignal('onFlush'),
     dispatchShutdown: () => dispatchSignal('onShutdown'),

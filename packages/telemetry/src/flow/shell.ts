@@ -11,14 +11,20 @@
 import type { TelemetryLoggerService } from '../utils/logger';
 import { isValidName } from '../interaction/names';
 import { MAX_FLOW_STEPS } from './names';
-import { createFlowTracker, type FlowCheck, type FlowSink, type TelemetryFlowTracker } from './tracker';
+import {
+  createFlowTracker,
+  type FlowCheck,
+  type FlowGeneration,
+  type FlowSink,
+  type TelemetryFlowTracker,
+} from './tracker';
 
 export type ShellFlowDeps = {
   logger: Pick<TelemetryLoggerService, 'logError'>;
   /** The events manager's record path, as a call from a surface this design adds. */
   record: FlowSink;
-  /** The number of identity resets and denials the client has applied, its own and those from another tab. */
-  ends: () => number;
+  /** The consent gate's generation, which a reset or a denial the client applies changes. */
+  generation: FlowGeneration;
 };
 
 // Indexed as the tracker indexes its calls.
@@ -86,7 +92,7 @@ export function checkFlowDeclaration(value: unknown): CheckedFlowDeclaration | s
 
 // @cpt-algo:cpt-frontx-telemetry-algo-flow-events-shell-tracker:p1
 export function createShellFlowTracker(declaration: unknown, deps: ShellFlowDeps): TelemetryFlowTracker {
-  const { logger, record, ends } = deps;
+  const { logger, record, generation } = deps;
   // @cpt-begin:cpt-frontx-telemetry-algo-flow-events-shell-tracker:p1:inst-ss-try
   try {
     // @cpt-begin:cpt-frontx-telemetry-algo-flow-events-shell-tracker:p1:inst-ss-check
@@ -119,12 +125,14 @@ export function createShellFlowTracker(declaration: unknown, deps: ShellFlowDeps
       f: (error) => {
         logger.logError('Telemetry: a flow tracker call failed inside the package.', error);
       },
-      e: ends,
     };
     // @cpt-end:cpt-frontx-telemetry-algo-flow-events-shell-tracker:p1:inst-ss-inject
     // @cpt-begin:cpt-frontx-telemetry-algo-flow-events-shell-tracker:p1:inst-ss-build
     // @cpt-begin:cpt-frontx-telemetry-algo-flow-events-shell-tracker:p1:inst-ss-return
-    return createFlowTracker(record, checked, check);
+    // The tracker reads the client's generation at `start()` and on every later call.
+    // @cpt-begin:cpt-frontx-telemetry-algo-flow-events-shell-tracker:p1:inst-ss-inject
+    return createFlowTracker(record, checked, check, generation);
+    // @cpt-end:cpt-frontx-telemetry-algo-flow-events-shell-tracker:p1:inst-ss-inject
     // @cpt-end:cpt-frontx-telemetry-algo-flow-events-shell-tracker:p1:inst-ss-return
     // @cpt-end:cpt-frontx-telemetry-algo-flow-events-shell-tracker:p1:inst-ss-build
   } catch (error) {
