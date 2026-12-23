@@ -696,6 +696,26 @@ describe('TableHead column resize', () => {
     expect(handle.getAttribute('aria-valuemax')).toBe('400');
   });
 
+  it("the last column stops at the table's min-width where that leaves it a fractional width", () => {
+    const { container } = render(
+      <Table style={{ minWidth: 300 }}>
+        <TableHeader>
+          <TableRow>
+            <TableHead>Name</TableHead>
+            <TableHead resizable>Owner</TableHead>
+          </TableRow>
+        </TableHeader>
+      </Table>,
+    );
+    const cells = stubRenderedWidths([218.75, 81.25]);
+    const handle = screen.getByRole('separator');
+    fireEvent(handle, pointerEvent('pointerdown', { clientX: 0 }));
+    fireEvent(handle, pointerEvent('pointermove', { clientX: -5 }));
+    expect(cells.map((cell) => cell.style.width)).toEqual(['218.75px', '81.25px']);
+    expect(container.querySelector('table')?.style.width).toBe('300px');
+    fireEvent(handle, pointerEvent('pointerup', {}));
+  });
+
   it('freezes a hidden column with a declared width at no width', () => {
     const { container } = render(
       <Table>

@@ -203,7 +203,7 @@ function minSelfOf(
     return own;
   }
   const others = cells.slice(0, index).reduce((sum, column) => sum + widthOf(column), 0);
-  return Math.max(own, Math.ceil(tableFloor - others));
+  return Math.max(own, tableFloor - others);
 }
 
 /*
