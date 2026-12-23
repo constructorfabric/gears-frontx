@@ -259,8 +259,8 @@ ruling does (the 2026-08-31 Studio blue rebrand is the precedent, see step
 Oldest first; steps 1–4 are done (step 4's design answers are still
 pending, see its entry), 5–6 remain. The first `alpha` publication
 (0.3.0-alpha.1, 2026-08-07) happened *before* step 5, per the revised
-Publishing gate above — steps 5–6 now gate the stable release, not
-publication as such. Completed
+Publishing gate above: steps 5 and 6 were planned to gate the stable release;
+stable versions have since shipped without waiting for them. Completed
 steps are a log, not a description of the current build (see Architecture
 for that; the tsup pipeline step 1 names was later replaced by Vite, per
 Architecture's build bullet).
@@ -603,10 +603,10 @@ Architecture's build bullet).
    `empty` are in both the mockups and the `insight-front` set and go first;
    `pagination` and `breadcrumb` are the mockups-only additions;
    `toggle`, `toggle-group`, `sheet`, `preview-card`, `collapsible`,
-   `spinner` close the `insight-front` list. Before the stable release, not
-   after: they are part of the MVP set the stable gate names, and the
+   `spinner` close the `insight-front` list. They were planned before the
+   stable release: they are part of the MVP set that gate named, and the
    browser catalogue and composition recipes should cover the whole set once
    rather than be extended right after the stable release.
 6. Composition recipes (incl. the mockup building blocks) + browser
-   catalogue to full coverage; satisfy the #495 gates, then cut the first stable
-   (`latest`) version.
+   catalogue to full coverage; the first stable (`latest`) version was planned
+   after this step and has already shipped.
