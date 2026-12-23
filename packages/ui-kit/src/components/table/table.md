@@ -347,8 +347,10 @@ header and the row height, and `density` still tightens the cells inside
 it.
 
 A resizable column trades width with its trailing neighbour, so the table's
-own width never changes as an inner boundary moves; the first drag freezes
-every column at what it currently renders, switches the table to a fixed
+own width never changes as an inner boundary moves; the first resize freezes
+every column at the width it currently renders, unrounded and in CSS
+pixels, so a press with no move leaves the columns where they are under an
+ancestor's `zoom` or transform too, switches the table to a fixed
 layout and pins the table's width to the sum of its columns. The last
 column has no neighbour, so dragging it changes the table's width instead:
 the table can end up narrower than its container, or wider (the wrapper
