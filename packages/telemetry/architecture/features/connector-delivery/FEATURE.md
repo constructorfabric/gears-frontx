@@ -44,6 +44,7 @@ description: Feature specification of the telemetry state fixed at construction,
   - [Two Builds Of The Main Entry](#two-builds-of-the-main-entry)
   - [Records Visible In Development](#records-visible-in-development)
   - [A Shell Event Reaches A Connector](#a-shell-event-reaches-a-connector)
+  - [The Connector Duties Are Stated](#the-connector-duties-are-stated)
 - [6. Acceptance Criteria](#6-acceptance-criteria)
 
 <!-- /toc -->
@@ -61,10 +62,11 @@ A few terms used throughout:
 - The development build and the production build are the package's two builds of its main entry. Which one runs is a build-kind constant that the package's own build sets in each of the two builds; the constant is not read from the consumer's environment. Every check of the kind of build in this feature reads that constant, and unit tests run the client under both values.
 - A development notice is a console message that only the development build shows.
 - Handler names, and the shapes of what each handler receives, are left to the code under the connector contract, `cpt-frontx-telemetry-interface-connector`. This feature names handlers by what the handlers receive: a record, an identity change, a consent change, a flush request or a shutdown request.
+- The connector duties are what the connector contract asks of a connector beyond returning without waiting for its sending. On a change to denied, and on a cleared identity, which every reset passes, a connector stops new sends, clears its unsent data and removes its backend's association with the user; a request already in flight need not be cancelled. A connector that cannot meet these duties on a denial and on a cleared identity stays disabled, sending nothing, until it can, and the other connectors go on. On a change to unknown, which is also what a pause passes, a connector starts no new send and keeps what it holds. A connector sends over HTTPS only, puts no secret in a URL, and authenticates to its backend as that backend requires. The package cannot enforce any of these duties and does not check the duties; the contract and the package readme, which is the connection guide for connector authors, state both points, as `cpt-frontx-telemetry-dod-connector-delivery-connector-duties` requires.
 
 Out of scope, and touched only where a step meets one of these:
-- The consent gate's rules: the one consent state, the hold, identity, the start-time consent pass, and dropping what the gate holds at destroy. These rules belong to the consent feature, which is stacked on this one and built: the consent feature's rules take the pass-through step's place (`cpt-frontx-telemetry-algo-consent-gate-apply-rules`), and the consent feature attaches at one named point in start and one in destroy. The two are released together, so connectors never receive records without a consent check.
-- The microfrontend reporter and receiver. Dispatch offers a flush-request entry that any component can call; the receiver is one caller.
+- The consent gate's rules: the one consent state, the hold, identity, the start-time consent pass, and dropping what the gate holds at destroy. All of these belong to the consent feature, which is stacked on this feature and built: the consent feature's rules take the pass-through step's place (`cpt-frontx-telemetry-algo-consent-gate-apply-rules`), and the consent feature attaches at one named point in start and one in destroy. The two features are released together, so connectors never receive records without a consent check.
+- The microfrontend reporter and receiver. Dispatch offers a flush-request entry that any component can call; the microfrontend receiver is one caller.
 - Flows, dialogs and key actions.
 - Error capture, including its window listeners, which destroy removes at the step this feature names.
 - Measurements. Nothing calls a connector's handler for a measurement.
@@ -204,7 +206,7 @@ The shell then sets, from that value, the accepts-reports signal that microfront
 
 **Consent attach point**: the consent feature makes the start-time pass of the effective consent state between `inst-open-dispatch` and `inst-install-page-listeners`.
 
-**Tab sync attach point**: in a client with application connectors and a consent source, the tab-sync feature opens the tab-sync channel after `inst-open-dispatch` and before the consent start pass, and posts the pending announcements right after the consent start pass, before `inst-install-page-listeners`. When the consent gate throws while taking the result of the consent source read at start, or the start pass throws, the client has tab sync drop the pending announcements and then rethrows the same error. This feature adds nothing at either attach point.
+**Tab sync attach point**: in a client with application connectors and a consent source, the tab-sync feature opens the tab-sync channel after `inst-open-dispatch` and before the consent start pass, and posts the pending announcements right after the consent start pass, before `inst-install-page-listeners`. When the consent gate throws while taking the result of the consent source read at start, or the start pass throws, the client has tab sync drop the pending announcements and then rethrows the same error. At both attach points this feature adds only the check of step 6.1.
 
 **Steps**:
 1. [x] - `p1` - Run the shipped start guards and mark the client STARTED, as in steps `inst-guard-window` to `inst-set-started` of `cpt-frontx-telemetry-algo-event-collection-start`; a missing `window`, a second start and a start after destroy are refused there, as shipped - `inst-shipped-start-guards`
@@ -215,7 +217,7 @@ The shell then sets, from that value, the accepts-reports signal that microfront
 4. [x] - `p1` - Open dispatch, so records and signals reach connectors from here on, including the records the shipped start steps make - `inst-open-dispatch`
 5. [x] - `p1` - Install the page-lifecycle listeners, one for the page becoming hidden and one for pagehide, each running `cpt-frontx-telemetry-algo-connector-delivery-page-flush`. The listeners go in before the shipped start steps, so a start hook that throws still leaves connectors flushed on page close - `inst-install-page-listeners`
 6. [x] - `p1` - Run the remaining shipped start steps, `inst-register-builtins` to `inst-call-start-hooks`, checking after each one as step 6.1 says - `inst-shipped-start-steps`
-   1. [x] - `p1` - **IF** a connector handler destroyed the client during one of those steps, **RETURN** the client at once, running no further start step or start hook, so nothing set up during start outlives the teardown; a start hook error raised before that point is still rethrown - `inst-stop-if-destroyed`
+   1. [x] - `p1` - **IF** application code that start calls destroyed the client, during one of those steps or at either attach point above, **RETURN** the client at once, installing no listener and running no further start step or start hook. That code is the consent source, the consent writer, a connector handler, a plugin's setup or a hook. The check runs after each such step and after each attach point, so nothing set up during start outlives the teardown; a start hook error raised before that point is still rethrown - `inst-stop-if-destroyed`
 7. [x] - `p1` - **RETURN** the client for chaining - `inst-return-started-client`
 
 ### Record Hand-Off After Enrichment
@@ -381,14 +383,14 @@ This is the stage of `cpt-frontx-telemetry-component-consent-gate` that sits bef
 **Output**: Console entries and a bounded list of records in the development build; an empty record list in the production build
 
 **Steps**:
-1. [x] - `p1` - Select the build through the package's `development` export condition, the name a bundler matches in the package's export map: a bundler that resolves the condition gets the development build, and every other resolver gets the production build. The package's own build sets the build-kind constant in each: development in the first, production in the second. Only the development build has the dev inspector and the development notices - `inst-select-build`
+1. [x] - `p1` - Select the build through the package's `development` export condition, the name a bundler matches in the package's export map: a bundler that resolves the condition gets the development build, and every other resolver gets the production build. The package's own build sets the build-kind constant in each build: development in the first, production in the second. Only the development build has the dev inspector and the development notices. Vite resolves the `development` condition in development, so Vitest runs count as development, and webpack 5 also resolves the condition; Node and other resolvers get the production build. A project whose toolchain does not resolve the condition sees no notices and an empty record list during development, and the client's read-only build kind tells the project why - `inst-select-build`
 2. [x] - `p1` - **IF** the build-kind constant is production - `inst-check-production-build`
    1. [x] - `p1` - **RETURN** an empty list from the record-list call and show nothing; the typed surface is the same as in the development build - `inst-return-empty-list`
 3. [x] - `p1` - On each enriched record, show one grouped console entry for the record, a collapsible group per record, in every telemetry state and mode - `inst-show-grouped-record`
 4. [x] - `p1` - Add the record to the record list - `inst-keep-record`
 5. [x] - `p1` - **IF** the list now holds more than 1000 records - `inst-check-list-bound`
    1. [x] - `p1` - Drop the oldest record - `inst-drop-oldest-record`
-6. [x] - `p1` - On a development notice, show the notice in the console. The notices are: no connector configured, collector switch ignored, a record made inside a connector handler, a hook that threw during enrichment, and the receiver's notices. A console that throws loses the notice only - `inst-show-notice`
+6. [x] - `p1` - On a development notice, show the notice in the console, whichever part of the client raised the notice. This feature raises the no-connector notice, the ignored-switch notice and the notice for a record made inside a connector handler; every other feature names its own notices. A console that throws loses the notice only - `inst-show-notice`
 7. [x] - `p1` - **RETURN** the records held, oldest first, from the record-list call - `inst-return-record-list`
 
 ## 4. States (CDSL)
@@ -580,7 +582,7 @@ Dispatch **MUST** request a flush from every connector with a flush handler sync
 
 After the shipped teardown steps, destroy **MUST** request a flush and then a shutdown from every connector, then close dispatch, then remove the page-lifecycle listeners added at start, in that order, leaving the named point between closing dispatch and removing the listeners for the consent feature. These steps **MUST** run even when a teardown hook threw, and the hook's error **MUST** reach the caller only after these steps. This feature **MUST** change the shipped step `inst-teardown-events-last` so that, when no hook threw, a failed final send's error is also held until these steps have run and is then thrown. After destroy, dispatch **MUST** drop every record and signal silently.
 
-**Verification**: A unit test with a teardown hook that throws asserts that every connector got a flush and then a shutdown, no page-lifecycle listener is left, and destroy still throws the hook's error. A unit test with a final send that throws and no failing hook asserts the same connector calls, and that destroy throws the send's error afterwards.
+**Verification**: A unit test with a teardown hook that throws asserts that every connector got a flush and then a shutdown, no page-lifecycle listener is left, and destroy still throws the hook's error. A unit test with a final send that throws and no failing hook asserts the same connector calls, and that destroy throws the send's error afterwards. Unit tests destroy the client from each piece of application code start calls, the consent source and the consent writer while a reset called before start is stored included, and assert that no listener is left and that start throws nothing.
 
 **Implements**:
 - `cpt-frontx-telemetry-flow-connector-delivery-connect-backend`
@@ -639,6 +641,22 @@ A declared event recorded in the shell **MUST** reach a test connector. A second
 **Touches**:
 - Entities: `Record`, `Connector`, `EventCatalog`
 
+### The Connector Duties Are Stated
+
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-dod-connector-delivery-connector-duties`
+
+The documentation comments of the connector type and of its consent and identity handlers, and the *Connectors* section of the package readme, **MUST** state the connector duties: on a change to denied, and on a cleared identity, which every reset passes, a connector stops new sends, clears its unsent data and removes its backend's association with the user, and need not cancel a request already in flight; a connector that cannot meet these duties on a denial and on a cleared identity stays disabled, sending nothing, until it can, while the other connectors go on; on a change to unknown, which a pause also passes, a connector starts no new send and keeps what it holds; a connector sends over HTTPS only, puts no secret in a URL, and authenticates to its backend as that backend requires. Both **MUST** also state that the package cannot enforce these duties. The package **MUST NOT** check the duties, name a backend, or add a handler or a type for the duties: the contract keeps its optional handlers as they are.
+
+**Verification**: Inspection at review of the documentation comments in `src/connectors/types.ts` and of the readme's *Connectors* section, against each duty listed here and the sentence that the package cannot enforce the duties. No test can observe what a connector does with its backend, which is why this is a review obligation. The type tests of the connector contract still compile unchanged.
+
+**Implements**:
+- `cpt-frontx-telemetry-flow-connector-delivery-connect-backend`
+
+**Constraints**: `cpt-frontx-telemetry-constraint-no-backend-knowledge`
+
+**Touches**:
+- Entities: `Connector`
+
 ## 6. Acceptance Criteria
 
 - [x] A client built without connectors keeps the collector on and delivers as shipped; a client built with connectors has the collector off.
@@ -664,3 +682,4 @@ A declared event recorded in the shell **MUST** reach a test connector. A second
 - [x] A development build of that consumer with no application connector and the collector switched off shows the no-connector notice.
 - [x] A declared event recorded in the shell reaches a test connector, and a second connector that throws does not disturb the test connector.
 - [x] Nothing in the published package names an analytics backend.
+- [x] The connector type's documentation and the package readme state what a connector does on a denial, on a cleared identity and on unknown, that a connector that cannot do so on a denial and on a cleared identity stays disabled, that a connector sends over HTTPS only, puts no secret in a URL and authenticates to its backend, and that the package cannot enforce these duties.

@@ -11,7 +11,7 @@
 // The receiver's three checks: the payload check, the namespace claim and the entry check. A
 // client creates one set of state (claims and notice lists) and passes it to each check.
 import type { BuildKind } from '../build-kind/kind';
-import { JsonLikeBudgetError, toJsonLike } from '../connectors/jsonLike';
+import { dataBytes, JsonLikeBudgetError, MAX_DATA_BYTES, toJsonLike } from '../connectors/jsonLike';
 import type { Inspector } from '../inspector/inspector';
 import { FLOW_EVENT_NAMES, MAX_FLOW_STEPS } from '../flow/names';
 import {
@@ -27,13 +27,17 @@ import {
 import type { TelemetryReportEntry, TelemetryReportPayload } from '../reporting/payload';
 import { createNoticeKeys, pairKey, shortenQuoted, type NoticeKeys } from '../utils/noticeKeys';
 import type { TelemetryLoggerService } from '../utils/logger';
+import { MAX_CATALOG_VERSION_LENGTH } from '../utils/utils';
 
 // A namespace follows the name rule without the dot, so its limit is the name's.
 export const MAX_NAMESPACE_LENGTH = MAX_NAME_LENGTH;
 export const MAX_ENTRY_ID_LENGTH = 256;
 export const MAX_ENTRIES = 100;
 export const MAX_EVENT_NAME_LENGTH = 128;
-export const MAX_DATA_BYTES = 2048;
+// The data cap, shared with the consent gate, which applies it again to every declared call's record.
+export { MAX_DATA_BYTES };
+// The longest catalog version a payload's declared entries are stamped with: the shell's own limit.
+export { MAX_CATALOG_VERSION_LENGTH };
 export const MAX_CLAIMS = 64;
 
 // The copy of an entry's data stops after this many visited values. A JSON value takes at least
@@ -55,8 +59,9 @@ const [, , FLOW_STEP_VALIDATION_FAILED, , FLOW_STEP_COMPLETED, , FLOW_COMPLETED]
 // The protocol version this receiver supports.
 export const PROTOCOL_VERSION = 1 as const;
 
-// The form of `crypto.randomUUID()`: lower-case hexadecimal in groups of 8, 4, 4, 4 and 12.
-const ATTEMPT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+// The form of `crypto.randomUUID()`: lower-case hexadecimal in groups of 8, 4, 4, 4 and 12. A flow's
+// attempt identity and a record identifier, the page reference, both have it.
+const RECORD_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 function isIntegerIn(value: unknown, min: number, max: number): value is number {
   return Number.isSafeInteger(value) && (value as number) >= min && (value as number) <= max;
@@ -67,6 +72,10 @@ export type AcceptedEntry = {
   name: string;
   data?: Record<string, unknown>;
   time_produced: number;
+  /** As the entry states it, whatever its value: the receipt compares it with the current one. */
+  generation: unknown;
+  /** The page reference the entry states, of the record identifier's form, or `null` for none. */
+  page: string | null;
 };
 
 /** An accepted payload, with the number of entries its check read. */
@@ -87,6 +96,7 @@ export type ReceiverChecksState = {
     longName: NoticeKeys;
     oversize: NoticeKeys;
     version: NoticeKeys;
+    longCatalogVersion: NoticeKeys;
   };
 };
 
@@ -111,6 +121,7 @@ export function createReceiverChecksState(options: {
       longName: keys(),
       oversize: keys(),
       version: keys(),
+      longCatalogVersion: keys(),
     },
   };
 }
@@ -233,9 +244,41 @@ export function checkPayload(
     count: count as number,
   };
   // @cpt-end:cpt-frontx-telemetry-algo-microfrontend-reporting-payload-check:p1:inst-pc-ignore-unknown
+  const catalogVersion = keptCatalogVersion(payload?.catalog_version, accepted.namespace, state);
+  const checked: CheckedPayload =
+    catalogVersion === undefined ? accepted : { ...accepted, catalog_version: catalogVersion };
   // @cpt-begin:cpt-frontx-telemetry-algo-microfrontend-reporting-payload-check:p1:inst-pc-return
-  return accepted;
+  return checked;
   // @cpt-end:cpt-frontx-telemetry-algo-microfrontend-reporting-payload-check:p1:inst-pc-return
+}
+
+// The catalog version a checked payload keeps for its declared entries: a string of at most 32
+// characters as given, or none. A longer string is left off with a development notice once for each
+// namespace; the payload's records are kept. The microfrontend declared it, as it declared its
+// namespace, and nothing verifies it.
+// @cpt-algo:cpt-frontx-telemetry-algo-microfrontend-reporting-catalog-version:p1
+function keptCatalogVersion(value: unknown, namespace: string, state: ReceiverChecksState): string | undefined {
+  // @cpt-begin:cpt-frontx-telemetry-algo-microfrontend-reporting-catalog-version:p1:inst-cvp-read
+  const version = value;
+  // @cpt-end:cpt-frontx-telemetry-algo-microfrontend-reporting-catalog-version:p1:inst-cvp-read
+  // @cpt-begin:cpt-frontx-telemetry-algo-microfrontend-reporting-catalog-version:p1:inst-cvp-keep
+  if (typeof version === 'string' && version.length <= MAX_CATALOG_VERSION_LENGTH) {
+    return version;
+  }
+  // @cpt-end:cpt-frontx-telemetry-algo-microfrontend-reporting-catalog-version:p1:inst-cvp-keep
+  // @cpt-begin:cpt-frontx-telemetry-algo-microfrontend-reporting-catalog-version:p1:inst-cvp-too-long
+  if (typeof version === 'string') {
+    if (state.notices.longCatalogVersion.firstTime(shortenQuoted(namespace))) {
+      state.inspector.notice(
+        `Telemetry: the catalog version of namespace "${shortenQuoted(namespace)}" is longer than ${MAX_CATALOG_VERSION_LENGTH} characters and is left off its declared events; the events are kept`,
+      );
+    }
+    return undefined;
+  }
+  // @cpt-end:cpt-frontx-telemetry-algo-microfrontend-reporting-catalog-version:p1:inst-cvp-too-long
+  // @cpt-begin:cpt-frontx-telemetry-algo-microfrontend-reporting-catalog-version:p1:inst-cvp-none
+  return undefined;
+  // @cpt-end:cpt-frontx-telemetry-algo-microfrontend-reporting-catalog-version:p1:inst-cvp-none
 }
 
 // @cpt-algo:cpt-frontx-telemetry-algo-microfrontend-reporting-namespace-claim:p1
@@ -434,7 +477,7 @@ function rebuildFlowData(
     invalidField = 'step_position';
     // @cpt-end:cpt-frontx-telemetry-algo-flow-events-receiver-entry:p1:inst-fe-check-position
     // @cpt-begin:cpt-frontx-telemetry-algo-flow-events-receiver-entry:p1:inst-fe-check-attempt
-  } else if (typeof rebuilt.attempt_id !== 'string' || !ATTEMPT_ID.test(rebuilt.attempt_id)) {
+  } else if (typeof rebuilt.attempt_id !== 'string' || !RECORD_ID.test(rebuilt.attempt_id)) {
     invalidField = 'attempt_id';
     // @cpt-end:cpt-frontx-telemetry-algo-flow-events-receiver-entry:p1:inst-fe-check-attempt
     // @cpt-begin:cpt-frontx-telemetry-algo-flow-events-receiver-entry:p1:inst-fe-check-sequence
@@ -478,6 +521,8 @@ export function checkEntry(
   const name = entry.name;
   const timeProduced = entry.time_produced;
   const rawData = entry.data;
+  const generation: unknown = entry.generation;
+  const page: unknown = entry.page;
   if (
     typeof name !== 'string' ||
     typeof timeProduced !== 'number' ||
@@ -561,7 +606,7 @@ export function checkEntry(
       }
       return drop(state, 'its data has no JSON form', error);
     }
-    bytes = new TextEncoder().encode(JSON.stringify(data)).length;
+    bytes = dataBytes(data);
   }
   // @cpt-end:cpt-frontx-telemetry-algo-microfrontend-reporting-entry-check:p1:inst-ec-measure
   // @cpt-begin:cpt-frontx-telemetry-algo-microfrontend-reporting-entry-check:p1:inst-ec-drop-oversize
@@ -569,9 +614,16 @@ export function checkEntry(
     return dropOversize(state, namespace, name);
   }
   // @cpt-end:cpt-frontx-telemetry-algo-microfrontend-reporting-entry-check:p1:inst-ec-drop-oversize
+  // Missing, undefined and null alike are no page reference. The log names the field, never its value.
+  // @cpt-begin:cpt-frontx-telemetry-algo-microfrontend-reporting-entry-check:p1:inst-ec-check-page
+  if (page !== undefined && page !== null && (typeof page !== 'string' || !RECORD_ID.test(page))) {
+    return drop(state, 'its field page is not a record identifier');
+  }
+  // @cpt-end:cpt-frontx-telemetry-algo-microfrontend-reporting-entry-check:p1:inst-ec-check-page
   // @cpt-begin:cpt-frontx-telemetry-algo-microfrontend-reporting-entry-check:p1:inst-ec-return
+  const stated = { generation, page: (page as string | null | undefined) ?? null };
   return data === undefined
-    ? { kind, name, time_produced: timeProduced }
-    : { kind, name, data, time_produced: timeProduced };
+    ? { kind, name, time_produced: timeProduced, ...stated }
+    : { kind, name, data, time_produced: timeProduced, ...stated };
   // @cpt-end:cpt-frontx-telemetry-algo-microfrontend-reporting-entry-check:p1:inst-ec-return
 }

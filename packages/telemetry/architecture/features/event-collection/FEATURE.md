@@ -26,6 +26,7 @@ description: Feature specification of the telemetry client lifecycle and the rec
   - [Session Continuation](#session-continuation)
   - [Activity Observation](#activity-observation)
   - [Plugin Registration And Setup](#plugin-registration-and-setup)
+  - [Page Key And Page View](#page-key-and-page-view)
 - [4. States (CDSL)](#4-states-cdsl)
   - [Client Lifecycle State Machine](#client-lifecycle-state-machine)
   - [Session State Machine](#session-state-machine)
@@ -40,6 +41,7 @@ description: Feature specification of the telemetry client lifecycle and the rec
   - [Session Continuity](#session-continuity)
   - [Plugin Registry Semantics](#plugin-registry-semantics)
   - [Built-In Context Enrichment](#built-in-context-enrichment)
+  - [The Application States What A Page Is](#the-application-states-what-a-page-is)
   - [A Reset Or A Denial Clears The Page Reference](#a-reset-or-a-denial-clears-the-page-reference)
 - [6. Acceptance Criteria](#6-acceptance-criteria)
 
@@ -129,14 +131,15 @@ Realizes the collection and delivery requirements of the SDK and the sequence `c
 
 **Input**: Raw configuration as supplied by the caller — application name and version required, everything else optional
 
-**Output**: Normalized configuration in which every option holds a concrete value
+**Output**: Normalized configuration in which every option holds a concrete value, except the page-key option, which stays absent unless the application supplied a callable value
 
 **Steps**:
 1. [x] - `p1` - Carry the required application name and version through unchanged - `inst-carry-required`
 2. [x] - `p1` - Resolve the collector endpoint: use the supplied value, otherwise derive a same-origin default path from the envelope version, defaulting the version when unset - `inst-resolve-endpoint`
 3. [x] - `p1` - Default delivery on and verbose logging off - `inst-default-flags`
 4. [x] - `p1` - Default autocapture and navigation capture on, and the session inactivity window - `inst-default-values`
-5. [x] - `p1` - **RETURN** the normalized configuration, which is the only form any component reads - `inst-return-normalized`
+5. [x] - `p1` - Keep the page-key option when the supplied value is callable, and leave the option absent for any other value - `inst-keep-page-key`
+6. [x] - `p1` - **RETURN** the normalized configuration, which is the only form any component reads - `inst-return-normalized`
 
 ### Client Start
 
@@ -313,6 +316,26 @@ Realizes the collection and delivery requirements of the SDK and the sequence `c
    1. [x] - `p1` - **IF** an earlier plugin's setup destroyed the client, stop the pass and set up no further plugin, since the destroy hooks have already run - `inst-stop-setup-destroyed`
 4. [x] - `p1` - Leave any plugin registered after this pass stored but not set up - `inst-late-plugin-unset`
 
+### Page Key And Page View
+
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-algo-event-collection-page-key`
+
+**Input**: The page's location after a `pushState`, a `replaceState` or a `popstate`, the application's `pageKey` option if any, and the page key of the last check, or nothing before the first check
+
+**Output**: A page view that carries the page key as the `url` data field, or nothing where the page key is unchanged
+
+**Steps**:
+1. [x] - `p1` - **IF** the client is DESTROYED, or a call of `pageKey` is still running, **RETURN** nothing. A navigation that `pageKey` itself makes is therefore not checked - `inst-pk-guard`
+2. [x] - `p1` - **IF** the application supplied no `pageKey`, take the location's path as the page key and go to step `inst-pk-compare` - `inst-pk-default`
+3. [x] - `p1` - **TRY** call `pageKey` with the location - `inst-pk-call`
+   1. [x] - `p1` - **IF** the returned value is a string, an empty string included, take the string as the page key, truncated at 1000 characters as the captured values are, and go to step `inst-pk-compare` - `inst-pk-string`
+   2. [x] - `p1` - **ELSE** handle the rejection of a returned promise, so the rejection reaches no application handler, and count the call as failed - `inst-pk-not-string`
+4. [x] - `p1` - **CATCH** a throw and count the call as failed - `inst-pk-catch`
+5. [x] - `p1` - For a failed call, log the failure and, in the development build, show one development notice per client - `inst-pk-notice`
+6. [x] - `p1` - For a failed call, take the location's path as the page key of this check - `inst-pk-fallback`
+7. [x] - `p1` - **IF** `pageKey` destroyed the client, or the page key equals the page key of the last check, **RETURN** nothing - `inst-pk-compare`
+8. [x] - `p1` - Refresh the session, keep the page key as the one of the last check, and record a page view with the page key as the `url` data field - `inst-pk-page-view`
+
 ## 4. States (CDSL)
 
 ### Client Lifecycle State Machine
@@ -352,7 +375,7 @@ Realizes the collection and delivery requirements of the SDK and the sequence `c
 
 - [x] `p1` - **ID**: `cpt-frontx-telemetry-dod-event-collection-construction`
 
-The system **MUST** build a client from configuration requiring only application name and version, normalizing every other option to a documented default, and **MUST** do nothing in every client method when `window` is undefined, so that importing and using the package in a server process completes without error and simply collects nothing. The rule covers start, plugin registration, user identification, `setConsent`, `resetIdentity`, `receiveReport`, teardown and every record call: `logEvent`, `record`, the dialog, action and error calls, and the calls of a flow tracker. Each method **MUST** return what the method's type states, and **MUST NOT** keep a user identifier, a consent state or a namespace claim, use an error allowance, read the consent source or browser storage, call the consent writer, request a Web Lock, set a timer, open a channel, call a connector or issue a request. `acceptsReports` keeps the value fixed at construction, and `getRecords` returns an empty list.
+The system **MUST** build a client from configuration requiring only application name and version, normalizing every other option to a documented default, and **MUST** do nothing in every client method when `window` is undefined, so that importing and using the package in a server process completes without error and simply collects nothing. The rule covers start, plugin registration, user identification, `setConsent`, `resetIdentity`, `receiveReport`, teardown and every record call: `logEvent`, `record`, the dialog, action and error calls, and the calls of a flow tracker. Each method **MUST** return what the method's type states, and **MUST NOT** keep a user identifier, a consent state or a namespace claim, use an error allowance, read the consent source or browser storage, call the consent writer, request a Web Lock, set a timer, open a channel, call a connector or issue a request. `acceptsReports` and `reportContext` only read values, so both still answer: `acceptsReports` keeps the value fixed at construction, and `reportContext` returns the generation the client was created with and a `null` page reference. `getRecords` returns an empty list.
 
 **Implements**:
 - `cpt-frontx-telemetry-flow-event-collection-instrument`
@@ -477,7 +500,7 @@ The system **MUST** key plugins by name so a later registration replaces an earl
 
 - [x] `p1` - **ID**: `cpt-frontx-telemetry-dod-event-collection-builtin-context`
 
-The system **MUST** supply session, device, navigation and application-info enrichment as plugins registered through the ordinary plugin surface, **MUST** emit a session-start event at client start when no valid stored session exists (a session renewed mid-run after the inactivity window emits no event) and an event on every navigation path change including History API transitions — stamping each later record with that page view's identifier as its `caused_by_id`, so every record links to the page the record occurred on, until an identity reset or a denial clears the `caused_by_id` as `cpt-frontx-telemetry-dod-event-collection-page-reference-cleared` says — and **MUST** offer a locale plugin that reads the application's required locale source per record rather than capturing the locale at setup — when no locale enrichment sets a language, the device plugin fills the browser's reported one. Because the History API fires no event for `pushState` and `replaceState`, the navigation plugin **MUST** wrap those two methods to observe transitions, and on teardown **MUST** restore each original method whose current value is still this client's wrapper. Where another client or tool has wrapped a method since, the navigation plugin **MUST** leave the method in place, and this client's wrapper **MUST** pass calls through without effect: no session refresh, no record and no storage write. Consumers should know the SDK patches `window.history`; any other code wrapping the same methods must compose with this. Where navigation capture is disabled in configuration the client **MUST NOT** register the navigation plugin at all, so nothing is wrapped, no page view is recorded, no record is attributed, and a path change no longer counts as session activity — leaving scroll, key press (`keydown`) and click as the only activity, so an application that navigates without those three can have one visit split across two sessions. The documentation **MUST** name that fourth consequence rather than leaving the consequence to be discovered.
+The system **MUST** supply session, device, navigation and application-info enrichment as plugins registered through the ordinary plugin surface, **MUST** emit a session-start event at client start when no valid stored session exists (a session renewed mid-run after the inactivity window emits no event) and an event on every navigation path change, or change of the page key the application supplies, including History API transitions — stamping each later record, as its `caused_by_id`, with the identifier of the last page view the record path and the consent gate did not drop on arrival, made in the current generation, so a record links to the page the record occurred on, and none after a reset or an applied denial until the next page view — and **MUST** offer a locale plugin that reads the application's required locale source per record rather than capturing the locale at setup — when no locale enrichment sets a language, the device plugin fills the browser's reported one. Because the History API fires no event for `pushState` and `replaceState`, the navigation plugin **MUST** wrap those two methods to observe transitions, and on teardown **MUST** restore each original method whose current value is still this client's wrapper. Where another client or tool has wrapped a method since, the navigation plugin **MUST** leave the method in place, and this client's wrapper **MUST** pass calls through without effect: no session refresh, no record and no storage write. Consumers should know the SDK patches `window.history`; any other code wrapping the same methods must compose with the SDK's wrapping. Where navigation capture is disabled in configuration the client **MUST NOT** register the navigation plugin at all, so nothing is wrapped, no page view is recorded, no record is attributed, and a path change does not count as session activity — leaving scroll, key press (`keydown`) and click as the only activity, so an application that navigates without those three can have one visit split across two sessions. The documentation **MUST** name that fourth consequence rather than leaving that consequence to be discovered.
 
 **Implements**:
 - `cpt-frontx-telemetry-algo-event-collection-plugin-setup`
@@ -486,13 +509,28 @@ The system **MUST** supply session, device, navigation and application-info enri
 **Touches**:
 - Entities: `Record`, `Session`, `Plugin`
 
+### The Application States What A Page Is
+
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-dod-event-collection-page-key`
+
+The configuration **MUST** accept an optional `pageKey` that takes a `Location` and returns a string, the page key. The navigation plugin **MUST** call `pageKey` with `window.location` after each `pushState`, `replaceState` and `popstate`, and **MUST** record a page view exactly when the page key differs from the page key of the last check; the first check after start has none to compare with, so that check records a page view. The page view **MUST** carry the page key, truncated at 1000 characters, as the `url` data field, and everything else about a page view stays as for a path change: the session refresh, the page reference and the `caused_by_id` of later records. Without the option, or with a value that is not callable, the page key **MUST** be the location's path. Because `pageKey` runs inside the application's own history call, a throw, a value that is not a string and a rejection of a returned promise **MUST NOT** reach the caller: the path is the page key for that check, and the development build shows one notice per client. `pageKey` **MUST NOT** be called with navigation capture disabled, without a `window` or after teardown. The documentation **MUST** state that the page key is recorded, so the application keeps personal data out of the page key.
+
+**Verification**: Unit tests in `src/__tests__/pageKey.test.ts` change only the query and assert no page view without the option; then the tests give a `pageKey` that names the screen in the query and assert a page view with the page key as `url` for a change of the screen and of the path, and none for a change of another query parameter, through `pushState`, `replaceState` and `popstate`. A test asserts that the report context, the report-context callback and the next record's `caused_by_id` name that page view. Further tests give a `pageKey` that throws, returns no string, returns a promise, returns an empty string, returns more than 1000 characters, navigates or destroys the client, and a value that is not callable; and assert that `pageKey` is not called with navigation capture disabled, without a `window` or after teardown.
+
+**Implements**:
+- `cpt-frontx-telemetry-algo-event-collection-page-key`
+- `cpt-frontx-telemetry-algo-event-collection-normalize-config`
+
+**Touches**:
+- Entities: `NormalizedConfiguration`, `Record`, `Session`, `Plugin`
+
 ### A Reset Or A Denial Clears The Page Reference
 
 - [x] `p1` - **ID**: `cpt-frontx-telemetry-dod-event-collection-page-reference-cleared`
 
-The navigation plugin **MUST** keep, with the page view, the consent gate's generation the page view was made in, and name the page view only while that generation is the current one. So after an identity reset the client applies, its own or one another tab made, no record **MUST** name a page view made before the reset: records carry no `caused_by_id` until the next page view. In a client with application connectors a denial the client applies **MUST** do the same. A page view during whose delivery a connector resets the user or denies **MUST** count as made before that change. No page view is recorded because of a reset or a denial. The page view later records name **MUST** be the last one that neither the record path nor the consent gate dropped on arrival; one the gate holds counts as not dropped.
+The navigation plugin **MUST** keep, with the page view, the consent gate's generation the page view was made in, and name the page view only while that generation is the current one. So after an identity reset the client applies, its own, one another tab made or one implied by identifying a different user, no shell record **MUST** name a page view made before the reset: records carry no `caused_by_id` until the next page view. In a client with application connectors a denial the client applies **MUST** do the same. A page view during whose delivery a connector resets the user or denies **MUST** count as made before that change. No page view is recorded because of a reset or a denial. The page view later shell records name **MUST** be the last one that neither the record path nor the consent gate dropped on arrival; one the gate holds counts as not dropped. The page a microfrontend record names is owned by `cpt-frontx-telemetry-dod-microfrontend-reporting-page-reference`.
 
-**Verification**: Unit tests in `src/__tests__/denialIdentity.test.ts` change the path, record an event and assert the event's `caused_by_id`; then the tests reset the user, or deny and grant, record again and assert there is none, change the path again and assert the new page view is named. A test links two clients and resets in the first. A test has a connector reset the user while the connector receives the page view. Unit tests in `src/__tests__/clientEdges.test.ts` change the path while consent is denied and then grant, change the path inside a connector handler, and change the path while consent is unknown and then grant; the tests assert that the next record names no page view, the last delivered one, and the held one in turn.
+**Verification**: Unit tests in `src/__tests__/denialIdentity.test.ts` change the path, record an event and assert the event's `caused_by_id`; then the tests reset the user, identify a different user, or deny and grant, record again and assert there is no `caused_by_id`, change the path again and assert the new page view is named. A test links two clients and resets in the first. A test has a connector reset the user while the connector receives the page view. Unit tests in `src/__tests__/clientEdges.test.ts` change the path while consent is denied and then grant, change the path inside a connector handler, and change the path while consent is unknown and then grant; the tests assert that the next record names no page view, the last delivered one, and the held one in turn.
 
 **Implements**:
 - `cpt-frontx-telemetry-algo-event-collection-plugin-setup`
@@ -518,6 +556,7 @@ The navigation plugin **MUST** keep, with the page view, the consent gate's gene
 - [x] An activity burst produces one session write rather than one per event.
 - [x] Registering a plugin under an existing name replaces the earlier plugin; a falsy entry is ignored; a plugin registered after start is never set up.
 - [x] A History API path change produces a page view carrying the new path.
+- [x] With a page key supplied by the application, a page view is recorded when the page key changes and carries the page key; a page key callback that fails breaks no navigation, and the path is used in place of the page key.
 - [x] Tearing down one of two clients on a page leaves the other recording page views, and after both are torn down a path change writes no storage and produces no record.
 - [x] A wrapper another tool installs on a history method after client start stays in place and keeps working after teardown.
 - [x] After an identity reset, or a denial in a client with application connectors, no record names an earlier page view.

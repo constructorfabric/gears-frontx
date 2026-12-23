@@ -159,8 +159,11 @@ describe('the marker rule between two clients', () => {
     const old = pairOf(a.record());
     expect(pairOf(b.record()).session).toBe(old.session);
     const oldDevices = new Set([old.device, w.stored().device]);
+    // The store at the call of the denial fails, so the second tab still reads the earlier answer.
+    w.answer.failWrites(true);
     a.set('denied');
     a.set('granted');
+    w.answer.failWrites(false);
     expect(w.stored()).toEqual({ device: undefined, session: undefined });
     const fresh = pairOf(a.record());
     expect(fresh.session).not.toBe(old.session);
@@ -336,10 +339,13 @@ describe('the unsettled store between two clients', () => {
     b.start();
     a.record();
     b.record();
-    // A reset holds the lock, so the denial waits on the line and the grant supersedes it unwritten.
+    // A reset holds the lock, so the denial waits on the line and the grant supersedes it unwritten;
+    // the stores at the call fail, so nothing of them is stored before the locks.
+    w.answer.failWrites(true);
     a.reset();
     a.set('denied');
     a.set('granted');
+    w.answer.failWrites(false);
     a.release(1);
     expect(w.answer.stored().revocation).toBe('');
     b.set('denied');
@@ -363,8 +369,11 @@ describe('the unsettled store between two clients', () => {
     const a = w.client('a');
     a.start();
     a.record();
+    // The stores at the call fail, so each reset is stored by its write under the lock.
+    w.answer.failWrites(true);
     a.reset();
     a.reset();
+    w.answer.failWrites(false);
     const pair = pairOf(a.record());
     a.release(1);
     const firstMarker = w.answer.stored().reset;

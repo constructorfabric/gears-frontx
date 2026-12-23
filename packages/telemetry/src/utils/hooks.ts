@@ -98,8 +98,9 @@ export function createHooks(): HooksManager {
 }
 
 // A thrown value as notice text. `String()` itself throws for a value with no string form, such as
-// `Object.create(null)`, and contained enrichment must never throw.
-function describeThrown(error: unknown): string {
+// `Object.create(null)` or one whose `toString` throws, and contained enrichment, like any catch that
+// reports what it caught, must never throw.
+export function describeThrown(error: unknown): string {
   try {
     return String(error);
   } catch {

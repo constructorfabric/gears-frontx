@@ -9,6 +9,8 @@ import type {
 import type { ConnectorDispatch } from '../connectors/dispatch';
 import type { TelemetryConnector, TelemetryConsentState } from '../connectors/types';
 import type { Inspector } from '../inspector/inspector';
+import type { PageLink } from '../plugins/navigation';
+import type { TelemetryReportContext } from '../reporting/payload';
 import type { DerivedTelemetryState } from '../services/state';
 import type { TelemetryLogEventParams, TelemetryRecord } from './eventTypes';
 import type { HooksManager, TelemetryHooksService } from './hooks';
@@ -23,6 +25,7 @@ export type TelemetryConfigNormalized = {
   url: string;
   autocapture: boolean;
   navigationCapture: boolean;
+  pageKey?: TelemetryConfigCommon['pageKey'];
   sessionDuration: number;
   apiVersion: number;
   connectors: readonly TelemetryConnector[];
@@ -155,11 +158,22 @@ export type TelemetryConfigCommon = {
    */
   autocapture?: boolean;
   /**
-   * Send a `page_view` on every path change, and stamp later records with the page they happened on.
-   * With it off the navigation plugin is not registered and `window.history` is left unwrapped.
+   * Send a `page_view` when the page key changes, and stamp later records with the page they
+   * happened on. The page key is the path unless `pageKey` is given. With `navigationCapture` off
+   * the navigation plugin is not registered and `window.history` is left unwrapped.
    * @default true
    */
   navigationCapture?: boolean;
+  /**
+   * Says what a page is: returns the page key of a location. The navigation plugin calls it with
+   * `window.location` after each `pushState`, `replaceState` and `popstate`, and sends a `page_view`
+   * when the key differs from the key of the last check. The `page_view` carries the key as its
+   * `url`, cut to 1000 characters like the captured values, so put no personal data in the key. A
+   * throw or a value that is not a string is replaced by the path for that check, and a development
+   * build says so once. Not called with `navigationCapture` off or after `destroy()`.
+   * @default the path, `location.pathname`
+   */
+  pageKey?: (location: Location) => string;
   /**
    * Switches the collector's POST. When `false`, the collector still enriches records and drains
    * its queue but sends nothing. With application connectors it silences only the collector;
@@ -189,7 +203,41 @@ export type TelemetryConfigCommon = {
    * @default true without connectors, false with connectors
    */
   collector?: boolean;
+  /**
+   * The catalog version: one short string, at most 32 characters, for every event the catalog
+   * declares in this build. Each record made through `record()` carries it as
+   * `context_catalog_version`; no other record does. A longer value is left off, and a development
+   * build says so once.
+   */
+  catalogVersion?: string;
+  /**
+   * Called after the client has applied a denial or an identity reset that did not come from a
+   * call in this tab: another tab's, found by a consent check or a consent write. `reason` is
+   * `'consent-revoked'` for a denial, also when a reset came with it, and `'remote-reset'` for a
+   * reset alone. It runs once per check or write, after connectors were told and outside the consent
+   * gate's operations, so a call it makes into the client is an ordinary call. The client never
+   * identifies the earlier user again by itself; whether to call `identify` is the application's
+   * decision. Its result is not awaited. A throw, or a rejection of a promise it returns, is caught
+   * and shows a development notice. Only a client with connectors whose consent gate is not locked
+   * calls it.
+   */
+  onIdentityCleared?: (event: { reason: TelemetryIdentityClearedReason }) => unknown;
+  /**
+   * Called with the client's current report context, the value `reportContext()` returns, whenever
+   * that value differs in `generation` or `page` from the value of the last call. The first call
+   * comes inside `start()`, after the consent start pass, so no separate first read is needed. A
+   * change is told outside the consent gate's operations: before the client call that caused it
+   * returns, or, for a change the client applies on its own, at the end of the consent check or the
+   * consent write that applied it. A call the callback makes on the client runs at once; the change
+   * it causes is told after the callback returns. Every client calls it, also one whose
+   * `acceptsReports()` is `false`. Nothing is called without a `window` or after `destroy()`. A
+   * throw, or a rejection of a promise it returns, is caught and shows a development notice.
+   */
+  onReportContextChange?: (context: TelemetryReportContext) => void;
 };
+
+/** Why the client cleared the identity without a call in this tab: another tab's denial or reset. */
+export type TelemetryIdentityClearedReason = 'consent-revoked' | 'remote-reset';
 
 export type TelemetrySession = {
   id: string;
@@ -231,13 +279,15 @@ export type TelemetryContext = {
   dispatch: ConnectorDispatch;
   /**
    * The consent gate's stage: hands a record to the consent rules, which drop, hold or pass a frozen
-   * copy. `generation` is the one the record was made in and `marked` the
-   * microfrontend mark; both travel beside the record and are never fields of it. Returns false when
-   * the record was dropped.
+   * copy. `generation` is the one the record was made in, `marked` the microfrontend mark and
+   * `declared` the declared-call mark; they travel beside the record and are never fields of it.
+   * Returns false when the record was dropped.
    */
-  gateStage: (record: TelemetryRecord, generation: number, marked?: boolean) => boolean;
+  gateStage: (record: TelemetryRecord, generation: number, marked?: boolean, declared?: boolean) => boolean;
   /** The consent gate's current generation, read for each record the events manager builds. */
   generation: () => number;
   /** The dev inspector; a no-op in the production build. */
   inspector: Inspector;
+  /** The internal path between the events manager, the navigation plugin and `reportContext()`. */
+  pageLink: PageLink;
 };

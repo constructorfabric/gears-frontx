@@ -500,8 +500,11 @@ describe('a reset called before start', () => {
     c.telemetry.resetIdentity();
     c.telemetry.start();
     settle();
-    // The handler's call is written, after the pass and before the reset, and not announced.
-    expect(p.answer.writes.map((write) => write.state)).toEqual(['granted', 'granted']);
+    // The reset is stored at the step after the pass, before any lock; the handler's call is then
+    // written under its lock, ahead of the reset's write, which finds its marker stored, and the
+    // handler's call is not announced.
+    expect(p.answer.writes.map((write) => write.state)).toEqual(['denied', 'granted']);
+    expect(p.answer.stored().reset).toBe(p.answer.writes[0].reset);
     expect(p.posted()).toEqual([{ kind: 'reset' }]);
     expect(shared.log.indexOf('channel:post')).toBeGreaterThan(shared.log.indexOf('a:consent:granted'));
   });
@@ -564,8 +567,12 @@ describe('a reset called before start', () => {
     c.telemetry.start();
     p.channel.fail.construct = false;
     c.telemetry.setConsent('denied');
-    settle();
+    // The reset is stored at the step after the start pass and the denial at its call, both before
+    // any lock; their writes under the lock find them stored and store nothing more.
     expect(p.answer.writes.map((write) => write.state)).toEqual(['unknown', 'denied']);
+    expect(p.answer.writes[1].reset).toBe(p.answer.writes[0].reset);
+    settle();
+    expect(p.answer.writes).toHaveLength(2);
     expect(p.posted()).toEqual([]);
   });
 });

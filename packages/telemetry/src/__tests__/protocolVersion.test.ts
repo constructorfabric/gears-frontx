@@ -6,8 +6,10 @@ import type { TelemetryConnector } from '../connectors/types';
 import { createTelemetryReporter } from '../reporter';
 import type { TelemetryReportPayload } from '../reporting/payload';
 import { createTelemetryWithBuildKind } from '../services/telemetry';
+import type { TelemetryService } from '../services/types';
 import type { TelemetryRecord } from '../utils/eventTypes';
 import { consentOptions, sharedAnswer } from './helpers/consentAnswer';
+import { AFTER_START, generationZero, withProtocol } from './helpers/report';
 
 const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: () => Promise.resolve({}) });
 let errors: ReturnType<typeof vi.spyOn>;
@@ -55,16 +57,20 @@ function client(options: { buildKind?: BuildKind; collectorOnly?: boolean } = {}
 const entry = (over: Record<string, unknown> = {}) => ({
   kind: 'declared',
   name: 'billing.paid',
-  time_produced: 1000,
+  time_produced: AFTER_START,
   ...over,
 });
-const bare = (over: Record<string, unknown> = {}) => ({
-  protocol_version: 1,
-  namespace: 'billing',
-  mfe_entry_id: 'billing-entry',
-  entries: [entry()],
-  ...over,
-});
+// The entries carry the client's current generation, so only the version decides.
+const bare = (telemetry: Pick<TelemetryService, 'reportContext'>, over: Record<string, unknown> = {}) =>
+  withProtocol<Record<string, unknown>>(
+    {
+      namespace: 'billing',
+      mfe_entry_id: 'billing-entry',
+      entries: [entry()],
+      ...over,
+    },
+    telemetry.reportContext().generation,
+  );
 const posted = () => fetchMock.mock.calls.map(([, init]) => String((init as RequestInit).body)).join('');
 const receiverLines = () =>
   (errors.mock.calls as unknown[][]).filter((call) => String(call[0]).includes('microfrontend'));
@@ -84,13 +90,12 @@ describe('the protocol version', () => {
     const collecting = client({ buildKind: 'development', collectorOnly: true });
     errors.mockClear();
     infos.mockClear();
-    const value = bare({ protocol_version: version });
-    telemetry.receiveReport(value);
+    telemetry.receiveReport(bare(telemetry, { protocol_version: version }));
     expect(receiverLines()).toHaveLength(1);
     expect(String(receiverLines()[0][0])).toContain('protocol version is missing or not a positive integer');
     expect(versionNotices()).toEqual([]);
     expect(infos).not.toHaveBeenCalled();
-    collecting.telemetry.receiveReport(value);
+    collecting.telemetry.receiveReport(bare(collecting.telemetry, { protocol_version: version }));
     collecting.telemetry.destroy();
     expect(billing()).toEqual([]);
     expect(posted()).not.toContain('billing.paid');
@@ -98,7 +103,7 @@ describe('the protocol version', () => {
 
   it('a payload without the key is refused like one set to undefined', () => {
     const { telemetry, billing } = client();
-    const value: Record<string, unknown> = bare();
+    const value: Record<string, unknown> = bare(telemetry);
     delete value.protocol_version;
     errors.mockClear();
     telemetry.receiveReport(value);
@@ -110,8 +115,8 @@ describe('the protocol version', () => {
     const { telemetry, billing } = client({ buildKind: kind });
     infos.mockClear();
     errors.mockClear();
-    telemetry.receiveReport(bare({ protocol_version: 2 }));
-    telemetry.receiveReport(bare({ protocol_version: 2 }));
+    telemetry.receiveReport(bare(telemetry, { protocol_version: 2 }));
+    telemetry.receiveReport(bare(telemetry, { protocol_version: 2 }));
     expect(billing()).toEqual([]);
     expect(receiverLines()).toHaveLength(2);
     expect(versionNotices()).toHaveLength(kind === 'development' ? 1 : 0);
@@ -120,19 +125,19 @@ describe('the protocol version', () => {
       expect(versionNotices()[0].join(' ')).toContain('supports protocol version 1');
     }
     // Another version gets its own notice.
-    telemetry.receiveReport(bare({ protocol_version: 3 }));
+    telemetry.receiveReport(bare(telemetry, { protocol_version: 3 }));
     expect(versionNotices()).toHaveLength(kind === 'development' ? 2 : 0);
   });
 
   it('version 2 with a namespace of 65 characters: only the version notice, and no namespace claimed', () => {
     const { telemetry, ids } = client({ buildKind: 'development' });
     infos.mockClear();
-    telemetry.receiveReport(bare({ protocol_version: 2, namespace: 'n'.repeat(65) }));
+    telemetry.receiveReport(bare(telemetry, { protocol_version: 2, namespace: 'n'.repeat(65) }));
     expect(infos).toHaveBeenCalledTimes(1);
     expect(versionNotices()).toHaveLength(1);
     // No claim was made for the namespace of a refused version: another entry identity takes it.
-    telemetry.receiveReport(bare({ protocol_version: 2, mfe_entry_id: 'first' }));
-    telemetry.receiveReport(bare({ mfe_entry_id: 'second', entries: [entry({ data: { id: 'kept' } })] }));
+    telemetry.receiveReport(bare(telemetry, { protocol_version: 2, mfe_entry_id: 'first' }));
+    telemetry.receiveReport(bare(telemetry, { mfe_entry_id: 'second', entries: [entry({ data: { id: 'kept' } })] }));
     expect(ids()).toEqual(['kept']);
   });
 
@@ -167,7 +172,7 @@ describe('the protocol version', () => {
 
   it('version 1 with an unknown top-level field: accepted, and nothing of the field on the record', () => {
     const { telemetry, billing } = client();
-    telemetry.receiveReport(bare({ future_field: '7', extra: { x: 1 } }));
+    telemetry.receiveReport(bare(telemetry, { future_field: '7', extra: { x: 1 } }));
     expect(billing()).toHaveLength(1);
     const record = billing()[0].record as Record<string, unknown>;
     expect(record).not.toHaveProperty('future_field');
@@ -184,6 +189,7 @@ describe('the protocol version', () => {
       entryId: 'billing-mfe',
       send: (payload) => void sent.push(payload),
       acceptsReportsSource: (listener) => listener(true),
+      reportContext: generationZero,
     });
     onTestFinished(() => void reporter.dispose());
     for (let n = 1; n <= 101; n += 1) {

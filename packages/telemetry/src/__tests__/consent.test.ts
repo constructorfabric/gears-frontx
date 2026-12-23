@@ -146,10 +146,12 @@ describe.each<BuildKind>(['production', 'development'])('consent through the cli
     telemetry.logEvent('now');
     telemetry.identify('later');
 
+    // `later` is another user than `early`: the identify is a reset, whose cleared identity comes first.
     expect(visible(calls, ['now'])).toEqual([
       { handler: 'onConsentChange', value: 'granted' },
       { handler: 'onIdentityChange', value: 'early' },
       { handler: 'onRecord', value: 'now' },
+      { handler: 'onIdentityChange', value: undefined },
       { handler: 'onIdentityChange', value: 'later' },
     ]);
     telemetry.destroy();

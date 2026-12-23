@@ -44,7 +44,12 @@ export type {
   TelemetryConsentSnapshot,
   TelemetryConsentSource,
   TelemetryConsentWriter,
+  TelemetryIdentityClearedReason,
 } from './utils/types';
 
 export { telemetryReportPayloadSchema } from './reporting/payloadSchema';
-export type { TelemetryReportEntry, TelemetryReportPayload } from './reporting/payload';
+export type {
+  TelemetryReportContext,
+  TelemetryReportEntry,
+  TelemetryReportPayload,
+} from './reporting/payload';

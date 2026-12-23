@@ -71,19 +71,22 @@ function gateWire(
     gate.runBusy(() => gate.applyRules({ name } as never, deps, generation, marked));
   const pending = () => gate.accessor.shellLimitSize() + gate.accessor.mfeLimitSize();
   const records = () => log.filter((line) => line.includes('rec:'));
-  return { gate, deps, log, record, pending, records };
+  // The generation the gate was created with.
+  const first = gate.accessor.generation();
+  return { gate, deps, log, record, pending, records, first };
 }
 
 describe('the generation: what starts one', () => {
-  it('starts at 0; a reset raises it by one and empties both limits of the pending list', () => {
+  it('is an integer from 0; a reset raises it by one and empties both limits of the pending list', () => {
     const w = gateWire();
-    expect(w.gate.accessor.generation()).toBe(0);
+    expect(Number.isSafeInteger(w.first) && w.first >= 0).toBe(true);
+    expect(w.gate.accessor.generation()).toBe(w.first);
     w.record('shell');
     w.record('mfe', true);
     expect([w.gate.accessor.shellLimitSize(), w.gate.accessor.mfeLimitSize()]).toEqual([1, 1]);
     w.gate.resetIdentity(w.deps);
     expect([w.gate.accessor.shellLimitSize(), w.gate.accessor.mfeLimitSize()]).toEqual([0, 0]);
-    expect(w.gate.accessor.generation()).toBe(1);
+    expect(w.gate.accessor.generation()).toBe(w.first + 1);
     expect(w.gate.accessor.heldIdentity()).toBeUndefined();
   });
 
@@ -91,24 +94,25 @@ describe('the generation: what starts one', () => {
     const w = gateWire();
     w.gate.takeSourceState('denied');
     w.gate.setConsent('denied', w.deps);
-    expect(w.gate.accessor.generation()).toBe(0);
+    expect(w.gate.accessor.generation()).toBe(w.first);
     w.gate.setConsent('granted', w.deps);
     w.gate.setConsent('unknown', w.deps);
     w.gate.setConsent('granted', w.deps);
-    expect(w.gate.accessor.generation()).toBe(0);
+    expect(w.gate.accessor.generation()).toBe(w.first);
     w.gate.pause(w.deps);
     expect(w.gate.isPaused()).toBe(true);
     w.gate.endPause('granted');
     w.gate.setConsent('granted', w.deps, 'source');
     expect(w.gate.isPaused()).toBe(false);
-    expect(w.gate.accessor.generation()).toBe(0);
+    expect(w.gate.accessor.generation()).toBe(w.first);
     // The first change to denied after all that does start one.
     w.gate.setConsent('denied', w.deps);
-    expect(w.gate.accessor.generation()).toBe(1);
+    expect(w.gate.accessor.generation()).toBe(w.first + 1);
   });
 
   it('the gate of a client without application connectors starts no generation on a denial', () => {
     const gate = createConsentGate({ inspector: { notice: () => undefined }, hasRecordHandler: false, applicationConnectors: false });
+    const first = gate.accessor.generation();
     const dispatch = createConnectorDispatch([]);
     dispatch.open();
     gate.setConsent('denied', {
@@ -120,12 +124,13 @@ describe('the generation: what starts one', () => {
       isDestroyed: () => false,
     });
     expect(gate.effectiveState()).toBe('denied');
-    expect(gate.accessor.generation()).toBe(0);
+    expect(gate.accessor.generation()).toBe(first);
   });
 
   it('the gate of a client without application connectors keeps a generation, and a reset raises it', () => {
     // Built as the client builds it with no connectors: no identifier store, no lock.
     const gate = createConsentGate({ inspector: { notice: () => undefined }, hasRecordHandler: false, applicationConnectors: false });
+    const first = gate.accessor.generation();
     const dispatch = createConnectorDispatch([]);
     dispatch.open();
     gate.resetIdentity({
@@ -137,7 +142,7 @@ describe('the generation: what starts one', () => {
       isDestroyed: () => false,
       userInfo: { identify: () => undefined, clear: () => undefined },
     });
-    expect(gate.accessor.generation()).toBe(1);
+    expect(gate.accessor.generation()).toBe(first + 1);
   });
 });
 
@@ -162,7 +167,7 @@ describe('a denial starts a generation before connectors hear of it', () => {
     w.record('a');
     w.record('m', true);
     w.gate.setConsent('denied', w.deps);
-    expect(seen).toEqual([{ pending: 0, generation: 1 }]);
+    expect(seen).toEqual([{ pending: 0, generation: w.first + 1 }]);
     w.gate.setConsent('granted', w.deps);
     deliverPortions();
     expect(w.records()).toEqual([]);
@@ -175,7 +180,7 @@ describe('a denial starts a generation before connectors hear of it', () => {
     w.gate.pause(w.deps);
     expect(w.pending()).toBe(2);
     w.gate.setConsent('denied', w.deps);
-    expect(seen).toEqual([{ pending: 0, generation: 1 }]);
+    expect(seen).toEqual([{ pending: 0, generation: w.first + 1 }]);
     w.gate.endPause('granted');
     w.gate.setConsent('granted', w.deps, 'source');
     deliverPortions();
@@ -195,7 +200,7 @@ describe('a denial starts a generation before connectors hear of it', () => {
     w.gate.setConsent('granted', w.deps);
     expect(w.pending()).toBe(2);
     w.gate.setConsent('denied', w.deps, 'missed-denial');
-    expect(seen).toEqual([{ pending: 0, generation: 1 }]);
+    expect(seen).toEqual([{ pending: 0, generation: w.first + 1 }]);
     w.gate.setConsent('granted', w.deps, 'source');
     deliverPortions();
     expect(w.records()).toEqual([]);
@@ -218,7 +223,7 @@ describe('a denial starts a generation before connectors hear of it', () => {
     for (const name of ['r1', 'r2', 'r3', 'r4']) w.record(name);
     w.gate.setConsent('granted', w.deps);
     deliverPortions();
-    expect(seen).toEqual([{ pending: 0, generation: 1 }]);
+    expect(seen).toEqual([{ pending: 0, generation: w.first + 1 }]);
     expect(w.records()).toEqual(['1:rec:r1', '2:rec:r1', '1:rec:r2']);
     w.gate.setConsent('granted', w.deps);
     deliverPortions();
@@ -269,13 +274,13 @@ describe('a record of an older generation is never passed', () => {
     expect(w.log.slice(cleared)).toEqual(['1:id:undefined', '2:id:undefined']);
     expect(w.records()).toEqual(['1:rec:r1', '2:rec:r1', '1:rec:r2']);
     expect(w.pending()).toBe(0);
-    expect(w.gate.accessor.generation()).toBe(1);
+    expect(w.gate.accessor.generation()).toBe(w.first + 1);
   });
 
   it('a release portion drops copies of an older generation, counts them toward its 100, and passes the current ones in order', () => {
     const w = gateWire();
     w.gate.resetIdentity(w.deps);
-    const older = 0;
+    const older = w.first;
     // 99 older copies, then a current one, then one more older copy and a current one.
     for (let i = 0; i < 99; i += 1) w.gate.testHooks.holdAdd({ name: `old${i}` } as never, false, older);
     w.gate.testHooks.holdAdd({ name: 'c1' } as never);
@@ -295,9 +300,9 @@ describe('a record of an older generation is never passed', () => {
     const w = gateWire();
     w.gate.setConsent('granted', w.deps);
     w.gate.resetIdentity(w.deps);
-    w.gate.testHooks.holdAdd({ name: 'old1' } as never, false, 0);
+    w.gate.testHooks.holdAdd({ name: 'old1' } as never, false, w.first);
     w.gate.testHooks.holdAdd({ name: 'c1' } as never);
-    w.gate.testHooks.holdAdd({ name: 'old2' } as never, true, 0);
+    w.gate.testHooks.holdAdd({ name: 'old2' } as never, true, w.first);
     w.gate.testHooks.holdAdd({ name: 'c2' } as never, true);
     w.gate.pageHidePass(w.deps, { closing: false });
     expect(w.records()).toEqual(['1:rec:c1', '2:rec:c1', '1:rec:c2', '2:rec:c2']);
@@ -601,8 +606,9 @@ describe('a client: the consent write applies the markers it read', () => {
     c.telemetry.logEvent('after');
     settle();
     expect(c.names()).toContain('after');
-    // The write keeps the marker it stored as the applied one: a later check applies nothing more.
-    expect(c.answer.stored().reset).not.toBe('xx-other');
+    // The own reset was stored at its call, and the other tab's reset came after it: the write under
+    // the lock stores nothing over it and takes it as applied, so a later check applies nothing more.
+    expect(c.answer.stored().reset).toBe('xx-other');
     c.pageshow();
     settle();
     expect(clearedCount(c)).toBe(1);
@@ -727,9 +733,10 @@ describe("two clients: an own reset survives another tab's reset found before it
   it("an unsaved own reset is still written after a check finds the other tab's reset", () => {
     vi.useFakeTimers({ now: new Date('2030-01-01T00:00:00Z').getTime() });
     const w = twoTabs();
-    w.a.resetIdentity();
     w.answer.failWrites(true);
-    // A's write reads the stored answer unchanged and fails: its reset is unsaved.
+    w.a.resetIdentity();
+    // A's store at the call fails, and its write reads the stored answer unchanged and fails: its
+    // reset is unsaved.
     settle();
     w.answer.failWrites(false);
     w.b.resetIdentity();

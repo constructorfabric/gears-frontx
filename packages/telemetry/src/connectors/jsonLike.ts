@@ -21,6 +21,22 @@ export function setOwn(target: Record<string, unknown>, key: string, value: unkn
   Object.defineProperty(target, key, { value, enumerable: true, writable: true, configurable: true });
 }
 
+/**
+ * The data cap: the most bytes the data of one record may take, serialized as JSON and counted in
+ * UTF-8. The receiver applies it to a microfrontend entry and the consent gate to every record made
+ * through a declared call; both measure with `dataBytes`.
+ */
+export const MAX_DATA_BYTES = 2048;
+
+/**
+ * The size of a record's data as the data cap counts it: its JSON in UTF-8 bytes, 0 when it is
+ * absent. Called with JSON-like values only, so no `toJSON` method runs.
+ */
+export function dataBytes(data: unknown): number {
+  const json = data === undefined ? undefined : JSON.stringify(data);
+  return json === undefined ? 0 : new TextEncoder().encode(json).length;
+}
+
 /** Thrown by `toJsonLike` when it visits more values than the budget it was given. */
 export class JsonLikeBudgetError extends Error {
   constructor() {

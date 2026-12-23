@@ -243,7 +243,7 @@ describe('consent gate: apply rules', () => {
     const gate = createConsentGate({ consent: { unsetCountsAsGranted: true }, inspector: { notice: vi.fn() } });
     const logger = { logError: vi.fn() };
     const dispatchRecord = vi.fn();
-    createGateStage([{ onFlush: vi.fn() }], dispatchRecord, logger, gate, () => false)(uncopyable(), 0);
+    createGateStage([{ onFlush: vi.fn() }], dispatchRecord, logger, gate, () => false)(uncopyable(), gate.accessor.generation());
     expect(dispatchRecord).not.toHaveBeenCalled();
     expect(logger.logError).not.toHaveBeenCalled();
   });
@@ -519,20 +519,34 @@ describe('consent gate: identity and reset', () => {
     expect(w.log).toEqual(['id:A', 'rec:e:A']);
   });
 
-  it('unknown: holds the identity, a later one replaces it', () => {
+  it('unknown: holds the identity; another user is a reset first, which passes the cleared identity and drops the held one', () => {
     const w = wire();
     w.identify('A');
+    expect(w.gate.accessor.heldIdentity()).toEqual({ id: 'A' });
     w.identify('B');
-    expect(w.log).toEqual([]);
+    expect(w.log).toEqual(['id:undefined']);
     expect(w.gate.accessor.heldIdentity()).toEqual({ id: 'B' });
     w.setConsent('granted');
-    expect(w.log).toEqual(['consent:granted', 'id:B']);
+    expect(w.log).toEqual(['id:undefined', 'consent:granted', 'id:B']);
   });
 
-  // The identify waits as the held identity, since the unknown behind it ends the grant; the
-  // cleared identity of the reset is passed at once.
+  it('unknown: the same user again replaces the held identity with no reset', () => {
+    const w = wire();
+    const before = w.gate.accessor.generation();
+    w.identify('A');
+    w.identify('A');
+    expect(w.log).toEqual([]);
+    expect(w.gate.accessor.heldIdentity()).toEqual({ id: 'A' });
+    expect(w.gate.accessor.generation()).toBe(before);
+    w.setConsent('granted');
+    expect(w.log).toEqual(['consent:granted', 'id:A']);
+  });
+
+  // The identify names another user, so it is a reset followed by the identify: the cleared identity
+  // is passed at once, and the new identity waits as the held one, since the unknown behind it ends
+  // the grant. The cleared identity of a plain reset is passed at once too.
   it.each([
-    ['identify', ['consent:granted', 'consent:unknown', 'consent:granted', 'id:B']],
+    ['identify', ['consent:granted', 'id:undefined', 'consent:unknown', 'consent:granted', 'id:B']],
     ['reset', ['consent:granted', 'id:undefined', 'consent:unknown', 'consent:granted']],
   ] as const)('%s asked for before unknown during a grant replaces the identity left in the hold', (call, passed) => {
     let asked = false;
@@ -635,7 +649,26 @@ describe('consent gate: identity and reset', () => {
     expect(w.log).toEqual(['id:undefined', 'consent:denied']);
   });
 
-  it('re-grant: identify A, deny, unknown, held records, identify B, grant', () => {
+  it('re-grant: identify A, deny, unknown, held records, identify A again, grant', () => {
+    const w = wire({ plugin: true });
+    w.setConsent('granted');
+    w.identify('A');
+    w.setConsent('denied');
+    w.setConsent('unknown');
+    w.record('h1');
+    w.record('h2');
+    w.identify('A');
+    expect(w.gate.accessor.marker()).toBe(true);
+    w.log.length = 0;
+    w.setConsent('granted');
+    deliverPortions();
+    expect(w.log).toEqual(['consent:granted', 'id:A', 'rec:h1', 'rec:h2']);
+    expect(w.gate.accessor.marker()).toBe(false);
+    w.record('after');
+    expect(w.log.at(-1)).toBe('rec:after:A');
+  });
+
+  it('re-grant: identify A, deny, unknown, held records, identify B, grant: B is a reset, so the held records are dropped', () => {
     const w = wire({ plugin: true });
     w.setConsent('granted');
     w.identify('A');
@@ -645,10 +678,11 @@ describe('consent gate: identity and reset', () => {
     w.record('h2');
     w.identify('B');
     expect(w.gate.accessor.marker()).toBe(true);
+    expect(w.log.at(-1)).toBe('id:undefined');
     w.log.length = 0;
     w.setConsent('granted');
     deliverPortions();
-    expect(w.log).toEqual(['consent:granted', 'id:B', 'rec:h1', 'rec:h2']);
+    expect(w.log).toEqual(['consent:granted', 'id:B']);
     expect(w.gate.accessor.marker()).toBe(false);
     w.record('after');
     expect(w.log.at(-1)).toBe('rec:after:B');
@@ -1268,9 +1302,10 @@ describe('consent gate: a reset drops the records held before it', () => {
       isDispatchOpen: () => false,
     });
     gate.testHooks.holdAdd(rec(1, userFields));
+    const before = gate.accessor.generation();
     gate.resetIdentity(d as never);
     expect(gate.testHooks.heldRecords()).toEqual([]);
-    expect(gate.accessor.generation()).toBe(1);
+    expect(gate.accessor.generation()).toBe(before + 1);
     expect(identities).toEqual([]);
     expect(received).toEqual([]);
   });
@@ -1444,6 +1479,7 @@ describe('consent gate: the reset marker', () => {
         throw new Error('no randomness');
       },
     });
+    const before = w.gate.accessor.generation();
     try {
       expect(() => w.gate.resetIdentity(w.deps)).toThrow('no randomness');
     } finally {
@@ -1452,7 +1488,7 @@ describe('consent gate: the reset marker', () => {
     expect(w.identifierStore.resetIdentity).not.toHaveBeenCalled();
     expect(w.requestWrite).not.toHaveBeenCalled();
     expect(w.gate.accessor.heldIdentity()).toEqual({ id: 'A' });
-    expect(w.gate.accessor.generation()).toBe(0);
+    expect(w.gate.accessor.generation()).toBe(before);
   });
 });
 

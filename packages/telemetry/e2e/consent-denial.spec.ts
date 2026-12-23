@@ -82,3 +82,48 @@ test('a denial in one page stops delivery in another within one second with ever
   expect(records.filter((at) => at > storedAt + DENIAL_LIMIT_MS + stalled)).toEqual([]);
   await context.close();
 });
+
+// cpt-frontx-telemetry-dod-consent-source-store-at-call: the page holds the client's consent lock, so
+// its consent write never gets it, calls the change and reloads at once.
+test('a denial called right before a reload is stored: the reloaded page delivers nothing and reads denied', async ({ browser }) => {
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  await page.goto(baseUrl);
+  await page.waitForFunction(() => typeof window.__denial !== 'undefined');
+  await page.evaluate(() => window.__denial.holdConsentLock());
+  const loaded = page.waitForEvent('load');
+  await page.evaluate(() => {
+    window.__denial.deny();
+    location.reload();
+  });
+  await loaded;
+  await page.waitForFunction(() => typeof window.__denial !== 'undefined');
+  const stored = await page.evaluate(() => window.__denial.stored());
+  expect(stored?.state).toBe('denied');
+  expect(stored?.revocation).not.toBe('initial-revocation');
+  expect(await page.evaluate(() => window.__denial.changes().map((change) => change.state))).toEqual(['denied']);
+  await page.evaluate(() => window.__denial.recordEvery50ms());
+  await page.waitForTimeout(500);
+  expect(await page.evaluate(() => window.__denial.records())).toEqual([]);
+  await context.close();
+});
+
+test('a reset called right before a reload is stored: the reloaded page reads the new reset marker', async ({ browser }) => {
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  await page.goto(baseUrl);
+  await page.waitForFunction(() => typeof window.__denial !== 'undefined');
+  await page.evaluate(() => window.__denial.holdConsentLock());
+  const loaded = page.waitForEvent('load');
+  await page.evaluate(() => {
+    window.__denial.reset();
+    location.reload();
+  });
+  await loaded;
+  await page.waitForFunction(() => typeof window.__denial !== 'undefined');
+  const stored = await page.evaluate(() => window.__denial.stored());
+  expect(stored).toEqual({ state: 'granted', revocation: 'initial-revocation', reset: expect.any(String) });
+  expect(stored?.reset).not.toBe('initial-reset');
+  expect(await page.evaluate(() => window.__denial.changes().map((change) => change.state))).toEqual(['granted']);
+  await context.close();
+});

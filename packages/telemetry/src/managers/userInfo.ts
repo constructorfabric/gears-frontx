@@ -9,7 +9,11 @@ export function createUserInfoManager(context: TelemetryContext) {
   return {
     identify,
     clear,
+    // The known user: the identifier stamped now, in memory only, so a page load starts with none.
+    // `identify` compares a new identifier with it, strictly, before stamping anything.
+    // @cpt-begin:cpt-frontx-telemetry-algo-consent-gate-different-user:p1:inst-du-read-known
     current: () => userId,
+    // @cpt-end:cpt-frontx-telemetry-algo-consent-gate-different-user:p1:inst-du-read-known
   };
 
   function identify(newUserId: TelemetryUserId) {

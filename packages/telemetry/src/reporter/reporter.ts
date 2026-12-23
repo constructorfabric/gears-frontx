@@ -9,6 +9,8 @@
 // @cpt-dod:cpt-frontx-telemetry-dod-interaction-error-events-runtime:p2
 // @cpt-dod:cpt-frontx-telemetry-dod-flow-events-reporter-tracker:p1
 // @cpt-dod:cpt-frontx-telemetry-dod-flow-events-runtime:p2
+// @cpt-dod:cpt-frontx-telemetry-dod-microfrontend-reporting-stamp:p1
+// @cpt-dod:cpt-frontx-telemetry-dod-microfrontend-reporting-tracker-generation:p1
 
 import type {
   CatalogCheck,
@@ -22,7 +24,11 @@ import type {
 } from '../catalog/types';
 import { createFlowTracker, type TelemetryFlowDeclaration, type TelemetryFlowTracker } from '../flow/tracker';
 import type { TelemetryActionKind } from '../interaction/names';
-import type { TelemetryReportEntry, TelemetryReportPayload } from '../reporting/payload';
+import type {
+  TelemetryReportContext,
+  TelemetryReportEntry,
+  TelemetryReportPayload,
+} from '../reporting/payload';
 import { pageTime } from '../utils/pageTime';
 
 // The microfrontend reporter. It holds no client, connector or consent: it batches a
@@ -73,6 +79,18 @@ export type TelemetryReporterOptions<C extends object = TelemetryNoCatalog> = {
   /** Carries one payload to the shell. May throw or return a promise; both are discarded. */
   send: (payload: TelemetryReportPayload) => unknown;
   acceptsReportsSource: TelemetryReportsSource;
+  /**
+   * Returns the shell client's report context, its `reportContext()`. Called once for each record
+   * the reporter makes, when it makes it, and once more for each call on a flow tracker it created.
+   * A record for which it is missing, throws or returns no numeric `generation` is dropped silently.
+   */
+  reportContext: () => TelemetryReportContext;
+  /**
+   * The catalog version of the microfrontend's declared events: one short string for every event
+   * it declares in one build. Put as given on every payload as `catalog_version`; the shell's
+   * receiver stamps a version of at most 32 characters on the declared events of that payload.
+   */
+  catalogVersion?: string;
 } & TelemetryReporterNamespaceOption<C>;
 
 export type TelemetryReporter<C extends object = TelemetryNoCatalog> = {
@@ -96,7 +114,12 @@ export type TelemetryReporter<C extends object = TelemetryNoCatalog> = {
   dispose(): undefined;
 };
 
-type ReporterState = 'NO_ANSWER' | 'SENDING' | 'SILENT' | 'DISPOSED';
+// The reporter's four states, as numbers so the minified bundle stays small.
+const NO_ANSWER = 0;
+const SENDING = 1;
+const SILENT = 2;
+const DISPOSED = 3;
+type ReporterState = typeof NO_ANSWER | typeof SENDING | typeof SILENT | typeof DISPOSED;
 
 function discard(_failure: unknown): undefined {
   return undefined;
@@ -118,12 +141,12 @@ export function createTelemetryReporter<C extends object = TelemetryNoCatalog>(
   options: TelemetryReporterOptions<NoInfer<C>>,
 ): TelemetryReporter<C> {
   // @cpt-begin:cpt-frontx-telemetry-flow-microfrontend-reporting-report-events:p1:inst-rep-create
-  const { entryId, send, acceptsReportsSource } = options;
+  const { entryId, send, acceptsReportsSource, reportContext, catalogVersion } = options;
   const namespace = options.namespace as string;
   // @cpt-end:cpt-frontx-telemetry-flow-microfrontend-reporting-report-events:p1:inst-rep-create
 
   // @cpt-state:cpt-frontx-telemetry-state-microfrontend-reporting-reporter:p1
-  let state: ReporterState = 'NO_ANSWER';
+  let state: ReporterState = NO_ANSWER;
   let buffer: TelemetryReportEntry[] = [];
   let timer: ReturnType<typeof setTimeout> | undefined;
   let removeSource: (() => void) | undefined;
@@ -136,10 +159,39 @@ export function createTelemetryReporter<C extends object = TelemetryNoCatalog>(
     return undefined;
   }
 
+  // One call of the report-context function. A missing function, a throw, and a result that is no
+  // object or whose generation is not a number all give no stamp: reading a field of `undefined` or
+  // `null` throws into the catch, and a primitive has no numeric `generation`.
+  // @cpt-algo:cpt-frontx-telemetry-algo-microfrontend-reporting-stamp:p1
+  function stamp(): TelemetryReportContext | undefined {
+    // @cpt-begin:cpt-frontx-telemetry-algo-microfrontend-reporting-stamp:p1:inst-st-try
+    try {
+      // @cpt-begin:cpt-frontx-telemetry-algo-microfrontend-reporting-stamp:p1:inst-st-check-function
+      // @cpt-begin:cpt-frontx-telemetry-algo-microfrontend-reporting-stamp:p1:inst-st-call
+      const context = reportContext();
+      // @cpt-end:cpt-frontx-telemetry-algo-microfrontend-reporting-stamp:p1:inst-st-call
+      // @cpt-end:cpt-frontx-telemetry-algo-microfrontend-reporting-stamp:p1:inst-st-check-function
+      // @cpt-begin:cpt-frontx-telemetry-algo-microfrontend-reporting-stamp:p1:inst-st-check-generation
+      const generation = context.generation;
+      if (typeof generation === 'number') {
+        // @cpt-begin:cpt-frontx-telemetry-algo-microfrontend-reporting-stamp:p1:inst-st-return
+        return { generation, page: context.page };
+        // @cpt-end:cpt-frontx-telemetry-algo-microfrontend-reporting-stamp:p1:inst-st-return
+      }
+      // @cpt-end:cpt-frontx-telemetry-algo-microfrontend-reporting-stamp:p1:inst-st-check-generation
+    } catch {
+      // @cpt-begin:cpt-frontx-telemetry-algo-microfrontend-reporting-stamp:p1:inst-st-catch
+      // Discarded: no stamp, and nothing is printed.
+      // @cpt-end:cpt-frontx-telemetry-algo-microfrontend-reporting-stamp:p1:inst-st-catch
+    }
+    // @cpt-end:cpt-frontx-telemetry-algo-microfrontend-reporting-stamp:p1:inst-st-try
+    return undefined;
+  }
+
   // @cpt-algo:cpt-frontx-telemetry-algo-microfrontend-reporting-hand-over:p1
   function handOver(isVisibilityTrigger: boolean): undefined {
     // @cpt-begin:cpt-frontx-telemetry-algo-microfrontend-reporting-hand-over:p1:inst-ho-check-sending
-    if (state !== 'SENDING') {
+    if (state !== SENDING) {
       return undefined;
     }
     // @cpt-end:cpt-frontx-telemetry-algo-microfrontend-reporting-hand-over:p1:inst-ho-check-sending
@@ -157,12 +209,18 @@ export function createTelemetryReporter<C extends object = TelemetryNoCatalog>(
     }
     // @cpt-end:cpt-frontx-telemetry-algo-microfrontend-reporting-hand-over:p1:inst-ho-check-empty
     // @cpt-begin:cpt-frontx-telemetry-algo-microfrontend-reporting-hand-over:p1:inst-ho-build
+    // Each entry keeps the stamp it got when it was made: the hand-over reads no report context.
     const payload: TelemetryReportPayload = {
       protocol_version: 1,
       namespace,
       mfe_entry_id: entryId,
       entries: buffer,
     };
+    // @cpt-begin:cpt-frontx-telemetry-algo-microfrontend-reporting-catalog-version:p1:inst-cvp-reporter
+    if (catalogVersion !== undefined) {
+      payload.catalog_version = catalogVersion;
+    }
+    // @cpt-end:cpt-frontx-telemetry-algo-microfrontend-reporting-catalog-version:p1:inst-cvp-reporter
     buffer = [];
     // @cpt-end:cpt-frontx-telemetry-algo-microfrontend-reporting-hand-over:p1:inst-ho-build
     try {
@@ -197,7 +255,7 @@ export function createTelemetryReporter<C extends object = TelemetryNoCatalog>(
   ): undefined {
     // @cpt-begin:cpt-frontx-telemetry-algo-microfrontend-reporting-reporter-record:p1:inst-rr-check-disposed
     // @cpt-begin:cpt-frontx-telemetry-state-microfrontend-reporting-reporter:p1:inst-rs-disposed
-    if (state === 'DISPOSED') {
+    if (state === DISPOSED) {
       return undefined;
     }
     // @cpt-end:cpt-frontx-telemetry-state-microfrontend-reporting-reporter:p1:inst-rs-disposed
@@ -206,17 +264,27 @@ export function createTelemetryReporter<C extends object = TelemetryNoCatalog>(
     try {
       // @cpt-begin:cpt-frontx-telemetry-algo-microfrontend-reporting-reporter-record:p1:inst-rr-check-silent
       // @cpt-begin:cpt-frontx-telemetry-state-microfrontend-reporting-reporter:p1:inst-rs-silent
-      if (state === 'SILENT') {
+      if (state === SILENT) {
         return undefined;
       }
       // @cpt-end:cpt-frontx-telemetry-state-microfrontend-reporting-reporter:p1:inst-rs-silent
       // @cpt-end:cpt-frontx-telemetry-algo-microfrontend-reporting-reporter-record:p1:inst-rr-check-silent
+      // Read when the record is made, never at hand-over. No stamp: dropped at once, never held.
+      // @cpt-begin:cpt-frontx-telemetry-algo-microfrontend-reporting-reporter-record:p1:inst-rr-stamp
+      // @cpt-begin:cpt-frontx-telemetry-state-microfrontend-reporting-reporter:p1:inst-rs-unstamped
+      const stamped = stamp();
+      if (!stamped) {
+        return undefined;
+      }
+      // @cpt-end:cpt-frontx-telemetry-state-microfrontend-reporting-reporter:p1:inst-rs-unstamped
+      // @cpt-end:cpt-frontx-telemetry-algo-microfrontend-reporting-reporter-record:p1:inst-rr-stamp
       // @cpt-begin:cpt-frontx-telemetry-algo-microfrontend-reporting-reporter-record:p1:inst-rr-make-entry
       const entry: TelemetryReportEntry = {
         kind,
         name,
         data,
         time_produced: pageTime(),
+        ...stamped,
       };
       // @cpt-end:cpt-frontx-telemetry-algo-microfrontend-reporting-reporter-record:p1:inst-rr-make-entry
       // @cpt-begin:cpt-frontx-telemetry-state-microfrontend-reporting-reporter:p1:inst-rs-hold
@@ -231,7 +299,7 @@ export function createTelemetryReporter<C extends object = TelemetryNoCatalog>(
       // @cpt-end:cpt-frontx-telemetry-state-microfrontend-reporting-reporter:p1:inst-rs-hold
       // @cpt-begin:cpt-frontx-telemetry-algo-microfrontend-reporting-reporter-record:p1:inst-rr-check-sending
       // @cpt-begin:cpt-frontx-telemetry-state-microfrontend-reporting-reporter:p1:inst-rs-sending
-      if (state === 'SENDING') {
+      if (state === SENDING) {
         if (buffer.length >= MAX_ENTRIES) {
           // @cpt-begin:cpt-frontx-telemetry-algo-microfrontend-reporting-reporter-record:p1:inst-rr-full-hand-over
           handOver(false);
@@ -261,7 +329,7 @@ export function createTelemetryReporter<C extends object = TelemetryNoCatalog>(
   // @cpt-algo:cpt-frontx-telemetry-algo-microfrontend-reporting-answer:p1
   function answer(value: unknown): undefined {
     // @cpt-begin:cpt-frontx-telemetry-algo-microfrontend-reporting-answer:p1:inst-ans-check-disposed
-    if (state === 'DISPOSED') {
+    if (state === DISPOSED) {
       return undefined;
     }
     // @cpt-end:cpt-frontx-telemetry-algo-microfrontend-reporting-answer:p1:inst-ans-check-disposed
@@ -270,7 +338,7 @@ export function createTelemetryReporter<C extends object = TelemetryNoCatalog>(
       // @cpt-begin:cpt-frontx-telemetry-algo-microfrontend-reporting-answer:p1:inst-ans-set-sending
       // @cpt-begin:cpt-frontx-telemetry-state-microfrontend-reporting-reporter:p1:inst-rs-no-answer-sending
       // @cpt-begin:cpt-frontx-telemetry-state-microfrontend-reporting-reporter:p1:inst-rs-silent-sending
-      state = 'SENDING';
+      state = SENDING;
       // @cpt-end:cpt-frontx-telemetry-state-microfrontend-reporting-reporter:p1:inst-rs-silent-sending
       // @cpt-end:cpt-frontx-telemetry-state-microfrontend-reporting-reporter:p1:inst-rs-no-answer-sending
       // @cpt-end:cpt-frontx-telemetry-algo-microfrontend-reporting-answer:p1:inst-ans-set-sending
@@ -283,7 +351,7 @@ export function createTelemetryReporter<C extends object = TelemetryNoCatalog>(
       // @cpt-begin:cpt-frontx-telemetry-algo-microfrontend-reporting-answer:p1:inst-ans-drop
       // @cpt-begin:cpt-frontx-telemetry-state-microfrontend-reporting-reporter:p1:inst-rs-no-answer-silent
       // @cpt-begin:cpt-frontx-telemetry-state-microfrontend-reporting-reporter:p1:inst-rs-sending-silent
-      state = 'SILENT';
+      state = SILENT;
       buffer = [];
       stopTimer();
       // @cpt-end:cpt-frontx-telemetry-state-microfrontend-reporting-reporter:p1:inst-rs-sending-silent
@@ -327,13 +395,13 @@ export function createTelemetryReporter<C extends object = TelemetryNoCatalog>(
   // @cpt-algo:cpt-frontx-telemetry-algo-microfrontend-reporting-dispose:p1
   function dispose(): undefined {
     // @cpt-begin:cpt-frontx-telemetry-algo-microfrontend-reporting-dispose:p1:inst-dsp-check-disposed
-    if (state === 'DISPOSED') {
+    if (state === DISPOSED) {
       return undefined;
     }
     // @cpt-end:cpt-frontx-telemetry-algo-microfrontend-reporting-dispose:p1:inst-dsp-check-disposed
     // @cpt-begin:cpt-frontx-telemetry-algo-microfrontend-reporting-dispose:p1:inst-dsp-set-disposed
     // @cpt-begin:cpt-frontx-telemetry-state-microfrontend-reporting-reporter:p1:inst-rs-dispose
-    state = 'DISPOSED';
+    state = DISPOSED;
     // @cpt-end:cpt-frontx-telemetry-state-microfrontend-reporting-reporter:p1:inst-rs-dispose
     // @cpt-end:cpt-frontx-telemetry-algo-microfrontend-reporting-dispose:p1:inst-dsp-set-disposed
     // @cpt-begin:cpt-frontx-telemetry-algo-microfrontend-reporting-dispose:p1:inst-dsp-try
@@ -386,6 +454,18 @@ export function createTelemetryReporter<C extends object = TelemetryNoCatalog>(
   // @cpt-end:cpt-frontx-telemetry-algo-interaction-error-events-reporter-call:p1:inst-rp-return
   // @cpt-end:cpt-frontx-telemetry-algo-interaction-error-events-reporter-call:p1:inst-rp-record
 
+  // The generation of the shell's report context, or undefined, a value of its own, when no report
+  // context answers. A flow tracker the reporter creates reads it at start and on every later call.
+  // @cpt-algo:cpt-frontx-telemetry-algo-microfrontend-reporting-tracker-generation:p1
+  const trackerGeneration = (): number | undefined =>
+    // @cpt-begin:cpt-frontx-telemetry-algo-microfrontend-reporting-tracker-generation:p1:inst-tg-stamp
+    // @cpt-begin:cpt-frontx-telemetry-algo-microfrontend-reporting-tracker-generation:p1:inst-tg-return-generation
+    // @cpt-begin:cpt-frontx-telemetry-algo-microfrontend-reporting-tracker-generation:p1:inst-tg-return-none
+    stamp()?.generation;
+  // @cpt-end:cpt-frontx-telemetry-algo-microfrontend-reporting-tracker-generation:p1:inst-tg-return-none
+  // @cpt-end:cpt-frontx-telemetry-algo-microfrontend-reporting-tracker-generation:p1:inst-tg-return-generation
+  // @cpt-end:cpt-frontx-telemetry-algo-microfrontend-reporting-tracker-generation:p1:inst-tg-stamp
+
   // @cpt-begin:cpt-frontx-telemetry-flow-microfrontend-reporting-report-events:p1:inst-rep-return
   // @cpt-begin:cpt-frontx-telemetry-flow-microfrontend-reporting-leave-page:p1:inst-lv-return
   // @cpt-flow:cpt-frontx-telemetry-flow-interaction-error-events-microfrontend:p1
@@ -412,7 +492,11 @@ export function createTelemetryReporter<C extends object = TelemetryNoCatalog>(
     // @cpt-begin:cpt-frontx-telemetry-algo-flow-events-reporter-tracker:p1:inst-rk-build
     // @cpt-begin:cpt-frontx-telemetry-algo-flow-events-reporter-tracker:p1:inst-rk-no-check
     // @cpt-begin:cpt-frontx-telemetry-algo-flow-events-reporter-tracker:p1:inst-rk-return
-    createFlowTracker: (declaration) => createFlowTracker(packageEntry, declaration),
+    // The tracker's read of the generation is its 4th argument; the 3rd, the check part, stays unset.
+    // @cpt-begin:cpt-frontx-telemetry-algo-flow-events-reporter-tracker:p1:inst-rk-generation
+    createFlowTracker: (declaration) =>
+      createFlowTracker(packageEntry, declaration, undefined, trackerGeneration),
+    // @cpt-end:cpt-frontx-telemetry-algo-flow-events-reporter-tracker:p1:inst-rk-generation
     // @cpt-end:cpt-frontx-telemetry-algo-flow-events-reporter-tracker:p1:inst-rk-return
     // @cpt-end:cpt-frontx-telemetry-algo-flow-events-reporter-tracker:p1:inst-rk-no-check
     // @cpt-end:cpt-frontx-telemetry-algo-flow-events-reporter-tracker:p1:inst-rk-build

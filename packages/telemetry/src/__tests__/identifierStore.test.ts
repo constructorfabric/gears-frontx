@@ -402,6 +402,19 @@ describe('adoption of a pair from an earlier version', () => {
     expect(store.getSession()?.id).not.toBe('earlier-session');
   });
 
+  it('does not adopt one written after a start under a stored grant with both markers empty', () => {
+    const { store, data, session, recorded, begin } = setup();
+    begin('granted', EMPTY, 'granted');
+    store.refreshSession();
+    const held = { device: store.getDeviceId(), session: store.getSession()?.id };
+    data.clear();
+    Object.entries(earlier).forEach(([key, value]) => data.set(key, value));
+    expect(store.getSession()?.id).toBe(held.session);
+    store.refreshSession();
+    expect({ device: data.get(DEVICE_KEY), session: session()?.id }).toEqual(held);
+    expect(recorded()).toEqual(EMPTY);
+  });
+
   it('does not adopt it in an unsettled store, and the stored pair is removed for a reset called before start', () => {
     const { store, data } = setup(earlier);
     store.resetIdentity('own');

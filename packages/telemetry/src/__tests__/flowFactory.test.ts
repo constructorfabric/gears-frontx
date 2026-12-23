@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as trackerModule from '../flow/tracker';
 import { createTelemetryReporter } from '../reporter';
 import { createTelemetryWithBuildKind } from '../services/telemetry';
+import { generationZero } from './helpers/report';
 
 vi.mock('../flow/tracker', async (importOriginal) => {
   const original = await importOriginal<typeof import('../flow/tracker')>();
@@ -34,6 +35,7 @@ describe('the shared flow tracker factory', () => {
       entryId: 'billing-mfe',
       send: () => undefined,
       acceptsReportsSource: () => undefined,
+      reportContext: generationZero,
     });
     const tracker = reporter.createFlowTracker({ flowId: 'checkout', steps: ['address'] });
     expect(factory).toHaveBeenCalledTimes(1);

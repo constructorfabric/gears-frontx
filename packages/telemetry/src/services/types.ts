@@ -11,6 +11,7 @@ import type { TelemetryConsentState } from '../connectors/types';
 import type { BuildKind } from '../build-kind/kind';
 import type { TelemetryActionKind } from '../interaction/names';
 import type { TelemetryFlowDeclaration, TelemetryFlowTracker } from '../flow/tracker';
+import type { TelemetryReportContext } from '../reporting/payload';
 
 export type TelemetryService<C extends object = TelemetryNoCatalog> = {
   plugin: (...newPlugins: TelemetryPluginOption[]) => TelemetryService<C>;
@@ -28,6 +29,12 @@ export type TelemetryService<C extends object = TelemetryNoCatalog> = {
    * never throws; a payload that fails its checks is dropped and logged.
    */
   receiveReport: (payload: unknown) => void;
+  /**
+   * The report context a microfrontend's reporter stamps each record with when it makes it: the
+   * consent gate's current generation, and the record identifier of the current page view, `null`
+   * when navigation capture is off or no page view has been recorded. Read on each call.
+   */
+  reportContext: () => TelemetryReportContext;
   /**
    * Records `frontx.dialog_opened` under a dialog identity the developer assigns: a lower-case
    * name of 1 to 64 characters (`a-z`, then `a-z`, `0-9`, `_`, `.`, `-`). Returns nothing and

@@ -133,6 +133,8 @@ export function webLocksStandIn() {
     log,
     grantNext,
     grantAll,
+    /** Drops every request not granted yet, as a page that unloads never gets them; gives how many. */
+    drop: (): number => queue.splice(0).length,
     /** The requests not granted yet, of one owner when one is given. */
     pending: (owner?: unknown) => (owner === undefined ? queue.length : queue.filter((item) => item.owner === owner).length),
     held: () => [...held],

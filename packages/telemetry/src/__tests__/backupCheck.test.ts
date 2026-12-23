@@ -386,6 +386,94 @@ describe('the stale check before a record on the immediate path', () => {
   });
 });
 
+describe('the stale check before a call that passes something to connectors', () => {
+  // cpt-frontx-telemetry-dod-consent-gate-immediate-path
+  const granted = () => sharedAnswer({ state: 'granted', revocation: 'r0', reset: 'x0' });
+  // A started client whose timers the browser throttled: its last check is 40 s old.
+  const stale = (answer: SharedAnswer) => {
+    const c = client({ answer });
+    c.telemetry.start();
+    vi.clearAllTimers();
+    vi.advanceTimersByTime(40_000);
+    c.source.mockClear();
+    c.log.length = 0;
+    return c;
+  };
+
+  it('identify after another tab denied: the denial is applied inside the call and no identity is passed', () => {
+    const answer = granted();
+    const c = stale(answer);
+    answer.store(snapshot({ state: 'denied', revocation: 'r1', reset: 'x0' }));
+    c.telemetry.identify('u' as never);
+    expect(c.source).toHaveBeenCalledTimes(1);
+    expect(c.log).toEqual(['consent:denied']);
+  });
+
+  it('identify after another tab reset: the reset is applied inside the call before the identity is passed', () => {
+    const answer = granted();
+    const c = stale(answer);
+    answer.store(snapshot({ state: 'granted', revocation: 'r0', reset: 'x1' }));
+    c.telemetry.identify('u' as never);
+    expect(c.source).toHaveBeenCalledTimes(1);
+    expect(c.log).toEqual(['id:undefined', 'id:u']);
+  });
+
+  it('a grant with an identity held after another tab denied: the denial is applied, the grant counts as called before it and is discarded', () => {
+    const answer = sharedAnswer({ state: 'unknown', revocation: 'r0', reset: 'x0' });
+    const c = stale(answer);
+    c.telemetry.identify('u' as never);
+    vi.advanceTimersByTime(40_000);
+    c.source.mockClear();
+    answer.store(snapshot({ state: 'denied', revocation: 'r1', reset: 'x0' }));
+    c.telemetry.setConsent('granted');
+    expect(c.source).toHaveBeenCalledTimes(1);
+    expect(c.log).toEqual(['consent:denied']);
+    settle();
+    expect(c.writer).not.toHaveBeenCalled();
+    expect(answer.stored().state).toBe('denied');
+    // A new call after the denial stands.
+    c.telemetry.setConsent('granted');
+    settle();
+    expect(c.log).toEqual(['consent:denied', 'consent:granted']);
+    expect(answer.stored()).toEqual({ state: 'granted', revocation: 'r1', reset: 'x0' });
+  });
+
+  it('a change to unknown after another tab denied is discarded in the same way', () => {
+    const answer = granted();
+    const c = stale(answer);
+    answer.store(snapshot({ state: 'denied', revocation: 'r1', reset: 'x0' }));
+    c.telemetry.setConsent('unknown');
+    expect(c.log).toEqual(['consent:denied']);
+    settle();
+    expect(c.writer).not.toHaveBeenCalled();
+    expect(answer.stored().state).toBe('denied');
+  });
+
+  it('900 ms since the last check: no read inside the call', () => {
+    const answer = granted();
+    const c = client({ answer });
+    c.telemetry.start();
+    vi.clearAllTimers();
+    vi.advanceTimersByTime(900);
+    c.source.mockClear();
+    c.telemetry.identify('u' as never);
+    c.telemetry.setConsent('granted');
+    expect(c.source).not.toHaveBeenCalled();
+  });
+
+  it('a write of this tab outstanding: no read inside the call, as the check waits for the write', () => {
+    const answer = granted();
+    const c = client({ answer });
+    c.telemetry.start();
+    c.telemetry.setConsent('unknown');
+    vi.clearAllTimers();
+    vi.advanceTimersByTime(40_000);
+    c.source.mockClear();
+    c.telemetry.setConsent('granted');
+    expect(c.source).not.toHaveBeenCalled();
+  });
+});
+
 describe('the reads before the page-hide pass', () => {
   // Records pending under a grant: the write finished, its release still scheduled.
   const pendingUnderGrant = (answer = sharedAnswer({ state: 'unknown' }), outstanding = false) => {

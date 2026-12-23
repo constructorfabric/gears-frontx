@@ -14,13 +14,25 @@ import { toJSONLikeValues } from '../utils/utils';
 
 // @cpt-dod:cpt-frontx-telemetry-dod-connector-delivery-record-handoff:p1
 // @cpt-dod:cpt-frontx-telemetry-dod-microfrontend-reporting-mark:p1
+// @cpt-dod:cpt-frontx-telemetry-dod-consent-gate-data-cap:p1
 
 /**
- * Where a record call came from. `'shipped'` is the shipped `logEvent` and a plugin's event logger:
- * a hook error is rethrown to the caller, as shipped. `'new'` is a surface this design adds: hook
- * failures are contained.
+ * Where a record call came from. `'shipped'` is the shipped `logEvent` and a plugin's event logger,
+ * automatic capture included: a hook error is rethrown to the caller, as shipped. `'new'` is a
+ * surface this design adds, a declared call: the typed record call, the interaction recorders and
+ * error capture, a flow tracker in the shell and the receiver's record path. Hook failures there are
+ * contained, and the record carries the declared-call mark, so the consent gate applies the data cap.
  */
 export type RecordSurface = 'shipped' | 'new';
+
+/**
+ * Internal: what the receiver passes beside a microfrontend record, never as record fields. Its
+ * presence is the microfrontend mark; `generation` and `page` are those the record's entry states.
+ */
+export type MfeMark = {
+  generation: number;
+  page: TelemetryRecordId | null;
+};
 
 export type EventsManager = {
   start: () => void;
@@ -30,8 +42,11 @@ export type EventsManager = {
   record: (
     args: TelemetryRecordCallParams,
     surface?: RecordSurface,
-    /** Internal: the microfrontend mark, passed beside the record to the gate stage; never a record field. */
-    marked?: boolean,
+    /**
+     * Internal: the microfrontend mark with the entry's generation and page reference, passed beside
+     * the record; never a record field.
+     */
+    mark?: MfeMark,
   ) => TelemetryRecord | undefined;
   /** Whether the record path or the consent gate dropped a record this manager returned. */
   wasDropped: (record: TelemetryRecord) => boolean;
@@ -62,6 +77,7 @@ export function createEventsManager({
   gateStage,
   generation: currentGeneration,
   inspector,
+  pageLink,
 }: TelemetryContext): EventsManager {
   const currentPageRecordId: TelemetryRecordId | null = null;
   const scheduler = createScheduler(flush);
@@ -123,7 +139,7 @@ export function createEventsManager({
   function recordFromSurface(
     args: TelemetryRecordCallParams,
     surface: RecordSurface = 'shipped',
-    marked = false,
+    mark?: MfeMark,
   ): TelemetryRecord | undefined {
     // @cpt-begin:cpt-frontx-telemetry-algo-connector-delivery-record-handoff:p1:inst-check-without-connector
     if (buildKind === 'production' && getTelemetryState().state === 'WITHOUT_CONNECTOR') {
@@ -166,9 +182,24 @@ export function createEventsManager({
     // @cpt-end:cpt-frontx-telemetry-algo-event-collection-record-build:p1:inst-build-record
     // The generation the record is made in, kept beside it and never as a field: no hook, plugin,
     // collector or inspector sees it, and none can set or change it.
+    // A microfrontend record keeps the generation its entry states, which the receiver found current;
+    // the gate then drops it on arrival when a reset or a denial started a new one since.
     // @cpt-begin:cpt-frontx-telemetry-algo-consent-gate-record-generation:p1:inst-rgen-stamp
-    const generation = currentGeneration();
+    // @cpt-begin:cpt-frontx-telemetry-algo-microfrontend-reporting-marked-record:p1:inst-mr-generation
+    const generation = mark ? mark.generation : currentGeneration();
+    // @cpt-end:cpt-frontx-telemetry-algo-microfrontend-reporting-marked-record:p1:inst-mr-generation
     // @cpt-end:cpt-frontx-telemetry-algo-consent-gate-record-generation:p1:inst-rgen-stamp
+    // The page it was made on, beside the record for the navigation plugin only.
+    // @cpt-begin:cpt-frontx-telemetry-algo-microfrontend-reporting-marked-record:p1:inst-mr-page
+    if (mark) {
+      pageLink.stated.set(record, mark.page);
+    }
+    // @cpt-end:cpt-frontx-telemetry-algo-microfrontend-reporting-marked-record:p1:inst-mr-page
+    // The declared-call mark, kept beside the record as the generation is: set for a record from a
+    // declared call and for no other, and seen by no plugin, hook, collector or connector.
+    // @cpt-begin:cpt-frontx-telemetry-algo-consent-gate-data-cap:p1:inst-cap-mark
+    const declared = surface === 'new';
+    // @cpt-end:cpt-frontx-telemetry-algo-consent-gate-data-cap:p1:inst-cap-mark
 
     // Noticed before the teardown check, so a record a flush or shutdown handler makes is noticed too.
     const inHandler = dispatch.getDepth() > 0;
@@ -274,9 +305,11 @@ export function createEventsManager({
         // @cpt-begin:cpt-frontx-telemetry-flow-microfrontend-reporting-receive-report:p1:inst-rcv-deliver
         // @cpt-begin:cpt-frontx-telemetry-algo-microfrontend-reporting-marked-record:p1:inst-mr-carry-mark
         // @cpt-begin:cpt-frontx-telemetry-algo-consent-gate-record-generation:p1:inst-rgen-carry
-        if (!gateStage(record, generation, marked)) {
+        // @cpt-begin:cpt-frontx-telemetry-algo-consent-gate-data-cap:p1:inst-cap-carry
+        if (!gateStage(record, generation, mark !== undefined, declared)) {
           dropped.add(record);
         }
+        // @cpt-end:cpt-frontx-telemetry-algo-consent-gate-data-cap:p1:inst-cap-carry
         // @cpt-end:cpt-frontx-telemetry-algo-consent-gate-record-generation:p1:inst-rgen-carry
         // @cpt-end:cpt-frontx-telemetry-algo-microfrontend-reporting-marked-record:p1:inst-mr-carry-mark
         // @cpt-end:cpt-frontx-telemetry-flow-microfrontend-reporting-receive-report:p1:inst-rcv-deliver

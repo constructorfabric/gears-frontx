@@ -19,6 +19,10 @@ describe('check-reporter-size', () => {
     expect(LIMIT % 100).toBe(0);
     expect(LIMIT).toBeLessThanOrEqual(2000);
   });
+  // Verifies cpt-frontx-telemetry-dod-microfrontend-reporting-size: the limit the DESIGN fixes.
+  it('holds the limit of 1400 bytes', () => {
+    expect(LIMIT).toBe(1400);
+  });
   it('fails for an empty file, however small it is', () => {
     const empty = join(dir, 'empty.js');
     writeFileSync(empty, '\n');

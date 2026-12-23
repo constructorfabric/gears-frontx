@@ -56,7 +56,12 @@ function positives() {
   type Json = string | number | boolean | null | Json[] | { [key: string]: Json };
   type RecursiveCatalog = { 'app.tree': { root: TreeNode }; 'app.raw': { payload: Json } };
   const recursiveOk: CatalogCheck<RecursiveCatalog, 'app'> = true;
-  return [plain, shell, ns, name, data, mfeOk, emptyOk, nestedOk, interfaceOk, recursiveOk];
+  // Lower-case names compile; letter case in the data's keys is not checked.
+  const lower = createTelemetry<{ 'billing.invoice_opened': { invoiceId: string } }>({ ...base, namespace: 'billing' });
+  const lowerOk: CatalogCheck<{ 'billing.invoice_opened': { invoiceId: string } }, 'billing'> = true;
+  // The catalog version takes a string.
+  const versioned = createTelemetry<ShellCatalog>({ ...base, namespace: 'shell', catalogVersion: '2025.06' });
+  return [plain, shell, ns, name, data, mfeOk, emptyOk, nestedOk, interfaceOk, recursiveOk, lower, lowerOk, versioned];
 }
 
 // Negative cases: never called; each line must fail the type check.
@@ -99,7 +104,16 @@ function negatives() {
   // @ts-expect-error a client without a catalog takes no namespace
   createTelemetry({ ...base, namespace: 'shell' });
 
+  // @ts-expect-error a declared name holding an upper-case letter
+  createTelemetry<{ 'billing.Invoice_opened': { x: 1 } }>({ ...base, namespace: 'billing' });
+  // @ts-expect-error a namespace holding an upper-case letter
+  createTelemetry<{ 'Billing.invoice_opened': { x: 1 } }>({ ...base, namespace: 'Billing' });
+  // @ts-expect-error the catalog version is a string
+  createTelemetry<ShellCatalog>({ ...base, namespace: 'shell', catalogVersion: 7 });
+
   type MfeCatalog = { 'billing.invoice_opened': { invoiceId: string } };
+  // @ts-expect-error the exported catalog check refuses a microfrontend catalog with an upper-case name
+  const upperBad: CatalogCheck<{ 'billing.invoiceOpened': { x: 1 } }, 'billing'> = true;
   // @ts-expect-error microfrontend catalog whose names do not start with its namespace
   const mfeBad: CatalogCheck<MfeCatalog, 'reports'> = true;
   // @ts-expect-error data holds a Date
@@ -118,7 +132,7 @@ function negatives() {
   const nestedBad: CatalogCheck<{ 'app.a': { list: { when: Date }[] } }, 'app'> = true;
   // @ts-expect-error data holds an unknown value
   const unknownBad: CatalogCheck<{ 'app.a': { u: unknown } }, 'app'> = true;
-  return [mfeBad, dateBad, mapBad, setBad, bytesBad, fnBad, bigBad, nestedBad, unknownBad];
+  return [upperBad, mfeBad, dateBad, mapBad, setBad, bytesBad, fnBad, bigBad, nestedBad, unknownBad];
 }
 
 describe('declared events type tests', () => {

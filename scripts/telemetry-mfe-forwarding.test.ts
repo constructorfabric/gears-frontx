@@ -31,7 +31,7 @@ import {
 } from '@gears-frontx/mfes';
 import { GtsPlugin, type JSONSchema } from '@gears-frontx/gts-plugin';
 import { createTelemetry, telemetryReportPayloadSchema } from '@gears-frontx/telemetry';
-import type { TelemetryConnector, TelemetryReportPayload } from '@gears-frontx/telemetry';
+import type { TelemetryConnector, TelemetryReportContext, TelemetryReportPayload } from '@gears-frontx/telemetry';
 import { createTelemetryReporter, type TelemetryReporter } from '@gears-frontx/telemetry/reporter';
 
 const DOMAIN_ID = 'gts.frontx.mfes.ext.domain.v1~test.telemetryforwarding.fixture.screens.v1';
@@ -179,9 +179,11 @@ function shellClient() {
  * `separateReceiver`, the domain the microfrontend is mounted in neither lists nor handles the
  * report action; a second domain with no extensions does, and the microfrontend targets that one.
  */
-async function wire(answer: boolean, separateReceiver = false) {
+async function wire(answer: boolean, separateReceiver = false, catalogVersion?: string) {
   const targetDomainId = separateReceiver ? RECEIVER_DOMAIN_ID : DOMAIN_ID;
   const { client, records } = shellClient();
+  // A reported record made in the millisecond of the client's start is dropped on arrival.
+  await later();
   const sends: TelemetryReportPayload[] = [];
   const order: string[] = [];
   let reporter!: TelemetryReporter<BillingCatalog>;
@@ -211,6 +213,9 @@ async function wire(answer: boolean, separateReceiver = false) {
             listener = undefined;
           };
         },
+        // The template wiring makes the shell client's report context reachable from the microfrontend.
+        reportContext: () => client.reportContext(),
+        ...(catalogVersion === undefined ? {} : { catalogVersion }),
       });
     },
     onUnmount: () => {
@@ -256,7 +261,7 @@ async function wire(answer: boolean, separateReceiver = false) {
   };
 
   await mounter.mount(EXT_ID, document.createElement('div'));
-  return { records, sends, order, mounter, reporter: () => reporter, listener: () => listener };
+  return { client, records, sends, order, mounter, reporter: () => reporter, listener: () => listener };
 }
 
 const settle = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
@@ -269,7 +274,7 @@ afterEach(() => {
 
 describe('microfrontend reporting through the real runtime', () => {
   it('a declared event recorded in the microfrontend reaches a shell connector with its namespace', async () => {
-    const { records, reporter, sends } = await wire(true);
+    const { client, records, reporter, sends } = await wire(true);
 
     reporter().record('billing.paid', { amount: 3 });
     reporter().flush();
@@ -278,9 +283,43 @@ describe('microfrontend reporting through the real runtime', () => {
     const got = received(records);
     expect(got).toHaveLength(1);
     expect(got[0]).toMatchObject({ name: 'billing.paid', context_mfe_namespace: NAMESPACE });
-    // The payload the registered schema accepted states the protocol version.
+    // The payload the registered schema accepted states the protocol version and each entry its stamp.
     expect(sends).toHaveLength(1);
     expect(sends[0].protocol_version).toBe(1);
+    expect(sends[0].entries.map((e) => [e.generation, e.page])).toEqual([[client.reportContext().generation, null]]);
+    expect(got[0]).not.toHaveProperty('generation');
+  });
+
+  it('a catalog version passes the registered schema and is stamped on the declared event only', async () => {
+    const { records, reporter, sends } = await wire(true, false, '2025.06');
+
+    reporter().record('billing.paid', { amount: 3 });
+    reporter().recordDialogOpened('invoice_edit');
+    reporter().flush();
+    await settle();
+
+    expect(sends[0].catalog_version).toBe('2025.06');
+    expect(received(records)[0]).toMatchObject({ name: 'billing.paid', context_catalog_version: '2025.06' });
+    const dialog = records.find((r) => r.name === 'frontx.dialog_opened');
+    expect(dialog).toBeDefined();
+    expect(dialog).not.toHaveProperty('context_catalog_version');
+  });
+
+  it('a declared event of 2048 bytes of data reaches the connector and one of 2049 does not', async () => {
+    const { records, reporter } = await wire(true);
+    // `{"amount":0,"pad":"…"}` padded to the size; the reporter's catalog types only `amount`.
+    const sized = (bytes: number) => {
+      const frame = JSON.stringify({ amount: 0, pad: '' }).length;
+      return { amount: 0, pad: 'x'.repeat(bytes - frame) } as unknown as { amount: number };
+    };
+
+    reporter().record('billing.paid', sized(2048));
+    reporter().record('billing.paid', sized(2049));
+    reporter().flush();
+    await settle();
+
+    const got = received(records);
+    expect(got.map((r) => JSON.stringify(r.data).length)).toEqual([2048]);
   });
 
   it('dialog and error calls in the microfrontend reach a shell connector with their fields and namespace', async () => {
@@ -374,5 +413,454 @@ describe('microfrontend reporting through the real runtime', () => {
     for (const spy of spies) {
       expect(spy).not.toHaveBeenCalled();
     }
+  });
+});
+
+/**
+ * The report context shared as one shared property of the domain the microfrontend mounts in. Its
+ * value is the shell client's report context, or `null` in a shell without telemetry. The shell
+ * writes it only from `onReportContextChange`, and the microfrontend's reporter gets both of its
+ * inputs from its bridge.
+ */
+const CONTEXT_PROPERTY =
+  'gts.frontx.mfes.comm.shared_property.v1~test.telemetryforwarding.comm.report_context.v1~';
+
+const contextPropertySchema = (id: string, none: object) =>
+  ({
+    $id: `gts://${id}`,
+    $schema: 'https://json-schema.org/draft/2020-12/schema',
+    type: 'object',
+    allOf: [{ $ref: 'gts://gts.frontx.mfes.comm.shared_property.v1~' }],
+    properties: {
+      value: {
+        anyOf: [
+          {
+            type: 'object',
+            additionalProperties: false,
+            properties: { generation: { type: 'integer' }, page: { type: ['string', 'null'] } },
+            required: ['generation', 'page'],
+          },
+          none,
+        ],
+      },
+    },
+    required: ['value'],
+  }) as unknown as JSONSchema;
+
+type SharedContext = TelemetryReportContext | null;
+
+/** Both reporter inputs from the one shared property, as the bridge gives it. */
+function inputsFromBridge(bridge: ChildMfeBridge) {
+  const held = () => bridge.getProperty(CONTEXT_PROPERTY)?.value as SharedContext | undefined;
+  return {
+    // `undefined` and `null` both reach the reporter as "no stamp".
+    reportContext: () => held() as TelemetryReportContext,
+    acceptsReportsSource: (listener: SourceListener) => {
+      let last: boolean | undefined;
+      // Tells an answer only when it changes: the reporter hands its batch over on every `true`.
+      const tell = (value: SharedContext | undefined) => {
+        if (value === undefined) return;
+        const answer = value !== null;
+        if (answer === last) return;
+        last = answer;
+        listener(answer);
+      };
+      const remove = bridge.subscribeToProperty(CONTEXT_PROPERTY, (property) => tell(property.value as SharedContext));
+      tell(held());
+      return remove;
+    },
+  };
+}
+
+type SharedOptions = {
+  /** Whether the domain declares the property; the entry requires it when `requires` is set. */
+  declares?: boolean;
+  requires?: boolean;
+  registerSchema?: boolean;
+  navigationCapture?: boolean;
+  /** `false`: the client has nothing to deliver to, so its `acceptsReports()` is `false`. */
+  connector?: boolean;
+};
+
+const clients: Array<{ destroy(): unknown }> = [];
+
+/** The shell (registry, domain, client not started) and the microfrontend's entry, not mounted. */
+function sharedShell(options: SharedOptions = {}) {
+  const { declares = true, requires = declares, registerSchema = true, connector = true } = options;
+  installWebLocks();
+  const plugin = new GtsPlugin({ isolated: true });
+  plugin.registerSchema(REPORT_ACTION_SCHEMA);
+  if (registerSchema) plugin.registerSchema(contextPropertySchema(CONTEXT_PROPERTY, { type: 'null' }));
+
+  const records: Array<Record<string, unknown>> = [];
+  const sends: TelemetryReportPayload[] = [];
+  let bridge!: ChildMfeBridge;
+  let reporter!: TelemetryReporter<BillingCatalog>;
+  const handler = new ScriptedHandler({
+    onMount: (given) => {
+      bridge = given;
+      reporter = createTelemetryReporter<BillingCatalog>({
+        namespace: NAMESPACE,
+        entryId: 'billing-mfe',
+        send: (payload: TelemetryReportPayload) => {
+          sends.push(payload);
+          return given.executeActionsChain({ action: { type: REPORT_ACTION, target: DOMAIN_ID, payload } });
+        },
+        ...inputsFromBridge(given),
+      });
+    },
+    onUnmount: () => {
+      reporter.flush();
+      reporter.dispose();
+    },
+  });
+  const registry = createMfeRegistryFactory().build({ typeSystem: plugin, mfeHandlers: [handler] });
+
+  let stored = { state: 'granted' as 'granted' | 'denied' | 'unknown', revocation: '', reset: '' };
+  const common = {
+    appName: 'shell',
+    appVersion: '1',
+    autocapture: false,
+    navigationCapture: options.navigationCapture ?? false,
+    onReportContextChange: (context: TelemetryReportContext) => registry.updateSharedProperty(CONTEXT_PROPERTY, context),
+  };
+  const client = connector
+    ? createTelemetry({
+        ...common,
+        connectors: [{ onRecord: (record) => void records.push(record as unknown as Record<string, unknown>) }],
+        consent: { consentSource: () => stored, consentWriter: (snapshot) => void (stored = snapshot) },
+      })
+    : createTelemetry({ ...common, collector: false });
+  clients.push(client);
+
+  const registerDomain = () =>
+    registry.registerDomain(
+      {
+        id: DOMAIN_ID,
+        actions: [
+          plugin.resolveLoadExtActionId(),
+          plugin.resolveMountExtActionId(),
+          plugin.resolveUnmountExtActionId(),
+          REPORT_ACTION,
+        ],
+        extensionsActions: [],
+        sharedProperties: declares ? [CONTEXT_PROPERTY] : [],
+        defaultActionTimeout: 5000,
+        lifecycleStages: [],
+        extensionsLifecycleStages: [],
+      },
+      new DomainFactory(ActionHandler.fromFunction(async (_type, payload) => client.receiveReport(payload))),
+    );
+  const mount = async () => {
+    plugin.register({
+      id: ENTRY_ID,
+      requiredProperties: requires ? [CONTEXT_PROPERTY] : [],
+      actions: [],
+      domainActions: [],
+    } satisfies MfeEntry);
+    await registry.registerExtension({ id: EXT_ID, domain: DOMAIN_ID, entry: ENTRY_ID } satisfies Extension);
+    const mounter = registry.getMounter(DOMAIN_ID);
+    mounter.attach(document.createElement('div'));
+    await mounter.mount(EXT_ID, document.createElement('div'));
+  };
+  return {
+    client,
+    registry,
+    records,
+    sends,
+    registerDomain,
+    mount,
+    unmount: () => registry.getMounter(DOMAIN_ID).unmount(EXT_ID),
+    remount: () => registry.getMounter(DOMAIN_ID).mount(EXT_ID, document.createElement('div')),
+    bridge: () => bridge,
+    reporter: () => reporter,
+    /** The property as the microfrontend reads it. */
+    held: () => bridge.getProperty(CONTEXT_PROPERTY)?.value as SharedContext | undefined,
+  };
+}
+
+/** Past the millisecond of the client's start, in which the receiver takes no record yet. */
+const later = () => new Promise<void>((resolve) => setTimeout(resolve, 5));
+
+/** A started shell with the microfrontend mounted after the start. */
+async function sharedMounted(options: SharedOptions = {}) {
+  const shell = sharedShell(options);
+  shell.registerDomain();
+  shell.client.start();
+  await shell.mount();
+  await later();
+  return shell;
+}
+
+function consoleSpies() {
+  return (['log', 'info', 'warn', 'error', 'debug', 'trace', 'group', 'groupCollapsed', 'groupEnd'] as const).map(
+    (method) => vi.spyOn(console, method).mockImplementation(() => {}),
+  );
+}
+
+describe('the report context shared as one shared property of the domain', () => {
+  afterEach(() => {
+    for (const client of clients.splice(0)) client.destroy();
+  });
+
+  it('a microfrontend record reaches the connector with the generation the property held', async () => {
+    const { client, records, sends, reporter, held } = await sharedMounted();
+    const context = held();
+
+    reporter().record('billing.paid', { amount: 3 });
+    reporter().flush();
+    await settle();
+
+    expect(context).toEqual(client.reportContext());
+    expect(sends).toHaveLength(1);
+    expect(sends[0].entries.map((e) => e.generation)).toEqual([context!.generation]);
+    expect(received(records)).toHaveLength(1);
+    expect(received(records)[0]).toMatchObject({ name: 'billing.paid', context_mfe_namespace: NAMESPACE });
+  });
+
+  it('a reset is in the property before it returns; a record stamped before it reaches no connector', async () => {
+    const { client, records, sends, reporter, held } = await sharedMounted();
+    const before = held()!.generation;
+
+    reporter().record('billing.paid', { amount: 1 });
+    client.resetIdentity();
+    const after = held()!.generation;
+    expect(after).not.toBe(before);
+    expect(after).toBe(client.reportContext().generation);
+    reporter().record('billing.paid', { amount: 2 });
+    reporter().flush();
+    await settle();
+
+    expect(sends.flatMap((p) => p.entries.map((e) => e.generation))).toEqual([before, after]);
+    expect(received(records).map((r) => r.data)).toEqual([{ amount: 2 }]);
+  });
+
+  it('a page view is in the property when the navigation call returns, and the next record carries it', async () => {
+    const { client, records, sends, reporter, held } = await sharedMounted({ navigationCapture: true });
+    const first = held()!.page;
+
+    window.history.pushState({}, '', '/shared-context-page');
+    const page = held()!.page;
+    expect(page).toEqual(expect.any(String));
+    expect(page).not.toBe(first);
+    expect(page).toBe(client.reportContext().page);
+    reporter().record('billing.paid', { amount: 3 });
+    reporter().flush();
+    await settle();
+
+    expect(sends[0].entries.map((e) => e.page)).toEqual([page]);
+    expect(received(records)[0]).toMatchObject({ caused_by_id: page });
+  });
+
+  it.each(['set to null once', 'never set'])(
+    'without telemetry in the shell, the property %s: nothing is sent and nothing is printed',
+    async (how) => {
+      const spies = consoleSpies();
+      const shell = sharedShell();
+      shell.registerDomain();
+      if (how === 'set to null once') shell.registry.updateSharedProperty(CONTEXT_PROPERTY, null);
+      await shell.mount();
+      const answers: boolean[] = [];
+      inputsFromBridge(shell.bridge()).acceptsReportsSource((answer) => answers.push(answer));
+
+      shell.reporter().record('billing.paid', { amount: 3 });
+      shell.reporter().flush();
+      await shell.unmount();
+      await settle();
+
+      // Set to null, the reporter is told "no"; never set, it gets no answer and cannot stamp.
+      expect(shell.held()).toBe(how === 'never set' ? undefined : null);
+      expect(answers).toEqual(how === 'never set' ? [] : [false]);
+      expect(shell.sends).toHaveLength(0);
+      for (const spy of spies) expect(spy).not.toHaveBeenCalled();
+    },
+  );
+
+  it('an entry that requires the property is refused by a domain that does not declare it', async () => {
+    const shell = sharedShell({ declares: false, requires: true });
+    shell.registerDomain();
+
+    await expect(shell.mount()).rejects.toThrow(`missing_property: Entry requires property '${CONTEXT_PROPERTY}'`);
+    expect(shell.bridge()).toBeUndefined();
+  });
+
+  it('an entry that does not require it mounts there, reads no value and stays silent', async () => {
+    const spies = consoleSpies();
+    const { client, bridge, reporter, sends } = await sharedMounted({ declares: false, requires: false });
+    const told = vi.fn();
+    bridge().subscribeToProperty(CONTEXT_PROPERTY, told);
+
+    client.resetIdentity();
+    reporter().record('billing.paid', { amount: 3 });
+    reporter().flush();
+    await settle();
+
+    // Reading and subscribing are allowed: the read gives `undefined` and the subscriber is never called.
+    expect(bridge().getProperty(CONTEXT_PROPERTY)).toBeUndefined();
+    expect(told).not.toHaveBeenCalled();
+    expect(sends).toHaveLength(0);
+    for (const spy of spies) expect(spy).not.toHaveBeenCalled();
+  });
+
+  it('an entry that does not require the property still reads it in a domain that declares it', async () => {
+    // Finding: the bridge gives every property of the domain, whatever the entry declares.
+    const { client, held } = await sharedMounted({ requires: false });
+
+    expect(held()).toEqual(client.reportContext());
+  });
+
+  it('a record made before the first value is dropped, not held, and later records are sent', async () => {
+    // Finding: with one value for both inputs, a reporter without an answer also has no stamp, so
+    // the reporter's hold for the time before the answer is never used.
+    const shell = sharedShell();
+    shell.registerDomain();
+    await shell.mount();
+    expect(shell.bridge().getProperty(CONTEXT_PROPERTY)).toBeUndefined();
+    shell.reporter().record('billing.paid', { amount: 1 });
+
+    shell.client.start();
+    expect(shell.held()).toEqual(shell.client.reportContext());
+    await later();
+    expect(shell.sends).toHaveLength(0);
+    shell.reporter().record('billing.paid', { amount: 2 });
+    shell.reporter().flush();
+    await settle();
+
+    expect(shell.sends.flatMap((p) => p.entries.map((e) => e.data))).toEqual([{ amount: 2 }]);
+    expect(received(shell.records).map((r) => r.data)).toEqual([{ amount: 2 }]);
+  });
+
+  it('an update is on the bridge, and its subscribers called, when updateSharedProperty returns', async () => {
+    const { registry, bridge } = await sharedMounted();
+    const told: unknown[] = [];
+    bridge().subscribeToProperty(CONTEXT_PROPERTY, (property) => told.push(property));
+    const value = { generation: 41, page: null };
+
+    // Subscribing replays nothing.
+    expect(told).toEqual([]);
+    registry.updateSharedProperty(CONTEXT_PROPERTY, value);
+    expect(bridge().getProperty(CONTEXT_PROPERTY)).toEqual({ id: CONTEXT_PROPERTY, value });
+    expect(told).toEqual([{ id: CONTEXT_PROPERTY, value }]);
+    // The runtime makes no copy: every reader holds the object the shell passed.
+    expect(bridge().getProperty(CONTEXT_PROPERTY)!.value).toBe(value);
+  });
+
+  it('a source that repeats "yes" on every update makes the reporter hand its batch over at once', async () => {
+    // Finding: the property changes on every page view and reset, while the answer does not. A source
+    // that passes each update on ends the reporter's batch each time, so it has to tell changes only.
+    const { client, bridge, sends } = await sharedMounted();
+    const passedOn: TelemetryReportPayload[] = [];
+    const repeating = createTelemetryReporter<BillingCatalog>({
+      namespace: NAMESPACE,
+      entryId: 'billing-mfe',
+      send: (payload) => passedOn.push(payload),
+      reportContext: inputsFromBridge(bridge()).reportContext,
+      acceptsReportsSource: (listener) => {
+        listener(true);
+        return bridge().subscribeToProperty(CONTEXT_PROPERTY, (property) => listener(property.value !== null));
+      },
+    });
+
+    repeating.record('billing.paid', { amount: 1 });
+    expect(passedOn).toHaveLength(0);
+    client.resetIdentity();
+    expect(passedOn).toHaveLength(1);
+    repeating.dispose();
+    expect(sends).toHaveLength(0);
+  });
+
+  it('an update while unmounted is recorded without a call, and the next mount reads it', async () => {
+    const { client, sends, unmount, remount, bridge, reporter, held } = await sharedMounted();
+    const told = vi.fn();
+    bridge().subscribeToProperty(CONTEXT_PROPERTY, told);
+    await unmount();
+
+    client.resetIdentity();
+    expect(told).not.toHaveBeenCalled();
+    expect(held()).toEqual(client.reportContext());
+    await remount();
+    reporter().record('billing.paid', { amount: 3 });
+    reporter().flush();
+
+    expect(sends.at(-1)!.entries.map((e) => e.generation)).toEqual([client.reportContext().generation]);
+  });
+
+  it('a domain registered after the first push holds no value until the context changes', async () => {
+    // Finding: an update with no declaring domain is discarded, and the client does not tell the
+    // same value again, so the domain must be registered before the client starts.
+    const shell = sharedShell();
+    shell.client.start();
+    shell.registerDomain();
+    await shell.mount();
+    await later();
+    shell.reporter().record('billing.paid', { amount: 1 });
+    shell.reporter().flush();
+    expect(shell.held()).toBeUndefined();
+    expect(shell.sends).toHaveLength(0);
+
+    shell.client.resetIdentity();
+    expect(shell.held()).toEqual(shell.client.reportContext());
+    shell.reporter().record('billing.paid', { amount: 2 });
+    shell.reporter().flush();
+    expect(shell.sends).toHaveLength(1);
+  });
+
+  it('a client that takes no reports still pushes a context, so the microfrontend sends', async () => {
+    // Finding: the callback alone does not carry `acceptsReports()`. The shell has to leave out the
+    // callback and set the property to null for such a client.
+    const { client, held, reporter, sends } = await sharedMounted({ connector: false });
+
+    expect(client.acceptsReports()).toBe(false);
+    expect(held()).toEqual(client.reportContext());
+    reporter().record('billing.paid', { amount: 3 });
+    reporter().flush();
+    expect(sends).toHaveLength(1);
+  });
+
+  it('a destroyed client leaves its last context in the property, so the microfrontend goes on sending', async () => {
+    // Finding: nothing is pushed on destroy. The shell has to set the property to null itself.
+    const { client, registry, records, held, reporter, sends } = await sharedMounted();
+    const last = held();
+    client.destroy();
+
+    expect(held()).toBe(last);
+    reporter().record('billing.paid', { amount: 1 });
+    reporter().flush();
+    await settle();
+    expect(sends).toHaveLength(1);
+    expect(received(records)).toHaveLength(0);
+
+    registry.updateSharedProperty(CONTEXT_PROPERTY, null);
+    reporter().record('billing.paid', { amount: 2 });
+    reporter().flush();
+    expect(sends).toHaveLength(1);
+  });
+
+  it('the type system takes null or an object as the "none" value and refuses any other shape', () => {
+    const { registry, registerDomain } = sharedShell();
+    registerDomain();
+    const objectNone = 'gts.frontx.mfes.comm.shared_property.v1~test.telemetryforwarding.comm.object_none.v1~';
+    const plugin = new GtsPlugin({ isolated: true });
+    plugin.registerSchema(
+      contextPropertySchema(objectNone, {
+        type: 'object',
+        properties: { accepts: { const: false } },
+        required: ['accepts'],
+      }),
+    );
+
+    expect(() => plugin.register({ id: `${objectNone}frontx.mfes.comm.runtime.v1`, value: { accepts: false } })).not.toThrow();
+    registry.updateSharedProperty(CONTEXT_PROPERTY, null);
+    for (const refused of [undefined, false, {}, { generation: 1.5, page: null }, { generation: 1 }]) {
+      expect(() => registry.updateSharedProperty(CONTEXT_PROPERTY, refused)).toThrow('GTS validation failed');
+    }
+    // A refused value reaches no domain.
+    expect(registry.getDomainProperty(DOMAIN_ID, CONTEXT_PROPERTY)).toBeNull();
+  });
+
+  it('without the registered schema the domain itself is refused', () => {
+    const { registerDomain } = sharedShell({ registerSchema: false });
+
+    expect(registerDomain).toThrow(CONTEXT_PROPERTY);
   });
 });

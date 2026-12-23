@@ -1164,7 +1164,7 @@ describe('the consent check on the module', () => {
     const h = harness();
     h.answer.readAtStart();
     h.source.mockClear();
-    h.answer.requestWrite({ kind: 'consent', state: 'denied', askedByHandler: false });
+    h.answer.requestWrite({ kind: 'consent', state: 'granted', askedByHandler: false });
     h.answer.check();
     expect(h.source).not.toHaveBeenCalled();
     currentWebLocks()?.grantAll();
@@ -1176,7 +1176,7 @@ describe('the consent check on the module', () => {
     const h = harness();
     h.answer.readAtStart();
     h.source.mockClear();
-    h.answer.requestWrite({ kind: 'consent', state: 'denied', askedByHandler: false });
+    h.answer.requestWrite({ kind: 'consent', state: 'granted', askedByHandler: false });
     h.answer.check({ waitForWrite: false });
     expect(h.source).toHaveBeenCalledTimes(1);
   });
@@ -1239,6 +1239,20 @@ describe('the consent check on the module', () => {
     // The markers read go with the answer, so a store that has not started takes them first.
     expect(h.gate.endPause).toHaveBeenCalledWith('granted', { answer: 'granted', markers: { revocation: 'r0', reset: 'x0' } });
     expect(h.gate.settleHeldIdentity).toHaveBeenCalledTimes(1);
+  });
+
+  // The denied state read is this tab's own, stored at the call, and the later grant replaces it. The
+  // other tab's reset changes a marker, so the check does not keep the grant as an unsaved change.
+  it("ends a pause with this tab's later grant, not with its own denial stored at the call that was read", () => {
+    const h = harness();
+    h.answer.readAtStart();
+    h.answer.requestWrite({ kind: 'consent', state: 'denied', askedByHandler: false });
+    h.answer.requestWrite({ kind: 'consent', state: 'granted', askedByHandler: false });
+    h.set({ ...h.source(), reset: 'x1' });
+    expect(h.source()).toMatchObject({ state: 'denied', reset: 'x1' });
+    h.state.paused = true;
+    h.answer.check({ waitForWrite: false });
+    expect(h.gate.endPause).toHaveBeenCalledWith('granted', { answer: 'denied', markers: { revocation: 'r0', reset: 'x1' } });
   });
 
   it('notes the time of the check, a failed read included', () => {

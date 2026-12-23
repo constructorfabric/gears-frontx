@@ -6,9 +6,9 @@ import type { BuildKind } from '../../build-kind/kind';
 import { createIdentifierStore } from '../../managers/identifierStore';
 import { createTelemetryWithBuildKind } from '../../services/telemetry';
 import type { TelemetryRecord } from '../../utils/eventTypes';
-import { pageTime } from '../../utils/pageTime';
 import type { TelemetryConfig, TelemetryConsentSnapshot, TelemetryPlugin, TelemetryPluginContext } from '../../utils/types';
 import { normalizeOptions } from '../../utils/utils';
+import { AFTER_START, withProtocol } from './report';
 import { storageStandIn } from './storageStandIn';
 
 export type Client = ReturnType<typeof createTelemetryWithBuildKind>;
@@ -71,11 +71,18 @@ export const hook = (client: Client, name: HookName, fn: (record: TelemetryRecor
 export const entry = (name: string, more: object = {}) => ({
   kind: 'declared',
   name,
-  time_produced: pageTime(),
+  time_produced: AFTER_START,
   ...more,
 });
 export const packageEntry = (name: string, data: object) => entry(name, { kind: 'package', data });
-export const report = (entries: unknown[], id = 'e') => ({ protocol_version: 1, namespace: 'billing', mfe_entry_id: id, entries });
+/** A payload whose entries carry the current generation of the client `make` built last. */
+export const report = (entries: unknown[], id = 'e') => {
+  const client = built[built.length - 1];
+  if (client === undefined) {
+    throw new Error('report: no client was made');
+  }
+  return withProtocol({ namespace: 'billing', mfe_entry_id: id, entries }, client.reportContext().generation);
+};
 export const errors = () => vi.mocked(console.error).mock.calls.map((call) => String(call[0]));
 export const infos = (text: string) => vi.mocked(console.info).mock.calls.filter((call) => String(call[0]).includes(text));
 export const has = (name: string) => state.log.some((line) => line.startsWith(`${name}:`));

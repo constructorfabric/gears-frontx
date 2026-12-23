@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createTelemetryReporter } from '../reporter';
 import type { TelemetryReportPayload } from '../reporting/payload';
+import { generationZero } from './helpers/report';
 
 const consoleMethods = ['log', 'info', 'warn', 'error', 'debug', 'trace', 'groupCollapsed', 'groupEnd'] as const;
 
@@ -25,6 +26,7 @@ function setup() {
     acceptsReportsSource: (l) => {
       listener = l;
     },
+    reportContext: generationZero,
   });
   return { reporter, sent, answer: (value: boolean) => listener?.(value) };
 }
@@ -45,21 +47,25 @@ describe('the reporter four calls', () => {
     expect(results).toEqual([undefined, undefined, undefined, undefined, undefined]);
     expect(sent).toHaveLength(1);
     expect(sent[0].entries).toEqual([
-      { kind: 'package', name: 'frontx.dialog_opened', data: { dialog_id: 'invoice_edit' }, time_produced: 1_000_000 },
-      { kind: 'package', name: 'frontx.dialog_closed', data: { dialog_id: 'invoice_edit' }, time_produced: 1_000_000 },
+      { kind: 'package', name: 'frontx.dialog_opened', data: { dialog_id: 'invoice_edit' }, time_produced: 1_000_000, generation: 0, page: null },
+      { kind: 'package', name: 'frontx.dialog_closed', data: { dialog_id: 'invoice_edit' }, time_produced: 1_000_000, generation: 0, page: null },
       {
         kind: 'package',
         name: 'frontx.action_performed',
         data: { action_id: 'invoice.pay', action_kind: 'primary' },
         time_produced: 1_000_000,
+        generation: 0,
+        page: null,
       },
       {
         kind: 'package',
         name: 'frontx.action_performed',
         data: { action_id: 'invoice.delete', action_kind: 'destructive' },
         time_produced: 1_000_000,
+        generation: 0,
+        page: null,
       },
-      { kind: 'package', name: 'frontx.error_occurred', data: { error_kind: 'invoice_load_failed' }, time_produced: 1_000_010 },
+      { kind: 'package', name: 'frontx.error_occurred', data: { error_kind: 'invoice_load_failed' }, time_produced: 1_000_010, generation: 0, page: null },
     ]);
   });
 

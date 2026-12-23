@@ -9,6 +9,7 @@ import type { TelemetryReportPayload } from '../reporting/payload';
 import { createTelemetryWithBuildKind } from '../services/telemetry';
 import type { TelemetryRecord } from '../utils/eventTypes';
 import { consentOptions, sharedAnswer } from './helpers/consentAnswer';
+import { generationZero } from './helpers/report';
 
 const consoleMethods = ['log', 'info', 'warn', 'error', 'debug', 'trace', 'groupCollapsed', 'groupEnd'] as const;
 const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: () => Promise.resolve({}) });
@@ -35,6 +36,7 @@ function reporterSetup() {
     acceptsReportsSource: (l) => {
       listener = l;
     },
+    reportContext: generationZero,
   });
   onTestFinished(() => reporter.dispose());
   const flows = (): Flow[] => {

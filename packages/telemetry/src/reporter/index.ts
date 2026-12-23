@@ -11,4 +11,5 @@ export type {
   TelemetryReportsSource,
 } from './reporter';
 export type { TelemetryActionKind } from '../interaction/names';
+export type { TelemetryReportContext } from '../reporting/payload';
 export type { TelemetryFlowDeclaration, TelemetryFlowTracker } from '../flow/tracker';

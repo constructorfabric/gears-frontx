@@ -284,7 +284,35 @@ describe('release: the queue drain is capped', () => {
     expect(notices.filter((line) => line.includes('queued calls were dropped'))).toHaveLength(1);
   });
 
-  it('more than 100 identifies, then a reset and a grant: the reset is applied and no identify reaches a connector', () => {
+  it('more than 100 identifies of one user, then a reset and a grant: the reset is applied and no identify reaches a connector', () => {
+    const log: Log = [];
+    let first = true;
+    const w = wire([
+      {
+        ...recorder(log),
+        onConsentChange: (s) => {
+          log.push(`consent:${s}`);
+          if (s === 'granted' && first) {
+            first = false;
+            // One user: no identify after the first is a reset, so each waits as one call.
+            for (let index = 0; index < 150; index += 1) w.identify('i');
+            w.reset();
+            w.setConsent('granted');
+          }
+        },
+      },
+    ]);
+    w.setConsent('granted');
+    // The first 100 identifies run while the reset waits behind them, so each identity stays held
+    // and the reset drops it. Past the limit the last identify is not kept: the reset was asked after
+    // it, so the stamp, and the records, carry no user.
+    const identities = log.filter((line) => line.startsWith('id:'));
+    expect(identities).toEqual(['id:undefined']);
+    expect(w.gate.accessor.heldIdentity()).toBeUndefined();
+    expect(w.gate.accessor.queueSize()).toBe(0);
+  });
+
+  it('more than 100 identifies of different users, then a reset and a grant: each waits as a reset and an identify, and no identify reaches a connector', () => {
     const log: Log = [];
     let first = true;
     const w = wire([
@@ -301,13 +329,61 @@ describe('release: the queue drain is capped', () => {
         },
       },
     ]);
+    const before = w.gate.accessor.generation();
     w.setConsent('granted');
-    // The first 100 identifies run while the reset waits behind them, so each identity stays held
-    // and the reset drops it; the identifies past the limit are dropped.
+    // 300 calls wait for the 150 identifies: the first 100 run as 50 resets, each followed by an
+    // identify that stays held while a later reset waits; past the limit the last reset runs and no
+    // identify is kept, as the reset was asked after the last one. Each reset passes the cleared
+    // identity and starts a generation.
     const identities = log.filter((line) => line.startsWith('id:'));
-    expect(identities).toEqual(['id:undefined']);
+    expect(identities).toEqual(Array.from({ length: 51 }, () => 'id:undefined'));
+    expect(w.gate.accessor.generation()).toBe(before + 51);
     expect(w.gate.accessor.heldIdentity()).toBeUndefined();
     expect(w.gate.accessor.queueSize()).toBe(0);
+  });
+
+  it('more than 100 identifies of one user with no reset after them: past the limit the last identify is kept and reaches the connector', () => {
+    const log: Log = [];
+    let first = true;
+    const w = wire([
+      {
+        ...recorder(log),
+        onConsentChange: (s) => {
+          log.push(`consent:${s}`);
+          if (s === 'granted' && first) {
+            first = false;
+            for (let index = 0; index < 150; index += 1) w.identify('i');
+          }
+        },
+      },
+    ]);
+    w.setConsent('granted');
+    // The first 100 pass `i` once each; past the limit the last identify is kept and passes it again.
+    expect(log.filter((line) => line.startsWith('id:'))).toEqual(Array.from({ length: 101 }, () => 'id:i'));
+    expect(w.gate.accessor.queueSize()).toBe(0);
+  });
+
+  it('past the limit a kept identify waits for a kept unknown: it is held, not passed', () => {
+    const log: Log = [];
+    let first = true;
+    const w = wire([
+      {
+        ...recorder(log),
+        onConsentChange: (s) => {
+          log.push(`consent:${s}`);
+          if (s === 'granted' && first) {
+            first = false;
+            for (let index = 0; index < 150; index += 1) w.identify(`i${index}`);
+            w.setConsent('unknown');
+          }
+        },
+      },
+    ]);
+    w.setConsent('granted');
+    expect(log.filter((line) => line.startsWith('id:i'))).toEqual([]);
+    expect(w.gate.accessor.heldIdentity()).toEqual({ id: 'i149' });
+    w.setConsent('granted');
+    expect(log.at(-1)).toBe('id:i149');
   });
 
   it('a denial among the dropped calls followed by a grant: the denial is applied, then the gate ends granted', () => {

@@ -50,7 +50,7 @@ Chosen option: **Scheduled portions in later tasks, with an immediate path when 
 
 The rule is:
 
-* The consent call applies the new state and passes the consent change and any held identity to connectors at once, after the consent check the client runs first, for a state other than denied, when its last check is more than one second old; a grant or unknown whose check finds another tab's denial is refused and discarded, and the tab stays denied. It schedules the release and passes no record.
+* The consent call applies the new state and passes the consent change and any held identity to connectors at once, after the consent check the client runs first, for a state other than denied, when its last check is more than one second old; a grant or unknown whose check finds another tab's denial is refused and discarded, and the tab takes the state the check read. It schedules the release and passes no record.
 * A release passes the pending list in portions of at most 100 records, each in a later browser task. The gate schedules a portion by posting a message on a `MessageChannel`. A timer is not used, because browsers clamp nested timers and throttle timers in hidden pages; a timer of 0 ms is used only where `MessageChannel` is missing. A microtask chain is not used, because it would run the whole list in the task that scheduled it.
 * One release runs at a time. Before each portion the client reads the consent snapshot and compares its markers, and the portion runs only while consent is effectively granted.
 * A record leaves the pending list before it is passed and is never passed twice. A record that arrives while records are pending goes behind them.

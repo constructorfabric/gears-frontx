@@ -6,6 +6,7 @@ import { createTelemetry } from '../index';
 import type { TelemetryActionKind } from '../index';
 import { createTelemetryReporter } from '../reporter';
 import type { TelemetryActionKind as ReporterActionKind, TelemetryReportsSource } from '../reporter';
+import { generationZero } from './helpers/report';
 
 const source: TelemetryReportsSource = () => undefined;
 
@@ -37,7 +38,7 @@ function clientNegatives() {
 }
 
 function reporterPositives() {
-  const reporter = createTelemetryReporter({ namespace: 'billing', entryId: 'billing-mfe', send: () => undefined, acceptsReportsSource: source });
+  const reporter = createTelemetryReporter({ namespace: 'billing', entryId: 'billing-mfe', send: () => undefined, acceptsReportsSource: source, reportContext: generationZero });
   const opened: undefined = reporter.recordDialogOpened('invoice_edit');
   const closed: undefined = reporter.recordDialogClosed('invoice_edit');
   // The reporter entry names the action kind itself, for a microfrontend that imports only it.
@@ -49,7 +50,7 @@ function reporterPositives() {
 }
 
 function reporterNegatives() {
-  const reporter = createTelemetryReporter({ namespace: 'billing', entryId: 'billing-mfe', send: () => undefined, acceptsReportsSource: source });
+  const reporter = createTelemetryReporter({ namespace: 'billing', entryId: 'billing-mfe', send: () => undefined, acceptsReportsSource: source, reportContext: generationZero });
   // @ts-expect-error no label parameter
   reporter.recordAction('invoice.pay', 'primary', 'Pay');
   // @ts-expect-error no label parameter

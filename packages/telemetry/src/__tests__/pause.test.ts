@@ -682,7 +682,9 @@ describe('an own consent change not stored yet when the pause ends', () => {
       c.telemetry.logEvent(`event-${round}`);
       deliverEverything();
     }
-    expect(c.log).toEqual([]);
+    // Each identify of another user is a reset first, which clears the identity at the connector
+    // whatever the consent state; no grant, no user and no record reaches it.
+    expect(c.log).toEqual(['id:undefined', 'id:undefined', 'id:undefined']);
     expect(c.answer.stored().state).toBe('granted');
   });
 
@@ -774,6 +776,35 @@ describe('an own consent change not stored yet when the pause ends', () => {
     c.tick();
     expect(c.answer.stored().state).toBe('granted');
     expect(c.log).toEqual(['consent:granted', 'id:A']);
+  });
+
+  // The denial is stored inside its call, so the read that ends the pause finds this tab's own marker
+  // and the denied state beside it; the later grant stays in force over both.
+  it.each([
+    ['nothing else changed', 'x0', ['consent:granted', 'id:A']],
+    ["another tab's reset stored meanwhile", 'x1', ['id:undefined', 'consent:granted']],
+  ])('a grant set during the pause over an own denial stored at its call, %s', (_name, reset, expected) => {
+    const c = recovering({ state: 'granted' });
+    c.telemetry.setConsent('denied');
+    expect(c.answer.stored().state).toBe('denied');
+    c.answer.failReads('throw');
+    // The write reads the failing source inside its lock, so the denial stays unsaved.
+    c.grant();
+    c.tick();
+    c.telemetry.setConsent('granted');
+    c.telemetry.identify('A' as TelemetryUserId);
+    c.grant();
+    c.log.length = 0;
+    c.answer.store({ ...c.answer.stored(), reset });
+    c.answer.restoreReads();
+    c.tick();
+    expect(c.log).toEqual(expected);
+    // After a changed marker the unsaved grant is written again at the next check.
+    c.tick();
+    c.grant();
+    c.tick();
+    expect(c.log).toEqual(expected);
+    expect(c.answer.stored()).toMatchObject({ state: 'granted', reset });
   });
 
   it("another tab's denial ends the pause over an own grant set during it", () => {

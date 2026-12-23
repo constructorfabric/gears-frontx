@@ -227,12 +227,16 @@ describe('the consent write runs under a Web Lock, in call order', () => {
     c.telemetry.setConsent('denied');
     c.telemetry.setConsent('unknown');
     expect(currentWebLocks()?.pending()).toBe(1);
+    // The denial was stored at its call, with a new revocation marker.
+    expect(p.answer.writes.map((write) => write.state)).toEqual(['denied']);
     settle();
-    // The grant had started; the denial waited on the line and the unknown superseded it.
-    expect(p.answer.writes.map((write) => write.state)).toEqual(['granted', 'unknown']);
+    // The grant had started and the denial superseded it, so it stores nothing over the denial stored
+    // at the call; the denial waited on the line and the unknown superseded it.
+    expect(p.answer.writes.map((write) => write.state)).toEqual(['denied', 'unknown']);
     expect(p.answer.writes.every((write) => write.reset === 'x0')).toBe(true);
-    // The superseded denial still changes the revocation marker, so other tabs find it.
-    expect(p.answer.writes[1].revocation).not.toBe('r0');
+    // The unknown keeps the revocation marker the denial stored at its call, so other tabs find it.
+    expect(p.answer.writes[0].revocation).not.toBe('r0');
+    expect(p.answer.writes[1].revocation).toBe(p.answer.writes[0].revocation);
   });
 
   it('a reset keeps the state and the revocation marker it read and sets its reset marker', () => {
@@ -355,7 +359,8 @@ describe('a write after destroy', () => {
     const p = page({ state: 'granted' });
     const c = p.client({ build: 'development' });
     c.telemetry.start();
-    c.telemetry.setConsent('denied');
+    // A grant is stored under the lock only.
+    c.telemetry.setConsent('granted');
     c.telemetry.destroy();
     errors.mockClear();
     infos.mockClear();
@@ -535,8 +540,9 @@ describe('the announcements after the write', () => {
 
   // cpt-frontx-telemetry-dod-tab-sync-announce-reset
   // The own reset removes the stored pair at once and leaves the store unsettled, so the new pair is
-  // written only once the reset is stored, at the settle, and before the post.
-  it('a reset of a granted client: the removal, the cleared identity change, the writer, the pair, then the post', () => {
+  // written only once the write under the lock has taken the reset as stored, and before the post. The
+  // reset is stored at its call, before connectors hear of the cleared identity.
+  it('a reset of a granted client: the removal, the writer at the call, the cleared identity change, the pair, then the post', () => {
     const p = page({ state: 'granted', revocation: 'r0', reset: 'x0' });
     const c = p.client();
     c.telemetry.start();
@@ -552,8 +558,10 @@ describe('the announcements after the write', () => {
     const post = p.log.indexOf('post:{"kind":"reset"}');
     expect(firstRemoval).toBeGreaterThanOrEqual(0);
     expect(identity).toBeGreaterThanOrEqual(0);
-    expect(written).toBeGreaterThan(Math.max(firstRemoval, identity));
-    expect(firstSet).toBeGreaterThan(written);
+    expect(written).toBeGreaterThan(firstRemoval);
+    expect(identity).toBeGreaterThan(written);
+    expect(firstSet).toBeGreaterThan(identity);
+    expect(p.log.filter((entry) => entry.startsWith('write'))).toEqual(['write:granted']);
     expect(p.log[lastSet]).toBe('storage:set:telemetry_identifier_markers');
     expect(post).toBe(lastSet + 1);
     expect(p.answer.stored().reset).not.toBe('x0');
@@ -669,22 +677,22 @@ describe('nothing but the read, the build and the store runs inside the lock', (
     expect(locks?.grantNext()).toBe(true);
 
     const name = lockName();
-    // The first client's grant read another tab's revocation marker inside the lock and stored
-    // nothing. After the release it applied the missed denial: the handler ran with no lock held and
-    // the second client's write got the lock, stored, and announced, inside it. The first client then
-    // applied the state it read, and the check that waited read the second client's reset and
-    // cleared the identity.
+    // The first client's grant read inside the lock another tab's revocation marker and the reset the
+    // second client stored at its call, and stored nothing. After the release it applied the missed
+    // reset, which cleared the identity, and the missed denial: the handler ran with no lock held and
+    // the second client's write got the lock, found the reset it stored at its call still stored, and
+    // announced, inside it. The first client then applied the state it read.
     expect(grantedInHandler).toBe(true);
     expect(heldInHandler).toEqual([[], [], []]);
     expect(p.log.filter((entry) => !entry.startsWith('storage:'))).toEqual([
+      'connector:identity:cleared',
       'connector:consent:denied',
-      'write:granted',
       'post:{"kind":"reset"}',
       'second write granted',
       'connector:consent:granted',
-      'connector:identity:cleared',
     ]);
-    expect(p.heldWhenWritten).toEqual([[name]]);
+    // The second client's one write: the store at its reset call, with no lock held.
+    expect(p.heldWhenWritten).toEqual([[]]);
     expect(p.heldWhenPosted).toEqual([[]]);
     // The two reads inside the two locks, then the first client's check that waited, after its release.
     expect(p.heldWhenRead).toEqual([[name], [name], []]);
@@ -734,9 +742,10 @@ describe('nothing but the read, the build and the store runs inside the lock', (
     const locks = currentWebLocks();
     expect(locks?.grantNext()).toBe(true);
     // The grant read another tab's revocation marker and stored nothing. The reset the handler asked
-    // for while the missed denial was applied is on the write line; its lock is requested only once
-    // the steps after the first lock have run.
-    expect(p.consentWriter).not.toHaveBeenCalled();
+    // for while the missed denial was applied was stored at its call, with the lock released, and is
+    // on the write line; its lock is requested only once the steps after the first lock have run.
+    expect(p.consentWriter).toHaveBeenCalledTimes(1);
+    expect(p.heldWhenWritten).toEqual([[]]);
     expect(requestsInHandler).toBe(1);
     expect(locks?.requests()).toHaveLength(2);
     settle();
@@ -878,9 +887,14 @@ describe('a later own change supersedes an earlier one of its kind', () => {
     c.telemetry.resetIdentity();
     c.telemetry.resetIdentity();
     expect(currentWebLocks()?.pending()).toBe(1);
+    // Each reset was stored at its call, with its own marker.
+    expect(new Set(p.answer.writes.map((write) => write.reset)).size).toBe(3);
+    const third = p.answer.writes[2].reset;
     settle();
-    // The first reset had started; the second was superseded by the third.
-    expect(p.answer.writes).toHaveLength(2);
+    // The first reset had started; the second was superseded by the third. Under the lock the first
+    // stores nothing over the third's marker stored at the call, and the third finds its marker stored.
+    expect(p.answer.writes).toHaveLength(3);
+    expect(p.answer.stored().reset).toBe(third);
     expect(p.posts()).toEqual([{ kind: 'reset' }, { kind: 'reset' }]);
   });
 });
@@ -1011,11 +1025,15 @@ describe('a write that finds another tab\'s denial', () => {
     // The grant waits on the line behind the reset, whose write waits for its lock.
     c.telemetry.setConsent('granted');
     c.record('pending');
+    // The reset was stored at its call; the other tab's write replaced it.
+    expect(p.answer.writes.map((write) => write.state)).toEqual(['granted']);
     p.answer.store({ state: 'denied', revocation: 'r1', reset: 'x0' });
     settle();
     expect(p.answer.stored().state).toBe('denied');
     expect(p.answer.stored().revocation).toBe('r1');
-    expect(p.answer.writes.map((write) => write.state)).toEqual(['denied']);
+    // Under the lock the reset no longer found its marker and stored it again, the same marker.
+    expect(p.answer.writes.map((write) => write.state)).toEqual(['granted', 'denied']);
+    expect(p.answer.writes[1].reset).toBe(p.answer.writes[0].reset);
     expect(c.onConsentChange.mock.calls.at(-1)).toEqual(['denied']);
     expect(recorded(c.onRecord)).toEqual([]);
     c.record('later');

@@ -1,6 +1,7 @@
 // @cpt-dod:cpt-frontx-telemetry-dod-declared-events-catalog-type:p1
 // @cpt-dod:cpt-frontx-telemetry-dod-declared-events-namespace:p1
 // @cpt-dod:cpt-frontx-telemetry-dod-declared-events-reserved-names:p1
+// @cpt-dod:cpt-frontx-telemetry-dod-declared-events-lower-case:p1
 
 // Declared-event catalog types. Everything here exists only for the type checker: nothing of it
 // reaches the built code.
@@ -98,6 +99,16 @@ type NonJsonDataNames<C> = {
 }[CatalogName<C>];
 // @cpt-end:cpt-frontx-telemetry-algo-declared-events-catalog-rules:p1:inst-check-data-values-json-like
 
+// A declared name equals its own lower-case form, so it holds no upper-case letter. As the namespace
+// is every name's first segment, it is lower case too. Type-level only: nothing checks letter case
+// when a record is made.
+// @cpt-algo:cpt-frontx-telemetry-algo-declared-events-lower-case:p1
+// @cpt-begin:cpt-frontx-telemetry-algo-declared-events-lower-case:p1:inst-lc-check-case
+type UpperCaseNames<C> = {
+  [N in CatalogName<C>]: N extends Lowercase<N> ? never : N;
+}[CatalogName<C>];
+// @cpt-end:cpt-frontx-telemetry-algo-declared-events-lower-case:p1:inst-lc-check-case
+
 // @cpt-begin:cpt-frontx-telemetry-algo-declared-events-catalog-rules:p1:inst-check-reserved-namespace
 type ReservedNamespace = '' | 'frontx' | 'page_view' | 'session_start' | `autocapture_${string}`;
 // @cpt-end:cpt-frontx-telemetry-algo-declared-events-catalog-rules:p1:inst-check-reserved-namespace
@@ -107,7 +118,9 @@ type ReservedNamespace = '' | 'frontx' | 'page_view' | 'session_start' | `autoca
 type CatalogShapeCheck<C> = [OneSegmentNames<C>] extends [never]
   ? [BadDataNames<C>] extends [never]
     ? [NonJsonDataNames<C>] extends [never]
-      ? // @cpt-begin:cpt-frontx-telemetry-algo-declared-events-catalog-rules:p1:inst-check-shared-segment
+      ? [UpperCaseNames<C>] extends [never]
+        ? // @cpt-begin:cpt-frontx-telemetry-algo-declared-events-lower-case:p1:inst-lc-accept
+          // @cpt-begin:cpt-frontx-telemetry-algo-declared-events-catalog-rules:p1:inst-check-shared-segment
       IsUnion<CatalogNamespace<C>> extends true
       ? // @cpt-begin:cpt-frontx-telemetry-algo-declared-events-catalog-rules:p1:inst-refuse-mixed-namespaces
         TelemetryCatalogError<'The catalog names do not share one first segment'>
@@ -120,7 +133,11 @@ type CatalogShapeCheck<C> = [OneSegmentNames<C>] extends [never]
           TelemetryCatalogError<`The namespace "${CatalogNamespace<C>}" is empty or reserved`>
         : // @cpt-end:cpt-frontx-telemetry-algo-declared-events-catalog-rules:p1:inst-refuse-reserved-namespace
           TelemetryCatalogOk
-      : // @cpt-begin:cpt-frontx-telemetry-algo-declared-events-catalog-rules:p1:inst-refuse-non-json-values
+        : // @cpt-end:cpt-frontx-telemetry-algo-declared-events-lower-case:p1:inst-lc-accept
+          // @cpt-begin:cpt-frontx-telemetry-algo-declared-events-lower-case:p1:inst-lc-refuse
+          TelemetryCatalogError<`The name "${UpperCaseNames<C>}" holds an upper-case letter; declared names are lower case`>
+      : // @cpt-end:cpt-frontx-telemetry-algo-declared-events-lower-case:p1:inst-lc-refuse
+        // @cpt-begin:cpt-frontx-telemetry-algo-declared-events-catalog-rules:p1:inst-refuse-non-json-values
         TelemetryCatalogError<`The data of "${NonJsonDataNames<C>}" holds a value that is not JSON-like (strings, numbers, booleans, null, and arrays or records of them)`>
     : // @cpt-end:cpt-frontx-telemetry-algo-declared-events-catalog-rules:p1:inst-refuse-non-json-values
       TelemetryCatalogError<`The data of "${BadDataNames<C>}" is not a record of named values`>
@@ -129,7 +146,8 @@ type CatalogShapeCheck<C> = [OneSegmentNames<C>] extends [never]
 /**
  * Checks an event catalog against the namespace given beside it: the client's namespace option or
  * a microfrontend's namespace. Resolves to `true` when every name has at least two dot-separated
- * segments, every data shape is a record of named JSON-like values, all names share one non-reserved first
+ * segments, every data shape is a record of named JSON-like values, every name is lower case (equal
+ * to its own lower-case form), all names share one non-reserved first
  * segment and `NS` is exactly that segment; otherwise to a {@link TelemetryCatalogError}. A catalog
  * that declares no name needs no namespace and always passes.
  *

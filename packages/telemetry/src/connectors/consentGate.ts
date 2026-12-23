@@ -23,6 +23,7 @@
 // @cpt-dod:cpt-frontx-telemetry-dod-consent-gate-pause:p1
 // @cpt-dod:cpt-frontx-telemetry-dod-consent-gate-generations:p1
 // @cpt-dod:cpt-frontx-telemetry-dod-consent-gate-generation-walk:p1
+// @cpt-dod:cpt-frontx-telemetry-dod-consent-gate-different-user-walk:p1
 // @cpt-dod:cpt-frontx-telemetry-dod-connector-delivery-gate-pass-through:p1
 // @cpt-dod:cpt-frontx-telemetry-dod-microfrontend-reporting-mfe-limit:p1
 // @cpt-dod:cpt-frontx-telemetry-dod-microfrontend-reporting-limit-notice:p1
@@ -31,6 +32,9 @@
 // @cpt-dod:cpt-frontx-telemetry-dod-consent-source-missing:p1
 // @cpt-dod:cpt-frontx-telemetry-dod-consent-source-other-tab:p1
 // @cpt-state:cpt-frontx-telemetry-state-consent-source-use:p1
+// @cpt-dod:cpt-frontx-telemetry-dod-consent-gate-different-user:p1
+// @cpt-dod:cpt-frontx-telemetry-dod-consent-gate-data-cap:p1
+// @cpt-flow:cpt-frontx-telemetry-flow-consent-gate-different-user:p1
 
 // Consent gate. The pass-through stage hands each record to the consent rules, which drop,
 // hold or pass one frozen copy according to the effective consent state.
@@ -42,9 +46,11 @@ import type { TelemetryConsentOptions, TelemetryContext } from '../utils/types';
 import { newMarker } from '../utils/marker';
 import { pageTime } from '../utils/pageTime';
 import type { Inspector } from '../inspector/inspector';
+import { shortenQuoted } from '../utils/noticeKeys';
 import { isConsentState, type ConsentLockCause } from './consentSource';
 import type { TelemetryConnector, TelemetryConsentState } from './types';
-import { frozenCopy, setOwn } from './jsonLike';
+import { dataBytes, frozenCopy, MAX_DATA_BYTES, setOwn } from './jsonLike';
+import { takeGeneration } from './pageGeneration';
 import { createRelease, type ReleaseState } from './release';
 
 // One held record: its frozen copy, its mark and the generation it was made in, kept inside the
@@ -62,18 +68,27 @@ export type ConsentGateState = {
   /** The latest identity supplied before the client started, or during a pause. */
   keptIdentity: { id: TelemetryUserId } | undefined;
   /**
-   * The generation, for the page load, from 0. A reset the gate applies and a change of the
-   * effective state to denied each start a new one; a record of an older generation is never passed.
+   * The generation, taken from the page's counter when the client is created. A reset the gate
+   * applies and a change of the effective state to denied each take the next one, so no two clients
+   * of one page load ever have the same; a record of another generation is never passed.
    */
   generation: number;
   /** Raised on a deny, stays raised across denied to granted. */
   regrantMarker: boolean;
   /**
-   * The time on the page's monotonic clock, `pageTime()`, at which the effective state last changed
-   * from denied to granted or unknown; undefined while it never has. The receiver drops a reported entry produced
-   * at or before it.
+   * The time on the page's monotonic clock, `pageTime()`, at which the gate last began to take
+   * records after a time in which none could reach a connector later: the client's start, or the
+   * effective state leaving denied, or leaving unknown with holding off. Undefined while there was
+   * none. The receiver drops a reported entry produced at or before it.
    */
   deniedEnd: number | undefined;
+  /** When the pause that runs started, on the same clock; undefined outside a pause. */
+  pausedFrom: number | undefined;
+  /**
+   * The pauses that ended after `deniedEnd`, oldest first. A pause keeps the pending list, so the
+   * receiver drops only the entries produced during one, not those produced before it.
+   */
+  pauses: { from: number; to: number }[];
   /** The destroy second guard. */
   closed: boolean;
   /**
@@ -105,8 +120,10 @@ export type ConsentGateAccessor = {
   busy: () => boolean;
   /** The state of the release: idle, scheduled or running. */
   releaseState: () => ReleaseState;
-  /** The time the effective state last stopped being denied, or undefined while it never has. */
+  /** The kept denied-end time, or undefined while there is none. */
   deniedEnd: () => number | undefined;
+  /** Whether a reported entry produced at `time` is one the gate would have dropped: the receiver's question. */
+  madeWhileDropping: (time: number) => boolean;
   /** Why the gate is locked, or undefined while it is not. */
   lockCause: () => ConsentLockCause | undefined;
   /** The current generation: the events manager stamps it beside each record, a shell flow tracker reads it. */
@@ -115,12 +132,15 @@ export type ConsentGateAccessor = {
 
 const HOLD_LIMIT = 1000;
 const MFE_LIMIT = 500;
+// The most ended pauses kept; past it the denied-end time moves to the end of the oldest one.
+const PAUSE_LIMIT = 100;
 // The most queued operations one outermost operation runs; the rest are dropped.
-const QUEUE_DRAIN_LIMIT = 100;
+export const QUEUE_DRAIN_LIMIT = 100;
 // The most records one release portion passes in one task.
 const PORTION_SIZE = 100;
-// A consent check older than this, on the page's monotonic clock, is stale before an immediate-path record.
-const STALE_CHECK_MS = 1000;
+// A consent check older than this, on the page's monotonic clock, is stale before an immediate-path record
+// and before a call that passes an identity or a consent change to connectors inside it.
+export const STALE_CHECK_MS = 1000;
 // The least time between two pause notices of one pause, on the page's monotonic clock.
 const PAUSE_NOTICE_INTERVAL_MS = 60_000;
 const PAUSE_NOTICE =
@@ -128,15 +148,14 @@ const PAUSE_NOTICE =
 
 // A setConsent, identify or resetIdentity call waiting for the running gate operation to end.
 // `consent` is the state a queued setConsent asks for; identify and resetIdentity carry none.
-// `kind` says what the call is; `different` is set for an identify whose identifier differs from the
-// one the user-info manager held before the call (none held is not different). `own` is set for a
-// setConsent call of this tab, not for a state the consent check applies.
+// `kind` says what the call is. An identify of a user other than the known one waits as two calls:
+// the reset it implies, of kind `reset`, and then the identify. `own` is set for a setConsent call
+// of this tab, not for a state the consent check applies.
 type QueuedCall = {
   run: () => void;
   kind: 'consent' | 'identify' | 'reset';
   consent?: TelemetryConsentState;
   own?: boolean;
-  different?: boolean;
 };
 
 // Where a consent state comes from: the application's own `setConsent` call in this tab, the
@@ -195,7 +214,7 @@ export type ConsentGate = {
    * `busyOnArrival` says whether a gate operation was running when the record arrived, read before
    * the stage marks the gate busy, or the consent check before the record did not succeed; the
    * immediate path needs neither. `generation` is the one the record was made in, carried beside it.
-   * Returns false when the rules dropped the record, true when they passed it or left it pending.
+   * Returns true when the record was passed at once or held, false when it was dropped on arrival.
    */
   applyRules: (
     record: TelemetryRecord,
@@ -203,6 +222,8 @@ export type ConsentGate = {
     generation: number,
     marked?: boolean,
     busyOnArrival?: boolean,
+    /** The declared-call mark: the record was made through a declared call, so the data cap applies. */
+    declared?: boolean,
   ) => boolean;
   /** Marks the gate busy for a never-queued operation (record rules, start pass, destroy drop). */
   runBusy: (operation: () => void) => void;
@@ -227,8 +248,12 @@ export type ConsentGate = {
   takeSourceState: (state: TelemetryConsentState) => void;
   /** Locks the gate for the client's life: every read of the effective state gives denied from here on. */
   lock: (cause: ConsentLockCause) => void;
-  /** Stamps the identifier at once, then runs identity through the gate through the queue. */
-  identify: (id: TelemetryUserId, deps: IdentityDeps) => void;
+  /**
+   * Stamps the identifier at once, then runs identity through the gate through the queue. An
+   * identifier other than the known user's is the application's own reset followed by the identify;
+   * `askedByHandler` says whether a connector handler made the call, so that reset is not announced.
+   */
+  identify: (id: TelemetryUserId, deps: IdentityDeps, askedByHandler?: boolean) => void;
   /**
    * Clears the stamp at once, then runs the identity reset through the queue. A reset the
    * consent check found comes in as `found`: it is not written and not announced.
@@ -278,6 +303,11 @@ export type ConsentGate = {
    * check found reaches connectors before the client closes and its queue is dropped.
    */
   drainQueued: () => void;
+  /**
+   * Runs `call` once no gate operation runs: now when the gate is idle, else right after the
+   * outermost running operation has ended and its queue has been drained.
+   */
+  whenIdle: (call: () => void) => void;
   /** For tests only: bypasses the queue and the validation. */
   testHooks: ConsentGateTestHooks;
 };
@@ -355,9 +385,13 @@ export function createConsentGate(params: {
     hold: [],
     heldIdentity: undefined,
     keptIdentity: undefined,
-    generation: 0,
+    // @cpt-begin:cpt-frontx-telemetry-algo-consent-gate-generation:p1:inst-gen-create
+    generation: takeGeneration(),
+    // @cpt-end:cpt-frontx-telemetry-algo-consent-gate-generation:p1:inst-gen-create
     regrantMarker: false,
     deniedEnd: undefined,
+    pausedFrom: undefined,
+    pauses: [],
     closed: false,
     closing: false,
     paused: false,
@@ -388,6 +422,8 @@ export function createConsentGate(params: {
   // @cpt-state:cpt-frontx-telemetry-state-microfrontend-reporting-limit-notice:p1
   // The limit-notice state: ARMED (false) or SHOWN (true); one per gate, initial ARMED.
   let mfeNoticeShown = false;
+  // Calls waiting for the gate to become idle, run at the end of the outermost operation.
+  let idleCalls: (() => void)[] = [];
 
   // @cpt-algo:cpt-frontx-telemetry-algo-consent-gate-effective-state:p1
   const effectiveState = (): TelemetryConsentState => {
@@ -437,14 +473,24 @@ export function createConsentGate(params: {
     state.consent = next;
   };
 
-  // Keeps the time a denial ended: run after every change of the set state, with the effective
-  // state before it. A locked gate is denied for life, so it never keeps one.
+  // Whether the consent rules drop every record in an effective state, outside a pause.
+  const drops = (effective: TelemetryConsentState): boolean =>
+    effective === 'denied' || (effective === 'unknown' && !state.options.holdWhileUnknown);
+
+  // The pauses that ended before this time say nothing it does not.
+  const keepDeniedEnd = (): void => {
+    state.deniedEnd = pageTime();
+    state.pauses = [];
+  };
+
+  // Keeps the time the gate began to take records again: run after every change of the set state,
+  // with the effective state before it. A locked gate is denied for life, so it never keeps one.
   // @cpt-algo:cpt-frontx-telemetry-algo-consent-gate-denied-end:p1
   const noteDeniedEnd = (before: TelemetryConsentState): void => {
     // @cpt-begin:cpt-frontx-telemetry-algo-consent-gate-denied-end:p1:inst-de-check
-    if (before === 'denied' && effectiveState() !== 'denied') {
+    if (drops(before) && !drops(effectiveState())) {
       // @cpt-begin:cpt-frontx-telemetry-algo-consent-gate-denied-end:p1:inst-de-keep
-      state.deniedEnd = pageTime();
+      keepDeniedEnd();
       // @cpt-end:cpt-frontx-telemetry-algo-consent-gate-denied-end:p1:inst-de-keep
     }
     // @cpt-end:cpt-frontx-telemetry-algo-consent-gate-denied-end:p1:inst-de-check
@@ -452,6 +498,12 @@ export function createConsentGate(params: {
     return;
     // @cpt-end:cpt-frontx-telemetry-algo-consent-gate-denied-end:p1:inst-de-return
   };
+
+  // Both times are whole milliseconds of one clock. An entry of the same millisecond as an edge may
+  // have been made on either side of it, so it counts as made while records were dropped.
+  const madeWhileDropping = (time: number): boolean =>
+    (state.deniedEnd !== undefined && time <= state.deniedEnd) ||
+    state.pauses.some(({ from, to }) => time >= from && time <= to);
 
   // The generation: read for each record the events manager builds and by a shell flow tracker,
   // and started anew by a reset the gate applies and by a change of the effective state to denied.
@@ -463,7 +515,7 @@ export function createConsentGate(params: {
   };
   const startGeneration = (): void => {
     // @cpt-begin:cpt-frontx-telemetry-algo-consent-gate-generation:p1:inst-gen-raise
-    state.generation += 1;
+    state.generation = takeGeneration();
     // @cpt-end:cpt-frontx-telemetry-algo-consent-gate-generation:p1:inst-gen-raise
     // Every pending record, in both limits, is dropped without being passed. A scheduled portion
     // finds the list empty; a running portion or page-hide pass ends before its next record, because
@@ -570,6 +622,44 @@ export function createConsentGate(params: {
     // @cpt-end:cpt-frontx-telemetry-algo-consent-gate-regrant-removal:p1:inst-rg-return
   };
 
+  // The data cap on a record from a declared call, measured on the frozen copy the rules just made,
+  // as the receiver measures a microfrontend entry. A record without the mark is not measured.
+  // Returns false when the copy is dropped.
+  // @cpt-algo:cpt-frontx-telemetry-algo-consent-gate-data-cap:p1
+  const withinDataCap = (copy: Readonly<TelemetryRecord>, declared: boolean): boolean => {
+    // @cpt-begin:cpt-frontx-telemetry-algo-consent-gate-data-cap:p1:inst-cap-check-mark
+    if (!declared) {
+      // @cpt-begin:cpt-frontx-telemetry-algo-consent-gate-data-cap:p1:inst-cap-skip
+      return true;
+      // @cpt-end:cpt-frontx-telemetry-algo-consent-gate-data-cap:p1:inst-cap-skip
+    }
+    // @cpt-end:cpt-frontx-telemetry-algo-consent-gate-data-cap:p1:inst-cap-check-mark
+    // @cpt-begin:cpt-frontx-telemetry-algo-consent-gate-data-cap:p1:inst-cap-measure
+    const bytes = dataBytes(copy.data);
+    // @cpt-end:cpt-frontx-telemetry-algo-consent-gate-data-cap:p1:inst-cap-measure
+    // @cpt-begin:cpt-frontx-telemetry-algo-consent-gate-data-cap:p1:inst-cap-check-over
+    if (bytes > MAX_DATA_BYTES) {
+      // Neither passed nor kept pending.
+      // @cpt-begin:cpt-frontx-telemetry-algo-consent-gate-data-cap:p1:inst-cap-drop
+      // @cpt-begin:cpt-frontx-telemetry-algo-consent-gate-data-cap:p1:inst-cap-notice
+      params.inspector.notice(
+        `the record "${shortenQuoted(copy.name)}" was dropped: its data is over ${MAX_DATA_BYTES} bytes`,
+      );
+      // @cpt-end:cpt-frontx-telemetry-algo-consent-gate-data-cap:p1:inst-cap-notice
+      // @cpt-end:cpt-frontx-telemetry-algo-consent-gate-data-cap:p1:inst-cap-drop
+      // @cpt-begin:cpt-frontx-telemetry-algo-consent-gate-data-cap:p1:inst-cap-return-dropped
+      return false;
+      // @cpt-end:cpt-frontx-telemetry-algo-consent-gate-data-cap:p1:inst-cap-return-dropped
+    }
+    // @cpt-end:cpt-frontx-telemetry-algo-consent-gate-data-cap:p1:inst-cap-check-over
+    // Data of exactly 2048 bytes goes on.
+    // @cpt-begin:cpt-frontx-telemetry-algo-consent-gate-data-cap:p1:inst-cap-go-on
+    // @cpt-begin:cpt-frontx-telemetry-algo-consent-gate-data-cap:p1:inst-cap-return
+    return true;
+    // @cpt-end:cpt-frontx-telemetry-algo-consent-gate-data-cap:p1:inst-cap-return
+    // @cpt-end:cpt-frontx-telemetry-algo-consent-gate-data-cap:p1:inst-cap-go-on
+  };
+
   // @cpt-algo:cpt-frontx-telemetry-algo-consent-gate-apply-rules:p1
   const applyRules = (
     record: TelemetryRecord,
@@ -577,6 +667,7 @@ export function createConsentGate(params: {
     generation: number,
     marked = false,
     busyOnArrival = false,
+    declared = false,
   ): boolean => {
     // @cpt-begin:cpt-frontx-telemetry-algo-consent-gate-apply-rules:p1:inst-rules-check-closed
     if (state.closed) {
@@ -599,7 +690,7 @@ export function createConsentGate(params: {
     }
     // @cpt-end:cpt-frontx-telemetry-algo-consent-gate-apply-rules:p1:inst-rules-check-paused
     // @cpt-begin:cpt-frontx-telemetry-algo-consent-gate-apply-rules:p1:inst-rules-check-drop
-    if (effective === 'denied' || (effective === 'unknown' && !state.options.holdWhileUnknown)) {
+    if (drops(effective)) {
       // @cpt-begin:cpt-frontx-telemetry-algo-consent-gate-apply-rules:p1:inst-rules-drop
       // @cpt-begin:cpt-frontx-telemetry-algo-consent-gate-apply-rules:p1:inst-rules-return-dropped
       return false;
@@ -613,6 +704,10 @@ export function createConsentGate(params: {
       return false;
     }
     // @cpt-end:cpt-frontx-telemetry-algo-consent-gate-apply-rules:p1:inst-rules-copy
+    // Only a record the rules then pass or keep pending is measured: every drop above returned first.
+    if (!withinDataCap(copy, declared)) {
+      return false;
+    }
     // @cpt-begin:cpt-frontx-telemetry-algo-consent-gate-apply-rules:p1:inst-rules-strip
     const received = removeUserFields(copy);
     // @cpt-end:cpt-frontx-telemetry-algo-consent-gate-apply-rules:p1:inst-rules-strip
@@ -660,6 +755,16 @@ export function createConsentGate(params: {
     return found;
   };
 
+  const runIdleCalls = (): void => {
+    while (!state.busy && idleCalls.length > 0) {
+      (idleCalls.shift() as () => void)();
+    }
+  };
+  const whenIdle = (call: () => void): void => {
+    idleCalls.push(call);
+    runIdleCalls();
+  };
+
   // Marks the gate busy for an operation that is never queued (applying the rules to a record,
   // the start pass, the destroy drop). Nested inside a running operation it simply runs; as the
   // outermost operation it drains the queue once it ends, also when an operation threw, and then
@@ -698,14 +803,18 @@ export function createConsentGate(params: {
           );
           // @cpt-end:cpt-frontx-telemetry-algo-consent-gate-operation-queue:p1:inst-q-limit-notice
         }
-        // One denial and one reset from the dropped calls, then the last consent change. Every
-        // identify among them stays dropped.
+        // One denial and one reset from the dropped calls, then the last consent change, then the
+        // last identify unless a reset was asked after it, so connectors end on the identity records
+        // carry: the stamp moved at each call. The identify runs after the reset, and is held, as
+        // any identify is, while a denial or an unknown waits.
         // @cpt-begin:cpt-frontx-telemetry-algo-consent-gate-operation-queue:p1:inst-q-limit-last-consent
         const kept = new Set<QueuedCall>();
+        const lastReset = dropped.map((call) => call.kind).lastIndexOf('reset');
         for (const matches of [
           (call: QueuedCall) => call.consent === 'denied',
           (call: QueuedCall) => call.kind === 'reset',
           (call: QueuedCall) => call.consent !== undefined,
+          (call: QueuedCall) => call.kind === 'identify' && dropped.indexOf(call) > lastReset,
         ]) {
           const call = [...dropped].reverse().find(matches);
           if (call === undefined || kept.has(call)) {
@@ -754,6 +863,8 @@ export function createConsentGate(params: {
       scheduleRelease();
     }
     // @cpt-end:cpt-frontx-telemetry-algo-consent-gate-apply-rules:p1:inst-rules-pending-behind
+    // What waited for the gate to be idle runs now, outside every gate operation; it catches its own errors.
+    runIdleCalls();
     if (firstError) {
       throw firstError.error;
     }
@@ -927,7 +1038,8 @@ export function createConsentGate(params: {
     // @cpt-end:cpt-frontx-telemetry-algo-consent-gate-consent-change:p1:inst-chg-announce
     // Kept before any connector hears of the change, so a report a handler passes in meets it,
     // and before the comparison: a denial set before start can end after a pause at start told
-    // connectors unknown, also in unknown, which passes nothing to them.
+    // connectors unknown, also in unknown, which passes nothing to them. With holding off, a change
+    // from unknown to granted is kept too.
     // @cpt-begin:cpt-frontx-telemetry-algo-consent-gate-consent-change:p1:inst-chg-denied-end
     noteDeniedEnd(effectiveBefore);
     // @cpt-end:cpt-frontx-telemetry-algo-consent-gate-consent-change:p1:inst-chg-denied-end
@@ -1044,7 +1156,8 @@ export function createConsentGate(params: {
   };
 
   // Delivery open between connectors: dispatch asks after each record handler returns. Closed when a
-  // queued call asks for a consent change that ends the grant, resets the identity or identifies a different user, and
+  // queued call asks for a consent change that ends the grant or resets the identity, the reset an
+  // identify of a different user implies included, and
   // when a denial, a reset or a pause was applied since the record's dispatch began (`since`, the
   // count of those then). Inside destroy's page-hide pass (`closing`) only a queued denial or reset
   // closes it. A destroyed client alone does not: a record whose dispatch began, also one a destroy
@@ -1052,12 +1165,7 @@ export function createConsentGate(params: {
   // @cpt-algo:cpt-frontx-telemetry-algo-consent-gate-delivery-open:p1
   const deliveryOpen = (closing = false, since = stops): boolean => {
     // @cpt-begin:cpt-frontx-telemetry-algo-consent-gate-delivery-open:p1:inst-do-check-waiting
-    const waiting = state.queue.some(
-      (call) =>
-        call.kind === 'reset' ||
-        call.consent === 'denied' ||
-        (!closing && call.kind === 'identify' && call.different === true),
-    );
+    const waiting = state.queue.some((call) => call.kind === 'reset' || call.consent === 'denied');
     if (waiting || (!closing && grantEndWaiting())) {
       return false;
     }
@@ -1263,6 +1371,7 @@ export function createConsentGate(params: {
     const before = effectiveState();
     // @cpt-begin:cpt-frontx-telemetry-algo-consent-gate-pause:p1:inst-ps-mark
     state.paused = true;
+    state.pausedFrom = pageTime();
     stops += 1;
     // @cpt-begin:cpt-frontx-telemetry-state-consent-gate-release:p1:inst-rs-pause
     release.cancel();
@@ -1298,6 +1407,15 @@ export function createConsentGate(params: {
     if (state.closed || !state.paused) {
       return;
     }
+    // @cpt-begin:cpt-frontx-telemetry-algo-consent-gate-pause:p1:inst-ps-keep-period
+    if (state.pausedFrom !== undefined) {
+      state.pauses.push({ from: state.pausedFrom, to: pageTime() });
+      state.pausedFrom = undefined;
+      if (state.pauses.length > PAUSE_LIMIT) {
+        state.deniedEnd = state.pauses.shift()?.to;
+      }
+    }
+    // @cpt-end:cpt-frontx-telemetry-algo-consent-gate-pause:p1:inst-ps-keep-period
     // @cpt-begin:cpt-frontx-telemetry-algo-consent-gate-pause:p1:inst-ps-end
     state.paused = false;
     // @cpt-end:cpt-frontx-telemetry-algo-consent-gate-pause:p1:inst-ps-end
@@ -1445,17 +1563,65 @@ export function createConsentGate(params: {
     // @cpt-end:cpt-frontx-telemetry-algo-consent-gate-identity-through-gate:p1:inst-idg-return
   };
 
-  const identify = (id: TelemetryUserId, deps: IdentityDeps): void => {
-    // @cpt-begin:cpt-frontx-telemetry-algo-consent-gate-operation-queue:p1:inst-q-run-stamp
-    // @cpt-begin:cpt-frontx-telemetry-algo-consent-gate-identity-through-gate:p1:inst-idg-shipped-stamp
-    const previous = deps.userInfo.current?.();
+  // An identify of a user other than the known one is the application's own reset followed by the
+  // identify. The known user is the stamp at the call, which every earlier call, queued or not, has
+  // already moved; two identifiers are the same user only when they are strictly equal. A destroyed
+  // client takes no reset from it.
+  // @cpt-algo:cpt-frontx-telemetry-algo-consent-gate-different-user:p1
+  const identify = (id: TelemetryUserId, deps: IdentityDeps, askedByHandler = false): void => {
+    // @cpt-begin:cpt-frontx-telemetry-algo-consent-gate-different-user:p1:inst-du-read-known
+    const known = deps.userInfo.current?.();
+    // @cpt-end:cpt-frontx-telemetry-algo-consent-gate-different-user:p1:inst-du-read-known
+    // @cpt-begin:cpt-frontx-telemetry-algo-consent-gate-different-user:p1:inst-du-check-same
+    if (known === undefined || known === id || gone(deps) || state.closed) {
+      // @cpt-begin:cpt-frontx-telemetry-algo-consent-gate-different-user:p1:inst-du-not-reset
+      // @cpt-begin:cpt-frontx-telemetry-algo-consent-gate-operation-queue:p1:inst-q-run-stamp
+      // @cpt-begin:cpt-frontx-telemetry-algo-consent-gate-identity-through-gate:p1:inst-idg-shipped-stamp
+      deps.userInfo.identify(id);
+      // @cpt-end:cpt-frontx-telemetry-algo-consent-gate-identity-through-gate:p1:inst-idg-shipped-stamp
+      // @cpt-end:cpt-frontx-telemetry-algo-consent-gate-operation-queue:p1:inst-q-run-stamp
+      enqueueOrRun(() => identityThroughGate(id, deps), { kind: 'identify' });
+      // @cpt-end:cpt-frontx-telemetry-algo-consent-gate-different-user:p1:inst-du-not-reset
+      // @cpt-begin:cpt-frontx-telemetry-algo-consent-gate-different-user:p1:inst-du-return-same
+      return;
+      // @cpt-end:cpt-frontx-telemetry-algo-consent-gate-different-user:p1:inst-du-return-same
+    }
+    // @cpt-end:cpt-frontx-telemetry-algo-consent-gate-different-user:p1:inst-du-check-same
+    // The inspector of the production build shows nothing.
+    // @cpt-begin:cpt-frontx-telemetry-algo-consent-gate-different-user:p1:inst-du-notice
+    params.inspector.notice('identify was called with a user other than the identified one; it was taken as resetIdentity() followed by identify');
+    // @cpt-end:cpt-frontx-telemetry-algo-consent-gate-different-user:p1:inst-du-notice
+    // At the call and never queued: a record built from here on carries `id`, never the earlier user.
+    // @cpt-begin:cpt-frontx-telemetry-algo-consent-gate-different-user:p1:inst-du-restamp
+    // @cpt-begin:cpt-frontx-telemetry-flow-consent-gate-different-user:p1:inst-du-call
+    deps.userInfo.clear();
     deps.userInfo.identify(id);
-    // @cpt-end:cpt-frontx-telemetry-algo-consent-gate-identity-through-gate:p1:inst-idg-shipped-stamp
-    // @cpt-end:cpt-frontx-telemetry-algo-consent-gate-operation-queue:p1:inst-q-run-stamp
-    enqueueOrRun(() => identityThroughGate(id, deps), {
-      kind: 'identify',
-      different: previous !== undefined && previous !== id,
-    });
+    // @cpt-end:cpt-frontx-telemetry-flow-consent-gate-different-user:p1:inst-du-call
+    // @cpt-end:cpt-frontx-telemetry-algo-consent-gate-different-user:p1:inst-du-restamp
+    // The reset, as the application's own `resetIdentity()`, and then the identify. Queued behind a
+    // running operation they wait as two calls, so the reset closes delivery and counts as a reset at
+    // the queue's limit; otherwise they run in one operation, so a call a connector handler makes
+    // during the reset waits until both have run.
+    // @cpt-begin:cpt-frontx-telemetry-algo-consent-gate-different-user:p1:inst-du-queue
+    // @cpt-begin:cpt-frontx-telemetry-algo-consent-gate-different-user:p1:inst-du-queue-rules
+    // @cpt-begin:cpt-frontx-telemetry-flow-consent-gate-different-user:p1:inst-du-run
+    const reset = (): void => identityReset(deps, 'own', askedByHandler);
+    const identity = (): void => identityThroughGate(id, deps);
+    if (state.busy) {
+      enqueueOrRun(reset, { kind: 'reset' });
+      enqueueOrRun(identity, { kind: 'identify' });
+    } else {
+      runBusy(() => {
+        reset();
+        identity();
+      });
+    }
+    // @cpt-end:cpt-frontx-telemetry-flow-consent-gate-different-user:p1:inst-du-run
+    // @cpt-end:cpt-frontx-telemetry-algo-consent-gate-different-user:p1:inst-du-queue-rules
+    // @cpt-end:cpt-frontx-telemetry-algo-consent-gate-different-user:p1:inst-du-queue
+    // @cpt-begin:cpt-frontx-telemetry-algo-consent-gate-different-user:p1:inst-du-return
+    return;
+    // @cpt-end:cpt-frontx-telemetry-algo-consent-gate-different-user:p1:inst-du-return
   };
 
   // A reset carries no identity, so after start the gate passes it whatever the consent state, also
@@ -1562,6 +1728,12 @@ export function createConsentGate(params: {
       return;
     }
     // @cpt-end:cpt-frontx-telemetry-algo-consent-gate-start-pass:p1:inst-sp-check-closed
+    // Until here every record was kept from connectors, whatever the consent state.
+    // @cpt-begin:cpt-frontx-telemetry-algo-consent-gate-start-pass:p1:inst-sp-keep-time
+    if (!isLocked()) {
+      keepDeniedEnd();
+    }
+    // @cpt-end:cpt-frontx-telemetry-algo-consent-gate-start-pass:p1:inst-sp-keep-time
     releaseDeps = deps;
     runBusy(() => {
       // @cpt-begin:cpt-frontx-telemetry-algo-consent-gate-start-pass:p1:inst-sp-read-state
@@ -1662,6 +1834,7 @@ export function createConsentGate(params: {
     state.queue = [];
     releaseDeps = undefined;
     releaseWanted = false;
+    idleCalls = [];
     // @cpt-end:cpt-frontx-telemetry-algo-consent-gate-destroy-drop:p1:inst-dd-drop-all
     // @cpt-begin:cpt-frontx-telemetry-algo-consent-gate-destroy-drop:p1:inst-dd-cancel-release
     release.cancel();
@@ -1707,6 +1880,7 @@ export function createConsentGate(params: {
         state.closing = wasClosing;
       }
     },
+    whenIdle,
     pause,
     endPause,
     isPaused: () => state.paused,
@@ -1732,8 +1906,9 @@ export function createConsentGate(params: {
       releaseState: () => release.state(),
       // @cpt-begin:cpt-frontx-telemetry-algo-consent-gate-denied-end:p1:inst-de-read
       deniedEnd: () => state.deniedEnd,
-      lockCause: () => lockedBy,
+      madeWhileDropping,
       // @cpt-end:cpt-frontx-telemetry-algo-consent-gate-denied-end:p1:inst-de-read
+      lockCause: () => lockedBy,
       generation: currentGeneration,
     },
     testHooks: {
@@ -1769,9 +1944,9 @@ export function createGateStage(
   staleCheck?: () => { lastCheckTime: () => number | undefined; writeOutstanding: () => boolean; check: () => boolean } | undefined,
 ): TelemetryContext['gateStage'] {
   const hasRecordHandler = connectors.some((connector) => !!connector.onRecord);
-  // The generation the record was made in and its microfrontend mark travel beside it, never as
-  // fields of it, so the frozen copy a connector receives carries neither.
-  const rules = (record: TelemetryRecord, generation: number, marked?: boolean): boolean => {
+  // The generation the record was made in, its microfrontend mark and its declared-call mark travel
+  // beside it, never as fields of it, so the frozen copy a connector receives carries none of them.
+  const rules = (record: TelemetryRecord, generation: number, marked?: boolean, declared?: boolean): boolean => {
     // The stale check runs before the gate is marked busy: the record would pass at once under a
     // grant, and the last check is more than a second old, so the check runs first and the rules
     // then read the effective state again.
@@ -1801,14 +1976,17 @@ export function createGateStage(
     // @cpt-end:cpt-frontx-telemetry-algo-consent-gate-apply-rules:p1:inst-rules-stale-check
     // Read before the stage marks the gate busy: the immediate path needs an idle gate and a check that succeeded.
     const busyOnArrival = gate.accessor.busy() || checkFailed;
+    // Whether the rules kept the record, passed at once or held, or dropped it on arrival.
     let kept = false;
     gate.runBusy(() => {
-      kept = gate.applyRules(record, { dispatchRecord, logger, isDestroyed }, generation, marked, busyOnArrival);
+      // @cpt-begin:cpt-frontx-telemetry-algo-consent-gate-data-cap:p1:inst-cap-carry
+      kept = gate.applyRules(record, { dispatchRecord, logger, isDestroyed }, generation, marked, busyOnArrival, declared);
+      // @cpt-end:cpt-frontx-telemetry-algo-consent-gate-data-cap:p1:inst-cap-carry
     });
     return kept;
   };
-  return (record, generation, marked = false) =>
-    passThroughRecord(record, (r, m) => rules(r, generation, m), hasRecordHandler, marked);
+  return (record, generation, marked = false, declared = false) =>
+    passThroughRecord(record, (r, m) => rules(r, generation, m, declared), hasRecordHandler, marked);
 }
 
 // Returns false only when the consent rules dropped the record.

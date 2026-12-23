@@ -1,6 +1,7 @@
 import Ajv2020 from 'ajv/dist/2020';
 import { describe, expect, it } from 'vitest';
 import { telemetryReportPayloadSchema } from '../reporting/payloadSchema';
+import { withProtocol } from './helpers/report';
 
 const validate = new Ajv2020({ strict: false }).compile(telemetryReportPayloadSchema);
 
@@ -9,7 +10,7 @@ function entry(extra: Record<string, unknown> = {}): Record<string, unknown> {
 }
 
 function payload(extra: Record<string, unknown> = {}): Record<string, unknown> {
-  return { protocol_version: 1, namespace: 'orders', mfe_entry_id: 'orders-mfe', entries: [entry()], ...extra };
+  return withProtocol({ namespace: 'orders', mfe_entry_id: 'orders-mfe', entries: [entry()], ...extra }, 0);
 }
 
 function without(source: Record<string, unknown>, key: string): Record<string, unknown> {
@@ -63,6 +64,27 @@ describe('telemetryReportPayloadSchema', () => {
     ['null', null],
   ])('rejects protocol_version %s', (_label, version) => {
     expect(validate(payload({ protocol_version: version }))).toBe(false);
+  });
+
+  it('accepts an entry without generation and page, and one with page null', () => {
+    const bare = { namespace: 'orders', mfe_entry_id: 'orders-mfe', protocol_version: 1 };
+    expect(validate({ ...bare, entries: [entry()] })).toBe(true);
+    expect(validate({ ...bare, entries: [entry({ generation: 3, page: null })] })).toBe(true);
+    expect(
+      validate({ ...bare, entries: [entry({ generation: 0, page: '0b8a9c2e-1f3d-4a5b-8c6d-7e8f9a0b1c2d' })] }),
+    ).toBe(true);
+  });
+
+  it('puts no range on generation and no pattern or length on page', () => {
+    expect(validate(payload({ entries: [entry({ generation: -4, page: '/orders/42' })] }))).toBe(true);
+  });
+
+  it.each([
+    ['a string generation', { generation: '0' }],
+    ['a fractional generation', { generation: 1.5 }],
+    ['a numeric page', { page: 5 }],
+  ])('rejects an entry with %s', (_label, extra) => {
+    expect(validate(payload({ entries: [entry(extra)] }))).toBe(false);
   });
 
   it.each(['protocol_version', 'namespace', 'mfe_entry_id', 'entries'])('rejects a payload without %s', (key) => {

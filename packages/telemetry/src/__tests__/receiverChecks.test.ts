@@ -8,6 +8,7 @@ import {
   createReceiverChecksState,
   PACKAGE_DEFINED_NAMES,
 } from '../receiver/checks';
+import { withProtocol } from './helpers/report';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -29,13 +30,13 @@ const entry = (over: Record<string, unknown> = {}) => ({
   time_produced: 1,
   ...over,
 });
-const payload = (over: Record<string, unknown> = {}) => ({
-  protocol_version: 1,
-  namespace: 'billing',
-  mfe_entry_id: 'billing-mfe',
-  entries: [entry()],
-  ...over,
-});
+const payload = (over: Record<string, unknown> = {}) =>
+  withProtocol({
+    namespace: 'billing',
+    mfe_entry_id: 'billing-mfe',
+    entries: [entry()],
+    ...over,
+  }, 0);
 
 describe('payload check', () => {
   it.each([
@@ -161,7 +162,7 @@ describe('entry check', () => {
 
   it('accepts a declared entry and ignores unknown fields', () => {
     const { result } = check(entry({ extra: 1, data: { a: 1 } }));
-    expect(result).toEqual({ kind: 'declared', name: 'billing.paid', data: { a: 1 }, time_produced: 1 });
+    expect(result).toEqual({ kind: 'declared', name: 'billing.paid', data: { a: 1 }, time_produced: 1, page: null });
   });
 
   it.each([
@@ -307,10 +308,41 @@ describe('entry fields are read once', () => {
       },
     };
     const result = checkEntry(state, hostile, 'billing');
-    expect(result).toEqual({ kind: 'declared', name: 'billing.paid', data: { a: 1 }, time_produced: 7 });
+    expect(result).toEqual({ kind: 'declared', name: 'billing.paid', data: { a: 1 }, time_produced: 7, page: null });
     expect(timeReads).toBe(1);
     expect(dataReads).toBe(1);
     expect(nameReads).toBe(1);
+  });
+
+  it('reads the generation and the page reference once each', () => {
+    const { state } = make('development');
+    const page = '0b8a9c2e-1f3d-4a5b-8c6d-7e8f9a0b1c2d';
+    let generationReads = 0;
+    let pageReads = 0;
+    const hostile = {
+      kind: 'declared',
+      name: 'billing.paid',
+      time_produced: 7,
+      get generation() {
+        generationReads += 1;
+        return generationReads === 1 ? 3 : 'x';
+      },
+      get page() {
+        pageReads += 1;
+        return pageReads === 1 ? page : '/path';
+      },
+    };
+    const result = checkEntry(state, hostile, 'billing');
+    expect(result).toEqual({ kind: 'declared', name: 'billing.paid', time_produced: 7, generation: 3, page });
+    expect(generationReads).toBe(1);
+    expect(pageReads).toBe(1);
+  });
+
+  it('returns the generation as stated, whatever its value, for the receipt to check', () => {
+    const { state } = make('development');
+    for (const generation of ['0', -1, 0.5, null, undefined, 2]) {
+      expect(checkEntry(state, entry({ generation }), 'billing')?.generation).toBe(generation);
+    }
   });
 });
 

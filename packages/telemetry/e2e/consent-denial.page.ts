@@ -78,6 +78,17 @@ window.__denial = {
     timer ??= setInterval(() => client.logEvent('tick'), 50);
   },
   deny: () => client.setConsent('denied'),
+  reset: () => client.resetIdentity(),
+  // Takes the client's consent lock and keeps it until the page unloads, so no consent write of the
+  // client gets it before then.
+  holdConsentLock: () =>
+    new Promise<void>((held) => {
+      void navigator.locks.request('telemetry_consent', () => {
+        held();
+        return new Promise<void>(() => {});
+      });
+    }),
+  stored: () => JSON.parse(localStorage.getItem(CONSENT_KEY) ?? 'null') as Snapshot | null,
   writtenAt: () => Number(localStorage.getItem(WRITTEN_KEY) ?? 0),
   records: () => records.slice(),
   changes: () => changes.slice(),
@@ -89,6 +100,9 @@ declare global {
     __denial: {
       recordEvery50ms: () => void;
       deny: () => void;
+      reset: () => void;
+      holdConsentLock: () => Promise<void>;
+      stored: () => Snapshot | null;
       writtenAt: () => number;
       records: () => number[];
       changes: () => { state: string; at: number }[];
