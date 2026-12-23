@@ -114,8 +114,8 @@ its own - it composes existing kit primitives (`sheet`, `button`, `input`,
   `private: true` gated *any* publication on the full MVP set plus #495; that
   gate was consciously revised (2026-08-07) — the `alpha` pre-release channel
   opened with the 19-component set so templates can consume the kit while the
-  remaining MVP components land. The original gates now guard the *stable*
-  (`latest`) release instead: the full MVP component set, #495 approving the
+  remaining MVP components land. The original gates guarded the *stable*
+  (`latest`) release: the full MVP component set, #495 approving the
   package's architecture ownership, traceability, and version policy. The
   CDSL artifacts that used to be on this list now exist under `architecture/`.
   Stable versions have since been published to `latest` from `main`, so the
