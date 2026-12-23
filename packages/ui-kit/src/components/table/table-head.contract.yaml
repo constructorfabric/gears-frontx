@@ -71,7 +71,7 @@ invariants:
       narrowed further, and no step moves it to its floor against the
       input. The last column also stops where the table would drop below
       its own min-width (960px in the collection view), so the width the
-      handle announces is the one on screen. The
+      handle announces is the one the column renders at, in CSS pixels. The
       handle is named "<heading text> width" ("Column width" when the
       heading has no text), with the current width in pixels appended once
       a drag starts or an arrow key moves it. As a focusable separator it

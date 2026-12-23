@@ -391,7 +391,10 @@ describe('TableHead column resize', () => {
     const original = window.getComputedStyle.bind(window);
     const spy = vi.spyOn(window, 'getComputedStyle').mockImplementation((element, pseudo) => {
       const style = original(element, pseudo);
-      if (!(element instanceof HTMLTableCellElement)) {
+      // A cell with no box has no used width: its declared one stands.
+      const laidOut =
+        (element instanceof HTMLTableCellElement && element.style.display !== 'none') || usedWidths.has(element);
+      if (!laidOut) {
         return style;
       }
       const usedWidth = usedWidths.get(element) ?? `${element.getBoundingClientRect().width}px`;
@@ -655,7 +658,66 @@ describe('TableHead column resize', () => {
     fireEvent(handles[0] as HTMLElement, pointerEvent('pointerdown', { clientX: 0 }));
     expect(cells.map((cell) => cell.style.width)).toEqual(used);
     expect(container.querySelector('table')?.style.width).toBe('380px');
+    // The drag steps from the used widths too.
+    expect(handles[0]?.getAttribute('aria-valuenow')).toBe('200');
+    fireEvent(handles[0] as HTMLElement, pointerEvent('pointermove', { clientX: 10 }));
+    expect(cells.map((cell) => cell.style.width)).toEqual(['210px', '90px', '80px']);
     fireEvent(handles[0] as HTMLElement, pointerEvent('pointerup', {}));
+  });
+
+  it('an arrow key steps from the used widths where the rect is in another unit or box', () => {
+    threeColumns();
+    const cells = stubWidths([250, 125, 100]);
+    ['200px', '100px', '80px'].forEach((width, index) => usedWidths.set(cells[index] as Element, width));
+    fireEvent.keyDown(screen.getAllByRole('separator')[0] as HTMLElement, { key: 'ArrowRight' });
+    expect(cells.map((cell) => cell.style.width)).toEqual(['212px', '88px', '80px']);
+  });
+
+  it('reports the width, the floor and the table width in one unit where the rects are in another', () => {
+    const { container } = render(
+      <Table style={{ minWidth: 350 }}>
+        <TableHeader>
+          <TableRow>
+            <TableHead>Name</TableHead>
+            <TableHead resizable>Owner</TableHead>
+          </TableRow>
+        </TableHeader>
+      </Table>,
+    );
+    const cells = stubWidths([400, 400]);
+    const table = container.querySelector('table') as HTMLTableElement;
+    vi.spyOn(table, 'getBoundingClientRect').mockImplementation(() => ({ width: 800 }) as DOMRect);
+    cells.forEach((cell) => usedWidths.set(cell, '200px'));
+    usedWidths.set(table, '400px');
+    const handle = screen.getByRole('separator');
+    fireEvent.focus(handle);
+    expect(handle.getAttribute('aria-valuenow')).toBe('200');
+    expect(handle.getAttribute('aria-valuemin')).toBe('150');
+    expect(handle.getAttribute('aria-valuemax')).toBe('400');
+  });
+
+  it('freezes a hidden column with a declared width at no width', () => {
+    const { container } = render(
+      <Table>
+        <TableHeader>
+          <TableRow>
+            <TableHead resizable>Name</TableHead>
+            <TableHead style={{ display: 'none', width: 200 }}>Owner</TableHead>
+            <TableHead resizable>Role</TableHead>
+          </TableRow>
+        </TableHeader>
+      </Table>,
+    );
+    // The hidden heading has no role to find it by.
+    const cells = Array.from(container.querySelectorAll('th'));
+    cells.forEach((cell, index) => {
+      vi.spyOn(cell, 'getBoundingClientRect').mockImplementation(() => ({ width: [300, 0, 300][index] }) as DOMRect);
+    });
+    const handles = screen.getAllByRole('separator') as HTMLElement[];
+    fireEvent(handles[1] as HTMLElement, pointerEvent('pointerdown', { clientX: 0 }));
+    expect(cells.map((cell) => cell.style.width)).toEqual(['300px', '0px', '300px']);
+    expect(container.querySelector('table')?.style.width).toBe('600px');
+    fireEvent(handles[1] as HTMLElement, pointerEvent('pointerup', {}));
   });
 
   it('freezes a column at its rect where the used width is the same one in fewer digits', () => {
@@ -1080,7 +1142,9 @@ describe('TableHead column resize by direction', () => {
       // jsdom lays nothing out and reports a declared width as the computed
       // one; a browser reports the used width, which is the rendered one.
       const usedWidth =
-        element instanceof HTMLTableCellElement ? `${element.getBoundingClientRect().width}px` : undefined;
+        element instanceof HTMLTableCellElement && element.style.display !== 'none'
+          ? `${element.getBoundingClientRect().width}px`
+          : undefined;
       return new Proxy(style, {
         get: (target, key) => {
           if (key === 'direction') {
