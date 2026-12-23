@@ -737,7 +737,7 @@ describe('TableHead column resize', () => {
     expect(handle.getAttribute('aria-valuemin')).toBe('500');
   });
 
-  it('freezes a hidden column with a declared width at no width', () => {
+  it('a press leaves the declared width of a hidden column as it is, out of the table width', () => {
     const { container } = render(
       <Table>
         <TableHeader>
@@ -756,9 +756,330 @@ describe('TableHead column resize', () => {
     });
     const handles = screen.getAllByRole('separator') as HTMLElement[];
     fireEvent(handles[1] as HTMLElement, pointerEvent('pointerdown', { clientX: 0 }));
-    expect(cells.map((cell) => cell.style.width)).toEqual(['300px', '0px', '300px']);
+    expect(cells.map((cell) => cell.style.width)).toEqual(['300px', '200px', '300px']);
     expect(container.querySelector('table')?.style.width).toBe('600px');
     fireEvent(handles[1] as HTMLElement, pointerEvent('pointerup', {}));
+  });
+
+  // Three resizable text columns, the one at `hidden` with no box and a
+  // declared 200px; the others render at `widths` until one is written.
+  function renderWithHidden(hidden: number, widths: number[], tableStyle: CSSProperties = {}) {
+    const { container } = render(
+      <Table style={tableStyle}>
+        <TableHeader>
+          <TableRow>
+            {['Name', 'Owner', 'Role'].map((label, index) => (
+              <TableHead key={label} resizable style={index === hidden ? { display: 'none', width: 200 } : undefined}>
+                {label}
+              </TableHead>
+            ))}
+          </TableRow>
+        </TableHeader>
+      </Table>,
+    );
+    // A hidden heading has no role to find it by.
+    const cells = Array.from(container.querySelectorAll('th'));
+    cells.forEach((cell, index) => {
+      vi.spyOn(cell, 'getBoundingClientRect').mockImplementation(
+        () =>
+          ({
+            width: index === hidden ? 0 : Number.parseFloat(cell.style.width) || (widths[index] ?? 0),
+          }) as DOMRect,
+      );
+    });
+    return {
+      table: container.querySelector('table') as HTMLTableElement,
+      handles: Array.from(container.querySelectorAll<HTMLElement>('[role="separator"]')),
+      written: () => cells.map((cell) => cell.style.width),
+    };
+  }
+
+  function dragBy(handle: HTMLElement, distance: number) {
+    fireEvent(handle, pointerEvent('pointerdown', { clientX: 0 }));
+    fireEvent(handle, pointerEvent('pointermove', { clientX: distance }));
+    fireEvent(handle, pointerEvent('pointerup', {}));
+  }
+
+  it.each([
+    ['a drag', (handle: HTMLElement) => dragBy(handle, 12)],
+    ['an arrow key', (handle: HTMLElement) => fireEvent.keyDown(handle, { key: 'ArrowRight' })],
+  ])('%s trades width with the next visible column and leaves a hidden one between them alone', (_, widen) => {
+    const { table, handles, written } = renderWithHidden(1, [300, 0, 300]);
+    widen(handles[0] as HTMLElement);
+    expect(written()).toEqual(['312px', '200px', '288px']);
+    expect(table.style.width).toBe('600px');
+    expect(handles[0]?.getAttribute('aria-valuenow')).toBe('312');
+  });
+
+  it.each([
+    ['a drag', (handle: HTMLElement) => dragBy(handle, 12)],
+    ['an arrow key', (handle: HTMLElement) => fireEvent.keyDown(handle, { key: 'ArrowRight' })],
+  ])('%s on the last visible column before a hidden one changes the table width', (_, widen) => {
+    const { table, handles, written } = renderWithHidden(2, [300, 300, 0]);
+    widen(handles[1] as HTMLElement);
+    expect(written()).toEqual(['300px', '312px', '200px']);
+    expect(table.style.width).toBe('612px');
+  });
+
+  it("the last visible column stops at the table's min-width, and announces that floor at focus and during a drag", () => {
+    const { table, handles, written } = renderWithHidden(2, [300, 300, 0], { minWidth: 550 });
+    const handle = handles[1] as HTMLElement;
+    fireEvent.focus(handle);
+    expect(handle.getAttribute('aria-valuemin')).toBe('250');
+    fireEvent(handle, pointerEvent('pointerdown', { clientX: 0 }));
+    expect(handle.getAttribute('aria-valuemin')).toBe('250');
+    fireEvent(handle, pointerEvent('pointermove', { clientX: -200 }));
+    expect(written()).toEqual(['300px', '250px', '200px']);
+    expect(table.style.width).toBe('550px');
+    fireEvent(handle, pointerEvent('pointerup', {}));
+  });
+
+  it('a visible column of no width is still the neighbour', () => {
+    threeColumns();
+    const cells = stubRenderedWidths([300, 0, 300]);
+    const handle = screen.getAllByRole('separator')[0] as HTMLElement;
+    fireEvent.keyDown(handle, { key: 'ArrowRight' });
+    expect(cells.map((cell) => cell.style.width)).toEqual(['300px', '0px', '300px']);
+    fireEvent.keyDown(handle, { key: 'ArrowLeft' });
+    expect(cells.map((cell) => cell.style.width)).toEqual(['288px', '12px', '300px']);
+  });
+
+  it('a resize after a column was hidden in a frozen table starts from the widths the others render at', () => {
+    const { container } = render(
+      <Table style={{ tableLayout: 'fixed', width: 600 }}>
+        <TableHeader>
+          <TableRow>
+            {['Name', 'Owner', 'Role', 'Team'].map((label) => (
+              <TableHead
+                key={label}
+                resizable
+                style={{ width: 150, display: label === 'Owner' ? 'none' : undefined }}
+              >
+                {label}
+              </TableHead>
+            ))}
+          </TableRow>
+        </TableHeader>
+      </Table>,
+    );
+    const cells = Array.from(container.querySelectorAll('th'));
+    // The fixed layout shares the hidden column's 150px among the others.
+    for (const cell of cells) {
+      vi.spyOn(cell, 'getBoundingClientRect').mockImplementation(
+        () => ({ width: cell.style.width === '150px' ? 200 : Number.parseFloat(cell.style.width) }) as DOMRect,
+      );
+    }
+    fireEvent.keyDown(container.querySelector('[role="separator"]') as HTMLElement, { key: 'ArrowRight' });
+    expect(cells.map((cell) => cell.style.width)).toEqual(['212px', '150px', '188px', '200px']);
+    expect(container.querySelector('table')?.style.width).toBe('600px');
+  });
+
+  // Text columns in a table with `tableStyle`, the one at `hidden` with no
+  // box until `show`; each renders at the `px` width written on it, and at
+  // its entry in `widths` until one is written.
+  function renderHideable(
+    widths: number[],
+    { hidden, own, tableStyle }: { hidden?: number; own?: CSSProperties; tableStyle?: CSSProperties },
+  ) {
+    const { container } = render(
+      <Table style={tableStyle}>
+        <TableHeader>
+          <TableRow>
+            {widths.map((_, index) => (
+              <TableHead key={index} resizable style={index === hidden ? { ...own, display: 'none' } : undefined}>
+                {`Column ${index}`}
+              </TableHead>
+            ))}
+          </TableRow>
+        </TableHeader>
+      </Table>,
+    );
+    // A hidden heading has no role to find it by.
+    const cells = Array.from(container.querySelectorAll('th'));
+    cells.forEach((cell, index) => {
+      vi.spyOn(cell, 'getBoundingClientRect').mockImplementation(() => {
+        const { display, width } = cell.style;
+        const rendered = width.endsWith('px') ? Number.parseFloat(width) : (widths[index] ?? 0);
+        return { width: display === 'none' ? 0 : rendered } as DOMRect;
+      });
+    });
+    return {
+      table: container.querySelector('table') as HTMLTableElement,
+      handles: Array.from(container.querySelectorAll<HTMLElement>('[role="separator"]')),
+      written: () => cells.map((cell) => cell.style.width),
+      show: () => {
+        (cells[hidden ?? -1] as HTMLElement).style.display = '';
+      },
+    };
+  }
+
+  it('a resize of a table with its own fixed layout and no hidden column writes only the pair it moves', () => {
+    const { table, handles, written } = renderHideable([150, 150, 150, 150], { tableStyle: { tableLayout: 'fixed' } });
+    fireEvent.keyDown(handles[0] as HTMLElement, { key: 'ArrowRight' });
+    expect(written()).toEqual(['162px', '138px', '', '']);
+    expect(table.style.width).toBe('300px');
+  });
+
+  it('a resize of a table with its own fixed layout writes the visible columns while one is hidden', () => {
+    const { table, handles, written } = renderHideable([200, 200, 200, 200], {
+      hidden: 1,
+      tableStyle: { tableLayout: 'fixed' },
+    });
+    fireEvent.keyDown(handles[0] as HTMLElement, { key: 'ArrowRight' });
+    expect(written()).toEqual(['212px', '', '188px', '200px']);
+    expect(table.style.width).toBe('600px');
+  });
+
+  it('a table with its own fixed layout resized while a column is hidden counts that column once it is shown', () => {
+    const { table, handles, written, show } = renderHideable([200, 200, 200, 200], {
+      hidden: 3,
+      tableStyle: { tableLayout: 'fixed' },
+    });
+    fireEvent.keyDown(handles[0] as HTMLElement, { key: 'ArrowRight' });
+    show();
+    fireEvent.keyDown(handles[0] as HTMLElement, { key: 'ArrowRight' });
+    expect(written()).toEqual(['224px', '176px', '200px', '200px']);
+    expect(table.style.width).toBe('800px');
+  });
+
+  it('a resize writes a shown column that renders a few pixels wide', () => {
+    const { table, handles, written, show } = renderHideable([300, 8, 300], { hidden: 1 });
+    fireEvent.keyDown(handles[0] as HTMLElement, { key: 'ArrowRight' });
+    show();
+    fireEvent.keyDown(handles[2] as HTMLElement, { key: 'ArrowRight' });
+    expect(written()).toEqual(['312px', '8px', '300px']);
+    expect(table.style.width).toBe('620px');
+  });
+
+  it.each([
+    ['a class width', undefined],
+    ['an inline px width', { width: 200 }],
+    ['an inline rem width', { width: '12.5rem' }],
+    ['an inline calc() width', { width: 'calc(100px + 5rem)' }],
+  ])('a column shown after a resize with %s counts in the floor the last column announces and stops at', (_, own) => {
+    const { table, handles, written, show } = renderHideable([300, 200, 300], {
+      hidden: 1,
+      own,
+      tableStyle: { minWidth: 600 },
+    });
+    fireEvent.keyDown(handles[0] as HTMLElement, { key: 'ArrowRight' });
+    show();
+    const last = handles[2] as HTMLElement;
+    fireEvent.focus(last);
+    expect(last.getAttribute('aria-valuemin')).toBe('88');
+    for (let press = 0; press < 20; press += 1) {
+      fireEvent.keyDown(last, { key: 'ArrowLeft' });
+    }
+    expect(written()).toEqual(['312px', '200px', '88px']);
+    expect(table.style.width).toBe('600px');
+  });
+
+  it('a press leaves a shown column with a % width as it is, out of a new freeze', () => {
+    const { table, handles, written, show } = renderHideable([300, 30, 300], { hidden: 1, own: { width: '30%' } });
+    dragBy(handles[0] as HTMLElement, 12);
+    show();
+    fireEvent(handles[2] as HTMLElement, pointerEvent('pointerdown', { clientX: 0 }));
+    fireEvent(handles[2] as HTMLElement, pointerEvent('pointerup', {}));
+    expect(written()).toEqual(['312px', '30%', '288px']);
+    expect(table.style.width).toBe('600px');
+  });
+
+  it('a press leaves the written widths as they are beside a shown column that renders at no width', () => {
+    const { table, handles, written, show } = renderHideable([300, 0, 300], { hidden: 1 });
+    dragBy(handles[0] as HTMLElement, 12);
+    show();
+    // Under a `zoom` a column renders a fraction of a pixel off its written width.
+    usedWidths.set(handles[0]?.closest('th') as Element, '311.984px');
+    fireEvent(handles[2] as HTMLElement, pointerEvent('pointerdown', { clientX: 0 }));
+    fireEvent(handles[2] as HTMLElement, pointerEvent('pointerup', {}));
+    expect(written()).toEqual(['312px', '', '288px']);
+    expect(table.style.width).toBe('600px');
+  });
+
+  it('a new freeze writes a shown column of a class width and leaves one that renders at no width', () => {
+    const { container } = render(
+      <Table>
+        <TableHeader>
+          <TableRow>
+            {['Name', 'Owner', 'Role', 'Team'].map((label, index) => (
+              <TableHead key={label} resizable style={index === 1 || index === 2 ? { display: 'none' } : undefined}>
+                {label}
+              </TableHead>
+            ))}
+          </TableRow>
+        </TableHeader>
+      </Table>,
+    );
+    const cells = Array.from(container.querySelectorAll('th'));
+    // Under a `zoom` the column of no width keeps a fraction of a pixel.
+    [300, 200, 0.015625, 300].forEach((rendered, index) => {
+      const cell = cells[index] as HTMLElement;
+      vi.spyOn(cell, 'getBoundingClientRect').mockImplementation(
+        () =>
+          ({ width: cell.style.display === 'none' ? 0 : Number.parseFloat(cell.style.width) || rendered }) as DOMRect,
+      );
+    });
+    const handles = Array.from(container.querySelectorAll<HTMLElement>('[role="separator"]'));
+    dragBy(handles[0] as HTMLElement, 12);
+    cells.forEach((cell) => {
+      cell.style.display = '';
+    });
+    dragBy(handles[3] as HTMLElement, 0);
+    expect(cells.map((cell) => cell.style.width)).toEqual(['312px', '200px', '', '288px']);
+    expect(container.querySelector('table')?.style.width).toBe('800px');
+  });
+
+  // Three 300px columns in a table that reports `rect` screen pixels and
+  // `offset` CSS pixels for its border box.
+  function renderScaled(rect: number, offset: number) {
+    const { container } = threeColumns();
+    const cells = stubRenderedWidths([300, 300, 300]);
+    const table = container.querySelector('table') as HTMLTableElement;
+    const rectOf = vi
+      .spyOn(table, 'getBoundingClientRect')
+      .mockImplementation(() => ({ width: rect }) as DOMRect);
+    vi.spyOn(table, 'offsetWidth', 'get').mockReturnValue(offset);
+    return { cells, table, rectOf, handle: screen.getAllByRole('separator')[0] as HTMLElement };
+  }
+
+  it.each([
+    ['a table scaled up', 1125, 900, 50, '340px'],
+    ['a table scaled down', 720, 900, 40, '350px'],
+    // 99.5 / (900.6 / 900) rounds to 99, and 99.5 to 100.
+    ['a fractional width that offsetWidth rounds', 900.6, 900, 99.5, '400px'],
+    // 100.6 / (901.2 / 900) rounds to 100, and 100.6 to 101.
+    ['a scale that adds little over one pixel', 901.2, 900, 100.6, '400px'],
+    ['a table with no rendered width', 0, 900, 50, '350px'],
+    ['a table with no layout width', 900, 0, 50, '350px'],
+    ['a table with no readable width', Number.NaN, 900, 50, '350px'],
+  ])('a drag moves the boundary by the pointer path in CSS pixels: %s', (_, rect, offset, distance, width) => {
+    const { cells, handle } = renderScaled(rect, offset);
+    dragBy(handle, distance);
+    expect(cells[0]?.style.width).toBe(width);
+  });
+
+  it('a drag reads no scale from the borders and padding of a content-box table', () => {
+    const { cells, table, handle } = renderScaled(914, 914);
+    usedWidths.set(table, '900px');
+    dragBy(handle, 100);
+    expect(cells[0]?.style.width).toBe('400px');
+  });
+
+  it('a drag keeps the scale of its press, and the next press reads it again', () => {
+    const { cells, rectOf, handle } = renderScaled(1125, 900);
+    fireEvent(handle, pointerEvent('pointerdown', { clientX: 0 }));
+    rectOf.mockImplementation(() => ({ width: 1800 }) as DOMRect);
+    fireEvent(handle, pointerEvent('pointermove', { clientX: 50 }));
+    expect(cells[0]?.style.width).toBe('340px');
+    fireEvent(handle, pointerEvent('pointerup', {}));
+    dragBy(handle, 50);
+    expect(cells[0]?.style.width).toBe('365px');
+  });
+
+  it('an arrow key steps 12 CSS pixels whatever the scale', () => {
+    const { cells, handle } = renderScaled(1125, 900);
+    fireEvent.keyDown(handle, { key: 'ArrowRight' });
+    expect(cells[0]?.style.width).toBe('312px');
   });
 
   it('freezes a column at its rect where the used width is the same one in fewer digits', () => {

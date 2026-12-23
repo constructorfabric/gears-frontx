@@ -51,16 +51,34 @@ invariants:
     text: >-
       With `resizable` the cell renders a focusable role="separator"
       handle on its trailing edge. Dragging it, or ArrowLeft / ArrowRight
-      at 12px per press, moves the boundary against the next column so the
-      table's width stays the same. The last column has no neighbour: its
-      handle changes the table's width instead, so the table can end up
+      at 12px per press, moves the boundary against the next visible column so the
+      table's width stays the same. The last visible column has no
+      neighbour: its handle changes the table's width instead, so the table can end up
       narrower than its container or wider (the scroll wrapper then
-      scrolls). The first resize writes the current width of every heading
+      scrolls). The first resize writes the current width of every visible heading
       in that row inline, switches the table to a fixed layout and pins the
       table's width to the sum of those widths, unless the table's own
-      style already sets `tableLayout: fixed`: then nothing is written up
-      front, a heading with no inline width of its own counts as zero, and
-      the table shrinks to the columns the resize wrote. A column floors at 72px
+      style already sets `tableLayout: fixed`: then a resize writes only the
+      columns it moves and counts a heading with no inline width as zero,
+      until a resize made while a heading is hidden; from then on the table
+      is treated as one the kit froze. Until then the table shrinks to the
+      written widths only where the other headings have no width of their
+      own: a column with a class width keeps rendering at it. A heading that is
+      `display: none` is left alone: a resize neither writes nor counts its
+      width, and while one is hidden each resize writes the current widths
+      of the visible headings, also in a table whose own style sets
+      `tableLayout: fixed`. A column hidden at the first resize and shown
+      after it keeps a `px` or `rem` width, inline or from a class, and the
+      next resize writes that width in `px`; with no width of its own or a
+      `%` one it comes back at no width while the other columns fill the
+      table, and a resize counts an inline `%` as that many pixels, so a
+      press with no move can widen the table by that number when another
+      shown column starts a new freeze. So give a column that is hidden and
+      shown a `px` or `rem` width. A column shown after a resize that ran
+      while it was hidden adds its width to the table's. An arrow key steps
+      in CSS pixels; a drag follows the pointer under an ancestor's `zoom`
+      or transform scale, its path divided by the scale the table renders
+      at, read once at the press. A column floors at 72px
       when it holds text and 32px when it does not; `resizeMinWidth`
       replaces this column's floor while its own handle is dragged, and
       when the previous column's handle shrinks it the 72px / 32px floor
@@ -69,7 +87,7 @@ invariants:
       fixes it at the press, an arrow key takes it afresh at each press.
       A column already below its floor can therefore grow but is not
       narrowed further, and no step moves it to its floor against the
-      input. The last column also stops where the table would drop below
+      input. The last visible column also stops where the table would drop below
       its own min-width (960px in the collection view), so the column
       renders at the width the resize wrote. The
       handle is named "<heading text> width" ("Column width" when the
@@ -246,7 +264,7 @@ capabilities:
     enabled_by: resizable
     description: >-
       A drag and arrow-key handle on the column's trailing edge that trades
-      width with the next column.
+      width with the next visible column.
 
 examples:
   good:

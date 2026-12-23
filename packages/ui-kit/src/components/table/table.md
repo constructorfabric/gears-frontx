@@ -346,16 +346,39 @@ The two axes on `Table` are orthogonal: `collection` sets the layout, the
 header and the row height, and `density` still tightens the cells inside
 it.
 
-A resizable column trades width with its trailing neighbour, so the table's
+A resizable column trades width with the next visible column, so the table's
 own width never changes as an inner boundary moves; the first resize freezes
-every column at the width it currently renders, unrounded and in CSS
+every visible column at the width it currently renders, unrounded and in CSS
 pixels, so a press with no move leaves the columns where they are under an
 ancestor's `zoom` or transform too, switches the table to a fixed
-layout and pins the table's width to the sum of its columns. The last
-column has no neighbour, so dragging it changes the table's width instead:
+layout and pins the table's width to the sum of those columns. The last
+visible column has no neighbour, so dragging it changes the table's width
+instead:
 the table can end up narrower than its container, or wider (the wrapper
 then scrolls). It still stops at the table's own `min-width` (the collection
-view's 960 px), so the column renders at the width the resize wrote. The
+view's 960 px), so the column renders at the width the resize wrote. A
+column whose heading is `display: none` is left alone: a resize neither
+writes nor counts its width, and while one is hidden each resize writes the
+widths the visible columns render at. That holds in a table whose own style
+sets `tableLayout: fixed` too. A resize there writes only the columns it
+moves and counts a heading with no inline width as zero, until a resize made
+while a column is hidden; from then on the table is treated as one the kit
+froze. Until then the table shrinks to the written widths only where the
+other headings have no width of their own: a column with a class width keeps
+rendering at it. A column hidden at the first resize
+and shown after it keeps a `px` or `rem` width, inline or from a class, and
+the next resize writes that width in `px`. With no width of its own or a `%`
+one it comes back at no width while the other columns fill the table, and a
+resize counts an inline `%` as that many pixels, so a press with no move can
+widen the table by that number when another shown column starts a new freeze:
+give a column you hide and show a `px` or `rem` width. A column shown after a
+resize that ran while it was hidden adds its width to the table's, which can
+make the table wider than its wrapper; a column hidden after a
+resize comes back at the width that resize wrote. The stylesheet places
+the last heading's handle inside its cell, hidden or not: with that heading
+hidden, the handle of the last visible one straddles the table's edge, so in
+a table that fills its wrapper its outer half is clipped and the wrapper
+scrolls by 4 px. The
 handle announces `aria-valuenow`, `aria-valuemin` and `aria-valuemax` in
 the nearest whole CSS pixels, and the column itself can sit at a
 fractional width. Where the wrapper is scrolled to its end and a resize
@@ -368,7 +391,12 @@ as a 1 px `--border` hairline that thickens to 2 px `--primary` while
 hovered, focused or dragged. It is focusable, carries `role="separator"`,
 and its accessible name reports the column's current width live, rounded
 to a whole CSS pixel;
-arrow keys move the boundary 12 px per press. A resize clamps each of the
+arrow keys move the boundary 12 CSS px per press. Under an ancestor's `zoom`
+or transform scale a drag follows the pointer: its path is divided by the
+scale the table renders at, read once at the press, and the column still
+moves by whole CSS pixels, which can leave the edge half of one away from
+the pointer. A drag under a rotated or skewed ancestor is not supported: the
+edge does not follow the pointer there. A resize clamps each of the
 two columns at the smaller of its floor (72 px with text, 32 px without,
 or the column's own `resizeMinWidth` under its own handle) and its width
 when the operation starts, fixed at the press for a drag and taken afresh
@@ -387,7 +415,7 @@ during a drag, server markup before hydration, a heading's own CSS
 `direction`) describes what happens, with no guarantee.
 
 The trailing edge is the table's: the boundary a resize moves is the one
-with the next column, which the table's direction puts on the column's
+with the next visible column, which the table's direction puts on the column's
 right in a left-to-right table and on its left in a right-to-left one, and
 the handle sits there whatever the `dir` of a heading, a row or a row group
 of its own. Direction is given with `dir`, on the table or an ancestor and
