@@ -31,9 +31,17 @@ const MIN_WIDTH_WITH_TEXT = 72;
 /** One carrying only a control (a checkbox, a row action) does not. */
 const MIN_WIDTH_WITHOUT_TEXT = 32;
 
+/*
+ * The columns a resize works with: the row's headings that have a box, and
+ * always the heading asked about. A hidden one (`display: none`) takes no
+ * space, so it is no neighbour to trade with and its width is neither
+ * counted nor written. Read from `display` and not from a zero width, which
+ * a visible column can have.
+ */
 function headerCellsOf(cell: HTMLTableCellElement): HTMLTableCellElement[] {
   return Array.from(cell.parentElement?.children ?? []).filter(
-    (child): child is HTMLTableCellElement => child instanceof HTMLTableCellElement,
+    (child): child is HTMLTableCellElement =>
+      child instanceof HTMLTableCellElement && (child === cell || getComputedStyle(child).display !== 'none'),
   );
 }
 
@@ -69,21 +77,66 @@ function renderedWidthOf(element: HTMLElement): number {
 }
 
 /*
+ * How many screen pixels the table renders one of its CSS pixels at, under
+ * an ancestor's `zoom` or transform: a pointer moves in the former, a width
+ * is written in the latter. Both reads are the border box whatever the
+ * `box-sizing`, borders and padding. `offsetWidth` is rounded to a whole
+ * pixel, so a difference of less than one is that rounding and not a scale,
+ * and the table is read rather than a column because the rounding weighs
+ * less on a wider box. A table with no width gives no scale to read.
+ */
+function screenScaleOf(table: HTMLElement | null): number {
+  const rect = table?.getBoundingClientRect().width ?? 0;
+  const width = table?.offsetWidth ?? 0;
+  if (Math.abs(rect - width) < 1) {
+    return 1;
+  }
+  const scale = rect / width;
+  return Number.isFinite(scale) && scale > 0 ? scale : 1;
+}
+
+/** Tables the kit has frozen; a fixed layout of the consumer's own is not one. */
+const frozenTables = new WeakSet<HTMLTableElement>();
+/** Below this a column renders at no width: `zoom` can leave one a fraction of a pixel. */
+const LEAST_COLUMN_WIDTH = 1;
+
+/*
+ * A `%` column shown in a frozen table renders at no width, or at a share of
+ * a table pinned to the widths of the others: not a width to keep.
+ */
+function rendersAtUnwrittenWidth(column: HTMLTableCellElement): boolean {
+  return !/(px|%)$/.test(column.style.width) && renderedWidthOf(column) >= LEAST_COLUMN_WIDTH;
+}
+
+/*
  * The first resize freezes every column at the width it currently renders,
  * fractional part included, and switches the table to a fixed layout.
  * Without that the browser keeps re-deriving every column from its content,
  * so widening one column silently reflows the rest and the drag does not
- * hold.
+ * hold. While a column is hidden every resize freezes the others again: a
+ * fixed layout shares the width of a column hidden after a resize among
+ * them, so their written widths are not the ones they render at. A resize of
+ * a table the kit froze also freezes it again when a column renders at a
+ * width that is not written in `px`: one that was hidden at the freeze and
+ * has a class or `rem` width, which the sum of the written widths misreads.
+ * A column that renders at no width is left unwritten, since an engine can
+ * render a written `0px` at the cell's padding.
  */
 function freezeColumns(cell: HTMLTableCellElement): HTMLTableCellElement[] {
   const cells = headerCellsOf(cell);
   const table = cell.closest('table');
-  if (table && table.style.tableLayout !== 'fixed') {
+  const someHidden = cells.length < (cell.parentElement?.children.length ?? 0);
+  const someUnwritten = table !== null && frozenTables.has(table) && cells.some(rendersAtUnwrittenWidth);
+  if (table && (table.style.tableLayout !== 'fixed' || someHidden || someUnwritten)) {
+    frozenTables.add(table);
     // Every width is read before any is written: a width written in the
     // automatic layout reflows the columns still to be read.
     const widths = cells.map(renderedWidthOf);
     cells.forEach((column, position) => {
-      column.style.width = `${widths[position]}px`;
+      const width = widths[position] ?? 0;
+      if (width >= LEAST_COLUMN_WIDTH) {
+        column.style.width = `${width}px`;
+      }
     });
     table.style.tableLayout = 'fixed';
     pinTableWidth(cells);
@@ -174,8 +227,8 @@ function pinTableWidth(cells: HTMLTableCellElement[]): void {
 }
 
 /*
- * The floor a dragged column resizes against. Only the last column can
- * change the table's width, so only the last one also has to respect a
+ * The floor a dragged column resizes against. Only the last visible column
+ * can change the table's width, so only that one also has to respect a
  * `min-width` on the table (the collection view's 960px): below that the
  * browser would widen the table back and spread the difference over every
  * column, and the column would no longer render at the width the resize
@@ -185,53 +238,67 @@ function pinTableWidth(cells: HTMLTableCellElement[]): void {
  */
 function minSelfOf(
   cells: HTMLTableCellElement[],
-  index: number,
+  self: HTMLTableCellElement,
+  neighbour: HTMLTableCellElement | null,
   override: number | undefined,
   widthOf: (cell: HTMLTableCellElement) => number = frozenWidthOf,
   start: number = Number.POSITIVE_INFINITY,
 ): number {
-  const self = cells[index];
-  if (!self) {
-    return 0;
-  }
   const own = Math.min(minWidthOf(self, override), start);
   const table = self.closest('table');
-  if (index !== cells.length - 1 || !table) {
+  if (neighbour || !table) {
     return own;
   }
   const tableFloor = Number.parseFloat(getComputedStyle(table).minWidth);
   if (!Number.isFinite(tableFloor)) {
     return own;
   }
-  const others = cells.slice(0, index).reduce((sum, column) => sum + widthOf(column), 0);
+  const others = cells.reduce((sum, column) => (column === self ? sum : sum + widthOf(column)), 0);
   return Math.max(own, tableFloor - others);
 }
 
+/** The next column that has a box; none for the last visible one. */
+function neighbourOf(cells: HTMLTableCellElement[], self: HTMLTableCellElement): HTMLTableCellElement | null {
+  return cells[cells.indexOf(self) + 1] ?? null;
+}
+
+/** What one resize - a drag, or one arrow key - fixes when it starts. */
+interface Resize {
+  cells: HTMLTableCellElement[];
+  self: HTMLTableCellElement;
+  neighbour: HTMLTableCellElement | null;
+  selfStart: number;
+  neighbourStart: number;
+  minSelf: number;
+  minNeighbour: number;
+}
+
+function startResize(self: HTMLTableCellElement, minWidth: number | undefined): Resize {
+  const cells = freezeColumns(self);
+  const neighbour = neighbourOf(cells, self);
+  const selfStart = renderedWidthOf(self);
+  const neighbourStart = neighbour ? renderedWidthOf(neighbour) : 0;
+  return {
+    cells,
+    self,
+    neighbour,
+    selfStart,
+    neighbourStart,
+    minSelf: minSelfOf(cells, self, neighbour, minWidth, frozenWidthOf, selfStart),
+    minNeighbour: neighbour ? Math.min(minWidthOf(neighbour, undefined), neighbourStart) : 0,
+  };
+}
+
 /*
- * A column resizes against its TRAILING neighbour: the pair's combined width
- * is what stays constant, so dragging an inner boundary never changes the
- * table's own width. The last column has no neighbour to trade with, and
- * there the table's pinned width (see pinTableWidth) follows it in both
- * directions.
+ * A column resizes against its TRAILING neighbour, the next visible column:
+ * the pair's combined width is what stays constant, so dragging an inner
+ * boundary never changes the table's own width. The last visible column has
+ * no neighbour to trade with, and there the table's pinned width (see
+ * pinTableWidth) follows it in both directions.
  */
-function applyWidths(
-  cells: HTMLTableCellElement[],
-  index: number,
-  selfStart: number,
-  neighbourStart: number | null,
-  delta: number,
-  minSelf: number,
-  minNeighbour: number,
-): number {
-  const self = cells[index];
-  if (!self) {
-    return selfStart;
-  }
-  const neighbour = neighbourStart === null ? null : cells[index + 1];
-  const ceiling =
-    neighbourStart === null || !neighbour
-      ? Number.POSITIVE_INFINITY
-      : selfStart + neighbourStart - minNeighbour;
+function applyWidths(resize: Resize, delta: number): number {
+  const { cells, self, neighbour, selfStart, neighbourStart, minSelf, minNeighbour } = resize;
+  const ceiling = neighbour ? selfStart + neighbourStart - minNeighbour : Number.POSITIVE_INFINITY;
   // A step moves the boundary by a whole number of pixels from where the
   // operation started, and the clamp is applied after that rounding: a
   // fractional starting width, floor or ceiling is kept as it is, so the
@@ -239,7 +306,7 @@ function applyWidths(
   // boundary against the input.
   const next = Math.min(Math.max(selfStart + Math.round(delta), minSelf), ceiling);
   self.style.width = `${next}px`;
-  if (neighbour && neighbourStart !== null) {
+  if (neighbour) {
     neighbour.style.width = `${selfStart + neighbourStart - next}px`;
   }
   pinTableWidth(cells);
@@ -249,12 +316,9 @@ function applyWidths(
 interface DragState {
   pointerId: number;
   startX: number;
-  cells: HTMLTableCellElement[];
-  index: number;
-  selfStart: number;
-  neighbourStart: number | null;
-  minSelf: number;
-  minNeighbour: number;
+  /** Screen pixels per CSS pixel at the press, see screenScaleOf. */
+  scale: number;
+  resize: Resize;
 }
 
 interface TableColumnResizerProps {
@@ -360,7 +424,7 @@ function TableColumnResizer({ minWidth }: TableColumnResizerProps) {
     const table = cell.closest('table');
     setBounds({
       now,
-      min: Math.round(minSelfOf(cells, cells.indexOf(cell), minWidth, renderedWidthOf)),
+      min: Math.round(minSelfOf(cells, cell, neighbourOf(cells, cell), minWidth, renderedWidthOf)),
       max: Math.round(table ? renderedWidthOf(table) : 0),
     });
     // A width already announced follows the column (a neighbour's drag may
@@ -453,26 +517,17 @@ function TableColumnResizer({ minWidth }: TableColumnResizerProps) {
     endDrag();
     // Brings the handle's side in line before the drag steps.
     growthSignOf(event.currentTarget);
-    const cells = freezeColumns(cell);
-    const index = cells.indexOf(cell);
-    const neighbour = cells[index + 1] ?? null;
-    const selfStart = renderedWidthOf(cell);
-    const neighbourStart = neighbour ? renderedWidthOf(neighbour) : null;
+    const resize = startResize(cell, minWidth);
     dragRef.current = {
       pointerId: event.pointerId,
       startX: event.clientX,
-      cells,
-      index,
-      selfStart,
-      neighbourStart,
-      minSelf: minSelfOf(cells, index, minWidth, frozenWidthOf, selfStart),
-      minNeighbour:
-        neighbour && neighbourStart !== null ? Math.min(minWidthOf(neighbour, undefined), neighbourStart) : 0,
+      scale: screenScaleOf(cell.closest('table')),
+      resize,
     };
     capturePointer(event.currentTarget, event.pointerId, true);
     lockPage(true);
-    setWidth(Math.round(dragRef.current.selfStart));
-    setDragMin(Math.round(dragRef.current.minSelf));
+    setWidth(Math.round(resize.selfStart));
+    setDragMin(Math.round(resize.minSelf));
   };
 
   const onPointerMove = (event: ReactPointerEvent<HTMLSpanElement>) => {
@@ -488,13 +543,8 @@ function TableColumnResizer({ minWidth }: TableColumnResizerProps) {
     }
     setWidth(
       applyWidths(
-        drag.cells,
-        drag.index,
-        drag.selfStart,
-        drag.neighbourStart,
-        growthSignOf(event.currentTarget) * (event.clientX - drag.startX),
-        drag.minSelf,
-        drag.minNeighbour,
+        drag.resize,
+        (growthSignOf(event.currentTarget) * (event.clientX - drag.startX)) / drag.scale,
       ),
     );
   };
@@ -510,22 +560,7 @@ function TableColumnResizer({ minWidth }: TableColumnResizerProps) {
       return;
     }
     event.preventDefault();
-    const cells = freezeColumns(cell);
-    const index = cells.indexOf(cell);
-    const neighbour = cells[index + 1] ?? null;
-    const selfStart = renderedWidthOf(cell);
-    const neighbourStart = neighbour ? renderedWidthOf(neighbour) : null;
-    setWidth(
-      applyWidths(
-        cells,
-        index,
-        selfStart,
-        neighbourStart,
-        step * growthSignOf(event.currentTarget),
-        minSelfOf(cells, index, minWidth, frozenWidthOf, selfStart),
-        neighbour && neighbourStart !== null ? Math.min(minWidthOf(neighbour, undefined), neighbourStart) : 0,
-      ),
-    );
+    setWidth(applyWidths(startResize(cell, minWidth), step * growthSignOf(event.currentTarget)));
   };
 
   return (
