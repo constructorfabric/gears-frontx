@@ -138,9 +138,6 @@ scratch page as described under "Testing and acceptance" in
 [design-notes.md](design-notes.md).
 
 See [design-notes.md](design-notes.md) for the design and its history. The package
-publishes on the `alpha` channel through the standard version-gated workflow while
-it matures: the 19-component set is live, the remaining MVP components land under
-the same pre-release line. A stable (`latest`) release stays gated on the full MVP
-component set and on #495 approving the package's architecture ownership,
-traceability, and version policy — the required CDSL artifacts must also replace
-the temporary `artifacts.toml` ignore before a stable version may be cut.
+publishes through the standard version-gated workflow: from `main`, a new `0.y.z`
+version goes to the `latest` dist-tag and an `-alpha` version to `alpha`, as the
+repository's CONTRIBUTING.md states.
