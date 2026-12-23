@@ -383,6 +383,28 @@ describe('Table', () => {
  * is the arithmetic and the wiring, not the browser's layout.
  */
 describe('TableHead column resize', () => {
+  // jsdom lays nothing out and reports a declared width as the computed
+  // one; a browser reports the used width, which is the rendered one
+  // unless a test names another for a cell here.
+  const usedWidths = new Map<Element, string>();
+  beforeEach(() => {
+    const original = window.getComputedStyle.bind(window);
+    const spy = vi.spyOn(window, 'getComputedStyle').mockImplementation((element, pseudo) => {
+      const style = original(element, pseudo);
+      if (!(element instanceof HTMLTableCellElement)) {
+        return style;
+      }
+      const usedWidth = usedWidths.get(element) ?? `${element.getBoundingClientRect().width}px`;
+      return new Proxy(style, {
+        get: (target, key) => (key === 'width' ? usedWidth : Reflect.get(target, key, target)),
+      });
+    });
+    onTestFinished(() => {
+      spy.mockRestore();
+      usedWidths.clear();
+    });
+  });
+
   function renderResizable(props: { resizeMinWidth?: number } = {}) {
     return render(
       <Table>
@@ -411,6 +433,18 @@ describe('TableHead column resize', () => {
     cells.forEach((cell, index) => {
       vi.spyOn(cell, 'getBoundingClientRect').mockImplementation(
         () => ({ width: widths[index] ?? 0 }) as DOMRect,
+      );
+    });
+    return cells;
+  }
+
+  // Every <th> reports the width written on it, as a fixed layout renders
+  // it, and its entry in `widths` until one is written.
+  function stubRenderedWidths(widths: number[]) {
+    const cells = screen.getAllByRole('columnheader');
+    cells.forEach((cell, index) => {
+      vi.spyOn(cell, 'getBoundingClientRect').mockImplementation(
+        () => ({ width: Number.parseFloat(cell.style.width) || (widths[index] ?? 0) }) as DOMRect,
       );
     });
     return cells;
@@ -575,7 +609,7 @@ describe('TableHead column resize', () => {
 
   it('a step the clamp gives nothing to leaves fractional widths as they are', () => {
     renderResizable();
-    const cells = stubWidths([100.75, 50]);
+    const cells = stubRenderedWidths([100.75, 50]);
     const handle = screen.getByRole('separator');
     fireEvent.keyDown(handle, { key: 'ArrowRight' });
     // The neighbour's floor is its own width, so the step has nothing to
@@ -583,6 +617,55 @@ describe('TableHead column resize', () => {
     expect(cells[0]?.style.width).toBe('100.75px');
     expect(cells[1]?.style.width).toBe('50px');
     expect(handle.getAttribute('aria-valuenow')).toBe('101');
+  });
+
+  it('a press with no move freezes every column at its fractional width, one below its floor included', () => {
+    const { container } = threeColumns();
+    const cells = stubRenderedWidths([193.5, 79.25, 60.625]);
+    const handles = screen.getAllByRole('separator') as HTMLElement[];
+    fireEvent(handles[1] as HTMLElement, pointerEvent('pointerdown', { clientX: 0 }));
+    fireEvent(handles[1] as HTMLElement, pointerEvent('pointerup', {}));
+    expect(cells.map((cell) => cell.style.width)).toEqual(['193.5px', '79.25px', '60.625px']);
+    expect(container.querySelector('table')?.style.width).toBe('333.375px');
+  });
+
+  it('the freeze reads every column before it writes one', () => {
+    threeColumns();
+    const cells = screen.getAllByRole('columnheader');
+    const [first] = cells;
+    const rendered = [193.5, 79.25, 60.625];
+    // An automatic layout hands the columns still unsized what a sized one
+    // gives up or takes: here a width on the first column moves the others.
+    cells.forEach((cell, index) => {
+      vi.spyOn(cell, 'getBoundingClientRect').mockImplementation(() => {
+        const reflowed = index > 0 && first?.style.width !== '' ? 0.5 : 0;
+        return { width: Number.parseFloat(cell.style.width) || (rendered[index] ?? 0) - reflowed } as DOMRect;
+      });
+    });
+    fireEvent.keyDown(screen.getAllByRole('separator')[2] as HTMLElement, { key: 'ArrowLeft' });
+    expect(cells.map((cell) => cell.style.width)).toEqual(['193.5px', '79.25px', '60.625px']);
+  });
+
+  it('freezes a column at its used width where the rect is in another unit or box', () => {
+    const { container } = threeColumns();
+    const cells = stubWidths([250, 125, 100]);
+    const used = ['200px', '100px', '80px'];
+    cells.forEach((cell, index) => usedWidths.set(cell, used[index] as string));
+    const handles = screen.getAllByRole('separator') as HTMLElement[];
+    fireEvent(handles[0] as HTMLElement, pointerEvent('pointerdown', { clientX: 0 }));
+    expect(cells.map((cell) => cell.style.width)).toEqual(used);
+    expect(container.querySelector('table')?.style.width).toBe('380px');
+    fireEvent(handles[0] as HTMLElement, pointerEvent('pointerup', {}));
+  });
+
+  it('freezes a column at its rect where the used width is the same one in fewer digits', () => {
+    threeColumns();
+    const cells = stubRenderedWidths([218.015625, 187.359375, 95.3125]);
+    ['218.016px', '187.359px', '95.3125px'].forEach((width, index) => usedWidths.set(cells[index] as Element, width));
+    const handles = screen.getAllByRole('separator') as HTMLElement[];
+    fireEvent(handles[0] as HTMLElement, pointerEvent('pointerdown', { clientX: 0 }));
+    expect(cells.map((cell) => cell.style.width)).toEqual(['218.015625px', '187.359375px', '95.3125px']);
+    fireEvent(handles[0] as HTMLElement, pointerEvent('pointerup', {}));
   });
 
   it('a step that stops at a fractional ceiling writes that ceiling', () => {
@@ -994,8 +1077,17 @@ describe('TableHead column resize by direction', () => {
           break;
         }
       }
+      // jsdom lays nothing out and reports a declared width as the computed
+      // one; a browser reports the used width, which is the rendered one.
+      const usedWidth =
+        element instanceof HTMLTableCellElement ? `${element.getBoundingClientRect().width}px` : undefined;
       return new Proxy(style, {
-        get: (target, key) => (key === 'direction' ? direction : Reflect.get(target, key, target)),
+        get: (target, key) => {
+          if (key === 'direction') {
+            return direction;
+          }
+          return key === 'width' && usedWidth !== undefined ? usedWidth : Reflect.get(target, key, target);
+        },
       });
     });
     onTestFinished(() => spy.mockRestore());

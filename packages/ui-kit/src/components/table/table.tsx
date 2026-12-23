@@ -45,8 +45,27 @@ function minWidthOf(cell: HTMLTableCellElement, override: number | undefined): n
 }
 
 /*
- * The first drag freezes every column at the width it currently renders and
- * switches the table to a fixed layout. Without that the browser keeps
+ * The width a column renders at, in the unit and for the box an inline
+ * `width` is written in. A bounding rect is exact but in screen pixels and
+ * always the border box; the used value of `width` is in CSS pixels and
+ * names the box the cell's `box-sizing` names, but an engine may serialise
+ * it to fewer digits than it lays out with. So the rect is taken wherever
+ * the two agree, and the used value where an ancestor's `zoom` or
+ * transform, or a content-box cell, sets them apart: a rect written back
+ * there would move the column. A cell with no box (`display: none`, a
+ * detached table) has no used width and reads its rect.
+ */
+const SAME_WIDTH_TOLERANCE = 0.01;
+
+function renderedWidthOf(cell: HTMLTableCellElement): number {
+  const rect = cell.getBoundingClientRect().width;
+  const used = Number.parseFloat(getComputedStyle(cell).width);
+  return Number.isFinite(used) && Math.abs(used - rect) > SAME_WIDTH_TOLERANCE ? used : rect;
+}
+
+/*
+ * The first resize freezes every column at the width it currently renders,
+ * fractional part included, and switches the table to a fixed layout. Without that the browser keeps
  * re-deriving every column from its content, so widening one column silently
  * reflows the rest and the drag does not hold.
  */
@@ -54,9 +73,12 @@ function freezeColumns(cell: HTMLTableCellElement): HTMLTableCellElement[] {
   const cells = headerCellsOf(cell);
   const table = cell.closest('table');
   if (table && table.style.tableLayout !== 'fixed') {
-    for (const column of cells) {
-      column.style.width = `${Math.round(column.getBoundingClientRect().width)}px`;
-    }
+    // Every width is read before any is written: a width written in the
+    // automatic layout reflows the columns still to be read.
+    const widths = cells.map(renderedWidthOf);
+    cells.forEach((column, position) => {
+      column.style.width = `${widths[position]}px`;
+    });
     table.style.tableLayout = 'fixed';
     pinTableWidth(cells);
   }
@@ -325,15 +347,14 @@ function TableColumnResizer({ minWidth }: TableColumnResizerProps) {
       return;
     }
     const cells = headerCellsOf(cell);
-    const now = Math.round(cell.getBoundingClientRect().width);
+    const now = Math.round(renderedWidthOf(cell));
     // Before the first resize no column has an inline width yet, so the
     // floor reads each other column's rendered width, as the drag will once
     // it freezes them.
-    const renderedWidthOf = (column: HTMLTableCellElement) =>
-      frozenWidthOf(column) || column.getBoundingClientRect().width;
+    const widthOf = (column: HTMLTableCellElement) => frozenWidthOf(column) || renderedWidthOf(column);
     setBounds({
       now,
-      min: Math.round(minSelfOf(cells, cells.indexOf(cell), minWidth, renderedWidthOf)),
+      min: Math.round(minSelfOf(cells, cells.indexOf(cell), minWidth, widthOf)),
       max: Math.round(cell.closest('table')?.getBoundingClientRect().width ?? 0),
     });
     // A width already announced follows the column (a neighbour's drag may
@@ -429,8 +450,8 @@ function TableColumnResizer({ minWidth }: TableColumnResizerProps) {
     const cells = freezeColumns(cell);
     const index = cells.indexOf(cell);
     const neighbour = cells[index + 1] ?? null;
-    const selfStart = cell.getBoundingClientRect().width;
-    const neighbourStart = neighbour ? neighbour.getBoundingClientRect().width : null;
+    const selfStart = renderedWidthOf(cell);
+    const neighbourStart = neighbour ? renderedWidthOf(neighbour) : null;
     dragRef.current = {
       pointerId: event.pointerId,
       startX: event.clientX,
@@ -486,8 +507,8 @@ function TableColumnResizer({ minWidth }: TableColumnResizerProps) {
     const cells = freezeColumns(cell);
     const index = cells.indexOf(cell);
     const neighbour = cells[index + 1] ?? null;
-    const selfStart = cell.getBoundingClientRect().width;
-    const neighbourStart = neighbour ? neighbour.getBoundingClientRect().width : null;
+    const selfStart = renderedWidthOf(cell);
+    const neighbourStart = neighbour ? renderedWidthOf(neighbour) : null;
     setWidth(
       applyWidths(
         cells,
