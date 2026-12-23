@@ -45,29 +45,34 @@ function minWidthOf(cell: HTMLTableCellElement, override: number | undefined): n
 }
 
 /*
- * The width a column renders at, in the unit and for the box an inline
- * `width` is written in. A bounding rect is exact but in screen pixels and
- * always the border box; the used value of `width` is in CSS pixels and
- * names the box the cell's `box-sizing` names, but an engine may serialise
- * it to fewer digits than it lays out with. So the rect is taken wherever
- * the two agree, and the used value where an ancestor's `zoom` or
- * transform, or a content-box cell, sets them apart: a rect written back
- * there would move the column. A cell with no box (`display: none`, a
- * detached table) has no used width and reads its rect.
+ * The width a column or the table renders at, in the unit and for the box
+ * an inline `width` is written in. A bounding rect is exact but in screen
+ * pixels and always the border box; the used value of `width` is in CSS
+ * pixels and names the box the element's `box-sizing` names, but an engine
+ * may serialise it to fewer digits than it lays out with. So the rect is
+ * taken wherever the two agree, and the used value where an ancestor's
+ * `zoom` or transform, or a content-box cell, sets them apart: a rect
+ * written back there would move the column. An element with no box
+ * (`display: none`, a detached table) renders at no width: its computed
+ * `width` is the declared one, not a used one, so it reads its empty rect.
  */
 const SAME_WIDTH_TOLERANCE = 0.01;
 
-function renderedWidthOf(cell: HTMLTableCellElement): number {
-  const rect = cell.getBoundingClientRect().width;
-  const used = Number.parseFloat(getComputedStyle(cell).width);
+function renderedWidthOf(element: HTMLElement): number {
+  const rect = element.getBoundingClientRect().width;
+  if (rect === 0) {
+    return rect;
+  }
+  const used = Number.parseFloat(getComputedStyle(element).width);
   return Number.isFinite(used) && Math.abs(used - rect) > SAME_WIDTH_TOLERANCE ? used : rect;
 }
 
 /*
  * The first resize freezes every column at the width it currently renders,
- * fractional part included, and switches the table to a fixed layout. Without that the browser keeps
- * re-deriving every column from its content, so widening one column silently
- * reflows the rest and the drag does not hold.
+ * fractional part included, and switches the table to a fixed layout.
+ * Without that the browser keeps re-deriving every column from its content,
+ * so widening one column silently reflows the rest and the drag does not
+ * hold.
  */
 function freezeColumns(cell: HTMLTableCellElement): HTMLTableCellElement[] {
   const cells = headerCellsOf(cell);
@@ -352,10 +357,11 @@ function TableColumnResizer({ minWidth }: TableColumnResizerProps) {
     // floor reads each other column's rendered width, as the drag will once
     // it freezes them.
     const widthOf = (column: HTMLTableCellElement) => frozenWidthOf(column) || renderedWidthOf(column);
+    const table = cell.closest('table');
     setBounds({
       now,
       min: Math.round(minSelfOf(cells, cells.indexOf(cell), minWidth, widthOf)),
-      max: Math.round(cell.closest('table')?.getBoundingClientRect().width ?? 0),
+      max: Math.round(table ? renderedWidthOf(table) : 0),
     });
     // A width already announced follows the column (a neighbour's drag may
     // have changed it); a focus that starts a drag keeps the drag's own.

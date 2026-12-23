@@ -355,8 +355,8 @@ layout and pins the table's width to the sum of its columns. The last
 column has no neighbour, so dragging it changes the table's width instead:
 the table can end up narrower than its container, or wider (the wrapper
 then scrolls). It still stops at the table's own `min-width` (the collection
-view's 960 px), so what the handle announces is always the width on
-screen. Where the wrapper is scrolled to its end and a resize narrows the
+view's 960 px), so what the handle announces is always the width the
+column renders at, in CSS pixels. Where the wrapper is scrolled to its end and a resize narrows the
 table, the browser clamps the scroll position, so the other columns move
 and the grabbed edge does not stay under the pointer; this holds for any
 wrapper the table overflows, in a left-to-right and in a right-to-left
