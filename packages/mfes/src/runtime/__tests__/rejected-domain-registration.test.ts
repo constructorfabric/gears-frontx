@@ -5,8 +5,8 @@
  * hooks and sends no action, and the same id registers again at once.
  * The caller receives the error the failing step reports, wrapped in a
  * `DomainValidationError` when the type system is the one that refuses; a
- * thrown value that cannot be converted to an error reaches the caller as
- * the conversion's own error.
+ * thrown value that cannot be converted to a string is reported there
+ * under a fixed message.
  * The same holds for any other throw between the stored registration record
  * and the type-system registration, and a rejected `registerExtension` runs
  * no hook either. An admitted domain still runs its `destroyed` hook when it
@@ -433,7 +433,14 @@ describe('a registerDomain call that throws before the domain is registered leav
     const chains = vi.spyOn(registry, 'executeActionsChain');
     const restoreRegister = refuseDeclaration(plugin, () => Object.create(null));
 
-    expect(() => registry.registerDomain(makeHookedDomain(), new ConcurrentDomainFactory())).toThrow(TypeError);
+    let thrown: unknown;
+    try {
+      registry.registerDomain(makeHookedDomain(), new ConcurrentDomainFactory());
+    } catch (error) {
+      thrown = error;
+    }
+    expect(thrown).toBeInstanceOf(DomainValidationError);
+    expect(((thrown as DomainValidationError).cause as Error).message).toBe('the type system threw a value that cannot be converted to a string');
     expect(registry.getDomain(REJECTED_DOMAIN_ID)).toBeUndefined();
     expect(chains).not.toHaveBeenCalled();
     expect(vi.mocked(router.registerDomain)).toHaveBeenCalledTimes(1);
