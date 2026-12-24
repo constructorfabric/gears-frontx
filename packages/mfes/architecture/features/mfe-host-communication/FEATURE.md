@@ -142,7 +142,7 @@ This feature also specifies the abstract router contract the package declares (`
 **Output**: Nothing. The runtime executes the action and then the selected branch; nothing is returned, recorded, or reported, apart from the console warning for an action no handler resolves (step 6). For a target in another runtime, the sub-chain is handed to that runtime
 
 **Steps**:
-1. [x] - `p1` - `executeActionsChain` returns nothing awaitable; execution proceeds by the steps below - `inst-accept-yields-nothing`
+1. [x] - `p1` - `executeActionsChain` returns nothing awaitable; execution proceeds by the steps below. Where a Concurrent domain's `unmount_ext` handler is to be called before the `executeActionsChain` call returns (`inst-um-await-mount-settle` in `cpt-frontx-algo-extension-domain-governance-mount-execution`), steps 3 to 9 run synchronously within that call - `inst-accept-yields-nothing`
 2. [x] - `p1` - **IF** this registry receives a sub-chain handed over across a hop - `inst-receive-hand-over`
    1. [x] - `p1` - **IF** the envelope carries a version this copy does not recognize, or this registry is disposed - `inst-receive-refusal-check`
       1. [x] - `p1` - Refuse the hand-over; the refusal has no side effect here - `inst-receive-refuse`
