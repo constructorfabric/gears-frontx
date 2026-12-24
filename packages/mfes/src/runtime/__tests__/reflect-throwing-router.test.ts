@@ -6,9 +6,10 @@
  * Pins `cpt-frontx-algo-extension-domain-governance-mount-execution`:
  * `inst-me-cmd-accept` (acceptance command; a throw fails the request before its
  * entry can run), `inst-me-cmd-settle` (settle command; a throw does not change
- * the request's own outcome and surfaces as an unhandled rejection), and
+ * the request's own outcome and surfaces as an unhandled rejection),
  * `inst-me-cmd-chain-independent` (the outcome is decided by the request's own
- * execution).
+ * execution), and `inst-um-superseded-by-mount` (a mount whose acceptance
+ * command throws replaces no waiting unmount).
  *
  * Unhandled rejections are captured per test: the runner's own listeners are
  * detached for the test and restored afterwards, so the expected errors never
@@ -17,7 +18,7 @@
 import { mountedIn } from './helpers/mounted-in';
 import { afterEach, describe, it, expect, onTestFinished } from 'vitest';
 import {
-  ACTION_MOUNT_EXT, addProbeDomain, createDeferred, createReflectRouter, dispatch, setup,
+  ACTION_MOUNT_EXT, ACTION_UNMOUNT_EXT, addProbeDomain, createDeferred, createReflectRouter, dispatch, setup,
   type Command, type Fixture, type Strategy,
 } from './helpers/reflect-harness';
 
@@ -84,6 +85,22 @@ describe('a throwing acceptance command', () => {
       expect(mountedIn(f.registry, d)).not.toContain('A');
     });
   }
+
+  it('concurrent: a mount whose acceptance command throws replaces no unmount waiting on the mount in progress', async () => {
+    // inst-um-superseded-by-mount, inst-me-cmd-accept
+    const d = 'd-throw-accept-replaces-nothing';
+    const f = await make('concurrent', d, ['A'], throwing('push'));
+    f.handler.holdMount('A');
+
+    const doneM = dispatch(f.registry, d, ACTION_MOUNT_EXT, { subject: 'A', history: 'none' });
+    await f.handler.mountStarted('A');
+    const doneU = dispatch(f.registry, d, ACTION_UNMOUNT_EXT, { subject: 'A', history: 'none' });
+    expect(await dispatch(f.registry, d, ACTION_MOUNT_EXT, { subject: 'A', history: 'push' })).toBe('fallback');
+
+    f.handler.releaseMount('A');
+    expect(await Promise.all([doneM, doneU])).toEqual(['next', 'next']);
+    expect(mountedIn(f.registry, d)).toEqual([]);
+  });
 });
 
 describe('a throwing settle command', () => {

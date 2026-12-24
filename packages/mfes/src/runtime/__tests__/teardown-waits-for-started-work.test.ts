@@ -24,12 +24,18 @@
  * so its cases assert the started work's own outcome (the lifecycle mount
  * completes), not a continuation targeting the disposed registry; the pending
  * entry's fallback is observed while the teardown is still held back.
+ *
+ * An unmount replaced by a later mount (`inst-um-superseded-by-mount`) does not
+ * run at a teardown either: what a teardown leaves behind is compared with what
+ * it leaves behind for the mount in progress alone.
  */
 import { afterEach, describe, it, expect } from 'vitest';
 import { mountedIn } from './helpers/mounted-in';
+import { extensionStateOf } from './helpers/extension-state';
+import { FakeContainerHooks } from './helpers/FakeContainerHooks';
 import {
-  ACTION_MOUNT_EXT, ACTION_UNMOUNT_EXT, BARRIER_SUBJECT, addProbeDomain, dispatch, domainFactory, makeDomain,
-  makeExtension, mountSettled, setup,
+  ACTION_MOUNT_EXT, ACTION_UNMOUNT_EXT, BARRIER_SUBJECT, BEYOND_TEST_TIMEOUT, addProbeDomain, dispatch, domainFactory,
+  makeDomain, makeExtension, mountSettled, setup,
   type Fixture, type Strategy,
 } from './helpers/reflect-harness';
 
@@ -285,6 +291,64 @@ describe('arrival during registry disposal', () => {
       expectOrder(f.handler.events, 'mount-released:A', 'mount-completed:A', 'releaseExtension:A');
     });
   }
+});
+
+/** What is left of A once a teardown that began during its held mount is over. */
+async function leftAfterTeardownDuringMount(
+  teardown: 'dispose' | 'unregisterExtension',
+  replacedUnmount: boolean
+): Promise<Record<string, unknown>> {
+  const d = `d-teardown-replaced-${teardown}`;
+  const hooks = new FakeContainerHooks();
+  const f = await setup('concurrent', d, ['A'], { hooks });
+  fixtures.push(f);
+  const root = document.createElement('div');
+  f.registry.getMounter(d).attach(root);
+  f.handler.holdMount('A');
+
+  const first = dispatch(f.registry, d, ACTION_MOUNT_EXT, { subject: 'A', history: 'none' });
+  await f.handler.mountStarted('A');
+  let last = first;
+  if (replacedUnmount) {
+    const unmount = dispatch(f.registry, d, ACTION_UNMOUNT_EXT, { subject: 'A', history: 'none' }, BEYOND_TEST_TIMEOUT);
+    last = dispatch(f.registry, d, ACTION_MOUNT_EXT, { subject: 'A', history: 'none' });
+    expect(await unmount).toBe('fallback');
+  }
+  const state = extensionStateOf(f.registry, 'A')!;
+
+  if (teardown === 'dispose') {
+    const disposed = f.registry.dispose();
+    f.handler.releaseMount('A');
+    await disposed;
+  } else {
+    await f.registry.unregisterExtension('A');
+    f.handler.releaseMount('A');
+  }
+
+  const outcome = await first;
+  expect(await last).toBe(outcome);
+  return {
+    outcome,
+    lifecycle: f.handler.events,
+    unmountActions: f.unmountActions,
+    containersInRoot: root.childElementCount,
+    containersCreated: hooks.created,
+    containersDestroyed: hooks.destroyed,
+    mountState: state.mountState,
+    bridge: state.bridge,
+    mountSet: mountedIn(f.registry, d),
+    registered: f.registry.getExtension('A') !== undefined,
+    released: f.rr.released,
+  };
+}
+
+describe('teardown during a mount in progress whose waiting unmount was replaced', () => {
+  it.each(['dispose', 'unregisterExtension'] as const)('%s after mount, unmount, mount of A: the replaced unmount takes its fallback, and what is left equals what the first mount alone leaves', async (teardown) => {
+    // inst-um-superseded-by-mount, inst-me-registry-dispose-wait
+    const alone = await leftAfterTeardownDuringMount(teardown, false);
+    expect(alone.lifecycle).toContain('mount-completed:A');
+    expect(await leftAfterTeardownDuringMount(teardown, true)).toEqual(alone);
+  });
 });
 
 describe('failed unregistration while disposal began', () => {

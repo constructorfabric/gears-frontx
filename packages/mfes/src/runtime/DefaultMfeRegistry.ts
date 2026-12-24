@@ -914,27 +914,29 @@ export class DefaultMfeRegistry extends MfeRegistry {
     );
     const lifecycleTrigger = new DefaultDomainLifecycleTrigger(declaration.id, this.lifecycleManager);
 
-    // Step 3: Build DomainContext and pre-populate LoadExtHandler and FetchExtHandler.
+    // Step 3: Build DomainContext.
     const ctx = new InvalidatableDomainContext(mounter, lifecycleTrigger, this.typeSystem);
-    ctx.prepopulateHandler(
-      this.typeSystem.resolveLoadExtActionId(),
-      new LoadExtHandler(this.operationSerializer, this.mountManager)
-    );
-    ctx.prepopulateHandler(
-      this.typeSystem.resolveFetchExtActionId(),
-      new FetchExtHandler(this.operationSerializer, this.mountManager)
-    );
 
-    // Step 4: Invoke factory (try/finally for rollback + ctx invalidation).
+    // Step 4: Pre-populate LoadExtHandler and FetchExtHandler, then invoke
+    // factory (try/finally for rollback + ctx invalidation).
     // @cpt-begin:cpt-frontx-flow-extension-domain-governance-admission:p1:inst-compose-domain
     let implementation;
     try {
+      ctx.prepopulateHandler(
+        this.typeSystem.resolveLoadExtActionId(),
+        new LoadExtHandler(this.operationSerializer, this.mountManager)
+      );
+      ctx.prepopulateHandler(
+        this.typeSystem.resolveFetchExtActionId(),
+        new FetchExtHandler(this.operationSerializer, this.mountManager)
+      );
       implementation = factory.build(ctx);
     } catch (error) {
-      // Atomic rollback: clear any partially-registered handlers and remove domain.
+      // Atomic rollback: clear any partially-registered handlers and discard
+      // the registration in progress; no lifecycle stage of the domain runs.
       // @cpt-begin:cpt-frontx-flow-mfe-registry-register-validate-mount:p1:inst-flow-rvm-04b
       ctx.clearCollectedHandlers();
-      this.extensionManager.unregisterDomain(declaration.id).catch(() => { /* best-effort */ });
+      this.extensionManager.discardDomainRegistration(declaration.id);
       throw error;
       // @cpt-end:cpt-frontx-flow-mfe-registry-register-validate-mount:p1:inst-flow-rvm-04b
     } finally {
@@ -950,14 +952,15 @@ export class DefaultMfeRegistry extends MfeRegistry {
     // Step 5: Cross-validate handlers vs declaration AND strategy/cardinality matrix.
     // @cpt-begin:cpt-frontx-flow-extension-domain-governance-admission:p1:inst-cardinality-check
     // @cpt-begin:cpt-frontx-state-extension-domain-governance-cardinality:p2:inst-card-t1
-    const mountStrategies = implementation._getMountStrategiesInternal();
+    let mountStrategies;
     try {
+      mountStrategies = implementation._getMountStrategiesInternal();
       this.crossValidateHandlers(declaration, mountStrategies, ctx);
     } catch (error) {
       // @cpt-begin:cpt-frontx-flow-extension-domain-governance-admission:p1:inst-cardinality-fail-check
       // @cpt-begin:cpt-frontx-state-extension-domain-governance-cardinality:p2:inst-card-t2
       ctx.clearCollectedHandlers();
-      this.extensionManager.unregisterDomain(declaration.id).catch(() => { /* best-effort */ });
+      this.extensionManager.discardDomainRegistration(declaration.id);
       // @cpt-end:cpt-frontx-state-extension-domain-governance-cardinality:p2:inst-card-t2
       // @cpt-end:cpt-frontx-flow-extension-domain-governance-admission:p1:inst-cardinality-fail-check
       // @cpt-begin:cpt-frontx-flow-extension-domain-governance-admission:p1:inst-cardinality-reject
@@ -1015,7 +1018,7 @@ export class DefaultMfeRegistry extends MfeRegistry {
         // the type system has not seen this declaration either, since that
         // registration comes after this point and is not reached.
         ctx.clearCollectedHandlers();
-        this.extensionManager.unregisterDomain(declaration.id).catch(() => { /* best-effort */ });
+        this.extensionManager.discardDomainRegistration(declaration.id);
         throw error;
         // @cpt-end:cpt-frontx-flow-extension-domain-governance-admission:p1:inst-domain-router-reject
         // @cpt-end:cpt-frontx-flow-mfe-registry-register-validate-mount:p1:inst-flow-rvm-router-domain-reject
@@ -1049,10 +1052,18 @@ export class DefaultMfeRegistry extends MfeRegistry {
     } catch (cause) {
       // @cpt-begin:cpt-frontx-flow-extension-domain-governance-admission:p1:inst-domain-type-register-reject
       // @cpt-begin:cpt-frontx-flow-mfe-registry-register-validate-mount:p1:inst-flow-rvm-04c
-      const err = cause instanceof Error ? cause : new Error(String(cause));
+      // The conversion runs before the rollback: while it runs, the id and
+      // the router admission are still held, so nothing it calls can take
+      // them.
+      let err: Error;
+      try {
+        err = cause instanceof Error ? cause : new Error(String(cause));
+      } catch {
+        err = new Error('the type system threw a value that cannot be converted to a string');
+      }
       this.releaseRouterDomain(declaration.id);
       ctx.clearCollectedHandlers();
-      this.extensionManager.unregisterDomain(declaration.id).catch(() => { /* best-effort */ });
+      this.extensionManager.discardDomainRegistration(declaration.id);
       throw new DomainValidationError(declaration.id, err);
       // @cpt-end:cpt-frontx-flow-mfe-registry-register-validate-mount:p1:inst-flow-rvm-04c
       // @cpt-end:cpt-frontx-flow-extension-domain-governance-admission:p1:inst-domain-type-register-reject
