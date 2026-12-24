@@ -41,6 +41,12 @@ import { validateCommand } from './commands/validate';
 import { seedRepository } from './commands/seed-repository';
 import { addTemplate } from './commands/add-template';
 import { upgradeCommand } from './commands/upgrade';
+import { initCommand } from './commands/init';
+import type { InitDeps } from './ai-content/types';
+import { bundledContentDir } from './bundled-content';
+import { createFsAiContentFs } from './adapters/fs-ai-content';
+import { validateContentManifest } from '@gears-frontx/ai-tooling';
+import type { ContentManifest } from '@gears-frontx/ai-tooling';
 import { readResolvedContentItems } from './upgrade/resolved-content-items';
 
 import { TemplateInventory } from './inventory/TemplateInventory';
@@ -69,7 +75,10 @@ import type { SourceRegistryPort } from './inventory/SourceRegistry';
 import { createFsReadContentItemsFn } from './adapters/fs-read-content-items';
 import { createGithubFetchFn, resolveInventoryRoot } from './adapters/github-fetch';
 import { createLocalFetchFn } from './adapters/local-fetch';
-import { createFsReadTargetDirFn } from './adapters/fs-target-dir';
+import { createFsListEntryFilesFn, createFsReadTargetDirFn } from './adapters/fs-target-dir';
+import { readInstallRecord } from './ai-content/install-record';
+import { rewriteBundleList } from './ai-content/rewrite-bundle-list';
+import type { InstallRecordPort } from './commands/install-record-guard';
 import { createFsReadTargetPathStateFn } from './adapters/fs-target-path';
 import {
   createFsProvenanceWriteFn,
@@ -101,7 +110,7 @@ export interface CommandOutcome {
 
 // --- argv parse (cpt-frontx-algo-cli-invocation-parse-dispatch) ---
 
-const KNOWN_COMMANDS = ['install', 'list', 'update-local', 'validate', 'seed', 'add', 'upgrade', 'uninstall', 'source'] as const;
+const KNOWN_COMMANDS = ['install', 'list', 'update-local', 'validate', 'seed', 'add', 'upgrade', 'uninstall', 'source', 'init'] as const;
 export type KnownCommand = (typeof KNOWN_COMMANDS)[number];
 
 const HELP_TOKENS = new Set(['help', '-h', '--help']);
@@ -166,6 +175,7 @@ export function usageText(): string {
     '  seed <templateRef> <targetDir>          Seed a new repository from a template',
     '  add <templateRef> <targetDir>           Add a template into an existing repository',
     '  upgrade <projectRoot> <targetVersion> [--yes] [--json]  Upgrade an applied template',
+    '  init [dir] [--tool <key>]               Install or refresh the AI tooling content in a project',
     '  help                                    Show this usage summary',
     '  version                                 Print the installed CLI version',
     '',
@@ -196,6 +206,9 @@ export interface CliDeps {
   writeProjectFile: WriteProjectFileFn;
   removeProjectFile: RemoveProjectFileFn;
   presentAndGetApproval: PresentAndGetApprovalFn;
+  initDeps: InitDeps;
+  /** The install-record port the seed and add guards read; absent means nothing is recorded. */
+  installRecordPort?: InstallRecordPort;
 }
 
 /** Assembles the real, fs/network-backed dependency set for the `frontx` executable. */
@@ -225,7 +238,44 @@ export function createRealDeps(): CliDeps {
     writeProjectFile: createFsWriteProjectFileFn(),
     removeProjectFile: createFsRemoveProjectFileFn(),
     presentAndGetApproval: createInteractiveApproval(),
+    installRecordPort: createInstallRecordPort(),
+    initDeps: {
+      fs: createFsAiContentFs(),
+      cwd: process.cwd(),
+      version: readCliVersion(),
+      bundledDir: bundledContentDir(),
+      validateManifest: (manifest, contentRoot) =>
+        validateContentManifest(manifest as ContentManifest, { contentRoot, contentRootKind: 'installed' }),
+      readProvenanceRecords,
+    },
   };
+}
+
+/** The real install-record port: the record under its own path guard, and the recursive listing of one entry. */
+function createInstallRecordPort(): InstallRecordPort {
+  const aiFs = createFsAiContentFs();
+  return {
+    readRecord: (targetDir) => readInstallRecord(targetDir, aiFs),
+    listEntryFiles: createFsListEntryFilesFn(),
+    rewriteBundleList: (projectDir) => rewriteBundleList(projectDir, { fs: aiFs, readProvenanceRecords }),
+  };
+}
+
+/** The success outcome of seed and add: the result message, and each warning of the bundle-list rewrite on stderr; the apply stands. */
+function applySuccessOutcome(result: { message: string; warnings: string[] }): CommandOutcome {
+  return {
+    exitCode: EXIT_SUCCESS,
+    stdout: result.message,
+    ...(result.warnings.length > 0 ? { stderr: result.warnings.join('\n') } : {}),
+  };
+}
+
+/** The version of the running CLI, read from its own manifest (see `versionOutcome`). */
+function readCliVersion(): string {
+  const manifest = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as {
+    version: string;
+  };
+  return manifest.version;
 }
 
 /** Prints the reviewable change set and prompts on stdin for approval. */
@@ -244,7 +294,7 @@ function createInteractiveApproval(): PresentAndGetApprovalFn {
 
 // --- `--json` command-surface handshake (cpt-frontx-dod-ai-upgrade-orchestration-single-engine) ---
 //
-// The AI Tooling Framework's kit (`@gears-frontx/studio-kit-frontx`)
+// The AI Tooling Framework (`@gears-frontx/ai-tooling`)
 // coordinates with this CLI over its COMMAND SURFACE only (DESIGN §3.4) — it
 // never imports this package. `frontx list --json` (dispatched above) answers
 // what is installed; the handshake below is the upgrade path's protocol, which
@@ -270,7 +320,7 @@ function createJsonApproval(): PresentAndGetApprovalFn {
 // --- dispatch (cpt-frontx-flow-cli-invocation-run-command) ---
 
 /**
- * ADR-0032 requires the pre-flight conflict report to name "each contested
+ * ADR-0010 requires the pre-flight conflict report to name "each contested
  * ground and its contesting templates" (`scaffold/conflict.ts` — the SOLE
  * authority that produces `BoundaryConflictEntry[]`). `seed`/`add` already
  * carry that detail on their `conflict` outcome, but until now this CLI
@@ -374,7 +424,7 @@ export async function runCommand(command: KnownCommand, args: string[], deps: Cl
       // @cpt-begin:cpt-frontx-flow-template-resolution-list:p1:inst-list-format-machine
       // ONE JSON line in the envelope F10 §1.5 fixes, matching the `frontx
       // upgrade --json` handshake's final result line, so the AI Tooling
-      // Framework's kit obtains the selectable set over the same command
+      // Framework obtains the selectable set over the same command
       // surface it already speaks (DESIGN §3.4) and never by reading this CLI's
       // inventory storage. An empty inventory is an empty `templates`
       // collection, not the human-facing message.
@@ -497,6 +547,15 @@ export async function runCommand(command: KnownCommand, args: string[], deps: Cl
       }
     }
 
+    // dispatch -> cpt-frontx-flow-ai-content-install-init (initCommand)
+    case 'init': {
+      const result = await initCommand(args, deps.initDeps);
+      if (!result.ok) {
+        return { exitCode: ['manifest-invalid', 'content-invalid', 'write-failed'].includes(result.reason) ? EXIT_INTERNAL_ERROR : EXIT_USER_ERROR, stderr: result.message };
+      }
+      return { exitCode: EXIT_SUCCESS, stdout: result.message };
+    }
+
     // dispatch -> cpt-frontx-flow-template-manifest-validate-for-publication (validateCommand)
     case 'validate': {
       const [templateDir] = args;
@@ -530,6 +589,7 @@ export async function runCommand(command: KnownCommand, args: string[], deps: Cl
         deps.provenanceWriteFn,
         deps.readTargetDirFn,
         deps.readProjectFile,
+        deps.installRecordPort,
       );
       if (!result.ok) {
         const exitCode = result.reason === 'manifest-unreadable' || result.reason === 'provenance-failed'
@@ -541,7 +601,7 @@ export async function runCommand(command: KnownCommand, args: string[], deps: Cl
             : result.message;
         return { exitCode, stderr };
       }
-      return { exitCode: EXIT_SUCCESS, stdout: result.message };
+      return applySuccessOutcome(result);
     }
 
     // dispatch -> cpt-frontx-flow-cli-scaffolding-add-template (addTemplate)
@@ -568,6 +628,7 @@ export async function runCommand(command: KnownCommand, args: string[], deps: Cl
         deps.provenanceWriteFn,
         deps.readTargetPathStateFn,
         deps.readProjectFile,
+        deps.installRecordPort,
       );
       if (!result.ok) {
         const exitCode = result.reason === 'manifest-unreadable' || result.reason === 'provenance-failed'
@@ -579,7 +640,7 @@ export async function runCommand(command: KnownCommand, args: string[], deps: Cl
             : result.message;
         return { exitCode, stderr };
       }
-      return { exitCode: EXIT_SUCCESS, stdout: result.message };
+      return applySuccessOutcome(result);
     }
 
     // dispatch -> cpt-frontx-flow-upgrade-changeset-review-approval (upgradeCommand)
@@ -615,6 +676,10 @@ export async function runCommand(command: KnownCommand, args: string[], deps: Cl
         writeProjectFile: deps.writeProjectFile,
         removeProjectFile: deps.removeProjectFile,
         writeProvenance: deps.provenanceWriteFn,
+        // The bundle-list rewrite the install-record port carries (the same one seed and add call).
+        ...(deps.installRecordPort?.rewriteBundleList
+          ? { rewriteBundleList: (root: string) => deps.installRecordPort!.rewriteBundleList!(root) }
+          : {}),
         presentAndGetApproval: autoApprove
           ? async () => 'approved'
           : jsonMode
@@ -624,10 +689,23 @@ export async function runCommand(command: KnownCommand, args: string[], deps: Cl
       switch (result.status) {
         case 'applied':
         case 'declined':
+          // A warning of the bundle-list rewrite does not fail the upgrade: it goes on stderr
+          // with the success exit code. In `--json` mode the final result line carries a
+          // `warnings` array only when there is a warning, so the line stays as it was without one.
           return {
             exitCode: EXIT_SUCCESS,
-            stdout: jsonMode ? JSON.stringify({ ok: true, status: result.status }) : result.changeSetJson,
-            stderr: jsonMode ? undefined : multiRecordNotice,
+            stdout: jsonMode
+              ? JSON.stringify({
+                  ok: true,
+                  status: result.status,
+                  ...(result.warnings.length > 0 ? { warnings: result.warnings } : {}),
+                })
+              : result.changeSetJson,
+            stderr: jsonMode
+              ? result.warnings.length > 0
+                ? result.warnings.join('\n')
+                : undefined
+              : joinNoticeAndMessage(multiRecordNotice, result.warnings.join('\n') || undefined),
           };
         case 'resolution-failed':
           return {

@@ -685,7 +685,7 @@ interface LoadBlobState {
    * Mutable: this is the single field in `LoadBlobState` that the chain
    * code mutates after construction. Kept on `LoadBlobState` rather than
    * a side-map so that the per-load lifetime tracking is co-located with
-   * the rest of the load's blob URLs (per ADR-0004 + ADR-0022, the stub
+   * the rest of the load's blob URLs (per ADR-0011 + ADR-0012, the stub
    * URL is owned by the same load and shares its never-revoke invariant).
    */
   lazyLoaderUrl?: string;
@@ -915,7 +915,7 @@ interface MfeLoaderConfig {
    */
   errorsHandlingStrategy: ErrorsHandlingStrategy;
   /**
-   * Byte budget for the realm shared-dep text cache (ADR-0035). The FIRST
+   * Byte budget for the realm shared-dep text cache (ADR-0019). The FIRST
    * handler to publish the realm entry sets it; later handlers adopt the
    * published cache unchanged.
    */
@@ -957,9 +957,8 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
    * `MfeExtension` whose entry is being loaded. Two extensions registered
    * against the same `MfeEntry` definition (sibling extensions sharing an
    * `entry.id`) populate DISTINCT cache entries — distinct blob URL chains,
-   * distinct module evaluations, distinct module-scope state — per ADR-0004
-   * (`cpt-frontx-adr-mfe-load-isolation`) + ADR-0020
-   * (`cpt-frontx-adr-mfe-state-lifecycle-boundary`) isolation invariant.
+   * distinct module evaluations, distinct module-scope state — per ADR-0011
+   * (`cpt-frontx-adr-mfe-load-isolation`).
    * Sibling isolation is the handler's responsibility, not the MFE author's.
    *
    * Re-mount of the SAME extension instance (same `extensionId`) reuses the
@@ -1057,7 +1056,7 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
     };
     // The realm byte budget comes from this handler's config only when
     // this copy publishes the realm entry first; later handlers adopt the
-    // published cache unchanged (ADR-0035).
+    // published cache unchanged (ADR-0019).
     this.sharedDepTextCache = RealmSharedDepTextCacheProvider.getCache(
       this.config.sharedDepTextCacheMaxBytes
     );
@@ -1298,7 +1297,7 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
     // The race abandons the losing attempt's result and aborts nothing: its
     // fetches and blob URL construction keep running to completion, their
     // results simply never observed by this call (the retention invariant
-    // of ADR-0004).
+    // of ADR-0011).
     return Promise.race([attempt, timeout]).finally(() => clearTimeout(timer));
     // @cpt-end:cpt-frontx-algo-mfe-loading-attempt-timeout:p1:inst-lto-no-cancel
     // @cpt-end:cpt-frontx-algo-mfe-loading-attempt-timeout:p1:inst-lto-return-attempt
@@ -3491,7 +3490,7 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
     // @cpt-begin:cpt-frontx-algo-mfe-isolation-blob-url-chain:p1:inst-if-lazy-ref
     // @cpt-begin:cpt-frontx-algo-mfe-isolation-blob-url-chain:p1:inst-inject-lazy-stub
     // Inject the per-load `__frontx_lazy` loader stub at the top of the chunk
-    // when the chunk references it. The stub is the runtime half of ADR-0022:
+    // when the chunk references it. The stub is the runtime half of ADR-0012:
     // a build-time AST transform rewrote every dynamic `import('./X')` to
     // `__frontx_lazy('./X')`; the loader stub closes over this load's resolver
     // and routes those calls through the parent load's blob URL chain so
@@ -3556,7 +3555,7 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
     // @cpt-end:cpt-frontx-algo-mfe-loading-manifest-discovery:p1:inst-md-own-chunk-omitted
   }
 
-  // ---- Lazy-import ABI runtime resolver (ADR-0022) ----
+  // ---- Lazy-import ABI runtime resolver (ADR-0012) ----
 
   /**
    * Mint (lazily) and return this load's `__frontx_lazy` loader stub blob URL.
@@ -3568,7 +3567,7 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
    * uses the identifier (see {@link createBlobUrlChainInternal}).
    *
    * Stub URL is per-load (sibling loads get distinct stubs) and never
-   * revoked — per ADR-0004 + ADR-0022 the stub joins the parent load's
+   * revoked — per ADR-0011 + ADR-0012 the stub joins the parent load's
    * blob URL chain and shares its page-lifetime invariant.
    */
   // @cpt-algo:cpt-frontx-algo-mfe-loading-lazy-import-abi:p1
@@ -4196,12 +4195,12 @@ class MfeHandlerMF extends MfeHandler<MfeEntryMF, ChildMfeBridge> {
    *
    * Dynamic `import('<rel>')` calls are NOT bound here. A build-time AST
    * transform converts every dynamic import to `__frontx_lazy('<rel>')`
-   * (ADR-0022); the loader stub injected by `createBlobUrlChainInternal`
+   * (ADR-0012); the loader stub injected by `createBlobUrlChainInternal`
    * routes those calls through `resolveLazyChunk`, which mints per-load
    * blob URLs that inherit the parent load's `sharedDepBlobUrls`. Eagerly
    * binding `import(...)` here would either bypass that path (loading lazy
    * chunks from origin with unrewritten bare specifiers — the failure mode
-   * ADR-0022 prevents) or eagerly resolve every lazy chunk into the static
+   * ADR-0012 prevents) or eagerly resolve every lazy chunk into the static
    * chain (defeating lazy semantics).
    */
   private relativeImportBlob(

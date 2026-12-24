@@ -37,7 +37,7 @@ describe('serializeGrammar — round-trip (parse -> serialize is byte-exact for 
   });
 
   it('accepts a param with a non-empty name and an empty value — legal, unlike an empty name', () => {
-    // `param-value = *( pchar-safe | pct-encoded )` (ADR 0003, "Tokens") is
+    // `param-value = *( pchar-safe | pct-encoded )` (FEATURE (navigation-substrate) §1.5, "Tokens") is
     // zero-or-more, unlike `param-name`'s own one-or-more — a bare name
     // with no `=` is already the canonical, complete encoding of this.
     const input: SerializeInput = {
@@ -162,7 +162,7 @@ describe('serializeGrammar — validation errors', () => {
   });
 
   it('throws invalid-param-name for a param whose own name is the empty string, naming the offending entry', () => {
-    // `param-name = 1*( pchar-safe | pct-encoded )` (ADR 0003, "Tokens")
+    // `param-name = 1*( pchar-safe | pct-encoded )` (FEATURE (navigation-substrate) §1.5, "Tokens")
     // requires at least one character — an unvalidated empty name would
     // serialize to `screen=app;=x`, which reparses as a malformed entry,
     // dropped whole (grammar-parse.test.ts covers that reparse side).

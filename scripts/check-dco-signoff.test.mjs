@@ -1,6 +1,7 @@
 // @cpt-dod:cpt-frontx-dod-unit-test-generation-and-agent-verification-standard-test-convention:p1
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { realpathSync } from 'node:fs';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import process from 'node:process';
@@ -219,7 +220,8 @@ describe('git-backed helpers (temp repository)', () => {
   const git = (args) => execFileSync('git', args, { cwd: repo, env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
 
   beforeEach(async () => {
-    repo = await mkdtemp(path.join(tmpdir(), 'frontx-dco-repo-'));
+    // git reports real paths, and the temp directory is reached through a symlink on macOS.
+    repo = realpathSync(await mkdtemp(path.join(tmpdir(), 'frontx-dco-repo-')));
     // Pin the committer through the environment so the case is independent
     // of whatever identity the machine running the suite has configured, and
     // so no GIT_AUTHOR_* leaks in from an enclosing hook or rebase.
@@ -290,6 +292,9 @@ describe('git-backed helpers (temp repository)', () => {
   it('resolveIdentities still resolves the committer when user.name is unset', () => {
     git(['config', '--unset', 'user.name']);
     git(['config', '--unset', 'user.email']);
+    // Without configured names git invents an author from the machine's account
+    // entry and hostname; refuse that so only the pinned committer remains.
+    git(['config', 'user.useConfigOnly', 'true']);
     // git var falls back to GIT_COMMITTER_* from the environment.
     expect(resolveIdentities({ cwd: repo, env })).toEqual([{ name: 'Alice', email: 'alice@example.com' }]);
   });

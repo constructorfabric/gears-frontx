@@ -1,8 +1,7 @@
 /**
  * Grammar Serialize — `cpt-frontx-algo-routing-navigation-substrate-grammar-serialize`.
  *
- * FEATURE (navigation-substrate) §3, "Grammar Serialize"; ADR 0003, "URL
- * Grammar" / "Entry".
+ * FEATURE (navigation-substrate) §3, "Grammar Serialize"; §1.5, "URL grammar".
  */
 import { RoutingError } from '../errors.js';
 import type { SerializeGrammar } from '../types/index.js';
@@ -72,7 +71,7 @@ export const serializeGrammar: SerializeGrammar = (input) => {
     // @cpt-end:cpt-frontx-algo-routing-navigation-substrate-grammar-serialize:p1:inst-if-invalid-tokens
 
     // @cpt-begin:cpt-frontx-algo-routing-navigation-substrate-grammar-serialize:p1:inst-if-invalid-param-name
-    // `param-name = 1*( pchar-safe | pct-encoded )` (ADR 0003, "Tokens")
+    // `param-name = 1*( pchar-safe | pct-encoded )` (FEATURE (navigation-substrate) §1.5, "Tokens")
     // requires at least one character — `param-value`'s own identical
     // production allows empty, so this check is deliberately name-only. An
     // unvalidated empty name would serialize to a bare `;=value` segment
@@ -159,7 +158,7 @@ export const serializeGrammar: SerializeGrammar = (input) => {
   // Foreign segments re-emit after every entry, in their own canonical
   // order, then in their own original relative order among themselves —
   // not interleaved with entries the way the source query string may have
-  // had them (ADR 0003, "Repetition and order"): once parse separates
+  // had them (FEATURE (navigation-substrate) §1.5, "Multiplicity and order"): once parse separates
   // entries from foreign segments into two lists, this package does not
   // track their original interleaving, and reconstructing it would mean
   // threading position information through every entries-array

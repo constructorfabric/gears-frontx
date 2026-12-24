@@ -10,6 +10,8 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 import { validateManifestContract, readManifestFromContent } from '../manifest/validate-contract';
 import { validateCommand } from '../commands/validate';
 import { createFsListContentOwnedFilesFn, createFsReadFileFn } from '../adapters/fs-project-io';
+import { resolveComposition } from '../composition/resolve';
+import { InventoryState } from '../inventory/types';
 import { MANIFEST_FILENAME } from '../manifest/types';
 import type { TemplateManifest, ReadFileFn, ListContentOwnedFilesFn } from '../manifest/types';
 
@@ -126,7 +128,7 @@ describe('validateManifestContract', () => {
   });
 
   // inst-for-each-referenced / inst-check-referenced-entry — the reference
-  // carries no separate target location (cpt-frontx-adr-composed-template-resolution)
+  // carries no separate target location (cpt-frontx-cli-adr-composed-template-resolution)
   it('referenced-template entry declaring only a well-formed reference → validated', () => {
     const raw = JSON.stringify({
       name: 'my-project',
@@ -578,5 +580,127 @@ describe('readManifestFromContent — bundle envelope unwrap', () => {
     const result = readManifestFromContent(bundle);
 
     expect(result.ok).toBe(false);
+  });
+});
+
+// Root rules files (`AGENTS.md`, `CLAUDE.md` at the project root) are not
+// template-declarable: `AGENTS.md` carries the AI tooling's block, `CLAUDE.md` is the project's
+// (cpt-frontx-algo-template-manifest-validate-contract, §1.2 "Reserved root rules files").
+describe('root rules files are not template-declarable', () => {
+  const withBoundaries = (
+    exclusiveSubtrees: string[],
+    sharedFiles: Array<{ path: string; mergeStrategy: string; ownedRegions?: string[] }> = [],
+  ): string => JSON.stringify({ name: 'my-tpl', version: '1.0.0', ownershipBoundaries: { exclusiveSubtrees, sharedFiles } });
+
+  const violationsOf = (raw: string) => {
+    const result = validateManifestContract(raw);
+    return result.status === 'REJECTED' ? result.violations : [];
+  };
+
+  // inst-if-subtree-root-rules-file / inst-add-subtree-root-rules-file-violation
+  it.each(['AGENTS.md', 'AGENTS.md/', 'CLAUDE.md', 'CLAUDE.md/', 'agents.md', 'Agents.MD/', 'claude.md', 'Claude.Md'])(
+    'refuses the exclusive subtree entry %s in any letter case, naming that entry',
+    (entry) => {
+      const violations = violationsOf(withBoundaries([entry]));
+      expect(violations).toHaveLength(1);
+      expect(violations[0].field).toBe('ownershipBoundaries.exclusiveSubtrees[0]');
+      expect(violations[0].message).toContain(`"${entry}"`);
+    },
+  );
+
+  // inst-if-shared-file-root-rules-file / inst-add-shared-file-root-rules-file-violation
+  it.each([
+    ['AGENTS.md', 'exclusive', undefined],
+    ['CLAUDE.md', 'exclusive', undefined],
+    ['AGENTS.md', 'region-union', ['block']],
+    ['CLAUDE.md', 'region-union', ['block']],
+    ['agents.md', 'exclusive', undefined],
+    ['Claude.MD', 'region-union', ['block']],
+  ])('refuses the shared-file path %s under merge strategy %s, naming that entry', (path, mergeStrategy, ownedRegions) => {
+    const violations = violationsOf(withBoundaries([], [{ path, mergeStrategy, ownedRegions }]));
+    expect(violations).toHaveLength(1);
+    expect(violations[0].field).toBe('ownershipBoundaries.sharedFiles[0].path');
+    expect(violations[0].message).toContain(`"${path}"`);
+  });
+
+  it('says root rules files are not template-declarable, names both, and names the .frontx/ai/<template-identity>/ bundle', () => {
+    for (const entry of ['AGENTS.md', 'claude.md']) {
+      const [violation] = violationsOf(withBoundaries([entry]));
+      expect(violation.message).toContain('root rules files are not template-declarable');
+      expect(violation.message).toContain('(AGENTS.md, CLAUDE.md)');
+      expect(violation.message).toContain('CLAUDE.md belongs to the project');
+      expect(violation.message).toContain('.frontx/ai/<template-identity>/');
+    }
+  });
+
+  it.each(['docs/AGENTS.md', 'docs/agents.md', 'docs/CLAUDE.md', 'AGENTS.md.bak', 'MY-AGENTS.md', 'AGENTS.mdx', 'docs/'])(
+    'does not refuse %s as an exclusive subtree (below the root, or a different name)',
+    (entry) => {
+      expect(validateManifestContract(withBoundaries([entry])).status).toBe('VALIDATED');
+    },
+  );
+
+  it.each(['docs/AGENTS.md', 'packages/app/CLAUDE.md', 'packages/app/claude.md', 'AGENTS.md.bak'])(
+    'does not refuse %s as a shared-file path',
+    (path) => {
+      expect(
+        validateManifestContract(withBoundaries([], [{ path, mergeStrategy: 'exclusive' }])).status,
+      ).toBe('VALIDATED');
+    },
+  );
+
+  it('reports a reserved .frontx/ violation and a root-rules-file violation together', () => {
+    const violations = violationsOf(withBoundaries(['.frontx/provenance.json', 'AGENTS.md']));
+    expect(violations.map((v) => v.field)).toEqual([
+      'ownershipBoundaries.exclusiveSubtrees[0]',
+      'ownershipBoundaries.exclusiveSubtrees[1]',
+    ]);
+    expect(violations[0].message).toContain('reserved namespace');
+    expect(violations[1].message).toContain('root rules files are not template-declarable');
+  });
+
+  it('frontx validate fails on a template directory declaring AGENTS.md, naming the path', async () => {
+    const readFileFn: ReadFileFn = vi.fn().mockResolvedValue(withBoundaries(['AGENTS.md']));
+    const result = await validateCommand('/some/template', readFileFn, noContentOwnedFiles);
+    expect(result.ok).toBe(false);
+    expect(result.exitCode).toBe(1);
+    expect((result.violations ?? []).some((v) => v.message.includes('"AGENTS.md"'))).toBe(true);
+  });
+
+  // The one read path composition resolution (seed and add) goes through.
+  it('readManifestFromContent refuses such a manifest, bare or in a bundle envelope', () => {
+    const manifest = withBoundaries([], [{ path: 'CLAUDE.md', mergeStrategy: 'exclusive' }]);
+    for (const content of [manifest, JSON.stringify({ $frontxTemplateFiles: { 'frontx-template.json': manifest } })]) {
+      const result = readManifestFromContent(content);
+      expect(result.ok).toBe(false);
+      if (!result.ok) expect(result.message).toContain('root rules files are not template-declarable');
+    }
+  });
+
+  it('composition resolution (seed and add) rejects a template in the set declaring a root rules file', async () => {
+    const entry = (name: string, content: string) => ({
+      name,
+      source: 'github:acme/x',
+      ref: 'v1',
+      status: InventoryState.RESOLVED,
+      content,
+    });
+    const root = entry(
+      'root-tpl',
+      JSON.stringify({
+        name: 'root-tpl',
+        version: '1.0.0',
+        ownershipBoundaries: { exclusiveSubtrees: ['src'], sharedFiles: [] },
+        referencedTemplates: [{ ref: 'github:acme/child@v1' }],
+      }),
+    );
+    const child = entry('child-tpl', withBoundaries(['AGENTS.md']).replace('my-tpl', 'child-tpl'));
+
+    const result = await resolveComposition(root, 'root-tpl', new Set(), 0, () => child);
+
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.reason).toBe('resolve-error');
+    if (result.reason === 'resolve-error') expect(result.message).toContain('root rules files are not template-declarable');
   });
 });

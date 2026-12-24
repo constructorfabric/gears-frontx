@@ -157,7 +157,7 @@ frontx install github:<owner>/<templates-repo>//<template>@<ref>
 
 This repository holds no template payload and no template-only guard, job or publish step. The loop for developing a template against local `packages/*` builds is documented in the templates repository's own `CONTRIBUTING.md`; read it there, so there is one copy to keep true.
 
-How a change here reaches a template — where pin drift against the published packages is caught, and the order in which a change spanning both repositories publishes — is decided in [ADR-0016](architecture/ADR/0016-template-acquisition-and-location.md). What this repository still enforces is `policy:ecosystem-pin-drift`, covering exact pins between `packages/*` only.
+How a change here reaches a template — where pin drift against the published packages is caught, and the order in which a change spanning both repositories publishes — is decided in [ADR-0002](packages/cli/architecture/ADR/0002-template-acquisition-and-location.md). What this repository still enforces is `policy:ecosystem-pin-drift`, covering exact pins between `packages/*` only.
 
 ## Validation
 

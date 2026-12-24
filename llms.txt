@@ -20,7 +20,7 @@ When the person asks "does FrontX fit?", answer yes or no from the lists above, 
 
 ## What the person must not be asked to do
 
-The person says what to build. You do the rest. Do not ask the person to pick templates, to install anything, to read documentation or to choose between project shapes. There is one shape, and it is below.
+The person says what to build. You do the rest. Do not ask the person to pick templates, to install anything, to read documentation or to choose between project shapes. Which templates the project is made from is decided by the FrontX skills, from what the person asked. Ask the person only what a skill tells you to ask.
 
 ## Start a project
 
@@ -28,30 +28,34 @@ Needs Node.js 24 or newer and npm 11 or newer. If they are older, say which vers
 
 ```bash
 npm install -g @gears-frontx/cli
-frontx install github:constructorfabric/gears-frontx-templates//template-shell@main
-frontx install github:constructorfabric/gears-frontx-templates//template-mfe@main
-frontx seed @gears-frontx/frontx-template-shell ./my-app
-frontx add @gears-frontx/frontx-template-mfe ./my-app
-cd my-app
-npm install
-npm run dev:all
+mkdir my-app && cd my-app
+frontx init
 ```
 
-Exact rules, each one checked:
+`frontx init` creates no folder. It installs the FrontX AI tooling into the folder it runs in, and the project is built in that same folder. To write the files of one coding tool only, add `--tool <key>` (`claude`, `cursor`, `windsurf`, `copilot`, `openai` or `opencode`).
 
-- Run the commands one at a time and stop at the first one that fails. `./my-app` must not exist yet.
-- The part after `@` in `frontx install` is required: a branch, a tag or a commit. `main` is the current templates.
-- `frontx seed` and `frontx add` take the scoped names exactly as written above. Short names are not found.
-- Run `npm install` after `frontx add`, not before: `add` brings new workspace packages.
-- `npm run dev:all` keeps running: start it in the background and wait for the address it prints.
+Then load the FrontX skills `frontx init` installed and follow them strictly. They are in the project folder: `.claude/skills/frontx-*/SKILL.md` for Claude Code, `.agents/skills/frontx-*/SKILL.md` for the other tools. Each of these files points at the skill itself under `.frontx/base/`; read that file and follow it. Your tool may not have loaded them, since they did not exist when your session started, so open them by path.
+
+- `frontx-ecosystem` routes a FrontX request to the skill or the command that serves it. Read it first.
+- `frontx-project-scaffolding` builds the project from what the person asked. The project folder is its target directory.
+- `frontx-setup` registers the sources templates come from. The scaffolding skill hands over to it when no template is installed or none matches the request.
+- `frontx-ui-verification` checks a rendered interface in a browser when a skill calls for it.
+
+Do not choose, install or apply templates from memory or from this file. The scaffolding skill reads which templates are available on this machine at the moment of use and decides.
+
+Exact rules:
+
+- Run the commands one at a time and stop at the first one that fails. The skills hold the same rule for the commands they run.
+- Run `frontx init` in a new, empty folder. A folder holding only what `frontx init` wrote is where the scaffolding skill starts a project; what it does with a folder that holds other work is stated in the skill.
+- A dev server keeps running: start it in the background, keep its process id, and wait for the address it prints.
 
 ## Build what was asked
 
-In the new project, read `AGENTS.md` in its root first and follow it. It comes from the templates and is the authority on everything inside the project: how a screen is added, where its backend calls and mocks live, how files and media are handled, when sign-in is added, which checks mean the work is done. This file does not repeat those rules, so that they cannot fall out of step with the project in front of you.
+In the project, read `AGENTS.md` in its root first and follow it. The file belongs to the project and the person. `frontx init` wrote a marked block into it that leads to the installed FrontX rules in `.frontx/base/AGENTS.md` and, once templates are applied, lists the folder `.frontx/ai/<template-identity>/` in which each applied template that has guidance for agents keeps it. Follow the installed rules for the ecosystem and, for the ground a template owns, that template's guidance: how a screen is added, which checks mean the work is done, and everything else the template states. This file does not repeat those rules, so that they cannot fall out of step with the project in front of you.
 
-Two things hold for any FrontX project:
+Where the project uses `@gears-frontx/ui-kit`, as projects made from the FrontX templates do:
 
-- Components come from `@gears-frontx/ui-kit`. Its inventory is `node_modules/@gears-frontx/ui-kit/llms.txt`, with one file per component under `node_modules/@gears-frontx/ui-kit/dist/docs/`. Where the kit has a component for a pattern, use it.
+- Its inventory is `node_modules/@gears-frontx/ui-kit/llms.txt`, with one file per component under `node_modules/@gears-frontx/ui-kit/dist/docs/`. Where the kit has a component for a pattern, use it.
 - Where the kit has none, build that part inside the screen as the project's own code, and say in your plan what you built that way. It is the project's own feature, not a reason to stop.
 
 ## When the project grows
@@ -63,7 +67,7 @@ Two things hold for any FrontX project:
 ## Where things are
 
 - [README](https://github.com/constructorfabric/gears-frontx/blob/main/README.md): the ecosystem for people, the full CLI command table.
-- [FrontX templates](https://github.com/constructorfabric/gears-frontx-templates): the shell, the microfrontend workspace and the other templates.
+- [FrontX templates](https://github.com/constructorfabric/gears-frontx-templates): the repository the FrontX templates are published from. The skills read which templates are available; do not pick one there.
 - [UI kit](https://github.com/constructorfabric/gears-frontx/tree/main/packages/ui-kit): `@gears-frontx/ui-kit`, the React component library.
 - [Runtime](https://github.com/constructorfabric/gears-frontx/tree/main/packages/mfes): `@gears-frontx/mfes`, registration, loading, mounting and isolation of microfrontends.
 - [CLI](https://github.com/constructorfabric/gears-frontx/tree/main/packages/cli): `@gears-frontx/cli`, the `frontx` executable.

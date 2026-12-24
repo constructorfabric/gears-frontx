@@ -16,11 +16,19 @@ import type {
   RemoveProjectFileFn,
   WriteProvenanceFn,
   PresentAndGetApprovalFn,
+  RewriteBundleListFn,
 } from './types';
 import type { ReadContentItemsFn } from '../scaffold/types';
 
 export type UpgradeFlowResult =
-  | { status: 'applied'; targetVersion: string; snapshot: ProjectSnapshot; lifecycleHistory: readonly ChangeSetLifecycleState[] }
+  // `warnings`: what the bundle-list rewrite returned; the upgrade stays applied.
+  | {
+      status: 'applied';
+      targetVersion: string;
+      snapshot: ProjectSnapshot;
+      warnings: string[];
+      lifecycleHistory: readonly ChangeSetLifecycleState[];
+    }
   | { status: 'declined'; lifecycleHistory: readonly ChangeSetLifecycleState[] }
   | { status: 'resolution-failed'; message: string }
   // `unrestoredPaths`: see `ApplyResult` — the files a failed apply could not
@@ -47,6 +55,9 @@ export interface UpgradeFlowDeps {
   removeProjectFile: RemoveProjectFileFn;
   writeProvenance: WriteProvenanceFn;
   presentAndGetApproval: PresentAndGetApprovalFn;
+  // The AI content installer's bundle-list rewrite (cpt-frontx-feature-ai-content-install),
+  // injected like every other port; absent means no rewrite is attempted.
+  rewriteBundleList?: RewriteBundleListFn;
 }
 
 // @cpt-begin:cpt-frontx-flow-upgrade-changeset-review-approval:p1:inst-invoke-upgrade
@@ -86,7 +97,7 @@ export async function upgradeChangeSetReviewApproval(
   const lifecycleHistory: ChangeSetLifecycleState[] = [ChangeSetLifecycleState.COMPUTED];
   // @cpt-end:cpt-frontx-state-upgrade-changeset-lifecycle:p1:inst-st-computed-to-presented
 
-  const { changeSet, provenance } = computeResult;
+  const { changeSet, provenance, targetBoundary } = computeResult;
 
   // @cpt-begin:cpt-frontx-flow-upgrade-changeset-review-approval:p1:inst-present-changeset
   const approval = await deps.presentAndGetApproval(changeSet);
@@ -105,7 +116,8 @@ export async function upgradeChangeSetReviewApproval(
       writeProjectFile: deps.writeProjectFile,
       removeProjectFile: deps.removeProjectFile,
       writeProvenance: deps.writeProvenance,
-    });
+      ...(deps.rewriteBundleList ? { rewriteBundleList: deps.rewriteBundleList } : {}),
+    }, targetBoundary);
     // @cpt-end:cpt-frontx-flow-upgrade-changeset-review-approval:p1:inst-apply-changeset
 
     if (!applyResult.ok) {
@@ -122,11 +134,12 @@ export async function upgradeChangeSetReviewApproval(
     // @cpt-end:cpt-frontx-state-upgrade-changeset-lifecycle:p1:inst-st-approved-to-applied
 
     // @cpt-begin:cpt-frontx-flow-upgrade-changeset-review-approval:p1:inst-update-provenance
-    // Provenance update is performed inside applyChangeSet — inst-app-update-prov
+    // The record's new version and the target version's declared boundary are written
+    // inside applyChangeSet — inst-app-update-prov
     // @cpt-end:cpt-frontx-flow-upgrade-changeset-review-approval:p1:inst-update-provenance
 
     // @cpt-begin:cpt-frontx-flow-upgrade-changeset-review-approval:p1:inst-return-success
-    return { status: 'applied', targetVersion, snapshot: applyResult.snapshot, lifecycleHistory };
+    return { status: 'applied', targetVersion, snapshot: applyResult.snapshot, warnings: applyResult.warnings, lifecycleHistory };
     // @cpt-end:cpt-frontx-flow-upgrade-changeset-review-approval:p1:inst-return-success
   }
   // @cpt-end:cpt-frontx-flow-upgrade-changeset-review-approval:p1:inst-if-approved

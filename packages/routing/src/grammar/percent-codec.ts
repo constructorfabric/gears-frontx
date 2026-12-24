@@ -1,11 +1,11 @@
 /**
  * Percent-encoding / percent-decoding for `param-name` / `param-value`
- * (ADR 0003, "Entry"; FEATURE (navigation-substrate) §3, Grammar Parse step
+ * (FEATURE (navigation-substrate) §1.5, "Percent-encoding"; §3, Grammar Parse step
  * 5.5, Grammar Serialize step 2.3). Internal to the grammar codec — not part
  * of this package's public surface.
  */
 
-/** The `pchar-safe` set (ADR 0003, "Tokens"): stays raw, both directions. */
+/** The `pchar-safe` set (FEATURE (navigation-substrate) §1.5, "Tokens"): stays raw, both directions. */
 const RAW_CHAR = /^[A-Za-z0-9\-_.~/:@,!'()*?]$/;
 
 /** Grammar delimiters and the two characters `+`/space, each escaped on write. */

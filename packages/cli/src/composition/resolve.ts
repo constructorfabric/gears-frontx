@@ -16,8 +16,8 @@ import type { CompositionEntry, CompositionSetResult } from './types';
  * recursive resolution and INTO the pre-flight ownership-boundary conflict
  * check (cpt-frontx-algo-cli-scaffolding-conflict-check), which is the sole
  * authority for boundary-collision arbitration
- * (cpt-frontx-adr-composed-template-resolution,
- * cpt-frontx-adr-assembly-conflict-prevention). This function hands over an
+ * (cpt-frontx-cli-adr-composed-template-resolution,
+ * cpt-frontx-cli-adr-assembly-conflict-prevention). This function hands over an
  * unarbitrated per-template set.
  *
  * DFS with path-based cycle detection: visitedPath tracks the identities on

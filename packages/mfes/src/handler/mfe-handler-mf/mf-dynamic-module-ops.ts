@@ -267,7 +267,7 @@ export class DynamicModuleOps {
    * Build the source text for a per-load `__frontx_lazy` loader stub module.
    * The stub is a tiny ESM module, blob-URL'd by the caller, that re-exports a
    * `__frontx_lazy` function closed over `loaderId`; vendor chunks transformed
-   * by the ADR-0022 build plugin import this binding to resolve lazy chunks
+   * by the ADR-0012 build plugin import this binding to resolve lazy chunks
    * through the host-side {@link LazyLoaderRegistry} without threading the
    * resolver id through every call site.
    *

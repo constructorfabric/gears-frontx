@@ -130,7 +130,7 @@ export class RoutingError extends Error {
   }
 
   /**
-   * A `domainKey` argument failed the `domain-key` production (ADR 0003,
+   * A `domainKey` argument failed the `domain-key` production (FEATURE (navigation-substrate) §1.5,
    * "Tokens"). `entry` is set only when this is thrown by grammar serialize,
    * which names the offending entry, not merely its `domainKey` value
    * (FEATURE §3, Grammar Serialize, step 2.1).
@@ -157,7 +157,7 @@ export class RoutingError extends Error {
 
   /**
    * A serialize-input entry carried a param whose own `name` is the empty
-   * string. `param-name = 1*( pchar-safe | pct-encoded )` (ADR 0003,
+   * string. `param-name = 1*( pchar-safe | pct-encoded )` (FEATURE (navigation-substrate) §1.5,
    * "Tokens") requires at least one character — unlike `param-value`, which
    * the identical production allows empty — so this is not this package's
    * own added restriction, only the grammar's own rule enforced at write

@@ -1,11 +1,28 @@
 // @cpt-algo:cpt-frontx-algo-composed-provenance-provenance-write:p1
 // @cpt-dod:cpt-frontx-dod-composed-provenance-provenance-at-scaffold:p1
+import type { OwnershipBoundary } from '../manifest/types';
 import { provenancePath } from './contract';
-import type { ProvenanceRecord, ProvenanceWriteFn } from './types';
+import type { AppliedTemplate, ProvenanceRecord, ProvenanceWriteFn } from './types';
 
 export type WriteProvenanceResult =
   | { ok: true; location: string }
   | { ok: false; message: string };
+
+// The declared boundary as applied, in the manifest's own shape and declared
+// order, so the serialized file is byte-deterministic for the same inputs.
+export function declaredBoundary(template: Pick<AppliedTemplate, 'occupiedOwnershipBoundary'>): OwnershipBoundary {
+  const { exclusiveSubtrees, sharedFiles } = template.occupiedOwnershipBoundary;
+  return {
+    exclusiveSubtrees: [...exclusiveSubtrees],
+    sharedFiles: sharedFiles.map(({ path, mergeStrategy, ownedRegions }) => ({
+      path,
+      mergeStrategy,
+      // The manifest contract requires ownedRegions only for region-union, so
+      // an exclusive entry may reach here without the field.
+      ownedRegions: Array.isArray(ownedRegions) ? [...ownedRegions] : [],
+    })),
+  };
+}
 
 // @cpt-begin:cpt-frontx-algo-composed-provenance-provenance-write:p1:inst-accept-provenance-inputs
 /**
@@ -14,11 +31,15 @@ export type WriteProvenanceResult =
  * (cpt-frontx-contract-project-provenance). Accepts either a single applied
  * template or the full set — callers with exactly one applied template may
  * pass it directly; it is normalized into the set this algorithm iterates.
+ * Each applied template carries its declared ownership boundary; for an add,
+ * `existingRecords` are the repository's records, written back exactly as
+ * read ahead of the new ones.
  */
 export async function writeProvenance(
-  applied: ProvenanceRecord | ProvenanceRecord[],
+  applied: AppliedTemplate | AppliedTemplate[],
   projectRoot: string,
   writeFn: ProvenanceWriteFn,
+  existingRecords: ProvenanceRecord[] = [],
 ): Promise<WriteProvenanceResult> {
   const appliedTemplates = Array.isArray(applied) ? applied : [applied];
   // @cpt-end:cpt-frontx-algo-composed-provenance-provenance-write:p1:inst-accept-provenance-inputs
@@ -27,7 +48,7 @@ export async function writeProvenance(
   const location = provenancePath(projectRoot);
   // @cpt-end:cpt-frontx-algo-composed-provenance-provenance-write:p1:inst-determine-storage-location
 
-  const records: ProvenanceRecord[] = [];
+  const records: ProvenanceRecord[] = [...existingRecords];
 
   // @cpt-begin:cpt-frontx-algo-composed-provenance-provenance-write:p1:inst-foreach-applied
   for (const template of appliedTemplates) {
@@ -36,7 +57,7 @@ export async function writeProvenance(
       templateIdentity: template.templateIdentity,
       scaffoldedFromVersion: template.scaffoldedFromVersion,
       sourceSpec: template.sourceSpec,
-      occupiedOwnershipBoundary: template.occupiedOwnershipBoundary ?? '.',
+      occupiedOwnershipBoundary: declaredBoundary(template),
     };
     records.push(record);
     // @cpt-end:cpt-frontx-algo-composed-provenance-provenance-write:p1:inst-construct-provenance

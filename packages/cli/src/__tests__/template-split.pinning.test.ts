@@ -321,7 +321,7 @@ describe('Fixture 9 (B1-fix, issue #488) — frontx upgrade preserves multi-reco
     return { targetDir, shellManifest };
   }
 
-  it('the provenance SET survives the upgrade (ADR-0021(d)/ADR-0019) — both records remain, only the upgraded record changes version, and the array shape is preserved', async () => {
+  it('the provenance SET survives the upgrade (ADR-0007(d)/ADR-0005) — both records remain, only the upgraded record changes version, and the array shape is preserved', async () => {
     const { targetDir, shellManifest } = await seedAddThenUpgrade();
 
     const afterRaw = fs.readFileSync(path.join(targetDir, '.frontx', 'provenance.json'), 'utf-8');

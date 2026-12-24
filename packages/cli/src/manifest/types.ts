@@ -28,7 +28,7 @@ export interface OwnershipBoundary {
 // Referenced-templates category (4): a template a preset applies together,
 // declared by reference alone — where its content lands is decided by that
 // template's own ownership boundaries, never by the reference
-// (cpt-frontx-adr-composed-template-resolution).
+// (cpt-frontx-cli-adr-composed-template-resolution).
 export interface ReferencedTemplate {
   ref: string; // well-formed template reference (source-spec or registered name)
 }
@@ -52,7 +52,7 @@ export interface TemplateManifest {
   // a manifest without it conforms and installs, but is not selectable from an
   // intent and is reachable only by its exact reference. Prose only, drawn
   // from no closed set, so it carries no classification
-  // (`cpt-frontx-adr-template-classification`).
+  // (`cpt-frontx-cli-adr-template-classification`).
   description?: string;
 }
 

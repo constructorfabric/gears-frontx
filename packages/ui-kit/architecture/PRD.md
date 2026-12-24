@@ -134,6 +134,7 @@ Inside this repository the package additionally carries the contract tooling: a 
 - Composition-level artifacts above a single component, such as reusable screen blocks and their catalogue.
 - The consumer of the unchecked-prop classification: the plan validator or lint that reads a component's props before anything renders and acts on the report belongs to whatever runs that check, not to this package, which owns the rule and the report only.
 - Visual-regression testing and automated accessibility auditing of consuming applications.
+- Agent-facing delivery of its own. The package ships `llms.txt` and generated documentation and nothing that installs agent capabilities into a project; a template that chooses this package may carry guidance for it in its own bundle.
 
 ## 5. Functional Requirements
 
@@ -286,20 +287,6 @@ The system **MUST** apply contract enforcement only to components explicitly enr
 **Rationale**: A gate switched on across a whole kit starts almost entirely red and is switched off within a week. Scoping it to the change under review lets the enrolled set expand as a by-product of ordinary work.
 
 **Actors**: `cpt-frontx-ui-kit-actor-continuous-integration`, `cpt-frontx-ui-kit-actor-kit-developer`
-
-#### Package-scoped agent resource manifest
-
-- [ ] `p2` - **ID**: `cpt-frontx-ui-kit-fr-agent-resource-manifest`
-
-The system **MUST** ship its own Constructor Studio kit manifest declaring a skill and a rule under the package's reserved resource prefix, where the skill reads the installed package's documentation rather than duplicating it.
-
-**Threshold**: The shipped manifest validates against the kit specification, both declared resource identifiers carry the reserved prefix, and each declared resource source exists.
-
-**Rationale**: It is how the package's own documentation reaches an agent through the ecosystem's delivery mechanism instead of relying on a project to have wired it up by hand.
-
-**Actors**: `cpt-frontx-ui-kit-actor-ai-agent`
-
-**Status**: Not built. The decision is recorded in [ADR 0022](../../../architecture/ADR/0022-ai-tooling-framework-packaging.md); the package ships no such manifest today.
 
 #### Contracts reaching a consuming project
 
@@ -470,7 +457,6 @@ None owned here. The package is distributed under the root PRD's package-registr
 - [x] A change touching an undescribed component passes, kit-wide enrollment never sets a non-zero exit, and a change to the shared contract tooling re-checks every enrolled component - verifiable via `cpt-frontx-ui-kit-fr-contract-incremental-coverage` and `cpt-frontx-ui-kit-nfr-gate-adoptability`.
 - [ ] A consuming project can read a described component's contract from its install - verifiable via `cpt-frontx-ui-kit-fr-contract-distribution`.
 - [ ] A release is gated by a compatibility decision computed against the previously published version, not only against a reference in this repository - verifiable via `cpt-frontx-ui-kit-fr-contract-release-compatibility`.
-- [ ] The package ships a validating Constructor Studio kit manifest whose resources carry the reserved prefix - verifiable via `cpt-frontx-ui-kit-fr-agent-resource-manifest`.
 
 ## 10. Dependencies
 

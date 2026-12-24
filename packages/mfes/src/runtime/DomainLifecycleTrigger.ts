@@ -9,8 +9,9 @@
  * implementation's field, not accessed through `ctx`.
  *
  * `MfeRegistry` carries no public `triggerLifecycleStage`,
- * `triggerDomainLifecycleStage`, or `triggerDomainOwnLifecycleStage` method
- * (`cpt-frontx-dod-mfe-registry-lifecycle-trigger-contract`).
+ * `triggerDomainLifecycleStage`, or `triggerDomainOwnLifecycleStage` method.
+ * Stages triggered through this facade are non-blocking notifications
+ * (`cpt-frontx-dod-mfe-registry-lifecycle-stage-triggering`).
  *
  * @packageDocumentation
  */

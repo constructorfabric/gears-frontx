@@ -411,7 +411,7 @@ describe('Fixture 6 — declaration coverage: every file in fixture-shell/ and f
   // the harness depends on: an add-only overlay template must never CLAIM a
   // root package.json. Claiming it would collide with the shell's exclusive
   // subtree and turn a development-only file into an ownership assertion —
-  // reviving exactly the inferred-ownership model ADR-0031 rejected.
+  // reviving exactly the inferred-ownership model ADR-0001 rejected.
   //
   // The assembler (`isWithinDeclaredBoundaries` in scaffold/assembler.ts)
   // includes a file for exclusiveSubtrees by whole path segments

@@ -1,0 +1,74 @@
+---
+description: "Agent navigation rules for FrontX ecosystem package boundaries, CLI, and MFEs, and the standing rules for how work in a FrontX project is searched for, built, and verified."
+---
+
+# FrontX AI Tooling Content — Agent Navigation Rules
+
+## Package Boundaries (always enforce)
+
+- Ecosystem packages: `mfes`, `gts-plugin`, `api`, `cli`, `ai-tooling`
+- Template packages: the active template (external, source-spec-resolved) and its sub-packages
+- Never add ecosystem→template imports; never add template→ecosystem src-level coupling
+
+## When running a command
+
+- macOS ships no `timeout` command, so a call wrapped in `timeout <seconds> ...` dies with "command not found" and reads as a broken tool rather than a missing binary. Bound a slow call with the timeout parameter the tool issuing it already carries, never with a shell wrapper
+
+## When searching the filesystem
+
+- Scope every search to the tree being worked in: the project directory, the repository, or the single package under change. Never search from `/`, from the home directory, or from any parent of the working tree
+- An unscoped search is not thorough, it is a scan of everything the machine holds: it costs a full filesystem walk and surfaces nothing the project tree does not already carry
+- A path that is not where it should be is absent. Widen the search inside the tree, or report the absence; widening past the tree answers a different question than the one asked
+
+## When adding code to ecosystem packages
+
+- Check this content's `guidelines/ecosystem-boundaries.md` for the relevant component boundary constraint (MFES-*, API-*, CLI-*, AIT-*)
+- Run `npm run build` and `npm run test` inside the package before reporting done
+- Every resource id in the content manifest MUST be unique (AIT-1)
+
+## When implementing an action a user invokes
+
+- The action must let a user reach the outcome its own label names, carrying data they supplied. A handler that produces the payload itself - a constant, an empty field, a record nobody entered - is a stub: the control is there and the outcome the user came for is not reachable
+- Where an intent names an action but says nothing about how the user's data gets in, that gap is what to report. Filling it with a fixed value satisfies the wording of the intent and defeats the action
+
+## When verifying a user interface
+
+- Judge the rendered pixels, not the tree behind them. A DOM snapshot proves an element exists and a click proves it can be operated; neither proves a person can see it. Every interactive element must be visually distinguishable while at rest, under every value of every UI dimension the interface varies along - one that emerges only under hover or focus fails. The archetype is a destructive action wearing a ghost or text-only style: a delete control that renders as bare text is at rest indistinguishable from a caption, and it is the one control a person must be able to tell apart before they touch it. Shipped in a screenshot that was looked at and passed, it is the failure this rule exists to catch
+- Where an interface varies along a UI dimension, the state it opens in is one value of that dimension, never the set - and on a browser attached to an existing profile it is not even a value this run chose, it is whatever that profile last persisted. A pass that captured only the value it happened to find has seen a fraction of the surface, and a run that reported a verified interface while a whole value stayed unvisited claimed a coverage it never had
+- A screenshot is evidence only once it has been examined. Take one at every point the run declared it would visit, under every value it declared it would walk, in the states that carry the meaning - a form before it is submitted, a list before and after it changes - with no debug or development overlay across the surface, and read each for what a structural check cannot see: elements invisible or cramped, chrome over content, layers colliding. Verification is not complete while a captured screenshot is unexamined
+- A judgement on a screenshot names what it looked at: which elements, in which state, under which value. "Looks correct" records a feeling and conceals whatever went unexamined, and a cramped button survived two consecutive runs behind judgements phrased that way
+- A verification reports its coverage, not its verdict. A value that never became active is a legitimate outcome and belongs in the report as one, and so is a dimension the run was never asked to walk - reported as not exercised, which says what the run did not do rather than what the interface does not have. A closing summary phrased so that no reader can tell either apart from full coverage is how two consecutive runs shipped one value as a verified interface. What the coverage list has to contain, and where it is produced, is stated by the procedure the run followed
+- A workaround is a finding. If confirming something took piercing a shadow root, evaluating script, or reading markup the interface does not display, then the user cannot perceive it either. Record it as a defect - a check that needed the bypass did not pass
+- The command that runs the headless browser is a pinned one, `npx --yes agent-browser@<version>` or an installed binary, and every later call repeats that exact prefix. An unversioned `npx --yes agent-browser` downloads whatever release is newest on every run, so it is never used. The bare binary is not on `PATH` unless it was installed, so a call that drops the prefix fails as a command that does not exist, and six consecutive runs each rediscovered that
+- How a browser is reached, which UI dimension a run walks and how the run is driven between captures is procedure, and belongs in the numbered steps of the capability being run rather than here. Three consecutive runs read these rules as prose and produced none of it; the same runs executed every check that reached them as a numbered step. A rule of this kind that has to be obeyed is written where the steps are
+
+## When working with the CLI
+
+- CLI resolves templates by source-spec at runtime; it bundles no template content
+- Source-spec format: `host:owner/repo[//subtree]@ref` — the optional `//subtree` addresses a template occupying a subdirectory of a repository
+- Supported commands are `install`, `list`, `update-local`, `uninstall`, `validate`, `seed`, `add`, `upgrade`, `source`, `help`, and `version`
+- `uninstall <identity>` removes an installed template from the local inventory; projects the template was applied to are unaffected
+- `source` manages registered template sources: `source add <address>`, `source list [--json]`, `source refresh [name] [--json]` and `source remove <name> [--with-templates]`; refresh fetches the templates a source publishes, and remove keeps them unless `--with-templates` is given
+- `version` prints the installed CLI version
+- `seed` applies a template into a **new** repository, `add` into an **existing** one; both take the identity the template's own manifest declares, which is what `list` reports. `seed` refuses a target that already holds content and names the exact rule in its refusal - read that rather than reproducing the rule here, since a copy of it in this file is a copy that falls out of step
+- `list --json` is the machine-readable form: one record per installed template carrying its identity, pinned reference, source address, declared description, the source that registered it (absent for a direct install), and the registration date
+
+## When a request is to create or extend a project
+
+- Route it first — the routing section of this content's `SKILL.md` maps each kind of request (create, apply a held reference, add a unit, upgrade, validate) to the capability or command that serves it. Read the routing table there; it is the only copy, and restating it here is how the two fall out of step
+- **This content describes no procedure for adding a unit inside ground an applied template owns** — no MFE package, no screen. That template owns its scaffold, its naming and its registration steps, and states them in the skills it activated under `.frontx/ai/<template-identity>/`. Writing such a procedure here would put solution knowledge in the solution-agnostic base and go stale the moment the template changed
+
+## When a project's root rules list template guidance folders
+
+- The FrontX block of a project's root `AGENTS.md` lists, under "Applied templates keep their guidance for agents in these folders:", one `.frontx/ai/<template-identity>/` folder per applied template that ships one. The folder is that template's bundle
+- Open the folder's `extension.json`. Each of its `entries` carries `id`, `category` and a `path` relative to the folder
+- Read every `guidelines` entry before working on ground that template owns
+- Use its `skills` and `workflows` entries for the tasks they name. A request to create a project or add a unit is still routed first, as the routing section of `SKILL.md` states; an entry carrying `stage` runs as `guidelines/extension-steps.md` states
+- Treat `reference_artifacts` entries as material to look things up in, not as instructions
+- For the ground a template owns, its guidance is the authority; for the ecosystem, this content is the authority
+
+## When working with MFEs
+
+- MFEs register through the abstract `MfeRegistry` from `@gears-frontx/mfes`, obtained via `createMfeRegistryFactory().build({ typeSystem })`
+- Extension domains control which MFEs may mount
+- Isolation is via blob-URL sandboxing

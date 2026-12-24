@@ -14,7 +14,7 @@
  * ## The ecosystem truth map
  *
  * Every `packages/*` manifest contributes `name -> version`. Not a curated
- * subset: `cli` and `studio-kit-frontx` are never installed by a
+ * subset: `cli` and `ai-tooling` are never installed by a
  * downstream consumer, but including them costs nothing and makes a pin on
  * them verifiable rather than unverifiable. A `packages/*` directory with NO
  * manifest is skipped - a stray directory or a cleaned build output is not a

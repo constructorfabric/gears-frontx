@@ -23,7 +23,7 @@ description: "Decomposes the root-owned FrontX ecosystem work into prioritized e
   - [2.13 Kindless Template Assembly & Conflict-Checked Composition - HIGH](#213-kindless-template-assembly--conflict-checked-composition---high)
   - [2.14 Preset Resolution & Per-Applied-Template Provenance - HIGH](#214-preset-resolution--per-applied-template-provenance---high)
   - [2.15 Upgrade Change-Set Engine - HIGH](#215-upgrade-change-set-engine---high)
-  - [2.16 AI Tooling Kit Packaging & Base Content - HIGH](#216-ai-tooling-kit-packaging--base-content---high)
+  - [2.16 AI Tooling Content Packaging & Base Content - HIGH](#216-ai-tooling-content-packaging--base-content---high)
   - [2.17 Template AI-Extension Contract & Discovery/Activation - HIGH](#217-template-ai-extension-contract--discoveryactivation---high)
   - [2.18 AI-Driven Upgrade Orchestration - HIGH](#218-ai-driven-upgrade-orchestration---high)
   - [2.19 CLI Executable Invocation Surface - HIGH](#219-cli-executable-invocation-surface---high)
@@ -36,6 +36,7 @@ description: "Decomposes the root-owned FrontX ecosystem work into prioritized e
   - [2.26 Routing Engine Provider - MEDIUM](#226-routing-engine-provider---medium)
   - [2.27 Locale Compatibility Anchor - MEDIUM](#227-locale-compatibility-anchor---medium)
   - [2.28 Registered Template Sources - HIGH](#228-registered-template-sources---high)
+  - [2.29 AI Tooling Content Installation - HIGH](#229-ai-tooling-content-installation---high)
 - [3. Feature Dependencies](#3-feature-dependencies)
 - [4. Known Validator Debt](#4-known-validator-debt)
 
@@ -196,7 +197,7 @@ The installed SDLC kit currently defines feature-entry identifiers only in DECOM
 
 ### 2.13 [Kindless Template Assembly & Conflict-Checked Composition](../packages/cli/architecture/features/cli-scaffolding/) - HIGH
 
-- [ ] `p1` - **ID**: `cpt-frontx-feature-cli-scaffolding`
+- [x] `p1` - **ID**: `cpt-frontx-feature-cli-scaffolding`
 
 **Owner**: Member-owned compatibility anchor only; behavior is defined in [FEATURE.md](../packages/cli/architecture/features/cli-scaffolding/FEATURE.md).
 
@@ -215,38 +216,38 @@ The installed SDLC kit currently defines feature-entry identifiers only in DECOM
 **Installed-kit coverage references**:
 - `cpt-frontx-cli-principle-reviewed-reversible-mutation`
 
-### 2.16 [AI Tooling Kit Packaging & Base Content](../packages/studio-kit-frontx/architecture/features/ai-kit-packaging/) - HIGH
+### 2.16 [AI Tooling Content Packaging & Base Content](../packages/ai-tooling/architecture/features/ai-content-packaging/) - HIGH
 
-- [x] `p1` - **ID**: `cpt-frontx-feature-ai-kit-packaging`
+- [x] `p1` - **ID**: `cpt-frontx-feature-ai-content-packaging`
 
-**Owner**: Member-owned compatibility anchor only; behavior is defined in [FEATURE.md](../packages/studio-kit-frontx/architecture/features/ai-kit-packaging/FEATURE.md).
+**Owner**: Member-owned compatibility anchor only; behavior is defined in [FEATURE.md](../packages/ai-tooling/architecture/features/ai-content-packaging/FEATURE.md).
 
 **Installed-kit coverage references**:
-- `cpt-frontx-component-ai-tooling-kit`
-- `cpt-frontx-component-ai-base-kit`
-- `cpt-frontx-constraint-kit-prefixed-resource-ids`
-- `cpt-frontx-constraint-kit-zero-solution-content`
-- `cpt-frontx-studio-kit-frontx-principle-surface-only-integration`
+- `cpt-frontx-ai-tooling-component-framework`
+- `cpt-frontx-ai-tooling-component-base-content`
+- `cpt-frontx-ai-tooling-constraint-resource-ids`
+- `cpt-frontx-ai-tooling-constraint-zero-solution-content`
+- `cpt-frontx-ai-tooling-principle-surface-only-integration`
 
-### 2.17 [Template AI-Extension Contract & Discovery/Activation](../packages/studio-kit-frontx/architecture/features/template-ai-extensions/) - HIGH
+### 2.17 [Template AI-Extension Contract & Discovery/Activation](../packages/ai-tooling/architecture/features/template-ai-extensions/) - HIGH
 
 - [x] `p1` - **ID**: `cpt-frontx-feature-template-ai-extensions`
 
-**Owner**: Member-owned compatibility anchor only; behavior is defined in [FEATURE.md](../packages/studio-kit-frontx/architecture/features/template-ai-extensions/FEATURE.md).
+**Owner**: Member-owned compatibility anchor only; behavior is defined in [FEATURE.md](../packages/ai-tooling/architecture/features/template-ai-extensions/FEATURE.md).
 
 **Installed-kit coverage references**:
 - `cpt-frontx-component-ai-extension-host`
-- `cpt-frontx-constraint-kit-declared-skill-rule-resources`
+- `cpt-frontx-ai-tooling-constraint-declared-skill-rule-resources`
 
-### 2.18 [AI-Driven Upgrade Orchestration](../packages/studio-kit-frontx/architecture/features/ai-upgrade-orchestration/) - HIGH
+### 2.18 [AI-Driven Upgrade Orchestration](../packages/ai-tooling/architecture/features/ai-upgrade-orchestration/) - HIGH
 
 - [x] `p1` - **ID**: `cpt-frontx-feature-ai-upgrade-orchestration`
 
-**Owner**: Member-owned compatibility anchor only; behavior is defined in [FEATURE.md](../packages/studio-kit-frontx/architecture/features/ai-upgrade-orchestration/FEATURE.md).
+**Owner**: Member-owned compatibility anchor only; behavior is defined in [FEATURE.md](../packages/ai-tooling/architecture/features/ai-upgrade-orchestration/FEATURE.md).
 
 **Installed-kit coverage references**:
 - `cpt-frontx-component-ai-upgrade-orchestration`
-- `cpt-frontx-constraint-kit-orchestrates-not-reimplements`
+- `cpt-frontx-ai-tooling-constraint-orchestrates-not-reimplements`
 
 ### 2.19 [CLI Executable Invocation Surface](../packages/cli/architecture/features/cli-invocation/) - HIGH
 
@@ -323,7 +324,7 @@ The installed SDLC kit currently defines feature-entry identifiers only in DECOM
 - `cpt-frontx-telemetry-principle-shell-owns-application-state`
 - `cpt-frontx-telemetry-principle-recording-never-fails-caller`
 
-### 2.22 [AI-Driven Project Scaffolding from Intent](../packages/studio-kit-frontx/architecture/features/ai-project-scaffolding/) - HIGH
+### 2.22 [AI-Driven Project Scaffolding from Intent](../packages/ai-tooling/architecture/features/ai-project-scaffolding/) - HIGH
 
 <!-- The [x] below is the cfs coverage rollup - this entry's references resolve
      and its coverage holds - and NOT a claim that the feature is implemented.
@@ -333,7 +334,7 @@ The installed SDLC kit currently defines feature-entry identifiers only in DECOM
      pairs with their CDSL instructions and none may be checked. -->
 - [x] `p1` - **ID**: `cpt-frontx-feature-ai-project-scaffolding`
 
-**Owner**: Member-owned compatibility anchor only; behavior is defined in [FEATURE.md](../packages/studio-kit-frontx/architecture/features/ai-project-scaffolding/FEATURE.md).
+**Owner**: Member-owned compatibility anchor only; behavior is defined in [FEATURE.md](../packages/ai-tooling/architecture/features/ai-project-scaffolding/FEATURE.md).
 
 ### 2.23 [UI Kit Compatibility Anchor](../packages/ui-kit/architecture/) - MEDIUM
 
@@ -425,6 +426,15 @@ The installed SDLC kit currently defines feature-entry identifiers only in DECOM
 - `cpt-frontx-cli-interface-source-commands`
 - `cpt-frontx-cli-seq-source-refresh`
 
+### 2.29 [AI Tooling Content Installation](../packages/cli/architecture/features/ai-content-install/) - HIGH
+
+- [x] `p1` - **ID**: `cpt-frontx-feature-ai-content-install`
+
+**Owner**: Member-owned compatibility anchor only; behavior is defined in [FEATURE.md](../packages/cli/architecture/features/ai-content-install/FEATURE.md).
+
+**Installed-kit coverage references**:
+- `cpt-frontx-component-cli-ai-content-installer`
+
 ## 3. Feature Dependencies
 
 ```text
@@ -440,12 +450,13 @@ F9 api-protocol-surface          (foundation, standalone)
 F10 template-resolution          (foundation)
    ├─→ F11 template-manifest
    ├─→ F28 template-sources
-   ├─→ F12 cli-scaffolding ──→ F13 composed-provenance ──→ F14 upgrade-changeset
+   ├─→ F12 cli-scaffolding (also ← F29) ──→ F13 composed-provenance ──→ F14 upgrade-changeset (also ← F29)
    └─→ F16 template-ai-extensions (also ← F15)
-F15 ai-kit-packaging             (foundation)
+F15 ai-content-packaging             (foundation)
    ├─→ F16 template-ai-extensions
-   └─→ F17 ai-upgrade-orchestration (also ← F14)
-F18 cli-invocation               (aggregator ← F10, F11, F12, F13, F14, F28 — dispatches to each)
+   ├─→ F17 ai-upgrade-orchestration (also ← F14)
+   └─→ F29 ai-content-install     (cross-package: cli ← ai-tooling)
+F18 cli-invocation               (aggregator ← F10, F11, F12, F13, F14, F28, F29 — dispatches to each)
 F19 ecosystem-governance         (foundation, standalone)
 F20 ai-project-scaffolding       (← F10, F11, F12, F13, F15, F16, F28)
 F21 routing-navigation-substrate (foundation, standalone)
@@ -472,15 +483,18 @@ F24 unit-format-contract         (foundation — defines the contract F5's load 
 - `cpt-frontx-feature-template-manifest` requires `cpt-frontx-feature-template-resolution`: the manifest is read at install/scaffold through the resolver.
 - `cpt-frontx-feature-template-sources` requires `cpt-frontx-feature-template-resolution`: a refresh registers each member through the shared resolver and uninstalls through the uninstall algorithm the resolution feature owns.
 - `cpt-frontx-feature-cli-scaffolding` requires `cpt-frontx-feature-template-resolution`: scaffolding consumes templates from the resolved inventory.
+- `cpt-frontx-feature-cli-scaffolding` requires `cpt-frontx-feature-ai-content-install`: the seed and add guards read the install record the installer owns, and the assembler invokes the installer to rewrite the bundle list. The installer consumes only the identity and occupied-boundary fields of each provenance record, read from disk at run time; that is a data read, not a feature requirement, so `cpt-frontx-feature-ai-content-install` requires neither `cpt-frontx-feature-composed-provenance` nor `cpt-frontx-feature-cli-scaffolding`.
 - `cpt-frontx-feature-composed-provenance` requires `cpt-frontx-feature-cli-scaffolding`: composition extends the scaffolding path.
 - `cpt-frontx-feature-composed-provenance` requires `cpt-frontx-feature-template-resolution`: recursive composition resolves each composed template through the shared resolver.
 - `cpt-frontx-feature-upgrade-changeset` requires `cpt-frontx-feature-composed-provenance`: the change-set diffs against the provenance record written at scaffold time.
-- `cpt-frontx-feature-template-ai-extensions` requires `cpt-frontx-feature-ai-kit-packaging`: extensions activate into the base kit's capability set.
+- `cpt-frontx-feature-upgrade-changeset` requires `cpt-frontx-feature-ai-content-install`: the engine invokes the installer after an applied upgrade and after a rollback.
+- `cpt-frontx-feature-template-ai-extensions` requires `cpt-frontx-feature-ai-content-packaging`: extensions activate into the base content's capability set.
 - `cpt-frontx-feature-template-ai-extensions` requires `cpt-frontx-feature-template-resolution`: discovery is triggered on template install (cross-package edge F16 ← F10).
 - `cpt-frontx-feature-ai-upgrade-orchestration` requires `cpt-frontx-feature-upgrade-changeset`: orchestration drives the single CLI change-set engine (cross-package edge F17 ← F14).
-- `cpt-frontx-feature-ai-upgrade-orchestration` requires `cpt-frontx-feature-ai-kit-packaging`: the orchestration workflow ships inside the base AI kit.
-- `cpt-frontx-feature-cli-invocation` requires `cpt-frontx-feature-template-resolution`, `cpt-frontx-feature-template-manifest`, `cpt-frontx-feature-cli-scaffolding`, `cpt-frontx-feature-composed-provenance`, `cpt-frontx-feature-upgrade-changeset`, and `cpt-frontx-feature-template-sources`: the invocation surface is the cross-command aggregator that dispatches `frontx <command>` to each owning behavior; it sits above them in the graph and none depend back on it.
-- `cpt-frontx-feature-ai-project-scaffolding` requires `cpt-frontx-feature-ai-kit-packaging` (its entry points ship in the base kit), `cpt-frontx-feature-template-manifest` (selection matches intent against manifest-declared descriptions), `cpt-frontx-feature-template-resolution` (the local inventory it selects over), `cpt-frontx-feature-cli-scaffolding` (the seed/add assembly it drives over the command surface), `cpt-frontx-feature-composed-provenance` (the applied set is reported from provenance), `cpt-frontx-feature-template-ai-extensions` (per-unit realization drives the applied templates' activated extension skills), and `cpt-frontx-feature-template-sources` (the setup entry point registers, refreshes and removes sources, and uninstalls templates, over the source and uninstall commands that feature dispatches); none of them depends back on it, so the graph stays acyclic.
+- `cpt-frontx-feature-ai-upgrade-orchestration` requires `cpt-frontx-feature-ai-content-packaging`: the orchestration workflow ships inside the base AI content.
+- `cpt-frontx-feature-cli-invocation` requires `cpt-frontx-feature-template-resolution`, `cpt-frontx-feature-template-manifest`, `cpt-frontx-feature-cli-scaffolding`, `cpt-frontx-feature-composed-provenance`, `cpt-frontx-feature-upgrade-changeset`, `cpt-frontx-feature-template-sources`, and `cpt-frontx-feature-ai-content-install`: the invocation surface is the cross-command aggregator that dispatches `frontx <command>` to each owning behavior; it sits above them in the graph and none depend back on it.
+- `cpt-frontx-feature-ai-project-scaffolding` requires `cpt-frontx-feature-ai-content-packaging` (its entry points ship in the base content), `cpt-frontx-feature-template-manifest` (selection matches intent against manifest-declared descriptions), `cpt-frontx-feature-template-resolution` (the local inventory it selects over), `cpt-frontx-feature-cli-scaffolding` (the seed/add assembly it drives over the command surface), `cpt-frontx-feature-composed-provenance` (the applied set is reported from provenance), `cpt-frontx-feature-template-ai-extensions` (per-unit realization drives the applied templates' activated extension skills), and `cpt-frontx-feature-template-sources` (the setup entry point registers, refreshes and removes sources, and uninstalls templates, over the source and uninstall commands that feature dispatches); none of them depends back on it, so the graph stays acyclic.
+- `cpt-frontx-feature-ai-content-install` requires `cpt-frontx-feature-ai-content-packaging`: the installer reads and validates the manifest the packaging feature owns and installs the content it declares (cross-package edge F29 ← F15; the CLI imports the content package, never the reverse).
 - `cpt-frontx-feature-routing-route-ownership-signal` requires `cpt-frontx-feature-routing-navigation-substrate`: the entry-resolution primitive it exposes, and the observable signal it builds on top of that primitive, both bind against the single navigation history the substrate owns. Its mention of the abstract router contract owned by `cpt-frontx-feature-mfe-host-communication`, to which the FrontX router conforms, is a pointer, not a dependency, so the graph stays acyclic.
 - `cpt-frontx-feature-routing-engine-provider` requires `cpt-frontx-feature-routing-navigation-substrate`: the provider implements the engine port the substrate defines — a cross-package edge (`@gears-frontx/routing-tanstack` depends on `@gears-frontx/routing`) under the package boundaries `cpt-frontx-adr-core-package-boundaries` records.
 - `cpt-frontx-feature-routing-engine-provider` requires `cpt-frontx-feature-routing-route-ownership-signal`: the provider reads its entry address from the router and writes its own entry through the back-projection helper; that feature depends only on the substrate, so the graph stays acyclic.

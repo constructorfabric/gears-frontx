@@ -1,7 +1,7 @@
 /**
  * Name Validity And Equality — `cpt-frontx-algo-routing-navigation-substrate-name-validity`.
  *
- * FEATURE (navigation-substrate) §3, "Name Validity And Equality"; ADR 0003,
+ * FEATURE (navigation-substrate) §3, "Name Validity And Equality"; §1.5,
  * "Tokens" (the `name` production this alphabet enforces).
  */
 import type {
@@ -11,7 +11,7 @@ import type {
   ValidateName,
 } from '../types/index.js';
 
-/** `name = lower ( lower | digit | "-" )*` (ADR 0003, "Tokens"). */
+/** `name = lower ( lower | digit | "-" )*` (FEATURE (navigation-substrate) §1.5, "Tokens"). */
 const NAME_PATTERN = /^[a-z][a-z0-9-]*$/;
 
 // @cpt-algo:cpt-frontx-algo-routing-navigation-substrate-name-validity:p1

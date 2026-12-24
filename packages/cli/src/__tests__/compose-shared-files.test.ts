@@ -791,7 +791,7 @@ describe('composeSharedFiles — part 2 (issue #487: reconciling with what is al
     expect(writes).toEqual([]);
   });
 
-  it('writes NO file for any path — including one already composed successfully — when a LATER path in the same assembly is refused (ADR-0032: a refused assembly writes zero files)', async () => {
+  it('writes NO file for any path — including one already composed successfully — when a LATER path in the same assembly is refused (ADR-0010: a refused assembly writes zero files)', async () => {
     const assembly = assemblyOf(
       contribution(
         'template-a',

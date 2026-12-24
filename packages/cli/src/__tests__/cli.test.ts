@@ -21,6 +21,7 @@ import type { TargetPathState } from '../commands/add-template';
 import type { ListContentOwnedFilesFn, ReadFileFn, TemplateManifest } from '../manifest/types';
 import { MANIFEST_FILENAME } from '../manifest/types';
 import { BUNDLE_MARKER } from '../bundle/envelope';
+import { MemoryAiContentFs } from './helpers/memory-ai-content-fs';
 
 // F18: cpt-frontx-flow-cli-invocation-run-command,
 // cpt-frontx-flow-cli-invocation-help,
@@ -100,6 +101,15 @@ function makeDeps(overrides: Partial<CliDeps> = {}): DepsFixture {
     writeProjectFile: vi.fn(async () => undefined),
     removeProjectFile: vi.fn(async () => undefined),
     presentAndGetApproval: vi.fn(async (): Promise<'approved' | 'declined'> => 'declined'),
+    // Dispatch fixtures never reach a real bundle or project; the init cases override this.
+    initDeps: {
+      fs: new MemoryAiContentFs(),
+      cwd: '/notional',
+      version: '0.0.0',
+      bundledDir: '/notional-bundle',
+      validateManifest: () => ({ status: 'PASS', violations: [] }),
+      readProvenanceRecords: async () => [],
+    },
     ...overrides,
   };
 
@@ -153,9 +163,17 @@ describe('parseInvocation (cpt-frontx-algo-cli-invocation-parse-dispatch)', () =
 describe('usage/help (cpt-frontx-flow-cli-invocation-help)', () => {
   it('lists every dispatchable command', () => {
     const text = usageText();
-    for (const cmd of ['install', 'list', 'update-local', 'validate', 'seed', 'add', 'upgrade']) {
+    for (const cmd of ['install', 'list', 'update-local', 'validate', 'seed', 'add', 'upgrade', 'init']) {
       expect(text).toContain(cmd);
     }
+  });
+
+  it('lists init with its optional directory and --tool <key> arguments', () => {
+    expect(usageText()).toMatch(/^ {2}init \[dir\] \[--tool <key>\]\s/m);
+  });
+
+  it('recognises init as a command rather than an unrecognized token', () => {
+    expect(parseInvocation(['init']).unrecognized).toBe(false);
   });
 
   it('emits usage and exits success for a help request', () => {
@@ -208,6 +226,74 @@ describe('version (cpt-frontx-flow-cli-invocation-version)', () => {
 
   it('lists the version command in the usage summary', () => {
     expect(usageText()).toMatch(/^ {2}version\s/m);
+  });
+});
+
+describe('dispatch: init (cpt-frontx-flow-ai-content-install-init)', () => {
+  it('refuses an unknown tool with the user-error code and names the value', async () => {
+    const { deps } = makeDeps();
+    const outcome = await run(['init', '--tool', 'emacs'], deps);
+    expect(outcome.exitCode).toBe(EXIT_USER_ERROR);
+    expect(outcome.stderr).toContain('emacs');
+  });
+
+  it('refuses a target that does not exist with the user-error code', async () => {
+    const { deps } = makeDeps();
+    const outcome = await run(['init', 'no-such-dir'], deps);
+    expect(outcome.exitCode).toBe(EXIT_USER_ERROR);
+    expect(outcome.stderr).toContain('does not exist');
+  });
+
+  it('maps a failing bundled manifest to the internal-error code', async () => {
+    const fs = new MemoryAiContentFs(['/notional']);
+    fs.put('/notional-bundle/frontx-content.json', '{}');
+    const { deps } = makeDeps({
+      initDeps: {
+        fs,
+        cwd: '/notional',
+        version: '1.0.0',
+        bundledDir: '/notional-bundle',
+        validateManifest: () => ({ status: 'FAIL', violations: [{ field: 'f', code: 'c', message: 'broken' }] }),
+        readProvenanceRecords: async () => [],
+      },
+    });
+    const outcome = await run(['init'], deps);
+    expect(outcome.exitCode).toBe(EXIT_INTERNAL_ERROR);
+    expect(outcome.stderr).toContain('broken');
+  });
+
+  it('exits success and reports on a clean install', async () => {
+    const fs = new MemoryAiContentFs(['/notional']);
+    fs.put('/notional-bundle/frontx-content.json', JSON.stringify({ manifestVersion: '1.0', resources: [] }));
+    const { deps } = makeDeps({
+      initDeps: { fs, cwd: '/notional', version: '1.0.0', bundledDir: '/notional-bundle', validateManifest: () => ({ status: 'PASS', violations: [] }), readProvenanceRecords: async () => [] },
+    });
+    const outcome = await run(['init', '.'], deps);
+    expect(outcome.exitCode).toBe(EXIT_SUCCESS);
+    expect(outcome.stdout).toContain('1.0.0');
+  });
+
+  // inst-init-return-plan-refused: the developer can repair the provenance file, so it is a user error.
+  it('exits user-error naming .frontx/provenance.json when the provenance cannot be read, writing nothing', async () => {
+    const fs = new MemoryAiContentFs(['/notional']);
+    fs.put('/notional-bundle/frontx-content.json', JSON.stringify({ manifestVersion: '1.0', resources: [{ id: 'frontx_agents', path: 'AGENTS.md', kind: 'rule', entryPoint: true, userEditable: false }] }));
+    fs.put('/notional-bundle/AGENTS.md', 'rules');
+    const { deps } = makeDeps({
+      initDeps: {
+        fs,
+        cwd: '/notional',
+        version: '1.0.0',
+        bundledDir: '/notional-bundle',
+        validateManifest: () => ({ status: 'PASS', violations: [] }),
+        readProvenanceRecords: async () => {
+          throw new Error('Provenance file is not an array');
+        },
+      },
+    });
+    const outcome = await run(['init', '.'], deps);
+    expect(outcome.exitCode).toBe(EXIT_USER_ERROR);
+    expect(outcome.stderr).toContain('.frontx/provenance.json');
+    expect(fs.writes).toEqual([]);
   });
 });
 
@@ -323,11 +409,11 @@ describe('dispatch: list (cpt-frontx-flow-template-resolution-list)', () => {
     expect(JSON.parse(outcome.stdout ?? '')).toEqual({ ok: true, templates: [] });
   });
 
-  // The envelope's KEY NAMES are the contract (F10 §1.5): the AI Tooling
-  // Framework reads this over a process boundary and cannot see these types, so
-  // renaming `templates` breaks it with no compile-time edge to report it.
-  // Asserting the keys is what makes that rename fail here instead of in the
-  // kit — the value-shape assertions above all survive it.
+  // The envelope's KEY NAMES are the contract (template-resolution FEATURE §1.5): the
+  // AI tooling content reads this over a process boundary and cannot see these
+  // types, so renaming `templates` breaks it with no compile-time edge to report
+  // it. Asserting the keys is what makes that rename fail here instead of in the
+  // installed skills — the value-shape assertions above all survive it.
   it('names the envelope keys the machine-readable contract fixes, so a rename fails here', async () => {
     const { deps, registerManifest } = makeDeps();
     registerManifest('github:acme/foo@v1.0.0', makeManifest('foo', '1.0.0', { description: 'Establishes a thing.' }));
@@ -511,7 +597,7 @@ describe('dispatch: seed (cpt-frontx-flow-cli-scaffolding-seed-repository)', () 
     expect(outcome.exitCode).toBe(EXIT_USER_ERROR);
   });
 
-  // F-3 (issue #470 phase 4.5): ADR-0032 requires the refusal to name each
+  // F-3 (issue #470 phase 4.5): ADR-0010 requires the refusal to name each
   // cpt-frontx-dod-cli-scaffolding-seed-empty-target — the refusal reaches the
   // command surface as a user error, not an internal one: the developer aimed
   // seed at the wrong directory, which is theirs to correct.
@@ -632,6 +718,58 @@ describe('dispatch: seed (cpt-frontx-flow-cli-scaffolding-seed-repository)', () 
   });
 });
 
+// cpt-frontx-dod-cli-scaffolding-install-record-exemption — a warning the bundle-list rewrite returns
+// is printed on stderr and the apply still exits with success.
+describe('dispatch: seed and add report bundle-list rewrite warnings', () => {
+  const warning = '/notional/AGENTS.md does not exist, so the bundle list in its agents block was not written.';
+  const withRewrite = (warnings: string[]): Partial<CliDeps> => ({
+    installRecordPort: {
+      readRecord: vi.fn(async () => ({ ok: true as const, record: undefined })),
+      listEntryFiles: vi.fn(async () => ({ kind: 'leaf' as const })),
+      rewriteBundleList: vi.fn(async () => ({ rewritten: [], warnings })),
+    },
+  });
+  const bundled = (name: string): TemplateManifest =>
+    makeManifest(name, '1.0.0', { ownershipBoundaries: { exclusiveSubtrees: [`.frontx/ai/${name}/`], sharedFiles: [] } });
+
+  it('seed prints each warning on stderr and exits success', async () => {
+    const { deps, registerManifest, registerContent } = makeDeps(withRewrite([warning, 'second warning']));
+    registerManifest('github:acme/foo@v1.0.0', bundled('foo'));
+    registerContent('foo', [{ path: '.frontx/ai/foo/guide.md', content: 'x' }]);
+    await run(['install', 'github:acme/foo@v1.0.0'], deps);
+
+    const outcome = await run(['seed', 'foo', '/tmp/target-repo'], deps);
+
+    expect(outcome.exitCode).toBe(EXIT_SUCCESS);
+    expect(outcome.stderr).toBe(`${warning}\nsecond warning`);
+    expect(deps.provenanceWriteFn).toHaveBeenCalledTimes(1);
+  });
+
+  it('add prints each warning on stderr and exits success', async () => {
+    const { deps, registerManifest, registerContent } = makeDeps(withRewrite([warning]));
+    registerManifest('github:acme/foo@v1.0.0', bundled('foo'));
+    registerContent('foo', [{ path: '.frontx/ai/foo/guide.md', content: 'x' }]);
+    await run(['install', 'github:acme/foo@v1.0.0'], deps);
+
+    const outcome = await run(['add', 'foo', '/tmp/target-repo'], deps);
+
+    expect(outcome.exitCode).toBe(EXIT_SUCCESS);
+    expect(outcome.stderr).toBe(warning);
+  });
+
+  it('prints nothing on stderr when the rewrite returns no warning', async () => {
+    const { deps, registerManifest, registerContent } = makeDeps(withRewrite([]));
+    registerManifest('github:acme/foo@v1.0.0', bundled('foo'));
+    registerContent('foo', [{ path: '.frontx/ai/foo/guide.md', content: 'x' }]);
+    await run(['install', 'github:acme/foo@v1.0.0'], deps);
+
+    const outcome = await run(['seed', 'foo', '/tmp/target-repo'], deps);
+
+    expect(outcome.exitCode).toBe(EXIT_SUCCESS);
+    expect(outcome.stderr).toBeUndefined();
+  });
+});
+
 describe('dispatch: add (cpt-frontx-flow-cli-scaffolding-add-template)', () => {
   it('dispatches once and exits success into an existing repository', async () => {
     const { deps, registerManifest, registerContent } = makeDeps();
@@ -681,7 +819,7 @@ describe('dispatch: add (cpt-frontx-flow-cli-scaffolding-add-template)', () => {
       templateIdentity: 'bar',
       scaffoldedFromVersion: '1.0.0',
       sourceSpec: 'github:acme/bar@v1.0.0',
-      occupiedOwnershipBoundary: 'bar/',
+      occupiedOwnershipBoundary: { exclusiveSubtrees: ['bar'], sharedFiles: [] },
     };
     const { deps, registerManifest, registerContent } = makeDeps({
       readProvenanceRecordsFn: vi.fn(async () => [provenanceRecord]),
@@ -883,7 +1021,7 @@ describe('dispatch: upgrade (cpt-frontx-flow-upgrade-changeset-review-approval)'
     const { deps } = makeDeps({
       fetchFn,
       readSingleProvenanceFn: vi.fn(async () => provenance),
-      // The provenance file on disk is always the full SET (ADR-0019) — one
+      // The provenance file on disk is always the full SET (ADR-0005) — one
       // record per applied template, even when there is only one — never
       // the bare record `readSingleProvenanceFn` bridges it down to.
       readProjectFile: vi.fn(async (p: string) =>

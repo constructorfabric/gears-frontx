@@ -129,7 +129,7 @@ describe('upgradeChangeSetReviewApproval (F14 change-set engine flow)', () => {
       readProjectFile: async (p) => {
         if (p === `${PROJ_ROOT}/src/App.tsx`) return 'v1 content';
         if (p === `${PROJ_ROOT}/src/old.ts`) return 'old file';
-        // The provenance file on disk is always the full SET (ADR-0019) —
+        // The provenance file on disk is always the full SET (ADR-0005) —
         // one record per applied template, even for a single-template
         // project — never the bare record `readProvenance` resolves it to.
         if (p === `${PROJ_ROOT}/.frontx/provenance.json`) return JSON.stringify([BASE_PROVENANCE]);
@@ -185,7 +185,7 @@ describe('upgradeChangeSetReviewApproval (F14 change-set engine flow)', () => {
     const files = new Map<string, string>([
       [`${PROJ_ROOT}/src/App.tsx`, 'v1 content'],
       [`${PROJ_ROOT}/src/old.ts`, 'old file'],
-      // The provenance file on disk is always the full SET (ADR-0019) — one
+      // The provenance file on disk is always the full SET (ADR-0005) — one
       // record per applied template, even for a single-template project.
       [`${PROJ_ROOT}/.frontx/provenance.json`, JSON.stringify([BASE_PROVENANCE], null, 2)],
     ]);
@@ -405,7 +405,7 @@ describe('upgradeChangeSetReviewApproval (F14 change-set engine flow)', () => {
     // the co-owning template's region is left byte-for-byte untouched.
     const files = new Map<string, string>([
       [`${PROJ_ROOT}/${SHARED_PATH}`, projectFileContent],
-      // The provenance file on disk is always the full SET (ADR-0019).
+      // The provenance file on disk is always the full SET (ADR-0005).
       [`${PROJ_ROOT}/.frontx/provenance.json`, JSON.stringify([REGION_PROVENANCE], null, 2)],
     ]);
 
@@ -430,7 +430,7 @@ describe('upgradeChangeSetReviewApproval (F14 change-set engine flow)', () => {
   // isn't the JSON array the SET schema requires, or it IS an array but
   // holds no record for the template being upgraded — must abort BEFORE any
   // project file is written, returning `{ok:false}` per `ApplyResult`'s
-  // contract (ADR-0019 / ADR-0021 Confirmation (d)). A thrown exception at
+  // contract (ADR-0005 / ADR-0007 Confirmation (d)). A thrown exception at
   // that point would escape past `inst-app-catch`'s restore-on-error, since
   // that block only wraps the apply `try` (the for-each-entry loop plus the
   // provenance write), not the precondition checks ahead of it. Both

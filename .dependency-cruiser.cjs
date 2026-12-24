@@ -2,7 +2,7 @@
  * FrontX Dependency Cruiser Configuration (Ecosystem Root)
  *
  * Contains the dependency rules for the FrontX ecosystem packages (mfes,
- * gts-plugin, api, cli, studio-kit-frontx).
+ * gts-plugin, api, cli, ai-tooling).
  *
  * The template-side packages (state, i18n, framework, react, auth, studio)
  * and the host app live in their own templates repository, which enforces
@@ -216,8 +216,9 @@ module.exports = {
     // @cpt-begin:cpt-frontx-constraint-cli-template-independence:p17:inst-dep-cruiser-rule
     // Scoped to SHIPPED source only (packages/cli/src, excluding the
     // auto-generated version registry). The CLI ships zero bundled template
-    // content today (ADR-0016/0017: templates are resolved at runtime by
-    // source-spec), so this rule has nothing to carve an exception for.
+    // content today (CLI ADR-0002/0003, `cpt-frontx-cli-adr-template-acquisition-and-location`
+    // and `cpt-frontx-cli-adr-source-spec-syntax`: templates are resolved at
+    // runtime by source-spec), so this rule has nothing to carve an exception for.
     //
     // The synthetic fixtures under packages/cli/src/__tests__/fixtures/ sit
     // inside this rule's `from` too (no `__tests__` carve-out here, unlike
@@ -235,52 +236,49 @@ module.exports = {
 
     // ============ AI TOOLING BOUNDARY ENFORCEMENT (Phase 20) ============
 
-    // @cpt-begin:cpt-frontx-adr-ai-driven-upgrade-orchestration:p20:inst-dep-cruiser-rule
-    // DESIGN §3.4: "the inter-package dependency graph is intentionally
-    // minimal. The single intra-ecosystem package dependency is the MFE
-    // Runtime's consumption of the Type System plugin... The API Protocol
-    // Surface, the CLI, and the AI Tooling Framework hold no intra-ecosystem
-    // package dependencies. Coordination between the AI Tooling Framework
-    // and the CLI is an orchestration relationship over the CLI's command
-    // surface, not a compile-time package dependency." (ADR-0026
-    // cpt-frontx-adr-ai-driven-upgrade-orchestration). These two rules
-    // together enforce that the ONLY intra-ecosystem package edge is
-    // @gears-frontx/mfes -> @gears-frontx/gts-plugin — in particular they
-    // forbid @gears-frontx/studio-kit-frontx -> @gears-frontx/cli
-    // (reopened after a prior run shipped that edge).
+    // @cpt-begin:cpt-frontx-ai-tooling-adr-ai-tooling-framework-packaging:p20:inst-dep-cruiser-rule
+    // CLI DESIGN §3.4: the CLI's one intra-ecosystem package dependency is the
+    // build-time edge to @gears-frontx/ai-tooling, whose content and manifest
+    // validator it bundles into its own distribution; the AI Tooling
+    // Framework holds no edge to the CLI and reaches it only over its command
+    // surface (cpt-frontx-ai-tooling-adr-ai-tooling-framework-packaging). The
+    // other package edge is @gears-frontx/mfes -> @gears-frontx/gts-plugin.
+    // These rules enforce both: they allow @gears-frontx/cli ->
+    // @gears-frontx/ai-tooling and forbid @gears-frontx/ai-tooling ->
+    // @gears-frontx/cli.
     {
       name: 'frontx-single-intra-ecosystem-edge-api-standalone',
       severity: 'error',
       from: { path: '^packages/api/src/' },
-      to: { path: pkgTargets('mfes', 'gts-plugin', 'cli', 'studio-kit-frontx', 'telemetry', 'routing', 'routing-tanstack', 'locale') },
+      to: { path: pkgTargets('mfes', 'gts-plugin', 'cli', 'ai-tooling', 'telemetry', 'routing', 'routing-tanstack', 'locale') },
       comment:
-        'cpt-frontx-adr-ai-driven-upgrade-orchestration: @gears-frontx/api holds no intra-ecosystem package dependency.',
+        'cpt-frontx-ai-tooling-adr-ai-tooling-framework-packaging: @gears-frontx/api holds no intra-ecosystem package dependency.',
     },
     {
       name: 'frontx-single-intra-ecosystem-edge-cli-standalone',
       severity: 'error',
       from: { path: '^packages/cli/src/' },
-      to: { path: pkgTargets('mfes', 'gts-plugin', 'api', 'studio-kit-frontx', 'telemetry', 'routing', 'routing-tanstack', 'locale') },
+      to: { path: pkgTargets('mfes', 'gts-plugin', 'api', 'telemetry', 'routing', 'routing-tanstack', 'locale') },
       comment:
-        'cpt-frontx-adr-ai-driven-upgrade-orchestration: @gears-frontx/cli holds no intra-ecosystem package dependency.',
+        'cpt-frontx-ai-tooling-adr-ai-tooling-framework-packaging: @gears-frontx/cli holds no intra-ecosystem package dependency other than the build-time edge to @gears-frontx/ai-tooling.',
     },
     {
-      name: 'frontx-single-intra-ecosystem-edge-kit-standalone',
+      name: 'frontx-single-intra-ecosystem-edge-ai-tooling-standalone',
       severity: 'error',
-      from: { path: '^packages/studio-kit-frontx/src/' },
+      from: { path: '^packages/ai-tooling/src/' },
       to: { path: pkgTargets('mfes', 'gts-plugin', 'api', 'cli', 'telemetry', 'routing', 'routing-tanstack', 'locale') },
       comment:
-        'cpt-frontx-adr-ai-driven-upgrade-orchestration: @gears-frontx/studio-kit-frontx holds no intra-ecosystem package dependency — in particular no @gears-frontx/cli edge; it coordinates with the CLI only over its command/invocation surface.',
+        'cpt-frontx-ai-tooling-adr-ai-tooling-framework-packaging: @gears-frontx/ai-tooling holds no intra-ecosystem package dependency — in particular no @gears-frontx/cli edge; it coordinates with the CLI only over its command/invocation surface.',
     },
     {
       name: 'frontx-single-intra-ecosystem-edge-mfes-gts-plugin-only',
       severity: 'error',
       from: { path: '^packages/mfes/src/' },
-      to: { path: pkgTargets('api', 'cli', 'studio-kit-frontx', 'telemetry', 'routing', 'routing-tanstack', 'locale') },
+      to: { path: pkgTargets('api', 'cli', 'ai-tooling', 'telemetry', 'routing', 'routing-tanstack', 'locale') },
       comment:
-        'cpt-frontx-adr-ai-driven-upgrade-orchestration: the only intra-ecosystem package edge is @gears-frontx/mfes -> @gears-frontx/gts-plugin (via the type-substrate port); @gears-frontx/mfes must not depend on @gears-frontx/api, @gears-frontx/cli, or @gears-frontx/studio-kit-frontx.',
+        'cpt-frontx-ai-tooling-adr-ai-tooling-framework-packaging: @gears-frontx/mfes -> @gears-frontx/gts-plugin (via the type-substrate port) is the only intra-ecosystem package edge of @gears-frontx/mfes; @gears-frontx/mfes must not depend on @gears-frontx/api, @gears-frontx/cli, or @gears-frontx/ai-tooling.',
     },
-    // @cpt-end:cpt-frontx-adr-ai-driven-upgrade-orchestration:p20:inst-dep-cruiser-rule
+    // @cpt-end:cpt-frontx-ai-tooling-adr-ai-tooling-framework-packaging:p20:inst-dep-cruiser-rule
 
     // Interim isolation while #495 defines UI Kit's architecture ownership and
     // dependency policy. Keep these rules outside CDSL markers: no accepted ADR
@@ -294,7 +292,7 @@ module.exports = {
     {
       name: 'frontx-ui-kit-interim-not-imported-by-ecosystem',
       severity: 'error',
-      from: { path: '^packages/(mfes|gts-plugin|api|cli|studio-kit-frontx|telemetry)/src/' },
+      from: { path: '^packages/(mfes|gts-plugin|api|cli|ai-tooling|telemetry)/src/' },
       to: { path: pkgTargets('ui-kit', 'routing', 'routing-tanstack', 'locale') },
       comment:
         'INTERIM (#495): existing ecosystem packages must not acquire an unapproved dependency on @gears-frontx/ui-kit.',
@@ -303,7 +301,7 @@ module.exports = {
       name: 'frontx-ui-kit-interim-no-intra-ecosystem-imports',
       severity: 'error',
       from: { path: '^packages/ui-kit/src/' },
-      to: { path: pkgTargets('mfes', 'gts-plugin', 'api', 'cli', 'studio-kit-frontx', 'telemetry', 'routing', 'routing-tanstack', 'locale') },
+      to: { path: pkgTargets('mfes', 'gts-plugin', 'api', 'cli', 'ai-tooling', 'telemetry', 'routing', 'routing-tanstack', 'locale') },
       comment:
         'INTERIM (#495): @gears-frontx/ui-kit remains isolated until its dependency policy is approved.',
     },
@@ -311,7 +309,7 @@ module.exports = {
       name: 'frontx-single-intra-ecosystem-edge-telemetry-standalone',
       severity: 'error',
       from: { path: '^packages/telemetry/src/' },
-      to: { path: pkgTargets('mfes', 'gts-plugin', 'api', 'cli', 'studio-kit-frontx', 'ui-kit', 'routing', 'routing-tanstack', 'locale') },
+      to: { path: pkgTargets('mfes', 'gts-plugin', 'api', 'cli', 'ai-tooling', 'ui-kit', 'routing', 'routing-tanstack', 'locale') },
       comment:
         'ecosystem-boundaries: @gears-frontx/telemetry holds no intra-ecosystem package dependency.',
     },
@@ -327,7 +325,7 @@ module.exports = {
       name: 'frontx-locale-2-no-intra-ecosystem-dependency',
       severity: 'error',
       from: { path: '^packages/locale/src/' },
-      to: { path: pkgTargets('mfes', 'gts-plugin', 'api', 'cli', 'studio-kit-frontx', 'ui-kit', 'telemetry', 'routing', 'routing-tanstack') },
+      to: { path: pkgTargets('mfes', 'gts-plugin', 'api', 'cli', 'ai-tooling', 'ui-kit', 'telemetry', 'routing', 'routing-tanstack') },
       comment: 'ecosystem-boundaries: @gears-frontx/locale holds no intra-ecosystem package dependency.',
     },
 
@@ -356,7 +354,7 @@ module.exports = {
         // ecosystem packages: it depends on `routing` (the navigation
         // substrate), never the reverse — @gears-frontx/routing is the core
         // and must not import its own provider back.
-        path: pkgTargets('mfes', 'gts-plugin', 'api', 'cli', 'studio-kit-frontx', 'ui-kit', 'telemetry', 'routing-tanstack', 'locale'),
+        path: pkgTargets('mfes', 'gts-plugin', 'api', 'cli', 'ai-tooling', 'ui-kit', 'telemetry', 'routing-tanstack', 'locale'),
       },
       comment:
         'cpt-frontx-constraint-routing-no-intra-ecosystem-dependency: @gears-frontx/routing imports no other package in this ecosystem — in particular, not its own provider, @gears-frontx/routing-tanstack.',
@@ -414,7 +412,7 @@ module.exports = {
       severity: 'error',
       from: { path: '^packages/routing-tanstack/src/' },
       to: {
-        path: pkgTargets('mfes', 'gts-plugin', 'api', 'cli', 'studio-kit-frontx', 'ui-kit', 'telemetry', 'locale'),
+        path: pkgTargets('mfes', 'gts-plugin', 'api', 'cli', 'ai-tooling', 'ui-kit', 'telemetry', 'locale'),
       },
       comment:
         'cpt-frontx-routing-tanstack-nfr-single-ecosystem-edge: @gears-frontx/routing-tanstack imports exactly one ecosystem package, the navigation substrate (@gears-frontx/routing), and no other.',
@@ -426,7 +424,7 @@ module.exports = {
       // image of `frontx-routing-3-no-engine-leak` above, but ecosystem-wide
       // rather than scoped to one package's src/.
       from: {
-        path: '^packages/(mfes|gts-plugin|api|cli|studio-kit-frontx|ui-kit|telemetry|routing|locale)/src/',
+        path: '^packages/(mfes|gts-plugin|api|cli|ai-tooling|ui-kit|telemetry|routing|locale)/src/',
       },
       to: {
         // Same two resolution shapes as frontx-routing-3-no-engine-leak's
@@ -462,7 +460,7 @@ module.exports = {
 
     // `@gears-frontx/test-support` (internal/test-support) is a test-only
     // path-containment helper: `layer-constants.cjs`'s `ALLOWED_ECOSYSTEM_EDGES`
-    // lists it only under `cli.dev`/`studio-kit-frontx.dev`, and
+    // lists it only under `cli.dev`/`ai-tooling.dev`, and
     // `scripts/package-edge-tests.ts` (`npm run arch:edges`) checks that at the
     // package.json-manifest level only. This rule is the import-graph side of
     // the same boundary: it forbids any *production* source file from

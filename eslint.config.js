@@ -2,7 +2,7 @@
  * FrontX ESLint Configuration (Ecosystem Root)
  *
  * Covers ONLY the ecosystem packages (mfes, gts-plugin, api, cli,
- * studio-kit-frontx).
+ * ai-tooling).
  * The template-side packages (state, i18n, framework, react, auth, studio) and
  * the host app now live in their own templates repository, which ships its
  * own `eslint.config.js` for them.
@@ -128,7 +128,7 @@ export default [
     },
   },
 
-  // Kit-shipped scripts: node programs installed as kit resources rather than
+  // Content-shipped scripts: node programs installed as content resources rather than
   // compiled from this repo's TypeScript. The L0 block above is scoped to
   // .ts/.tsx, so without this block every `fetch`, `process` and `console` in
   // them is a `no-undef` error against globals node actually provides.

@@ -6,7 +6,15 @@ import { uniformApply } from '../scaffold/assembler';
 import { groupContributionsByPath } from '../scaffold/compose-shared-files';
 import { checkAssemblyConflicts } from '../scaffold/conflict';
 import { isUserFixableMaterializeFailure, materializeAssembly, occupiedBoundariesFromProvenance } from '../scaffold/materialize';
+import {
+  checkDeclaredRecordedPaths,
+  describeRecordedPathRefusal,
+  readRecordedPaths,
+  rewriteBundleListForApply,
+} from './install-record-guard';
 import { summarizeEntries } from './summarize-entries';
+import type { InstallRecordPort } from './install-record-guard';
+import type { CompositionEntry } from '../composition/types';
 import type { ReadProvenanceRecordsFn } from '../scaffold/materialize';
 import type { InventoryEntry } from '../inventory/types';
 import type { OwnershipBoundary } from '../manifest/types';
@@ -15,7 +23,7 @@ import type { BoundaryConflictEntry, OccupiedBoundaryEntry } from '../scaffold/s
 import type { ProvenanceWriteFn } from '../provenance/types';
 
 export type AddTemplateResult =
-  | { ok: true; message: string; appliedTemplates: string[] }
+  | { ok: true; message: string; appliedTemplates: string[]; warnings: string[] }
   | {
       ok: false;
       reason:
@@ -33,7 +41,12 @@ export type AddTemplateResult =
         | 'materialization-refused'
         | 'occupied-not-installed'
         | 'occupied-manifest-unreadable'
-        | 'occupied-source-ambiguous';
+        | 'occupied-source-ambiguous'
+        // The install record `frontx init` left is refused by its own path
+        // guard, or a template in the set declares a path it lists; both
+        // user-fixable, so EXIT_USER_ERROR through cli.ts's default mapping.
+        | 'install-record-refused'
+        | 'template-declares-recorded-path';
       message: string;
     }
   | { ok: false; reason: 'conflict'; conflicts: BoundaryConflictEntry[]; message: string }
@@ -98,6 +111,9 @@ export async function addTemplate(
   // optional only because `__tests__/template-split.e2e.test.ts` (edited on
   // that branch) calls this without supplying it.
   readProjectFileFn: ReadProjectFileFn = async () => null,
+  // Optional — without it nothing is recorded and no template is checked
+  // against the install record. The real CLI always supplies it.
+  installRecordPort?: InstallRecordPort,
 ): Promise<AddTemplateResult> {
   // @cpt-begin:cpt-frontx-flow-cli-scaffolding-add-template:p1:inst-add-invoke
   // entry: apply command invoked with a template reference and the path of a
@@ -119,8 +135,12 @@ export async function addTemplate(
   }
 
   // @cpt-begin:cpt-frontx-flow-cli-scaffolding-add-template:p1:inst-add-resolve-set
+  // Resolution reads and validates every manifest in the set against the manifest contract.
   const compositionResult = await resolveComposition(rootEntry, templateRef, new Set<string>(), 0, lookupFn);
+  // @cpt-end:cpt-frontx-flow-cli-scaffolding-add-template:p1:inst-add-resolve-set
+  // @cpt-begin:cpt-frontx-flow-cli-scaffolding-add-template:p1:inst-add-if-contract-rejected
   if (!compositionResult.ok) {
+    // @cpt-begin:cpt-frontx-flow-cli-scaffolding-add-template:p1:inst-add-abort-contract-rejected
     return {
       ok: false,
       reason: compositionResult.reason === 'cycle' ? 'cycle' : 'unresolved',
@@ -129,9 +149,14 @@ export async function addTemplate(
           ? `Apply aborted — cycle detected in composition graph: ${compositionResult.path.join(' → ')}; no files written.`
           : `Apply aborted — ${compositionResult.message}; no files written.`,
     };
+    // @cpt-end:cpt-frontx-flow-cli-scaffolding-add-template:p1:inst-add-abort-contract-rejected
   }
+  // @cpt-end:cpt-frontx-flow-cli-scaffolding-add-template:p1:inst-add-if-contract-rejected
   const templateRefs = [...compositionResult.templates.keys()];
-  // @cpt-end:cpt-frontx-flow-cli-scaffolding-add-template:p1:inst-add-resolve-set
+  // @cpt-begin:cpt-frontx-flow-cli-scaffolding-add-template:p1:inst-add-check-declares-recorded
+  const recorded = await refuseIfDeclaresRecorded(targetDir, compositionResult.templates.values(), installRecordPort);
+  if (recorded) return recorded;
+  // @cpt-end:cpt-frontx-flow-cli-scaffolding-add-template:p1:inst-add-check-declares-recorded
 
   // @cpt-begin:cpt-frontx-flow-cli-scaffolding-add-template:p1:inst-add-stage
   const applyResult = await uniformApply(templateRefs, true, lookupFn, readContentFn);
@@ -207,7 +232,9 @@ export async function addTemplate(
   // adding into a directory whose content no template recorded, which is not a
   // race.
   // @cpt-begin:cpt-frontx-flow-cli-scaffolding-add-template:p1:inst-add-recheck-ground
-  const recheck = await refuseUnlessGroundFree(applyResult.assembly, alreadyOccupied.occupied, targetDir, readTargetPathStateFn);
+  const recheck =
+    (await refuseIfDeclaresRecorded(targetDir, compositionResult.templates.values(), installRecordPort)) ??
+    (await refuseUnlessGroundFree(applyResult.assembly, alreadyOccupied.occupied, targetDir, readTargetPathStateFn));
   // @cpt-end:cpt-frontx-flow-cli-scaffolding-add-template:p1:inst-add-recheck-ground
 
   // The same two refusals as the pre-flight return above, but reached from
@@ -240,13 +267,38 @@ export async function addTemplate(
     return { ok: false, reason, message: materializeResult.message };
   }
 
+  // @cpt-begin:cpt-frontx-flow-cli-scaffolding-add-template:p1:inst-add-rewrite-bundle-list
+  const warnings = await rewriteBundleListForApply(targetDir, applyResult.assembly, installRecordPort);
+  // @cpt-end:cpt-frontx-flow-cli-scaffolding-add-template:p1:inst-add-rewrite-bundle-list
+
   // @cpt-begin:cpt-frontx-flow-cli-scaffolding-add-template:p1:inst-add-return-done
   return {
     ok: true,
     message: `Apply complete — "${targetDir}" extended; one provenance record added per newly applied template.`,
     appliedTemplates: templateRefs,
+    warnings,
   };
   // @cpt-end:cpt-frontx-flow-cli-scaffolding-add-template:p1:inst-add-return-done
+}
+
+// Refuses a record its own path guard refuses, and a template in the set that
+// declares a path the install record lists (naming the target and the path).
+// A recorded path no template declares is never probed by the ground check
+// below, so it is not counted as content no provenance accounts for.
+async function refuseIfDeclaresRecorded(
+  targetDir: string,
+  templates: Iterable<CompositionEntry>,
+  installRecordPort: InstallRecordPort | undefined,
+): Promise<AddTemplateResult | undefined> {
+  const recordedResult = await readRecordedPaths(targetDir, installRecordPort);
+  if (!recordedResult.ok) return { ok: false, reason: 'install-record-refused', message: recordedResult.message };
+  const verdict = checkDeclaredRecordedPaths(templates, recordedResult.recorded);
+  if (verdict.ok) return undefined;
+  return {
+    ok: false,
+    reason: 'template-declares-recorded-path',
+    message: describeRecordedPathRefusal(verdict, targetDir, 'Adding'),
+  };
 }
 
 // Refuses when the target is not a directory, or holds content at a path the

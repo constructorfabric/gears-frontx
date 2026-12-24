@@ -493,8 +493,8 @@ export async function validateContentSelfContainment(
 // ownership-boundary kind can own a carrier file, and which one a given
 // template uses is not this algorithm's business to predict: a template may
 // ship `sharedFiles: []` and declare its `package.json`/lockfile/tsconfig
-// carriers as exclusive subtrees, but ADR-0031's own worked example puts
-// exactly those carriers in `sharedFiles`, so enumerating `exclusiveSubtrees`
+// carriers as exclusive subtrees, but ADR-0001 (`cpt-frontx-cli-adr-template-ownership-boundary-declaration`)
+// places shared `package.json`/`tsconfig` files in region-owned `sharedFiles`, so enumerating `exclusiveSubtrees`
 // alone would silently stop inspecting the highest-value carriers the first
 // time a template took that shape.
 // Malformed input yields an empty

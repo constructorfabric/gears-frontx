@@ -5,7 +5,8 @@
 // codec imports from here.
 //
 // Not the navigation substrate's own grammar codec — that codec encodes the
-// composed-application URL's entry syntax (ADR 0003), a structurally
+// composed-application URL's entry syntax (ADR 0003,
+// `cpt-frontx-routing-adr-domain-occupancy-addressing-granularity`), a structurally
 // different grammar from TanStack's own query-string surface, which every
 // caller of this module treats as opaque and never re-parses beyond generic
 // `name=value` splitting (FEATURE (engine-provider) §3, step 1: "this

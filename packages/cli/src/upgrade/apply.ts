@@ -1,8 +1,11 @@
 // @cpt-algo:cpt-frontx-algo-upgrade-changeset-apply:p1
 // @cpt-dod:cpt-frontx-dod-upgrade-changeset-apply:p1
+import type { OwnershipBoundary } from '../manifest/types';
 import { provenancePath } from '../provenance/contract';
 import { describeInvalidRecord, describeNonArrayPayload, isValidProvenanceRecord } from '../provenance/validate';
+import { declaredBoundary } from '../provenance/write';
 import { locateRegionSpan } from '../scaffold/compose-shared-files';
+import { bundleSetChanged, runBundleRewrite } from './bundle-rewrite';
 import type {
   ChangeSet,
   ProjectSnapshot,
@@ -11,16 +14,18 @@ import type {
   WriteProjectFileFn,
   RemoveProjectFileFn,
   WriteProvenanceFn,
+  RewriteBundleListFn,
 } from './types';
 
 export type ApplyResult =
-  | { ok: true; snapshot: ProjectSnapshot }
+  // `warnings`: what the bundle-list rewrite returned, or nothing when it was not invoked.
+  | { ok: true; snapshot: ProjectSnapshot; warnings: string[] }
   // `unrestoredPaths` is set only when the apply failed AND restoring the
   // pre-upgrade snapshot then failed for these files: the repository may be
   // left partially upgraded, and `message` says so instead of "was restored".
   | { ok: false; message: string; unrestoredPaths?: readonly string[] };
 
-// Parses and validates the provenance SET shape (ADR-0019: one record per
+// Parses and validates the provenance SET shape (ADR-0005: one record per
 // applied template, never a single whole-repository record) against the raw
 // string `deps.readProjectFile` returns, using the shape guards shared with
 // `readProvenanceRecords` (adapters/provenance-io.ts) via `provenance/validate.ts`
@@ -39,7 +44,7 @@ export type ApplyResult =
 // message — that caller's text additionally suggests restoring from version
 // control, which does not apply to this in-memory apply path — so each
 // caller keeps composing its own full message around the shared fragments.
-function parseProvenanceRecordSet(raw: string | null, provPath: string): ProvenanceRecord[] {
+export function parseProvenanceRecordSet(raw: string | null, provPath: string): ProvenanceRecord[] {
   if (raw === null || raw.trim() === '') return [];
   const parsed: unknown = JSON.parse(raw);
   if (!Array.isArray(parsed)) {
@@ -95,7 +100,12 @@ export async function applyChangeSet(
     writeProjectFile: WriteProjectFileFn;
     removeProjectFile: RemoveProjectFileFn;
     writeProvenance: WriteProvenanceFn;
+    // The AI content installer's bundle-list rewrite; absent means none is attempted.
+    rewriteBundleList?: RewriteBundleListFn;
   },
+  // The target version's declared ownership boundary, the one the diff was
+  // scoped to; absent (a library caller that has none) leaves the record's boundary as it was.
+  targetBoundary?: OwnershipBoundary,
 ): Promise<ApplyResult> {
   // Capture pre-upgrade snapshot of all affected files so rollback can restore exact state
   const snapshot: ProjectSnapshot = { files: new Map() };
@@ -151,6 +161,7 @@ export async function applyChangeSet(
     };
   }
 
+  let updatedRecords: ProvenanceRecord[];
   // @cpt-begin:cpt-frontx-algo-upgrade-changeset-apply:p1:inst-app-try
   try {
     // @cpt-begin:cpt-frontx-algo-upgrade-changeset-apply:p1:inst-app-for-each-entry
@@ -181,12 +192,12 @@ export async function applyChangeSet(
     // @cpt-end:cpt-frontx-algo-upgrade-changeset-apply:p1:inst-app-for-each-entry
 
     // @cpt-begin:cpt-frontx-algo-upgrade-changeset-apply:p1:inst-app-update-prov
-    // Provenance is a SET — one record per applied template (ADR-0019) — never
+    // Provenance is a SET — one record per applied template (ADR-0005) — never
     // a single whole-repository record. `existingRecords`/`targetIndex` were
     // validated above, before any file was written (see the precondition
     // block for why validation stays outside this `try`). Only the record for
     // the template this upgrade targets changes; every other applied
-    // template's record is re-serialized untouched (ADR-0021 Confirmation
+    // template's record is re-serialized untouched (ADR-0007 Confirmation
     // (d): "the other applied template and its provenance record are
     // unaffected").
     //
@@ -197,8 +208,14 @@ export async function applyChangeSet(
     // which restores every snapshotted file — `provPath` included,
     // snapshotted at the top of this function — so the prior provenance
     // bytes come back exactly like any rolled-back project file.
-    const updatedRecords = existingRecords.map((record, index) =>
-      index === targetIndex ? { ...record, scaffoldedFromVersion: changeSet.targetVersion } : record,
+    updatedRecords = existingRecords.map((record, index) =>
+      index === targetIndex
+        ? {
+            ...record,
+            scaffoldedFromVersion: changeSet.targetVersion,
+            ...(targetBoundary ? { occupiedOwnershipBoundary: declaredBoundary({ occupiedOwnershipBoundary: targetBoundary }) } : {}),
+          }
+        : record,
     );
     await deps.writeProvenance(provPath, JSON.stringify(updatedRecords, null, 2));
     // @cpt-end:cpt-frontx-algo-upgrade-changeset-apply:p1:inst-app-update-prov
@@ -247,11 +264,25 @@ export async function applyChangeSet(
     // @cpt-end:cpt-frontx-algo-upgrade-changeset-apply:p1:inst-app-catch
   }
 
+  // The rewrite runs only here, after a successful application: the failed-and-restored
+  // path above has returned already. The bundle list lies outside the change set and
+  // the snapshot, so a warning is carried in the result and undoes nothing.
+  const warnings: string[] = [];
+  // @cpt-begin:cpt-frontx-algo-upgrade-changeset-apply:p1:inst-app-if-bundle-set-changed
+  if (deps.rewriteBundleList && bundleSetChanged(existingRecords, updatedRecords)) {
+    // @cpt-begin:cpt-frontx-algo-upgrade-changeset-apply:p1:inst-app-rewrite-bundle-list
+    // @cpt-begin:cpt-frontx-algo-upgrade-changeset-apply:p1:inst-app-keep-bundle-warning
+    warnings.push(...(await runBundleRewrite(deps.rewriteBundleList, projectRoot)));
+    // @cpt-end:cpt-frontx-algo-upgrade-changeset-apply:p1:inst-app-keep-bundle-warning
+    // @cpt-end:cpt-frontx-algo-upgrade-changeset-apply:p1:inst-app-rewrite-bundle-list
+  }
+  // @cpt-end:cpt-frontx-algo-upgrade-changeset-apply:p1:inst-app-if-bundle-set-changed
+
   // @cpt-begin:cpt-frontx-algo-upgrade-changeset-apply:p1:inst-app-retain-snapshot
   // Snapshot is returned to the caller for rollback — retained until a new upgrade cycle
   // @cpt-end:cpt-frontx-algo-upgrade-changeset-apply:p1:inst-app-retain-snapshot
 
   // @cpt-begin:cpt-frontx-algo-upgrade-changeset-apply:p1:inst-app-return-success
-  return { ok: true, snapshot };
+  return { ok: true, snapshot, warnings };
   // @cpt-end:cpt-frontx-algo-upgrade-changeset-apply:p1:inst-app-return-success
 }

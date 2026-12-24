@@ -36,7 +36,7 @@ import { pathToFileURL } from 'node:url';
  * adding/retiring an artifact requires no amendment to the policy itself,
  * only to this enumeration.
  */
-export const ecosystemArtifactDirs = ['mfes', 'gts-plugin', 'api', 'cli', 'studio-kit-frontx'];
+export const ecosystemArtifactDirs = ['mfes', 'gts-plugin', 'api', 'cli', 'ai-tooling'];
 
 /** Required npm publish scope — never `@cyberfabric`. */
 export const requiredNpmScope = '@gears-frontx';

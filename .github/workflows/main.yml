@@ -170,11 +170,12 @@ jobs:
     - name: Check mfes import boundary (ADR-0003)
       run: npm run policy:mfes-import-boundary
 
-    # `llms.txt`, `README.md` and `QUICK_START.md` carry the `frontx install
-    # github:...` lines that run before any project exists. Each must name the
-    # repository and ref of the kit's default source
-    # (`packages/studio-kit-frontx/sources/default-source.json`), the one home
-    # of that address. No build-order dependency: reads the files directly.
+    # `llms.txt`, `README.md` and `QUICK_START.md` leave the choice of templates
+    # to the installed FrontX skills. A `github:` spec of the default source's
+    # owner in them must name the repository and ref of the kit's default source
+    # (`packages/ai-tooling/sources/default-source.json`, the one home of that
+    # address) and no template subtree; documents holding no such spec pass.
+    # No build-order dependency: reads the files directly.
     - name: Check the template source address in the root documents
       run: npm run policy:template-source-docs
 
@@ -210,7 +211,7 @@ jobs:
         run: python3 .cf-studio/.core/skills/studio/scripts/studio.py validate
 
   studio-validate-kits:
-    name: Studio Validate Kits
+    name: Studio Validate SDLC Kit
     runs-on: ubuntu-latest
     steps:
       - name: Checkout code
@@ -235,7 +236,7 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
         run: cfs update -y --no-interactive --with-kits yes --version ${{ steps.cfs-version.outputs.version }}
 
-      - name: Validate installed kits
+      - name: Validate the SDLC kit
         run: python3 .cf-studio/.core/skills/studio/scripts/studio.py validate-kits
 
   studio-spec-coverage:

@@ -1,6 +1,7 @@
 // @cpt-algo:cpt-frontx-algo-template-manifest-validate-contract:p1
 import { readBundleFiles } from '../bundle/envelope';
 import { isSafeRelativePath, pathWithinSubtree } from '../paths/relative-path';
+import { ROOT_AGENTS_FILE } from '../ai-content/install-surface';
 import { MANIFEST_FILENAME } from './types';
 import type { ManifestViolation, ManifestValidationResult, TemplateManifest } from './types';
 
@@ -79,7 +80,7 @@ function isReservedEnvironmentPath(pathValue: string): boolean {
 // Reserved CLI-owned `.frontx/` namespace: `.frontx/provenance.json` and any
 // other `.frontx/` path are reserved and NOT template-declarable, EXCEPT a
 // template's own `.frontx/ai/<template-identity>/` bundle subtree, which is
-// declarable ownership ground for that template (FEATURE §1.2, ADR-0027).
+// declarable ownership ground for that template (`cpt-frontx-feature-template-manifest`, FEATURE §1.2).
 function isReservedFrontxPath(pathValue: string, templateIdentity: string): boolean {
   const normalized = pathValue.replace(/\\/g, '/').replace(/\/+$/, '');
   if (!pathWithinSubtree(normalized, '.frontx')) return false;
@@ -90,6 +91,35 @@ function isReservedFrontxPath(pathValue: string, templateIdentity: string): bool
   // whole bundle namespace on the way out.
   if (templateIdentity === '') return true;
   return !pathWithinSubtree(normalized, `.frontx/ai/${templateIdentity}`);
+}
+
+// Root rules files at the project root, reserved from template declaration.
+// `AGENTS.md` carries the AI tooling's block (including the list of applied
+// templates' bundles), written only by the AI content installer, whose name it
+// is (`ROOT_AGENTS_FILE`). `CLAUDE.md` is Claude Code's root rules file, which
+// belongs to the project: the installer never writes it, and Claude Code reads
+// it in preference to `AGENTS.md`, so a template shipping one would silently
+// replace the FrontX rules for Claude Code. A template's guidance for agents
+// travels in its `.frontx/ai/<template-identity>/` bundle. Compared without
+// regard to letter case: on a case-insensitive filesystem `agents.md` is the
+// same file as `AGENTS.md`.
+export const ROOT_RULES_FILE_NAMES: readonly string[] = [ROOT_AGENTS_FILE, 'CLAUDE.md'];
+
+// Whether a declared path is a root rules file or contains one, by whole path
+// segments (`pathWithinSubtree`): `AGENTS.md`, `AGENTS.md/` and `agents.md` all name it, while
+// `docs/AGENTS.md` and `AGENTS.md.bak` do not. Both files sit at the project root,
+// so a subtree contains one only by naming it.
+function isRootRulesFilePath(pathValue: string): boolean {
+  const normalized = pathValue.replace(/\\/g, '/').toLowerCase();
+  return ROOT_RULES_FILE_NAMES.some((fileName) => pathWithinSubtree(fileName.toLowerCase(), normalized));
+}
+
+function rootRulesFileMessage(declaredPath: string): string {
+  return (
+    `"${declaredPath}" is or contains a root rules file (${ROOT_RULES_FILE_NAMES.join(', ')}): root rules files ` +
+    'are not template-declarable, since AGENTS.md carries the AI tooling\'s rules block and CLAUDE.md belongs to the ' +
+    'project; a template\'s guidance for agents travels in its .frontx/ai/<template-identity>/ bundle'
+  );
 }
 
 // @cpt-begin:cpt-frontx-algo-template-manifest-validate-contract:p1:inst-read-manifest
@@ -216,6 +246,16 @@ export function validateManifestContract(raw: string): ManifestValidationResult 
       // @cpt-end:cpt-frontx-algo-template-manifest-validate-contract:p1:inst-add-subtree-reserved-violation
     }
     // @cpt-end:cpt-frontx-algo-template-manifest-validate-contract:p1:inst-if-subtree-reserved
+    // @cpt-begin:cpt-frontx-algo-template-manifest-validate-contract:p1:inst-if-subtree-root-rules-file
+    if (typeof subtree === 'string' && isRootRulesFilePath(subtree)) {
+      // @cpt-begin:cpt-frontx-algo-template-manifest-validate-contract:p1:inst-add-subtree-root-rules-file-violation
+      violations.push({
+        field: `ownershipBoundaries.exclusiveSubtrees[${i}]`,
+        message: rootRulesFileMessage(subtree),
+      });
+      // @cpt-end:cpt-frontx-algo-template-manifest-validate-contract:p1:inst-add-subtree-root-rules-file-violation
+    }
+    // @cpt-end:cpt-frontx-algo-template-manifest-validate-contract:p1:inst-if-subtree-root-rules-file
   }
   // @cpt-end:cpt-frontx-algo-template-manifest-validate-contract:p1:inst-for-each-subtree
 
@@ -280,6 +320,17 @@ export function validateManifestContract(raw: string): ManifestValidationResult 
       // @cpt-end:cpt-frontx-algo-template-manifest-validate-contract:p1:inst-add-shared-file-reserved-violation
     }
     // @cpt-end:cpt-frontx-algo-template-manifest-validate-contract:p1:inst-if-shared-file-reserved
+
+    // @cpt-begin:cpt-frontx-algo-template-manifest-validate-contract:p1:inst-if-shared-file-root-rules-file
+    if (typeof path === 'string' && isRootRulesFilePath(path)) {
+      // @cpt-begin:cpt-frontx-algo-template-manifest-validate-contract:p1:inst-add-shared-file-root-rules-file-violation
+      violations.push({
+        field: `ownershipBoundaries.sharedFiles[${i}].path`,
+        message: rootRulesFileMessage(path),
+      });
+      // @cpt-end:cpt-frontx-algo-template-manifest-validate-contract:p1:inst-add-shared-file-root-rules-file-violation
+    }
+    // @cpt-end:cpt-frontx-algo-template-manifest-validate-contract:p1:inst-if-shared-file-root-rules-file
   }
   // @cpt-end:cpt-frontx-algo-template-manifest-validate-contract:p1:inst-for-each-shared-file
 

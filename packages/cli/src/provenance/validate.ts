@@ -1,7 +1,8 @@
 // @cpt-dod:cpt-frontx-dod-composed-provenance-provenance-at-scaffold:p1
+import { readOccupiedBoundary } from './occupied-boundary';
 import type { ProvenanceRecord } from './types';
 
-// Guards the provenance SET shape (ADR-0019: one record per applied
+// Guards the provenance SET shape (ADR-0005: one record per applied
 // template, never a single whole-repository record) and the shape of each
 // element within it, against untrusted `unknown` input — a raw string read
 // from disk (`adapters/provenance-io.ts`'s `readProvenanceRecords`) or
@@ -39,23 +40,19 @@ export function describeNonArrayPayload(value: unknown): string {
     : 'a single object instead of an array';
 }
 
-// The fields ADR-0019/the `ProvenanceRecord` contract (./types.ts) requires
-// on every record. `occupiedOwnershipBoundary` is declared optional there, so
-// its ABSENCE is never checked — but review #500 round 3 found that its
-// PRESENCE was not checked either: a record with `occupiedOwnershipBoundary:
-// 42` (or any other non-string) passed as valid, so a later write could carry
-// that malformed value forward unnoticed. Checked in `isValidProvenanceRecord`
-// alongside the required fields, not folded into this constant itself, since
-// this constant also drives `describeInvalidRecord`'s "missing or has a
-// non-string" wording, which does not apply to a field that is allowed to be
-// absent.
+// The fields ADR-0005/the `ProvenanceRecord` contract (./types.ts) requires
+// on every record. `occupiedOwnershipBoundary` may be absent or the legacy
+// `.`, so it is checked separately through `readOccupiedBoundary`: a value
+// that is neither a boundary nor a legacy form makes the record invalid. Kept
+// out of this constant, which drives `describeInvalidRecord`'s "missing or has
+// a non-string" wording, which does not apply to that field.
 export const REQUIRED_PROVENANCE_RECORD_FIELDS = ['templateIdentity', 'scaffoldedFromVersion', 'sourceSpec'] as const;
 
 export function isValidProvenanceRecord(value: unknown): value is ProvenanceRecord {
   return (
     isRecordShaped(value) &&
     REQUIRED_PROVENANCE_RECORD_FIELDS.every((field) => typeof value[field] === 'string') &&
-    (value.occupiedOwnershipBoundary === undefined || typeof value.occupiedOwnershipBoundary === 'string')
+    readOccupiedBoundary(value).kind !== 'invalid'
   );
 }
 
@@ -65,9 +62,13 @@ export function describeInvalidRecord(value: unknown): string {
   if (!isRecordShaped(value)) {
     return value === null ? 'is null, not an object' : `is a ${typeof value}, not an object`;
   }
-  const invalidFields: string[] = REQUIRED_PROVENANCE_RECORD_FIELDS.filter((field) => typeof value[field] !== 'string');
-  if (value.occupiedOwnershipBoundary !== undefined && typeof value.occupiedOwnershipBoundary !== 'string') {
-    invalidFields.push('occupiedOwnershipBoundary');
+  const stringFields = REQUIRED_PROVENANCE_RECORD_FIELDS.filter((field) => typeof value[field] !== 'string');
+  const parts: string[] = [];
+  if (stringFields.length > 0) {
+    parts.push(`is missing or has a non-string ${stringFields.map((field) => `"${field}"`).join(', ')}`);
   }
-  return `is missing or has a non-string ${invalidFields.map((field) => `"${field}"`).join(', ')}`;
+  if (readOccupiedBoundary(value).kind === 'invalid') {
+    parts.push('has an invalid "occupiedOwnershipBoundary" (not an ownership boundary and not the legacy ".")');
+  }
+  return parts.join(' and ');
 }

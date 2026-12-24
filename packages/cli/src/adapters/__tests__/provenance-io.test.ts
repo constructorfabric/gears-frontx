@@ -11,7 +11,7 @@ import {
 } from '../provenance-io';
 import { writeProvenance } from '../../provenance/write';
 import { provenancePath } from '../../provenance/contract';
-import type { ProvenanceRecord } from '../../provenance/types';
+import type { AppliedTemplate } from '../../provenance/types';
 
 describe('provenance-io', () => {
   let root: string;
@@ -30,18 +30,18 @@ describe('provenance-io', () => {
   // (cpt-frontx-contract-project-provenance).
   it('(a) writes and reads back the provenance SET at .frontx/provenance.json', async () => {
     const writeFn = createFsProvenanceWriteFn();
-    const applied: ProvenanceRecord[] = [
+    const applied: AppliedTemplate[] = [
       {
         templateIdentity: 'root-project',
         scaffoldedFromVersion: '1.0.0',
         sourceSpec: 'github:acme/root-project@v1.0.0',
-        occupiedOwnershipBoundary: '.',
+        occupiedOwnershipBoundary: { exclusiveSubtrees: ['src/root'], sharedFiles: [{ path: 'package.json', mergeStrategy: 'region-union', ownedRegions: ['scripts'] }] },
       },
       {
         templateIdentity: 'mfe-a',
         scaffoldedFromVersion: '2.0.0',
         sourceSpec: 'github:acme/mfe-a@v2.0.0',
-        occupiedOwnershipBoundary: 'src/mfe-a',
+        occupiedOwnershipBoundary: { exclusiveSubtrees: ['src/mfe-a'], sharedFiles: [] },
       },
     ];
 
@@ -70,11 +70,11 @@ describe('provenance-io', () => {
     expect(await readSingle(root)).toBeNull();
 
     const writeFn = createFsProvenanceWriteFn();
-    const record: ProvenanceRecord = {
+    const record: AppliedTemplate = {
       templateIdentity: 'simple-project',
       scaffoldedFromVersion: '2.1.0',
       sourceSpec: 'github:acme/simple-project@v2.1.0',
-      occupiedOwnershipBoundary: '.',
+      occupiedOwnershipBoundary: { exclusiveSubtrees: ['app'], sharedFiles: [] },
     };
     await writeProvenance(record, root, writeFn);
 
@@ -117,7 +117,7 @@ describe('provenance-io', () => {
   // it (e.g. a number) passed `isValidProvenanceRecord` unnoticed, and a
   // subsequent write could carry that malformed value forward. Once present,
   // it must be a string like every other field.
-  it('(f) throws a diagnosable error naming the field when occupiedOwnershipBoundary is present but not a string', async () => {
+  it('(f) throws a diagnosable error naming the field when occupiedOwnershipBoundary is present but not a boundary', async () => {
     const location = provenancePath(root);
     fs.mkdirSync(path.dirname(location), { recursive: true });
     fs.writeFileSync(
@@ -136,5 +136,16 @@ describe('provenance-io', () => {
     await expect(readProvenanceRecords(root)).rejects.toThrow(/occupiedOwnershipBoundary/);
     await expect(readProvenanceRecords(root)).rejects.toThrow(/index 0/);
     await expect(readProvenanceRecords(root)).rejects.toThrow(location);
+  });
+
+  it('(g) rejects a non-"." string boundary naming the field, and reads legacy "." and absent records as valid', async () => {
+    const location = provenancePath(root);
+    fs.mkdirSync(path.dirname(location), { recursive: true });
+    const base = { templateIdentity: 'a', scaffoldedFromVersion: '1.0.0', sourceSpec: 'github:acme/a@v1.0.0' };
+    fs.writeFileSync(location, JSON.stringify([{ ...base, occupiedOwnershipBoundary: 'src/a' }]), 'utf-8');
+    await expect(readProvenanceRecords(root)).rejects.toThrow(/occupiedOwnershipBoundary/);
+
+    fs.writeFileSync(location, JSON.stringify([{ ...base, occupiedOwnershipBoundary: '.' }, { ...base, templateIdentity: 'b' }]), 'utf-8');
+    expect(await readProvenanceRecords(root)).toHaveLength(2);
   });
 });

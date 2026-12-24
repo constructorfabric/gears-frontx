@@ -205,7 +205,7 @@ function getEcosystemBoundaryChecks(): ArchCheck[] {
     // Structural, not name-keyed: `@gears-frontx/frontx-template` is the
     // package-naming CONVENTION every template publishes under, not a
     // specific template's identity — this repository does not know which
-    // templates exist (cpt-frontx-adr-template-acquisition-and-location), so
+    // templates exist (cpt-frontx-cli-adr-template-acquisition-and-location), so
     // the check must recognize the shape of a template package reference
     // rather than enumerate one.
     {
@@ -226,7 +226,7 @@ function getEcosystemBoundaryChecks(): ArchCheck[] {
     //
     // The source-root list is every ecosystem package's `src/`, not just
     // routing and routing-tanstack: `frontx-routing-tanstack-3-sole-engine-import`'s
-    // `from` is ecosystem-wide (mfes|gts-plugin|api|cli|studio-kit-frontx|
+    // `from` is ecosystem-wide (mfes|gts-plugin|api|cli|ai-tooling|
     // ui-kit|telemetry|routing|locale) by design — it is the only package allowed
     // to import a concrete router engine, so every OTHER package is where
     // the violation would actually appear. A cruise scoped to routing and
@@ -240,7 +240,7 @@ function getEcosystemBoundaryChecks(): ArchCheck[] {
     {
       command:
         'npx dependency-cruiser packages/mfes/src packages/gts-plugin/src packages/api/src ' +
-        'packages/cli/src packages/studio-kit-frontx/src packages/ui-kit/src packages/telemetry/src ' +
+        'packages/cli/src packages/ai-tooling/src packages/ui-kit/src packages/telemetry/src ' +
         'packages/routing/src packages/routing-tanstack/src packages/locale/src --config .dependency-cruiser.cjs --output-type err-long',
       description:
         'ROUTING-1..3 / ROUTING-TANSTACK-1..3 (cpt-frontx-constraint-routing-no-intra-ecosystem-dependency, ' +

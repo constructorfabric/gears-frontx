@@ -18,7 +18,7 @@ capabilities.
   repository from templates. Package: `@gears-frontx/cli` (the `frontx` binary).
 - **AI Tooling Framework.** Equips AI agents with ecosystem
   capabilities and lets templates contribute their own.
-  Package: `@gears-frontx/studio-kit-frontx`.
+  Package: `@gears-frontx/ai-tooling`.
 
 Everything below is how you drive those capabilities. What each project
 *becomes* is owned by the template you apply, not by the ecosystem.
@@ -31,10 +31,26 @@ npm install -g @gears-frontx/cli
 
 Requirements: Node.js 24+, npm 11+ (projects created from the FrontX templates need it). Verify with `node --version`, `npm --version` and `frontx help`.
 
+## Start a project
+
+```bash
+mkdir my-app && cd my-app
+frontx init
+```
+
+`frontx init` creates no folder: it installs the AI tooling into the folder it
+runs in (see [AI Tooling](#ai-tooling)). Open your coding tool in `my-app` and say
+what to build. It follows the `frontx-project-scaffolding` skill, which reads the
+templates available on your machine, applies the ones that match what you asked,
+and adds the screens you described. When no template is available yet, the skill
+first asks whether to add the default source of templates.
+
 ## Using the CLI
 
 The CLI resolves templates from a source you name, into a local inventory, then
-applies them to repositories. It bundles no templates of its own.
+applies them to repositories. It bundles no templates of its own. The commands
+below are for someone who already holds a template reference, or who publishes
+templates; to start a project from what you want built, see "Start a project".
 
 ### 1. Install a template
 
@@ -71,7 +87,9 @@ directory and a ref:
 frontx install github:<owner>/<templates-repo>//<template>@<ref>
 ```
 
-See that repository's README for the templates it publishes and the ref to pin.
+Starting a project needs no source-spec of it: when a project is requested and no
+template is registered, the AI tooling offers to register that repository as the
+default source of templates.
 
 A template is tracked under the identity its own `frontx-template.json` declares, not under
 the repository name. Installing a template whose identity is already taken by a different
@@ -171,38 +189,37 @@ You consume these packages from within a template or an application built from o
 
 ## AI Tooling
 
-The AI Tooling Framework is delivered as a **Constructor Studio kit**
-(`studio-kit-frontx`) — the kit *is* the framework's public surface. It is
-installed and updated from this repository through the **Constructor Studio
-CLI** (`cfs`); it is not published to npm. On install, its `frontx_`-prefixed resources register in
-the project's `.cf-studio/config/core.toml`. Once `cfs generate-agents` has written
-the agent integrations, they are available to agents at session start — no
-training step.
+The AI tooling gives your coding tool (Claude Code, Cursor (Grok Build), Windsurf (Devin Desktop), GitHub Copilot, OpenAI Codex or OpenCode) the ecosystem knowledge and the ready-made skills it needs, from the first session. You install it with the `frontx` CLI; nothing else is required.
 
-### Install the kit
+To set it up, install the `frontx` CLI (see "Install the CLI"), then run this in the folder where you work, and open your coding tool in that folder:
 
 ```bash
-# Install the FrontX AI Tooling kit into a project (via Constructor Studio, not the frontx CLI).
-# The kit lives inside this monorepo, so install it from the repository subdirectory:
-cfs kit install git/https://github.com/constructorfabric/gears-frontx.git//packages/studio-kit-frontx
-
-# ...or from a local checkout of this repository:
-cfs kit install path/packages/studio-kit-frontx
-
-# Write the agent integrations for the kit's skills
-cfs generate-agents
-
-# Update it later to a newer version
-cfs kit update frontx
+frontx init
 ```
 
-Every resource the kit installs carries the `frontx_` prefix (KIT-1), so it
-cannot collide with other kits (e.g. the SDLC kit) installed in the same
-project. As shipped today the kit provides four concrete capabilities.
+`frontx init` writes files for every supported tool. To write files for one tool only, name it with `--tool`; the values are `windsurf`, `cursor`, `claude`, `copilot`, `openai` and `opencode`:
+
+```bash
+frontx init --tool claude
+```
+
+Run `frontx init` again at any time to update what it installed. It prints how many files it wrote, updated, left unchanged and removed. A change you made yourself to the default source file under `.frontx/base/` is kept and reported.
+
+What it puts in your project:
+
+- `.frontx/base/` holds the ecosystem knowledge, together with the files `frontx init` uses to track what it installed.
+- Four skills named `frontx-ecosystem`, `frontx-project-scaffolding`, `frontx-setup` and `frontx-ui-verification`: under `.claude/skills/` for Claude Code, and under `.agents/skills/` for the other tools.
+- A marked block in the root `AGENTS.md` that points your coding tool at the knowledge. Only the text between the block's markers is written; the rest of the file stays as it is, and a file that does not exist is created. `frontx init` writes no `CLAUDE.md`: Claude Code reads `AGENTS.md` directly from version 2.1.277. A project that has its own `CLAUDE.md` adds the line `@AGENTS.md` to it, because Claude Code then reads `CLAUDE.md` instead; `frontx init` says so when it finds one. When templates are applied, the block also lists each template's own guidance folder, `.frontx/ai/<template-identity>/`; the CLI keeps that list current after `frontx seed`, `frontx add` and `frontx upgrade`. A template cannot own `AGENTS.md` or `CLAUDE.md`: `frontx validate` fails a template manifest that declares either at the project root, and its guidance for coding agents goes in its own folder.
+
+Commit all of these files with your project, so everyone who works on it gets the same AI tooling.
+
+For a new project, run `frontx init` in the empty folder first, then ask your coding tool to build the project; it applies a template with `frontx seed`, and the files `frontx init` wrote do not get in its way.
+
+As shipped today the AI tooling provides the capabilities below.
 
 ### Ecosystem fluency and request routing
 
-The kit hands agents ecosystem knowledge at session start: a top-level skill
+The AI tooling hands agents ecosystem knowledge at session start: a top-level skill
 (`SKILL.md`) covering the package surface, architecture principles, and key
 concepts; navigation rules (`AGENTS.md`); and boundary guidelines
 (`guidelines/`). This is what lets an agent reason correctly about MFEs,
@@ -231,21 +248,21 @@ It is one of two paths to the same result, never a replacement for the other —
 see the note below.
 
 The procedure itself lives in
-[`packages/studio-kit-frontx/skills/project-scaffolding/SKILL.md`](packages/studio-kit-frontx/skills/project-scaffolding/SKILL.md),
+[`packages/ai-tooling/skills/project-scaffolding/SKILL.md`](packages/ai-tooling/skills/project-scaffolding/SKILL.md),
 which is what the agent follows — read it there rather than here, so there is
 one copy to keep true.
 
 ### Template-extension discovery & activation
 
 A template can ship its own AI capabilities — skills, workflows, guidelines, and
-reference artifacts. When you `frontx install` such a template, the kit
-**discovers and activates** those extensions in the consuming project
-(`src/extensions/`), with no manual wiring: installed-template capabilities
-simply become available to agents.
+reference artifacts. When such a template is applied to a project, they arrive
+in the project under `.frontx/ai/<template-identity>/`, and the AI tooling
+**discovers and activates** them with no manual wiring: the capabilities of an
+applied template simply become available to agents.
 
 ### AI-driven upgrade orchestration
 
-Beyond the direct `frontx upgrade` path, the kit **orchestrates** upgrades over
+Beyond the direct `frontx upgrade` path, the AI tooling **orchestrates** upgrades over
 the CLI's machine-readable command surface (`src/upgrade-orchestration/`):
 
 ```bash
@@ -253,16 +270,16 @@ frontx upgrade ./my-app 1.1.0 --json
 ```
 
 The `--json` surface emits the raw change set and reads a decision back, so the
-kit can layer review gates, migration analysis, and downstream impact assessment
+AI tooling can layer review gates, migration analysis, and downstream impact assessment
 onto the change set before it is applied.
 
 > **Two paths, one engine.** Scaffolding is reachable both ways. State an intent
-> and the kit's scaffolding skill chooses and applies for you; hold a template
-> reference already and `frontx seed` / `frontx add` apply it directly, exactly
-> as before. The kit adds the selection, the plan and the per-unit realization —
+> and the scaffolding skill chooses and applies for you; hold a template
+> reference already and `frontx seed` / `frontx add` apply it directly. The AI
+> tooling adds the selection, the plan and the per-unit realization —
 > never a second way to write a project, since both paths end in the same CLI
 > commands. Validating a template (`frontx validate`) remains a direct CLI
-> operation with no kit capability over it.
+> operation with no AI tooling capability over it.
 
 ### Roadmap
 
