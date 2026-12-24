@@ -85,6 +85,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`@gears-frontx/ui-kit`: a table that fits no longer scrolls sideways for its last column's resize handle.** The last handle sits wholly inside its cell.
 - **`@gears-frontx/ui-kit`: the warning dot of `StatusDot` and `Badge` is drawn in `--warning-foreground`.** `--warning` is below the 3:1 a graphical mark needs on the light surfaces; dark does not change.
 - **`@gears-frontx/ui-kit`: `Popover` content taller than the room scrolls inside the panel.** The panel is capped at the available height; the DataGrid table configuration keeps its header and scrolls its list, and a `DatePicker` calendar scrolls in the panel too. Wider content scrolls sideways inside the panel the same way.
+- **`@gears-frontx/mfes`: a rejected `registerDomain` runs none of the domain's lifecycle hooks.** A registration refused by the domain implementation factory, the handler cross-check, the router or the type system is discarded without triggering the domain's `destroyed` stage, so a hook of a domain that never registered cannot act on a live domain. A registration that fails because the implementation's `getMountStrategies()` throws, the factory returns no implementation, the type-system plugin fails to resolve the load or fetch action id, or the type system throws a value that cannot be converted to an error is rolled back the same way instead of leaving the id taken. The caller receives the same error as before, and the same id can be registered again at once.
 
 ### Notes
 
