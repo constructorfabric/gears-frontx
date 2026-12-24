@@ -23,6 +23,12 @@ export class ConcurrentMountJoiner {
   private readonly inFlightByExtension = new Map<string, Promise<void>>();
 
   /**
+   * Per extension, one function for each unmount request still waiting on a
+   * mount in progress; calling it ends that wait and fails the request.
+   */
+  private readonly unmountsWaiting = new Map<string, Set<(failure: Error) => void>>();
+
+  /**
    * The domain's per-extension record of the latest accepted request that has
    * not yet settled, shared by its `mount_ext` and `unmount_ext` handlers.
    */
@@ -124,4 +130,62 @@ export class ConcurrentMountJoiner {
     return placeholder;
   }
   // @cpt-end:cpt-frontx-algo-extension-domain-governance-mount-execution:p2:inst-me-join-in-progress-mount
+
+  /**
+   * Holds one unmount request of `extensionId` until `mount`, the mount in
+   * progress it arrived during, settles. A mount that succeeds is followed by
+   * `unmount`; after a mount that failed there is nothing to unmount, and the
+   * request completes. A later mount request ends the wait through
+   * `waitingUnmounts`, and `unmount` then never runs.
+   *
+   * `unmount` starts in the same reaction that ends the wait, never one
+   * microtask later: a mount request handled in between would find the
+   * extension mounted, complete at once, and lose it to this unmount.
+   */
+  unmountAfterMount(
+    extensionId: string,
+    mount: Promise<void>,
+    unmount: () => Promise<void>
+  ): Promise<void> {
+    return new Promise<void>((resolve, reject) => {
+      const waiting = this.unmountsWaiting.get(extensionId) ?? new Set<(failure: Error) => void>();
+      this.unmountsWaiting.set(extensionId, waiting);
+
+      // False once the wait has already ended.
+      const endWait = (): boolean => {
+        if (!waiting.delete(replace)) {
+          return false;
+        }
+        if (waiting.size === 0) {
+          this.unmountsWaiting.delete(extensionId);
+        }
+        return true;
+      };
+      // @cpt-begin:cpt-frontx-algo-extension-domain-governance-mount-execution:p2:inst-um-superseded-by-mount
+      const replace = (failure: Error): void => {
+        if (endWait()) reject(failure);
+      };
+      waiting.add(replace);
+      // @cpt-end:cpt-frontx-algo-extension-domain-governance-mount-execution:p2:inst-um-superseded-by-mount
+
+      // @cpt-begin:cpt-frontx-algo-extension-domain-governance-mount-execution:p2:inst-um-after-mount-success
+      // @cpt-begin:cpt-frontx-algo-extension-domain-governance-mount-execution:p2:inst-um-after-mount-failure
+      mount.then(
+        () => { if (endWait()) resolve(unmount()); },
+        () => { if (endWait()) resolve(); }
+      );
+      // @cpt-end:cpt-frontx-algo-extension-domain-governance-mount-execution:p2:inst-um-after-mount-failure
+      // @cpt-end:cpt-frontx-algo-extension-domain-governance-mount-execution:p2:inst-um-after-mount-success
+    });
+  }
+
+  /**
+   * The unmount requests of `extensionId` waiting on a mount in progress at
+   * the moment of this call, each as a function that ends its wait and fails
+   * it with the given error. A request that starts waiting later is not in the
+   * list, and calling the function of one whose wait has ended does nothing.
+   */
+  waitingUnmounts(extensionId: string): ReadonlyArray<(failure: Error) => void> {
+    return [...(this.unmountsWaiting.get(extensionId) ?? [])];
+  }
 }

@@ -388,6 +388,10 @@ export class MountExtActionHandler extends DeclaredTimeoutActionHandler {
     // @cpt-end:cpt-frontx-algo-extension-domain-governance-mount-execution:p2:inst-me-registry-dispose-wait
     // @cpt-end:cpt-frontx-algo-extension-domain-governance-mount-execution:p2:inst-me-concurrent-domain-unregister
     // @cpt-end:cpt-frontx-algo-extension-domain-governance-mount-execution:p2:inst-me-cmd-accept-refused
+    // @cpt-begin:cpt-frontx-algo-extension-domain-governance-mount-execution:p2:inst-um-superseded-by-mount
+    // Read before the acceptance: an unmount sent from inside the router's
+    // `reflect` is newer than this request, and this request leaves it waiting.
+    const waitingUnmounts = this.concurrentJoiner!.waitingUnmounts(extensionId);
     // @cpt-begin:cpt-frontx-algo-extension-domain-governance-mount-execution:p2:inst-me-cmd-concurrent-accept
     // The request passed the eligibility check and is handed to the
     // Concurrent mount path, whether it starts a mount, joins one in
@@ -395,6 +399,16 @@ export class MountExtActionHandler extends DeclaredTimeoutActionHandler {
     // mounted: it is accepted here, with its record set first.
     this.commands.accept(request);
     // @cpt-end:cpt-frontx-algo-extension-domain-governance-mount-execution:p2:inst-me-cmd-concurrent-accept
+
+    // Only an accepted request replaces: a throw from the router above leaves
+    // every waiting unmount in place.
+    for (const replace of waitingUnmounts) {
+      replace(new Error(
+        `unmount_ext: request for '${extensionId}' in domain '${this.domainId}' ` +
+        'was replaced by a newer mount request.'
+      ));
+    }
+    // @cpt-end:cpt-frontx-algo-extension-domain-governance-mount-execution:p2:inst-um-superseded-by-mount
 
     // The whole wait-then-mount attempt runs INSIDE the joiner's task, so
     // this request's own placeholder is published in the joiner before it

@@ -4,7 +4,8 @@
  * The strategy-agnostic guard that runs before every `unmount_ext` action
  * handler a domain registers. In a Concurrent domain this waits for an
  * in-progress mount of the same extension to settle before proceeding
- * (`inst-um-await-mount-settle`); in an Optional domain an explicit unmount
+ * (`inst-um-await-mount-settle`), unless a later mount request replaces it
+ * (`inst-um-superseded-by-mount`); in an Optional domain an explicit unmount
  * takes part in the SAME two-slot occupancy queue a fresh mount does
  * (`cpt-frontx-algo-extension-domain-governance-mount-execution`
  * `inst-me-occupancy-queue`). An Exclusive domain declares no `unmount_ext`
@@ -220,23 +221,19 @@ export class UnmountExtActionHandler extends DeclaredTimeoutActionHandler {
     // path, before it waits on any mount in progress.
     this.commands.accept(request);
     // @cpt-end:cpt-frontx-algo-extension-domain-governance-mount-execution:p2:inst-me-cmd-concurrent-accept
-    const inFlightMount = this.concurrentJoiner?.inFlight(extensionId);
-    if (inFlightMount) {
-      try {
-        await inFlightMount;
-      } catch {
-        // @cpt-begin:cpt-frontx-algo-extension-domain-governance-mount-execution:p2:inst-um-after-mount-failure
-        // The awaited mount failed, so the extension never became mounted —
-        // this unmount request completes successfully without invoking
-        // `inner` at all.
-        return;
-        // @cpt-end:cpt-frontx-algo-extension-domain-governance-mount-execution:p2:inst-um-after-mount-failure
-      }
-      // inst-um-after-mount-success falls through to the ordinary unmount
-      // below: the awaited mount has already settled to mounted.
+    const inFlightMount = this.concurrentJoiner!.inFlight(extensionId);
+    if (!inFlightMount) {
+      return this.inner.handleAction(actionTypeId, payload);
     }
+    // An `async` function, so a synchronous throw from the wrapped handler
+    // becomes a rejection.
+    const unmount = async (): Promise<void> => this.inner.handleAction(actionTypeId, payload);
     // @cpt-begin:cpt-frontx-algo-extension-domain-governance-mount-execution:p2:inst-um-after-mount-success
-    return this.inner.handleAction(actionTypeId, payload);
+    // @cpt-begin:cpt-frontx-algo-extension-domain-governance-mount-execution:p2:inst-um-after-mount-failure
+    // @cpt-begin:cpt-frontx-algo-extension-domain-governance-mount-execution:p2:inst-um-superseded-by-mount
+    return this.concurrentJoiner!.unmountAfterMount(extensionId, inFlightMount, unmount);
+    // @cpt-end:cpt-frontx-algo-extension-domain-governance-mount-execution:p2:inst-um-superseded-by-mount
+    // @cpt-end:cpt-frontx-algo-extension-domain-governance-mount-execution:p2:inst-um-after-mount-failure
     // @cpt-end:cpt-frontx-algo-extension-domain-governance-mount-execution:p2:inst-um-after-mount-success
   }
   // @cpt-end:cpt-frontx-algo-extension-domain-governance-mount-execution:p2:inst-um-await-mount-settle

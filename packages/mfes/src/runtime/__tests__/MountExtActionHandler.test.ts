@@ -502,6 +502,210 @@ describe('UnmountExtActionHandler / MountExtActionHandler — same-domain occupa
 });
 
 /**
+ * A Concurrent domain's `mount_ext` and `unmount_ext` handlers over one
+ * joiner, with a first mount the test settles, and an unmount and later mounts
+ * that take effect at once. `overrides` replaces the domain `ext-a` is admitted
+ * to, or the domain's own unmount.
+ */
+function makeConcurrentPair(overrides: {
+  domainOf?: () => string | undefined;
+  unmountInner?: () => Promise<void>;
+} = {}): {
+  mount: () => Promise<void>;
+  unmount: () => Promise<void>;
+  joiner: ConcurrentMountJoiner;
+  mountGate: ReturnType<typeof createDeferred<void>>;
+  order: string[];
+  mounted: Set<string>;
+} {
+  const order: string[] = [];
+  const mounted = new Set<string>();
+  const joiner = new ConcurrentMountJoiner();
+  const mountGate = createDeferred<void>();
+  const readers = makeReaders({
+    domainOf: overrides.domainOf ?? (() => DOMAIN_ID),
+    isMounted: (extensionId) => mounted.has(extensionId),
+    inFlight: () => undefined,
+  });
+  const mountHandler = makeConcurrentHandler(
+    ActionHandler.fromFunction(async () => {
+      order.push('mount');
+      if (order.length === 1) await mountGate.promise;
+      mounted.add('ext-a');
+    }),
+    readers,
+    joiner
+  );
+  const unmountHandler = new UnmountExtActionHandler(
+    ActionHandler.fromFunction(overrides.unmountInner ?? (async () => {
+      order.push('unmount');
+      mounted.delete('ext-a');
+    })),
+    DOMAIN_ID,
+    readers[0],
+    readers[1],
+    timeoutResolver,
+    domainReader,
+    undefined,
+    joiner,
+    undefined,
+    () => []
+  );
+  return {
+    mount: () => mountHandler.handleAction('mount_ext', { subject: 'ext-a' }),
+    unmount: () => unmountHandler.handleAction('unmount_ext', { subject: 'ext-a' }),
+    joiner,
+    mountGate,
+    order,
+    mounted,
+  };
+}
+
+describe('UnmountExtActionHandler / MountExtActionHandler - Concurrent domain, unmount waiting on a mount in progress', () => {
+  it('inst-um-superseded-by-mount: a later mount fails every waiting unmount at once and joins the mount in progress', async () => {
+    const { mount, unmount, mountGate, order, mounted } = makeConcurrentPair();
+
+    const first = mount();
+    const unmounts = [unmount(), unmount()];
+    const last = mount();
+
+    // Both fail while the mount is still in progress: the gate is closed.
+    for (const waiting of unmounts) {
+      await expect(waiting).rejects.toThrow(
+        `unmount_ext: request for 'ext-a' in domain '${DOMAIN_ID}' was replaced by a newer mount request.`
+      );
+    }
+
+    mountGate.resolve();
+    await Promise.all([first, last]);
+
+    expect(order).toEqual(['mount']);
+    expect([...mounted]).toEqual(['ext-a']);
+  });
+
+  it('inst-um-superseded-by-mount: a mount handled after the mount in progress settled, and before the waiting unmount starts, still replaces that unmount', async () => {
+    const { mount, unmount, joiner, mountGate, order, mounted } = makeConcurrentPair();
+
+    const first = mount();
+    // Registered on the placeholder before the unmount is, so this reaction
+    // runs first: the joiner already holds no mount in progress, and the
+    // unmount has not started.
+    const last = joiner.inFlight('ext-a')!.then(() => {
+      expect(joiner.inFlight('ext-a')).toBeUndefined();
+      expect(order).toEqual(['mount']);
+      return mount();
+    });
+    const waiting = unmount();
+
+    mountGate.resolve();
+
+    await expect(waiting).rejects.toThrow('was replaced by a newer mount request.');
+    await Promise.all([first, last]);
+    expect(order).toEqual(['mount']);
+    expect([...mounted]).toEqual(['ext-a']);
+  });
+
+  it('inst-um-superseded-by-mount: a mount handled between the ends of two waits replaces the unmount still waiting, and the extension ends mounted', async () => {
+    const { mount, unmount, joiner, mountGate, mounted } = makeConcurrentPair();
+
+    const first = mount();
+    const early = unmount();
+    // Registered on the placeholder between the two unmounts, so this reaction
+    // runs after the first unmount's own and before the second one's.
+    const last = joiner.inFlight('ext-a')!.then(() => mount());
+    const waiting = unmount();
+
+    mountGate.resolve();
+
+    await expect(waiting).rejects.toThrow('was replaced by a newer mount request.');
+    await Promise.allSettled([first, early]);
+    await last;
+    expect([...mounted]).toEqual(['ext-a']);
+  });
+
+  it('inst-um-superseded-by-mount: a mount handled after the mount in progress failed, and before the waiting unmount completes, replaces that unmount and starts a fresh mount', async () => {
+    const { mount, unmount, joiner, mountGate, order, mounted } = makeConcurrentPair();
+
+    const first = mount();
+    // Registered on the placeholder before the unmount is, so this reaction
+    // runs first: the joiner already holds no mount in progress, and the
+    // unmount still waits.
+    const last = joiner.inFlight('ext-a')!.catch(() => mount());
+    const waiting = unmount();
+
+    mountGate.reject(new Error('mount failed'));
+
+    await expect(first).rejects.toThrow('mount failed');
+    await expect(waiting).rejects.toThrow('was replaced by a newer mount request.');
+    await last;
+    expect(order).toEqual(['mount', 'mount']);
+    expect([...mounted]).toEqual(['ext-a']);
+  });
+
+  it('inst-um-after-mount-success: a mount handled right after the mount in progress settled is not lost to the waiting unmount, and the extension ends mounted', async () => {
+    const { mount, unmount, joiner, mountGate, mounted } = makeConcurrentPair();
+
+    const first = mount();
+    const waiting = unmount();
+    // Registered on the placeholder after the unmount is, so this reaction
+    // runs after the unmount's own. The unmount either has started by then or
+    // is replaced; either way the later mount decides the end.
+    const last = joiner.inFlight('ext-a')!.then(() => mount());
+
+    mountGate.resolve();
+    await Promise.allSettled([first, waiting]);
+    await last;
+
+    expect([...mounted]).toEqual(['ext-a']);
+  });
+
+  it('inst-um-after-mount-success: a waiting unmount whose handler throws synchronously fails rather than hanging', async () => {
+    const { mount, unmount, mountGate } = makeConcurrentPair({
+      unmountInner: () => { throw new Error('synchronous unmount failure'); },
+    });
+
+    const first = mount();
+    const waiting = unmount();
+
+    mountGate.resolve();
+
+    await expect(waiting).rejects.toThrow('synchronous unmount failure');
+    await expect(first).resolves.toBeUndefined();
+  });
+
+  it('inst-um-superseded-by-mount: a mount refused by a closed domain replaces nothing, and the waiting unmount runs', async () => {
+    const { mount, unmount, joiner, mountGate, order, mounted } = makeConcurrentPair();
+
+    const first = mount();
+    const waiting = unmount();
+    joiner.close('was refused: the domain is being unregistered.');
+    await expect(mount()).rejects.toThrow('was refused: the domain is being unregistered.');
+
+    mountGate.resolve();
+    await Promise.all([first, waiting]);
+
+    expect(order).toEqual(['mount', 'unmount']);
+    expect([...mounted]).toEqual([]);
+  });
+
+  it('inst-um-superseded-by-mount: a mount refused because the extension is not admitted to the domain replaces nothing, and the waiting unmount runs', async () => {
+    let admittedTo: string | undefined = DOMAIN_ID;
+    const { mount, unmount, mountGate, order, mounted } = makeConcurrentPair({ domainOf: () => admittedTo });
+
+    const first = mount();
+    const waiting = unmount();
+    admittedTo = undefined;
+    await expect(mount()).rejects.toThrow(`mount_ext: extension 'ext-a' is not admitted to domain '${DOMAIN_ID}'.`);
+
+    mountGate.resolve();
+    await Promise.all([first, waiting]);
+
+    expect(order).toEqual(['mount', 'unmount']);
+    expect([...mounted]).toEqual([]);
+  });
+});
+
+/**
  * The running entry's preparation (`inst-me-queue-prepare-at-turn`): the
  * incoming extension's code loads before the domain's own `mount_ext` handler
  * runs, so the extension the domain holds stays mounted during the download.
