@@ -143,19 +143,61 @@ describe('Concurrent domain commands', () => {
     expect(mountedIn(f.registry, d)).toEqual([]);
   });
 
-  it('an unmount of A with no mount of A in progress calls the domain\'s unmount_ext handler before executeActionsChain returns', async () => {
+  it('an unmount of A with no mount of A in progress: the domain\'s unmount_ext handler is entered before executeActionsChain returns, and the unmount completes later', async () => {
+    // inst-um-await-mount-settle
     const d = 'd-cc-unmount-same-call';
     const f = await make(d, ['A']);
     await mountSettled(f, 'A');
+    f.handler.holdUnmount('A');
 
-    // `dispatch` hands the chain over and returns synchronously, so no
-    // microtask runs between that call and this check.
-    const done = dispatch(f.registry, d, ACTION_UNMOUNT_EXT, { subject: 'A', history: 'none' });
+    // No `await` stands between the call and the checks after it.
+    f.registry.executeActionsChain({ action: { type: ACTION_UNMOUNT_EXT, target: d, payload: { subject: 'A', history: 'push' } } });
     expect(f.unmountActions).toEqual(['A']);
+    // Entered, not finished: the held unmount leaves A in the mount set.
+    expect(mountedIn(f.registry, d)).toEqual(['A']);
 
-    expect(await done).toBe('next');
-    await expectCommands(f, [[d, [], 'replace']]);
+    f.handler.releaseUnmount('A');
+    await expectCommands(f, [[d, [], 'push'], [d, [], 'replace']]);
+    expect(f.unmountActions).toEqual(['A']);
     expect(mountedIn(f.registry, d)).toEqual([]);
+  });
+
+  it('an unmount of A with a mount of A in progress: the domain\'s unmount_ext handler is not entered before executeActionsChain returns, and is entered later', async () => {
+    // inst-um-await-mount-settle, inst-um-after-mount-success
+    const d = 'd-cc-unmount-not-same-call';
+    const f = await make(d, ['A']);
+    f.handler.holdMount('A');
+
+    const doneM = dispatch(f.registry, d, ACTION_MOUNT_EXT, { subject: 'A', history: 'push' });
+    await f.handler.mountStarted('A');
+    f.registry.executeActionsChain({ action: { type: ACTION_UNMOUNT_EXT, target: d, payload: { subject: 'A', history: 'push' } } });
+    expect(f.rr.calls).toEqual([[d, ['A'], 'push'], [d, [], 'push']]);
+    expect(f.unmountActions).toEqual([]);
+
+    f.handler.releaseMount('A');
+    expect(await doneM).toBe('next');
+    await expectCommands(f, [[d, ['A'], 'push'], [d, [], 'push'], [d, [], 'replace'], [d, [], 'replace']]);
+    expect(f.unmountActions).toEqual(['A']);
+    expect(mountedIn(f.registry, d)).toEqual([]);
+  });
+
+  it('an unmount of A whose acceptance command throws never enters the domain\'s unmount_ext handler, and A stays mounted', async () => {
+    // inst-um-await-mount-settle, inst-me-cmd-accept
+    const d = 'd-cc-unmount-accept-throws';
+    const rr = createReflectRouter(([, extensionIds, verb]) => {
+      if (verb === 'push' && extensionIds.length === 0) throw new Error('reflect refused the unmount');
+    });
+    const f = await setup('concurrent', d, ['A'], { rr });
+    fixtures.push(f);
+    await mountSettled(f, 'A');
+
+    f.registry.executeActionsChain({ action: { type: ACTION_UNMOUNT_EXT, target: d, payload: { subject: 'A', history: 'push' } } });
+    expect(f.rr.calls).toEqual([[d, [], 'push']]);
+    expect(f.unmountActions).toEqual([]);
+
+    await expectCommands(f, [[d, [], 'push'], [d, ['A'], 'replace']]);
+    expect(f.unmountActions).toEqual([]);
+    expect(mountedIn(f.registry, d)).toEqual(['A']);
   });
 
   it('start/join: a joined mount issues its own acceptance and its own settle command', async () => {
