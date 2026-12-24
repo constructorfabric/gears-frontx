@@ -3,6 +3,7 @@ import type { DefaultMfeRegistry } from '../../DefaultMfeRegistry';
 interface ExtensionStateView {
   readonly loadState: string;
   readonly mountState: string;
+  readonly bridge: unknown;
 }
 
 interface ManagerReads {

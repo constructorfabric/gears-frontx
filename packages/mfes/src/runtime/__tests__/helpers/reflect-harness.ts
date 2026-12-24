@@ -248,11 +248,11 @@ class DomainImpl extends ExtensionDomainImplementation {
 export function domainFactory(
   strategy: Strategy,
   registerUnmount = strategy !== 'exclusive',
-  unmountActions: string[] = []
+  unmountActions: string[] = [],
+  hooks: ContainerHooks = new TestHooks()
 ): ExtensionDomainImplementationFactory {
   return new (class extends ExtensionDomainImplementationFactory {
     build(ctx: DomainContext): DomainImpl {
-      const hooks = new TestHooks();
       const s: MountStrategy =
         strategy === 'concurrent' ? new ConcurrentMountStrategy(ctx.mounter, hooks)
         : strategy === 'optional' ? new OptionalMountStrategy(ctx.mounter, hooks)
@@ -334,6 +334,8 @@ export interface SetupOptions {
   plugin?: TypeSystemPlugin<MockSchema>;
   /** Further entry types with their own handlers, registered beside the default one. */
   extraEntries?: Array<{ entryId: string; handler: MfeHandler }>;
+  /** The container hooks of the domain's strategy, for a test that observes container creation or release. */
+  hooks?: ContainerHooks;
 }
 
 /** A registry with one domain of the strategy, extensions registered and the slot attached. */
@@ -358,7 +360,7 @@ export async function setup(
   const unmountActions: string[] = [];
   registry.registerDomain(
     makeDomain(domainId, strategy !== 'exclusive'),
-    domainFactory(strategy, strategy !== 'exclusive', unmountActions)
+    domainFactory(strategy, strategy !== 'exclusive', unmountActions, options.hooks)
   );
   for (const id of extensionIds) {
     await registry.registerExtension(makeExtension(id, domainId));
@@ -381,6 +383,13 @@ export function addProbeDomain(registry: DefaultMfeRegistry, probeDomainId: stri
 }
 
 let tagCounter = 0;
+
+/**
+ * The options of an unmount whose `fallback` proves that a later mount
+ * replaced it: the declared timeout is above every test timeout, so the
+ * mediator's own timeout cannot produce that `fallback`.
+ */
+export const BEYOND_TEST_TIMEOUT = { timeout: 60_000 };
 
 /**
  * Dispatches one chain with `next` and `fallback` probes and returns a promise
