@@ -1054,18 +1054,16 @@ export class DefaultMfeRegistry extends MfeRegistry {
       // @cpt-begin:cpt-frontx-flow-mfe-registry-register-validate-mount:p1:inst-flow-rvm-04c
       // The conversion runs before the rollback: while it runs, the id and
       // the router admission are still held, so nothing it calls can take
-      // them. A thrown value that has no string conversion makes the
-      // conversion itself throw: the rollback in `finally` still runs, and
-      // the caller receives that conversion error, not a
-      // `DomainValidationError`.
+      // them.
       let err: Error;
       try {
         err = cause instanceof Error ? cause : new Error(String(cause));
-      } finally {
-        this.releaseRouterDomain(declaration.id);
-        ctx.clearCollectedHandlers();
-        this.extensionManager.discardDomainRegistration(declaration.id);
+      } catch {
+        err = new Error('the type system threw a value that cannot be converted to a string');
       }
+      this.releaseRouterDomain(declaration.id);
+      ctx.clearCollectedHandlers();
+      this.extensionManager.discardDomainRegistration(declaration.id);
       throw new DomainValidationError(declaration.id, err);
       // @cpt-end:cpt-frontx-flow-mfe-registry-register-validate-mount:p1:inst-flow-rvm-04c
       // @cpt-end:cpt-frontx-flow-extension-domain-governance-admission:p1:inst-domain-type-register-reject
