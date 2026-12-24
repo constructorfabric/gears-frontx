@@ -58,6 +58,13 @@ export type DomainLifecycleTriggerCallback = (domainId: string, stageId: string)
 export abstract class ExtensionManager {
   abstract registerDomain(domain: ExtensionDomain): void;
   abstract unregisterDomain(domainId: string): Promise<void>;
+  /**
+   * Drops the record of a domain whose registration is in progress and is
+   * being rejected. Such a domain is not registered yet: none of its
+   * lifecycle stages is triggered and no extension is touched. An unknown id
+   * is a no-op.
+   */
+  abstract discardDomainRegistration(domainId: string): void;
   abstract registerExtension(extension: Extension): Promise<void>;
   abstract unregisterExtension(extensionId: string): Promise<void>;
   abstract updateSharedProperty(propertyId: string, value: unknown): void;

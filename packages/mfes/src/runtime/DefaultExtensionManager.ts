@@ -85,8 +85,9 @@ export class DefaultExtensionManager extends ExtensionManager {
   // own checks — including router admission — passes
   // (`cpt-frontx-algo-mfe-registry-router-admission` `inst-algo-ra-present-domain`).
   // This method only validates and records the in-memory, fully reversible
-  // domain state: every failure path downstream calls `unregisterDomain` to
-  // undo it.
+  // domain state: every rejection up to and including the type-system
+  // registration calls `discardDomainRegistration` to undo it, which
+  // triggers no lifecycle stage.
   registerDomain(domain: ExtensionDomain): void {
     const lifecycleValidation = validateDomainLifecycleHooks(domain);
     if (!lifecycleValidation.valid) {
@@ -138,6 +139,10 @@ export class DefaultExtensionManager extends ExtensionManager {
     );
     // @cpt-end:cpt-frontx-algo-mfe-registry-lifecycle-stage-triggering:p1:inst-algo-lst-sites
 
+    this.domains.delete(domainId);
+  }
+
+  discardDomainRegistration(domainId: string): void {
     this.domains.delete(domainId);
   }
 
