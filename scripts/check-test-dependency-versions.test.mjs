@@ -45,6 +45,7 @@ describe('sharedTestDependencies', () => {
         '@vitejs/plugin-react',
         '@testing-library/react',
         '@vitest/coverage-v8',
+        'happy-dom',
         'jsdom',
         'vitest',
       ])

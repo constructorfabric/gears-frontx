@@ -4,6 +4,8 @@ import type { TelemetryPlugin, TelemetryPluginContext } from '../utils/types';
 // Enrichment reaches the record only through the `event` hook, the same surface a consumer plugin
 // uses — the SDK gives itself no privileged path.
 // @cpt-dod:cpt-frontx-telemetry-dod-event-collection-builtin-context:p1
+// @cpt-flow:cpt-frontx-telemetry-flow-identifier-storage-returning-user:p1
+// @cpt-flow:cpt-frontx-telemetry-flow-identifier-storage-reset:p1
 export function sessionPlugin(): TelemetryPlugin {
   return {
     name: 'session',
@@ -34,9 +36,15 @@ export function sessionPlugin(): TelemetryPlugin {
       }
 
       function onStart() {
+        // A session the store took over at start, or made for a reset after start, records no
+        // session-start event; a session the first refresh made does, as on a first visit.
+        // @cpt-begin:cpt-frontx-telemetry-flow-identifier-storage-returning-user:p1:inst-ru-session-start
+        // @cpt-begin:cpt-frontx-telemetry-flow-identifier-storage-reset:p1:inst-rs-record
         if (!initialSession) {
           context.logEvent('session_start');
         }
+        // @cpt-end:cpt-frontx-telemetry-flow-identifier-storage-reset:p1:inst-rs-record
+        // @cpt-end:cpt-frontx-telemetry-flow-identifier-storage-returning-user:p1:inst-ru-session-start
       }
     },
   };

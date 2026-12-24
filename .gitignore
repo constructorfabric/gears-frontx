@@ -632,3 +632,7 @@ __pycache__/
 .windsurf/workflows/cf-write-skills.md
 .windsurf/workflows/cf.md
 # END Constructor Studio
+
+# Playwright (packages/telemetry e2e)
+packages/telemetry/test-results/
+packages/telemetry/playwright-report/
