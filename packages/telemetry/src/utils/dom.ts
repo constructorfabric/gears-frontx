@@ -28,6 +28,19 @@ export function isShadowRoot(el: Element | ParentNode | undefined | null): el is
   return !!el && el.nodeType === 11;
 }
 
+// `isContentEditable` also covers a region a script or `document.designMode` made editable without
+// the attribute. The attribute is read as well, for a DOM that does not implement the property.
+export function isEditableRegion(el: Element): boolean {
+  const value = el.getAttribute('contenteditable')?.toLowerCase();
+
+  return (
+    value === '' ||
+    value === 'true' ||
+    value === 'plaintext-only' ||
+    (el as HTMLElement).isContentEditable === true
+  );
+}
+
 // Free-text and selection controls: attribute reading on these is narrowed by the caller to name,
 // identifier and accessible label. Unlike the whole-event drops, this one restricts fields.
 // @cpt-begin:cpt-frontx-telemetry-algo-dom-autocapture-redaction-decision:p1:inst-sensitive-free-text
@@ -40,7 +53,7 @@ export function isSensitiveElement(el: Element): boolean {
     (isTag(el, 'input') && !allowedInputTypes.includes((el as HTMLInputElement).type)) ||
     isTag(el, 'select') ||
     isTag(el, 'textarea') ||
-    el.getAttribute('contenteditable') === 'true'
+    isEditableRegion(el)
   );
 }
 // @cpt-end:cpt-frontx-telemetry-algo-dom-autocapture-redaction-decision:p1:inst-sensitive-free-text
