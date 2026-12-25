@@ -1,6 +1,6 @@
 {
   "name": "@gears-frontx/routing",
-  "version": "0.4.2",
+  "version": "0.4.3",
   "description": "FrontX navigation library - a framework-agnostic navigation substrate sharing one browser history across independently bundled microfrontends, plus a route ownership signal, with no dependency on any concrete router engine",
   "type": "module",
   "main": "./dist/index.cjs",
@@ -36,6 +36,7 @@
     "@gears-frontx/build-tools": "0.1.0-alpha.0",
     "@types/node": "^25.5.0",
     "@vitest/coverage-v8": "4.1.4",
+    "fast-check": "4.10.3",
     "tsup": "^8.0.0",
     "typescript": "^5.4.2",
     "vitest": "4.1.4"
