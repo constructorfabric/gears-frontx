@@ -58,7 +58,7 @@ Two things hold for any FrontX project:
 
 - More screens: more packages in the same project. Nothing is rewritten.
 - Other teams: each team builds and releases its packages on its own; the host loads them at runtime against typed contracts.
-- A company standard: publish templates of your own from any GitHub repository. The CLI applies them like the FrontX ones and upgrades each applied template independently.
+- A company standard: publish templates of your own from any GitHub repository. The CLI applies them like the FrontX ones and upgrades an applied template as a reviewable change set; in a repository with several, it upgrades only the first one recorded for now.
 
 ## Where things are
 
