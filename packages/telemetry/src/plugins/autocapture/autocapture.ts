@@ -10,6 +10,7 @@ import {
   eachParentElement,
   getElementHook,
   getTextContent,
+  isInsideEditableRegion,
   limitText,
   mergeElementHookContribution,
   noCaptureAttribute,
@@ -235,9 +236,9 @@ export function autocapturePlugin(): TelemetryPlugin {
           const tagName = el.tagName.toLowerCase();
 
           // if the element or a parent element is an anchor tag
-          // include the href as a property
+          // include the href as a property, unless the user wrote the link in an editable region
           // @cpt-begin:cpt-frontx-telemetry-algo-dom-autocapture-ancestor-walk:p1:inst-remember-anchor-target
-          if (tagName === 'a') {
+          if (tagName === 'a' && !isInsideEditableRegion(el)) {
             const value = el.getAttribute('href');
             if (value !== null && shouldCaptureValue(value)) {
               href = value;
@@ -278,12 +279,12 @@ export function autocapturePlugin(): TelemetryPlugin {
 
         // @cpt-begin:cpt-frontx-telemetry-algo-dom-autocapture-ancestor-walk:p1:inst-check-anchor
         if (href) {
-          result.$el_attr_href = href;
+          result.$el_attr_href = limitText(href);
           // @cpt-begin:cpt-frontx-telemetry-algo-dom-autocapture-ancestor-walk:p1:inst-mark-external
           const hrefHost = convertToURL(href)?.host;
           const locationHost = window?.location?.host;
           if (hrefHost && locationHost && hrefHost !== locationHost && e.type === 'click') {
-            result.$external_click_url = href;
+            result.$external_click_url = limitText(href);
           }
           // @cpt-end:cpt-frontx-telemetry-algo-dom-autocapture-ancestor-walk:p1:inst-mark-external
         }
@@ -376,6 +377,7 @@ export function autocapturePlugin(): TelemetryPlugin {
 
       function getAttributesFromElement(elem: Element): TelemetryData {
         const result: TelemetryData = {};
+        const restricted = isSensitiveElement(elem) || isInsideEditableRegion(elem);
 
         // @cpt-begin:cpt-frontx-telemetry-algo-dom-autocapture-collect-attributes:p1:inst-each-attribute
         for (const attr of elem.attributes) {
@@ -385,24 +387,24 @@ export function autocapturePlugin(): TelemetryPlugin {
           }
           // @cpt-end:cpt-frontx-telemetry-algo-dom-autocapture-collect-attributes:p1:inst-skip-ignored
 
+          // Only capture attributes we know are safe
+          // @cpt-begin:cpt-frontx-telemetry-algo-dom-autocapture-collect-attributes:p1:inst-restrict-sensitive
+          if (restricted && !['name', 'id', 'aria-label'].includes(attr.name)) {
+            continue;
+          }
+          // @cpt-end:cpt-frontx-telemetry-algo-dom-autocapture-collect-attributes:p1:inst-restrict-sensitive
+
           // @cpt-begin:cpt-frontx-telemetry-algo-dom-autocapture-collect-attributes:p1:inst-record-class-list
           if (attr.name === 'class') {
             const classes = elem.classList.toString();
 
             if (classes) {
-              result.$el_attr_class = classes;
+              result.$el_attr_class = limitText(classes);
             }
 
             continue;
           }
           // @cpt-end:cpt-frontx-telemetry-algo-dom-autocapture-collect-attributes:p1:inst-record-class-list
-
-          // Only capture attributes we know are safe
-          // @cpt-begin:cpt-frontx-telemetry-algo-dom-autocapture-collect-attributes:p1:inst-restrict-sensitive
-          if (isSensitiveElement(elem) && !['name', 'id', 'aria-label'].includes(attr.name)) {
-            continue;
-          }
-          // @cpt-end:cpt-frontx-telemetry-algo-dom-autocapture-collect-attributes:p1:inst-restrict-sensitive
 
           // @cpt-begin:cpt-frontx-telemetry-algo-dom-autocapture-collect-attributes:p1:inst-record-safe-value
           if (shouldCaptureValue(attr.value)) {

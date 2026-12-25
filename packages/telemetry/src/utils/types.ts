@@ -1,3 +1,15 @@
+import type { BuildKind } from '../build-kind/kind';
+import type {
+  CatalogCheck,
+  CatalogName,
+  CatalogNamespace,
+  TelemetryCatalogOk,
+  TelemetryNoCatalog,
+} from '../catalog/types';
+import type { ConnectorDispatch } from '../connectors/dispatch';
+import type { TelemetryConnector, TelemetryConsentState } from '../connectors/types';
+import type { Inspector } from '../inspector/inspector';
+import type { DerivedTelemetryState } from '../services/state';
 import type { TelemetryLogEventParams, TelemetryRecord } from './eventTypes';
 import type { HooksManager, TelemetryHooksService } from './hooks';
 import type { TelemetryLoggerService } from './logger';
@@ -13,9 +25,90 @@ export type TelemetryConfigNormalized = {
   navigationCapture: boolean;
   sessionDuration: number;
   apiVersion: number;
+  connectors: readonly TelemetryConnector[];
+  collector?: boolean;
 };
 
-export type TelemetryConfig = {
+/**
+ * The `namespace` option. Its type comes from the catalog, since TypeScript cannot infer one type
+ * argument while another is given explicitly: required and exactly the catalog's shared first
+ * segment when a catalog is given, absent otherwise.
+ */
+// @cpt-begin:cpt-frontx-telemetry-flow-declared-events-shell-events:p1:inst-check-shell-catalog
+export type TelemetryNamespaceOption<C extends object> = [CatalogName<C>] extends [never]
+  ? { namespace?: never }
+  : // @cpt-begin:cpt-frontx-telemetry-flow-declared-events-shell-events:p1:inst-check-shell-catalog-fails
+    CatalogCheck<C, CatalogNamespace<C>> extends TelemetryCatalogOk
+    ? { namespace: CatalogNamespace<C> }
+    : // @cpt-begin:cpt-frontx-telemetry-flow-declared-events-shell-events:p1:inst-refuse-shell-catalog
+      { namespace: CatalogCheck<C, CatalogNamespace<C>> };
+// @cpt-end:cpt-frontx-telemetry-flow-declared-events-shell-events:p1:inst-refuse-shell-catalog
+// @cpt-end:cpt-frontx-telemetry-flow-declared-events-shell-events:p1:inst-check-shell-catalog-fails
+// @cpt-end:cpt-frontx-telemetry-flow-declared-events-shell-events:p1:inst-check-shell-catalog
+
+/** The client's options; `C` is the event catalog, given explicitly to `createTelemetry`. */
+export type TelemetryConfig<C extends object = TelemetryNoCatalog> = TelemetryConfigBase &
+  TelemetryNamespaceOption<C>;
+
+/**
+ * The consent source: a synchronous function that returns the consent answer the application
+ * stored where every tab of the application reads it. It takes no argument. Anything but
+ * `'unknown'`, `'granted'` or `'denied'`, a promise included, and a throw count as denied.
+ */
+export type TelemetryConsentSource = () => TelemetryConsentState;
+
+/** Options for the consent gate. */
+export type TelemetryConsentOptions = {
+  /**
+   * The consent source. Required with application connectors: the client reads it at start
+   * and on each consent change another tab reports.
+   * Without it, a client with application connectors has a locked gate: its effective consent
+   * state is denied whatever `setConsent` sets. A client without application connectors never
+   * reads it.
+   */
+  source?: TelemetryConsentSource;
+  /**
+   * An unknown state, never set or set to unknown, counts as granted.
+   * @default false
+   */
+  unsetCountsAsGranted?: boolean;
+  /**
+   * Records made while the effective state is unknown wait in the hold; with `false` they are dropped.
+   * @default true
+   */
+  holdWhileUnknown?: boolean;
+};
+
+/**
+ * The connectors and the consent options. A configuration that supplies connectors must supply a
+ * consent source, unless its connectors are typed as the empty array.
+ */
+export type TelemetryConnectorsOption =
+  | {
+      /**
+       * Connectors that receive every record. Called in the order given.
+       */
+      connectors?: readonly [];
+      /**
+       * Consent gate options. Every option is optional here; see {@link TelemetryConsentOptions}.
+       */
+      consent?: TelemetryConsentOptions;
+    }
+  | {
+      /**
+       * Connectors that receive every record. Called in the order given.
+       */
+      connectors: readonly TelemetryConnector[];
+      /**
+       * Consent gate options. With connectors the consent source is required; see
+       * {@link TelemetryConsentOptions}.
+       */
+      consent: TelemetryConsentOptions & { source: TelemetryConsentSource };
+    };
+
+export type TelemetryConfigBase = TelemetryConfigCommon & TelemetryConnectorsOption;
+
+export type TelemetryConfigCommon = {
   /**
    * Key prefix to store data in localStorage
    */
@@ -41,7 +134,10 @@ export type TelemetryConfig = {
    */
   navigationCapture?: boolean;
   /**
-   * Enables or disables telemetry events
+   * Switches the collector's POST. When `false`, the collector still enriches records and drains
+   * its queue but sends nothing. With application connectors it silences only the collector;
+   * connectors are unaffected.
+   * @default true
    */
   enabled?: boolean;
   /**
@@ -61,6 +157,11 @@ export type TelemetryConfig = {
    * API version used when sending events
    */
   apiVersion?: number;
+  /**
+   * Switches the shipped collector on or off. Off means nothing is queued or drained.
+   * @default true without connectors, false with connectors
+   */
+  collector?: boolean;
 };
 
 export type TelemetrySession = {
@@ -69,7 +170,11 @@ export type TelemetrySession = {
   startTime: number;
 };
 
-export type LogEvent = (...args: TelemetryLogEventParams) => TelemetryRecord;
+/**
+ * A plugin's event logger. Returns `undefined` when the production build has no connector and
+ * the collector is off: no record is built then.
+ */
+export type LogEvent = (...args: TelemetryLogEventParams) => TelemetryRecord | undefined;
 
 export type TelemetryPluginOption = TelemetryPlugin | false | null | undefined;
 
@@ -91,4 +196,14 @@ export type TelemetryContext = {
   config: TelemetryConfigNormalized;
   hooks: TelemetryHooksService;
   logger: TelemetryLoggerService;
+  /** The build-kind constant the client was created with. */
+  buildKind: BuildKind;
+  /** Reads the telemetry state and collector switch fixed at construction. */
+  getTelemetryState: () => DerivedTelemetryState;
+  /** Connector dispatch: state, handler depth and the record/signal entries. */
+  dispatch: ConnectorDispatch;
+  /** The consent gate's stage: hands a record to the consent rules, which drop, hold or pass a frozen copy. Returns false when the record was dropped. */
+  gateStage: (record: TelemetryRecord, marked?: boolean) => boolean;
+  /** The dev inspector; a no-op in the production build. */
+  inspector: Inspector;
 };

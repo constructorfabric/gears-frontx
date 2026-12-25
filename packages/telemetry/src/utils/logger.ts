@@ -11,15 +11,24 @@ export function createLogger(config: TelemetryConfigNormalized): TelemetryLogger
     logError,
   };
 
+  // A console that throws reaches no caller: most of these calls run inside a public method.
   function logError(...args: unknown[]) {
     if (config.verbose) {
-      console.error(...args);
+      try {
+        console.error(...args);
+      } catch {
+        // Nothing is left to report it to.
+      }
     }
   }
 
   function logMessage(...args: unknown[]) {
     if (config.verbose) {
-      console.log(...args);
+      try {
+        console.log(...args);
+      } catch {
+        // As above.
+      }
     }
   }
 }

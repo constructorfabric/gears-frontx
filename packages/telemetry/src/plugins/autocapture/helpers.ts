@@ -1,4 +1,4 @@
-import { isElementNode, isShadowRoot, isTag } from '../../utils/dom';
+import { isEditableRegion, isElementNode, isShadowRoot, isTag } from '../../utils/dom';
 import { telemetryElementHookAttributionKeys, telemetryElementHookKey } from './elementHook';
 import type {
   TelemetryElementHook,
@@ -83,7 +83,7 @@ export function shouldCaptureElement(el: Element) {
   // @cpt-begin:cpt-frontx-telemetry-algo-dom-autocapture-redaction-decision:p1:inst-sensitive-input-type
   const type = (el as HTMLInputElement).type || '';
   // it's possible for el.type to be a DOM element if el is a form with a child input[name="type"]
-  if (['hidden', 'password'].includes(type.toLowerCase())) {
+  if (typeof type === 'string' && ['hidden', 'password'].includes(type.toLowerCase())) {
     return false;
   }
   // @cpt-end:cpt-frontx-telemetry-algo-dom-autocapture-redaction-decision:p1:inst-sensitive-input-type
@@ -154,16 +154,51 @@ function isPointerCursor(el: Element) {
   return compStyles?.getPropertyValue('cursor') === 'pointer';
 }
 
-export function getTextContent(el: Element) {
-  if (
-    autocaptureTextElements.includes(el.tagName.toLowerCase()) &&
-    el.textContent &&
-    shouldCaptureValue(el.textContent)
-  ) {
-    return el.textContent;
+// Everything inside an editable region was put there by the user, including a link, its target and a
+// `contenteditable="false"` island, so any editable ancestor counts, not only the closest setting.
+// @cpt-begin:cpt-frontx-telemetry-algo-dom-autocapture-redaction-decision:p1:inst-sensitive-inside-editable
+export function isInsideEditableRegion(el: Element): boolean {
+  for (const current of eachParentElement(el, true)) {
+    if (isEditableRegion(current)) {
+      return true;
+    }
   }
 
-  return undefined;
+  return false;
+}
+// @cpt-end:cpt-frontx-telemetry-algo-dom-autocapture-redaction-decision:p1:inst-sensitive-inside-editable
+
+const userContentTags = ['textarea', 'select', 'input', 'option'];
+
+/** `textContent` without the parts that hold what the user typed or chose. */
+function getAuthoredText(el: Element): string {
+  let text = '';
+
+  for (const node of el.childNodes) {
+    if (node.nodeType === Node.TEXT_NODE) {
+      text += node.nodeValue ?? '';
+    } else if (
+      isElementNode(node) &&
+      !userContentTags.includes(node.tagName.toLowerCase()) &&
+      !isEditableRegion(node)
+    ) {
+      text += getAuthoredText(node);
+    }
+  }
+
+  return text;
+}
+
+export function getTextContent(el: Element) {
+  if (
+    !autocaptureTextElements.includes(el.tagName.toLowerCase()) ||
+    isInsideEditableRegion(el)
+  ) {
+    return undefined;
+  }
+
+  const text = getAuthoredText(el);
+  return shouldCaptureValue(text) ? text : undefined;
 }
 
 export function getElementHook(el: Element): TelemetryElementHook | undefined {

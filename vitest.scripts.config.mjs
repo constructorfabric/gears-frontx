@@ -41,10 +41,16 @@ export default defineConfig({
   // build, so a fresh checkout has no `dist/` to resolve, and a stale one would
   // test code that is no longer the source.
   resolve: {
-    alias: {
-      '@gears-frontx/routing': fromRoot('./packages/routing/src/index.ts'),
-      '@gears-frontx/mfes': fromRoot('./packages/mfes/src/index.ts'),
-    },
+    // Array form: the reporter subpath is matched before the bare telemetry name, which a
+    // string-prefix alias would otherwise swallow. The telemetry entries and the type-system
+    // plugin are for the microfrontend-forwarding test, which stands in for the template wiring.
+    alias: [
+      { find: '@gears-frontx/routing', replacement: fromRoot('./packages/routing/src/index.ts') },
+      { find: '@gears-frontx/mfes', replacement: fromRoot('./packages/mfes/src/index.ts') },
+      { find: '@gears-frontx/telemetry/reporter', replacement: fromRoot('./packages/telemetry/src/reporter/index.ts') },
+      { find: '@gears-frontx/telemetry', replacement: fromRoot('./packages/telemetry/src/index.ts') },
+      { find: '@gears-frontx/gts-plugin', replacement: fromRoot('./packages/gts-plugin/src/index.ts') },
+    ],
   },
   test: {
     environment: 'node',
