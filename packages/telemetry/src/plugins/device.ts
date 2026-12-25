@@ -1,15 +1,21 @@
 import Bowser from 'bowser';
 import type { TelemetryRecord } from '../utils/eventTypes';
 import type { TelemetryPlugin, TelemetryPluginContext } from '../utils/types';
-import { getLocalStorageKey } from '../utils/utils';
+import type { IdentifierStore } from '../managers/identifierStore';
 
 // @cpt-dod:cpt-frontx-telemetry-dod-event-collection-builtin-context:p1
-export function devicePlugin(): TelemetryPlugin {
+// @cpt-flow:cpt-frontx-telemetry-flow-identifier-storage-returning-user:p1
+// The device identifier comes from the identifier store. The collector-only client's store reads
+// it from browser storage once, at this setup, and keeps it; a client with application connectors
+// gets the store's current value on every record.
+export function devicePlugin(store: Pick<IdentifierStore, 'getDeviceId'>): TelemetryPlugin {
   return {
     name: 'device',
     setup: (context: TelemetryPluginContext) => {
       const parsed = Bowser.getParser(window.navigator.userAgent);
-      const deviceId = getDeviceId();
+      // Called here for its effect in the collector-only client: the one read of the stored device
+      // identifier, or the making and writing of one, happens at setup and not on the first record.
+      store.getDeviceId();
 
       context.addHook('event', onEvent);
 
@@ -25,7 +31,9 @@ export function devicePlugin(): TelemetryPlugin {
         record.context_client_name = browser.name;
         record.context_client_version = browser.version;
         record.context_os_platform = parsed.getPlatformType(true);
-        record.context_device_id = deviceId;
+        // @cpt-begin:cpt-frontx-telemetry-flow-identifier-storage-returning-user:p1:inst-ru-return
+        record.context_device_id = store.getDeviceId();
+        // @cpt-end:cpt-frontx-telemetry-flow-identifier-storage-returning-user:p1:inst-ru-return
         record.context_user_data = {
           app_platform: 'Web',
           mobile_web: window.matchMedia('(max-width: 720px)').matches,
@@ -36,34 +44,6 @@ export function devicePlugin(): TelemetryPlugin {
         if (!record.context_language) {
           record.context_language = navigator.language;
         }
-      }
-
-      // Storage access is best-effort: `setup()` runs inside `start()` and the plugin loop has no
-      // error isolation, so a throw here would skip every later plugin and the `start` hooks.
-      // `localStorage` throws on an origin blocked from storing data and on a full quota.
-      function getDeviceId() {
-        const storageKey = getLocalStorageKey('device_id', context.config.storagePrefix);
-
-        try {
-          const storedId = localStorage.getItem(storageKey);
-
-          if (storedId) {
-            return storedId;
-          }
-        } catch (e) {
-          context.logger.logError(e);
-        }
-
-        const id = crypto.randomUUID();
-
-        // A generated id still identifies this page even when it cannot be persisted.
-        try {
-          localStorage.setItem(storageKey, id);
-        } catch (e) {
-          context.logger.logError(e);
-        }
-
-        return id;
       }
     },
   };

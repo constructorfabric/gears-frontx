@@ -628,3 +628,17 @@ describe('autocapture element hook', () => {
     removeSpy.mockRestore();
   });
 });
+
+describe('a form with a field named type', () => {
+  test('is judged by its name, and reading its type property throws nothing', () => {
+    const form = document.createElement('form');
+    const field = document.createElement('input');
+    field.name = 'type';
+    form.append(field);
+    // As a browser does for a form's named fields.
+    Object.defineProperty(form, 'type', { configurable: true, value: field });
+    expect(autocaptureHelpers.shouldCaptureElement(form)).toBe(true);
+    form.id = 'password-form';
+    expect(autocaptureHelpers.shouldCaptureElement(form)).toBe(false);
+  });
+});
