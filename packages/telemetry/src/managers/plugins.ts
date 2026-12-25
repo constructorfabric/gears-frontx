@@ -18,12 +18,18 @@ export function createPluginsManager(
     plugin,
   };
 
-  function setup() {
+  /** `isDestroyed` says that a plugin's setup destroyed the client; the pass then stops. */
+  function setup(isDestroyed: () => boolean) {
     // Anything registered after this pass is stored by `plugin()` below and never set up: the
     // ordering requirement is documented rather than enforced.
     // @cpt-begin:cpt-frontx-telemetry-algo-event-collection-plugin-setup:p1:inst-late-plugin-unset
     // @cpt-begin:cpt-frontx-telemetry-algo-event-collection-plugin-setup:p1:inst-invoke-setup
     for (const item of plugins.values()) {
+      // @cpt-begin:cpt-frontx-telemetry-algo-event-collection-plugin-setup:p1:inst-stop-setup-destroyed
+      if (isDestroyed()) {
+        break;
+      }
+      // @cpt-end:cpt-frontx-telemetry-algo-event-collection-plugin-setup:p1:inst-stop-setup-destroyed
       // @cpt-begin:cpt-frontx-telemetry-algo-event-collection-plugin-setup:p1:inst-build-plugin-context
       item.setup({
         logger: context.logger,

@@ -49,7 +49,7 @@ Chosen option: **Generations, and dropping what is older**, because it is the on
 
 The rule is:
 
-* The client keeps a generation number. A reset it applies, its own, another tab's or one implied by identifying a different user, and every denial that changes its effective state to denied, made in this tab or found by the consent check or the consent write, start a new generation.
+* The client keeps a generation number. A reset it applies, its own, another tab's or one implied by identifying a different user, and every denial that changes its effective state to denied, made in this tab or found by the consent check or the consent write, start a new generation. No two clients of one page load share a generation: every client takes its generations from one counter the page keeps, so a record or a flow attempt stamped under one client, for example a client the shell destroyed and replaced, never matches another client's generation and is dropped as one of an older generation is.
 * Every record carries the generation it was made in, beside it and outside its fields. A record of an older generation is dropped wherever it is: on arrival at the consent gate, in the pending list, and in a reporter's payload that arrives late. It is never passed with the next user's identity, and never passed without one.
 * A microfrontend's record carries the generation and the page reference from the moment it was made. The reporter reads both from the shell through a report-context function the wiring supplies, and drops a record it cannot stamp. The receiver checks them and does not assign them.
 * A flow tracker takes the generation at `start` and checks it on every later call. After a change the attempt records nothing, neither a cancel nor a completion, and every call but `start` is refused until the next `start`.
@@ -93,7 +93,7 @@ The rule is:
 
 ## More Information
 
-Where the generation lives, what advances it, where it is checked and how the reporter learns it are stated in the DESIGN, in the consent gate, the events manager, the flow tracker, the microfrontend reporter and the microfrontend receiver. The receiver also checks a reported record's production time, which drops a record made while consent was denied, because a grant does not start a new generation.
+Where the generation lives, what advances it, where it is checked and how the reporter learns it are stated in the DESIGN, in the consent gate, the events manager, the flow tracker, the microfrontend reporter and the microfrontend receiver. The receiver also checks a reported record's production time, which drops a record made at a time when the shell dropped its own records, for example while consent was denied, because a grant does not start a new generation.
 
 ## Traceability
 

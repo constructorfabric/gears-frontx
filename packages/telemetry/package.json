@@ -1,6 +1,6 @@
 {
   "name": "@gears-frontx/telemetry",
-  "version": "0.3.2",
+  "version": "0.6.0",
   "description": "Browser telemetry SDK for FrontX - session tracking, device and navigation context, DOM autocapture, and a plugin system",
   "type": "module",
   "main": "./dist/index.cjs",
@@ -8,6 +8,16 @@
   "types": "./dist/index.d.ts",
   "exports": {
     ".": {
+      "development": {
+        "import": {
+          "types": "./dist/index.d.ts",
+          "default": "./dist/development/index.js"
+        },
+        "require": {
+          "types": "./dist/index.d.cts",
+          "default": "./dist/development/index.cjs"
+        }
+      },
       "import": {
         "types": "./dist/index.d.ts",
         "default": "./dist/index.js"
@@ -15,6 +25,16 @@
       "require": {
         "types": "./dist/index.d.cts",
         "default": "./dist/index.cjs"
+      }
+    },
+    "./reporter": {
+      "import": {
+        "types": "./dist/reporter.d.ts",
+        "default": "./dist/reporter.js"
+      },
+      "require": {
+        "types": "./dist/reporter.d.cts",
+        "default": "./dist/reporter.cjs"
       }
     }
   },
@@ -25,15 +45,16 @@
     "NOTICE"
   ],
   "scripts": {
-    "build": "tsup",
+    "build": "tsup && tsup --config tsup.development.config.ts && node scripts/check-builds.mjs && node scripts/check-reporter-size.mjs",
     "type-check": "tsc --noEmit",
-    "type-check:test": "tsc -p tsconfig.test.json",
+    "type-check:test": "tsc -p tsconfig.test.json && tsc -p e2e/tsconfig.json --noEmit",
     "type-check:demo": "tsc -p demo/tsconfig.json",
     "predemo": "npm run build",
     "demo": "vite demo",
     "test": "npm run test:unit",
     "test:unit": "vitest --run --passWithNoTests=false",
-    "test:unit:watch": "vitest --watch"
+    "test:unit:watch": "vitest --watch",
+    "test:e2e": "playwright test"
   },
   "dependencies": {
     "bowser": "2.11.0"
@@ -41,6 +62,9 @@
   "devDependencies": {
     "@types/node": "^25.5.0",
     "@vitest/coverage-v8": "4.1.4",
+    "@playwright/test": "1.60.0",
+    "ajv": "8.18.0",
+    "esbuild": "0.25.12",
     "happy-dom": "20.10.6",
     "tsup": "^8.0.0",
     "typescript": "^5.4.2",
