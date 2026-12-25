@@ -47,8 +47,7 @@ describe('pathWithinSubtree — containment by whole path segments', () => {
     // so a declaration written `src//` captures nothing at all, including the
     // directory it was meant to name. Neither is repaired here: this predicate
     // would then be a second authority on what a declared path means, after the
-    // manifest contract that admitted the spelling (degenerate declarations are
-    // issue #546's ground). `pathsNest` is where that shape stops producing a
+    // manifest contract, which refuses the spelling (issue #546). `pathsNest` is where that shape stops producing a
     // verdict against a DISTINCT claim, because there both sides are
     // declarations.
     { path: 'src//main.ts', subtree: 'src', within: true },
