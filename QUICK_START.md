@@ -119,9 +119,16 @@ frontx upgrade ./my-app 1.1.0
 frontx upgrade ./my-app 1.1.0 --yes
 ```
 
-Each applied template upgrades **independently**, delivered as a reviewable
-change set. Provenance under `.frontx/` tells the CLI exactly what was
-materialized and by which template.
+The upgrade is delivered as a reviewable change set for one applied template.
+Provenance under `.frontx/` tells the CLI which template and version to compare
+against.
+
+If the repository has **several applied templates**, the command always upgrades the
+first one recorded in `.frontx/provenance.json`, so the version you pass must be a
+version of that template. The notice naming the template it picked is printed only
+after the command finishes, and not at all with `--json`. Choosing another template
+is not supported yet
+([#508](https://github.com/constructorfabric/gears-frontx/issues/508)).
 
 ### 5. Author and validate a template
 
