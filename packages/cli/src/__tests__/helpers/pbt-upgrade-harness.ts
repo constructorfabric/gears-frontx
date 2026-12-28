@@ -146,13 +146,26 @@ export async function computeFor(project: MemProject, versions: TemplateVersion[
   });
 }
 
-export async function applyTo(project: MemProject, changeSet: ChangeSet, provenance: ProvenanceRecord) {
-  return applyChangeSet(changeSet, ROOT, provenance, {
-    readProjectFile: project.read,
-    writeProjectFile: project.write,
-    removeProjectFile: project.remove,
-    writeProvenance: project.write,
-  });
+// `targetBoundary` is the compute result's, passed on as the upgrade flow
+// does, so the record ends up carrying the target version's boundary.
+export async function applyTo(
+  project: MemProject,
+  changeSet: ChangeSet,
+  provenance: ProvenanceRecord,
+  targetBoundary?: OwnershipBoundary,
+) {
+  return applyChangeSet(
+    changeSet,
+    ROOT,
+    provenance,
+    {
+      readProjectFile: project.read,
+      writeProjectFile: project.write,
+      removeProjectFile: project.remove,
+      writeProvenance: project.write,
+    },
+    targetBoundary,
+  );
 }
 
 // ---- generators -------------------------------------------------------------
