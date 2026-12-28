@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 
 import type { TelemetryConnector } from '../index';
 import { createTelemetryWithBuildKind } from '../services/telemetry';
 import type { TelemetryRecord } from '../utils/eventTypes';
-import { nothingStored } from './helpers/consentSource';
+import { consentOptions, sharedAnswer } from './helpers/consentAnswer';
 
 type ShellCatalog = {
   'shell.menu_opened': { menu: string };
@@ -56,7 +56,7 @@ describe('a shell event reaches a connector', () => {
         appVersion: '1',
         autocapture: false,
         navigationCapture: false,
-        consent: { unsetCountsAsGranted: true, source: nothingStored },
+        consent: consentOptions(sharedAnswer(), { unsetCountsAsGranted: true }),
         url: 'https://collector.test/events',
         namespace: 'shell',
         connectors: [{ onRecord: (record) => void received.push(record) }, throwingConnector()],

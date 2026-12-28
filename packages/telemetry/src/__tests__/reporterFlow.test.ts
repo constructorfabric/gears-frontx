@@ -8,7 +8,7 @@ import { createTelemetryReporter } from '../reporter';
 import type { TelemetryReportPayload } from '../reporting/payload';
 import { createTelemetryWithBuildKind } from '../services/telemetry';
 import type { TelemetryRecord } from '../utils/eventTypes';
-import { nothingStored } from './helpers/consentSource';
+import { consentOptions, sharedAnswer } from './helpers/consentAnswer';
 
 const consoleMethods = ['log', 'info', 'warn', 'error', 'debug', 'trace', 'groupCollapsed', 'groupEnd'] as const;
 const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: () => Promise.resolve({}) });
@@ -59,7 +59,7 @@ function clientSetup() {
       autocapture: false,
       navigationCapture: false,
       url: 'https://collector.test/events',
-      consent: { unsetCountsAsGranted: true, source: nothingStored },
+      consent: consentOptions(sharedAnswer(), { unsetCountsAsGranted: true }),
       connectors: [connector],
       verbose: true,
     } as never,

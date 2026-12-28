@@ -41,7 +41,9 @@ export type {
   TelemetryConfigCommon,
   TelemetryConnectorsOption,
   TelemetryConsentOptions,
+  TelemetryConsentSnapshot,
   TelemetryConsentSource,
+  TelemetryConsentWriter,
 } from './utils/types';
 
 export { telemetryReportPayloadSchema } from './reporting/payloadSchema';

@@ -5,8 +5,9 @@ import { createTelemetryWithBuildKind } from '../services/telemetry';
 import type { TelemetryRecord } from '../utils/eventTypes';
 import { pageTime } from '../utils/pageTime';
 import type { TelemetryConsentOptions } from '../utils/types';
-import { nothingStored } from './helpers/consentSource';
+import { consentOptions, sharedAnswer } from './helpers/consentAnswer';
 import * as gaps from './helpers/gapClient';
+import { settle } from './helpers/settle';
 
 const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: () => Promise.resolve({}) });
 
@@ -41,7 +42,7 @@ function client(options: { verbose?: boolean; consent?: TelemetryConsentOptions 
       navigationCapture: false,
       url: 'https://collector.test/events',
       namespace: 'shell',
-      consent: options.consent ?? { unsetCountsAsGranted: true, source: nothingStored },
+      consent: options.consent ?? consentOptions(sharedAnswer(), { unsetCountsAsGranted: true }),
       connectors: [connector],
       verbose: options.verbose,
     } as never,
@@ -169,12 +170,13 @@ describe('the flow field allowlist', () => {
   it('drops a flow entry produced before consent stopped being denied', () => {
     vi.useFakeTimers({ now: 5000 });
     quietConsole();
-    const { telemetry, records } = client({ consent: { source: nothingStored } });
+    const { telemetry, records } = client({ consent: consentOptions(sharedAnswer()) });
     telemetry.setConsent('denied');
     vi.advanceTimersByTime(10);
     const madeWhileDenied = pkg('frontx.flow_step_viewed', common, pageTime());
     vi.advanceTimersByTime(10);
     telemetry.setConsent('granted');
+    settle();
     vi.advanceTimersByTime(10);
     telemetry.receiveReport(payload([madeWhileDenied, pkg('frontx.flow_step_failed', common, pageTime())]));
     expect(ours(records).map((r) => r.name)).toEqual(['frontx.flow_step_failed']);
@@ -199,13 +201,14 @@ describe('microfrontend flow records and attribution', () => {
 
   it('are held within the microfrontend limit while consent is unknown', () => {
     quietConsole();
-    const { telemetry, records } = client({ consent: { source: nothingStored } });
+    const { telemetry, records } = client({ consent: consentOptions(sharedAnswer()) });
     const entries = Array.from({ length: 501 }, (_, i) => pkg('frontx.flow_step_failed', { ...common, sequence_number: i + 1 }));
     for (let i = 0; i < entries.length; i += 100) {
       telemetry.receiveReport(payload(entries.slice(i, i + 100)));
     }
     expect(ours(records)).toEqual([]);
     telemetry.setConsent('granted');
+    settle();
     const numbers = ours(records).map((r) => (r.data as { sequence_number: number }).sequence_number);
     expect(numbers).toEqual(Array.from({ length: 500 }, (_, i) => i + 2));
   });
