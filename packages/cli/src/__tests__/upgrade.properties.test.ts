@@ -175,8 +175,9 @@ describe('seed/upgrade equivalence for region-union shared files', () => {
   // existing ones. Counterexample (shrunk): owned regions ["s","deps"], v1 has
   // only "s", v2 adds "deps" — the upgraded file reads s, deps while a v2 seed
   // writes deps, s. The instruction only promises other regions stay
-  // byte-identical, so no edit is lost; the order is undecided. Flip to `it`
-  // once #808 is resolved.
+  // byte-identical, so no edit is lost; the order is undecided. Once #808 is
+  // decided: flip to `it` if the upgrade must match the seed's order, or
+  // delete this test if appending is accepted.
   it.fails('known failure #808: a region added by the upgrade lands where a v2 seed would put it', async () => {
     const mk = (version: string, bodies: Record<string, string | undefined>): TemplateVersion => ({
       version,
@@ -223,14 +224,14 @@ describe('change-set classification over any (baseline, target, local)', () => {
         const paths = new Set([...Object.keys(baseline), ...Object.keys(target)]);
         for (const p of paths) {
           const differs = baseline[p] !== target[p];
+          // Whether a changed file the developer deleted is reported at all,
+          // and how, is the open question of #807, covered by the known-failure
+          // test below, so this property does not pin today's answer.
+          if (differs && userDeleted(p)) continue;
           const occurrences =
             changeSet.clean.filter((e) => e.path === p).length + changeSet.conflicts.filter((e) => e.path === p).length;
           expect(occurrences).toBe(differs ? 1 : 0);
           if (!differs) continue;
-          // How a file the developer deleted is classified is the open
-          // question of #807, covered by the known-failure test below, so this
-          // property does not pin today's answer.
-          if (userDeleted(p)) continue;
           const localSameAsBaseline = (s.local[p] ?? null) === (baseline[p] ?? null);
           const isConflict = changeSet.conflicts.some((e) => e.path === p);
           expect(isConflict).toBe(!localSameAsBaseline);
@@ -276,7 +277,7 @@ describe('change-set classification over any (baseline, target, local)', () => {
         const project = projectFor(s);
         const first = await computeOk(s, project);
         fc.pre(first.changeSet.conflicts.length === 0);
-        await applyTo(project, first.changeSet, first.provenance);
+        await applyTo(project, first.changeSet, first.provenance, first.targetBoundary);
         const again = await computeFor(project, [s.baseline, s.target], s.target.version);
         expect(again.ok && again.changeSet).toMatchObject({ clean: [], conflicts: [] });
       }),
