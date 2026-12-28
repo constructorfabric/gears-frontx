@@ -30,6 +30,11 @@ import {
 // Grammar round trip — same generators as the frame property below.
 // ---------------------------------------------------------------------------
 
+// These properties run hundreds of synchronous cases; locally one took up to
+// 4.7 s under load, close to vitest's 5 s default, so they get more room on
+// slower CI runners. (routing sets no testTimeout of its own.)
+const PROPERTY_TIMEOUT_MS = 30_000;
+
 describe('grammar parse/serialize round trip (property)', () => {
   it('parse(serialize(x)) gives x back, with no warnings, and re-serializing is the identity', () => {
     fc.assert(
@@ -48,7 +53,7 @@ describe('grammar parse/serialize round trip (property)', () => {
       }),
       { numRuns: 300 },
     );
-  });
+  }, PROPERTY_TIMEOUT_MS);
 });
 
 // ---------------------------------------------------------------------------
@@ -250,7 +255,7 @@ describe('url back-projection frame property', () => {
       }),
       { numRuns: 400 },
     );
-  });
+  }, PROPERTY_TIMEOUT_MS);
 
   it('writes nothing when the input is rejected', () => {
     // One corruption applied on top of an otherwise valid case: a token that is
@@ -284,7 +289,7 @@ describe('url back-projection frame property', () => {
       }),
       { numRuns: 300 },
     );
-  });
+  }, PROPERTY_TIMEOUT_MS);
 });
 
 // ---------------------------------------------------------------------------
