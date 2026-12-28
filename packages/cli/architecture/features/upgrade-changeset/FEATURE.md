@@ -76,6 +76,7 @@ User-facing interactions that start with an actor (human or external system) and
 
 **Success Scenarios**:
 - Developer approves the change set; engine applies it non-destructively, updates provenance to the newer version and its declared ownership boundary, and, when the set of applied templates with a bundle changed, has the AI content installer rewrite the bundle list; a warning the rewrite returns is reported with the applied outcome.
+- Developer approves a change set that still holds conflicts; engine applies the clean entries, leaves every conflicting file as the developer has it, moves the record to the newer version and keeps each conflict in the record as a pending conflict, so every later upgrade offers it again until it is resolved.
 
 **Error Scenarios**:
 - Developer declines the change set; no project files are written and the project remains at its current version.
@@ -93,7 +94,7 @@ User-facing interactions that start with an actor (human or external system) and
 5. [x] - `p1` - Engine presents the change set to the developer for review, including any flagged conflicts - `inst-present-changeset`
 6. [x] - `p1` - **IF** developer approves the change set: - `inst-if-approved`
    1. [x] - `p1` - Engine applies the change set non-destructively (see `cpt-frontx-algo-upgrade-changeset-apply`) - `inst-apply-changeset`
-   2. [x] - `p1` - Engine updates the selected applied template's provenance record to the newer version and to that version's declared ownership boundary - `inst-update-provenance`
+   2. [x] - `p1` - Engine updates the selected applied template's provenance record to the newer version and to that version's declared ownership boundary, keeping each conflict the change set left unresolved as a pending conflict (see `inst-app-update-prov`) - `inst-update-provenance`
    3. [x] - `p1` - **RETURN** success: change set applied, provenance updated, and any warning the bundle-list rewrite returned reported with the outcome - `inst-return-success`
 7. [x] - `p1` - **ELSE** (developer declines): - `inst-else-declined`
    1. [x] - `p1` - Engine makes no changes to project files - `inst-no-write-on-decline`
@@ -109,10 +110,10 @@ Internal system functions and procedures that do not interact with actors direct
 
 **Input**: Project root path; target template version reference.
 
-**Output**: A change set describing the diff between the provenance-recorded baseline version and the target version (added, modified, and removed files; flagged conflicts), scoped to the ownership boundary the target version of the selected template declares.
+**Output**: A change set describing the diff between the provenance-recorded baseline version and the target version (added, modified, and removed files; flagged conflicts), scoped to the ownership boundary the target version of the selected template declares, together with each pending conflict the record carries that is still unresolved, offered again against the target version's content.
 
 **Steps**:
-1. [x] - `p1` - Read `target` the selected applied template's provenance record from the repository via `cpt-frontx-contract-project-provenance`; extract that template's identity, current (baseline) version and re-resolvable source-spec; the record's occupied ownership boundary is not read for the diff, whose scope comes from the manifests of the two versions resolved below - `inst-cmp-read-provenance`
+1. [x] - `p1` - Read `target` the selected applied template's provenance record from the repository via `cpt-frontx-contract-project-provenance`; extract that template's identity, current (baseline) version and re-resolvable source-spec; the record's occupied ownership boundary is not read for the diff, whose scope comes from the manifests of the two versions resolved below; read the record's pending conflicts too (`cpt-frontx-algo-composed-provenance-pending-conflicts-read`), and **RETURN** failure having resolved and read nothing when they are not a list of safe entries - `inst-cmp-read-provenance`
 2. [x] - `p1` - Resolve `target` the baseline-version template content by re-fetching it through the shared resolver (`cpt-frontx-feature-template-resolution`) using the provenance record's source-spec at the baseline version — never from the local inventory, which retains only one version per entry and cannot supply an older baseline - `inst-cmp-resolve-baseline`
 3. [x] - `p1` - Resolve `target` the target-version template content through the same shared resolver using the same source-spec at the target version - `inst-cmp-resolve-target`
 4. [x] - `p1` - Verify `target`, before computing any diff, that the baseline-resolved and target-resolved content are two versions of the one template the provenance record describes — the record's identity is what the diff scopes ownership and matches region markers by, so a mismatch would diff one template's boundaries and markers against another template's content - `inst-cmp-verify-identity`
@@ -128,11 +129,17 @@ Internal system functions and procedures that do not interact with actors direct
    2. [x] - `p1` - **IF** the record was accepted as a pre-manifest-identity one: leave every `region-union` shared file out of the diff entirely, so no such file contributes an entry whichever identity its markers carry, because the record's identity matches no marker the resolved content carries and any entry a region comparison produced would report a region the template still owns as added or removed - `inst-cmp-skip-region-union-legacy`
 6. [x] - `p1` - **FOR EACH** changed file in the diff: - `inst-cmp-for-each-file`
    1. [x] - `p1` - Check whether the developer has locally modified the file in the project - `inst-cmp-check-local-mod`
-   2. [x] - `p1` - **IF** both the template diff and a local developer modification affect the same file: - `inst-cmp-if-conflict`
+   2. [x] - `p1` - **IF** the project already holds what the target version wants for the file — the same bytes (for a `region-union` shared file, the same owned region), or no file or region where the target removes it: leave it out of the change set and continue with the next file, because there is nothing to apply and nothing to resolve - `inst-cmp-skip-already-at-target`
+   3. [x] - `p1` - **IF** both the template diff and a local developer modification affect the same file: - `inst-cmp-if-conflict`
       1. [x] - `p1` - Mark the file as a conflict in the change set, recording both the template-level change and the local modification - `inst-cmp-flag-conflict`
-   3. [x] - `p1` - **ELSE**: - `inst-cmp-else-clean`
+   4. [x] - `p1` - **ELSE**: - `inst-cmp-else-clean`
       1. [x] - `p1` - Add the file as a clean change-set entry (add / modify / remove) - `inst-cmp-add-clean-entry`
-7. [x] - `p1` - Assemble and **RETURN** the computed change set (clean entries + flagged conflicts) - `inst-cmp-return-changeset`
+7. [x] - `p1` - **FOR EACH** pending conflict the provenance record carries — a conflict the template's last applied upgrade left unresolved, named by its path and, for a region, its region key: - `inst-cmp-for-each-pending`
+   1. [x] - `p1` - **IF** the change set already holds an entry for the same path and region key: drop the pending conflict and keep that entry, because the diff already compares the project with the target there — a conflict is the same conflict against the newer content, and a clean entry means the file holds what the template last wrote, so the developer took it - `inst-cmp-pending-superseded`
+   2. [x] - `p1` - **IF** the target version no longer owns that place — the path lies outside its declared ownership boundaries, a region entry's path is no longer a `region-union` shared file owning that region key, a whole-file entry's path has become one, or the record was accepted as a pre-manifest-identity one and the entry names a region: drop the pending conflict, leaving the file to the developer - `inst-cmp-pending-released`
+   3. [x] - `p1` - **IF** the project holds the target version's content there — the same bytes or owned region, or no file or region where the target has none — or the developer has removed the file or the region: drop the pending conflict as resolved - `inst-cmp-pending-resolved`
+   4. [x] - `p1` - Add it to the change set as a conflict against the target version's content, marked as left by an earlier upgrade - `inst-cmp-pending-reoffer`
+8. [x] - `p1` - Assemble and **RETURN** the computed change set (clean entries + flagged conflicts) - `inst-cmp-return-changeset`
 
 ### Apply Change Set Non-Destructively; Support Rollback; Update Provenance
 
@@ -147,7 +154,9 @@ Internal system functions and procedures that do not interact with actors direct
 2. [x] - `p1` - **TRY**: - `inst-app-try`
    1. [x] - `p1` - **FOR EACH** clean entry in the change set, in dependency order: - `inst-app-for-each-entry`
       1. [x] - `p1` - Apply the entry to the project root within the template's ownership boundary: for an exclusive subtree, write or remove the whole file; for a `region-union` shared file, rewrite only the template's own marker-delimited region(s) in place, leaving every co-owning template's region byte-for-byte untouched - `inst-app-apply-entry`
-   2. [x] - `p1` - Update `target` the selected applied template's provenance record to the newer version and set its occupied ownership boundary to the target version's declared ownership boundary — its exclusive subtrees and shared-file entries — as part of the same atomic application as the project-file writes above, not after it; every other record is written back unchanged - `inst-app-update-prov`
+   2. [x] - `p1` - Update `target` the selected applied template's provenance record to the newer version and set its occupied ownership boundary to the target version's declared ownership boundary — its exclusive subtrees and shared-file entries — as part of the same atomic application as the project-file writes above, not after it, whether or not conflicts are left; every other record is written back unchanged - `inst-app-update-prov`
+      1. [x] - `p1` - **IF** the change set holds conflicts: set the record's pending conflicts to them, each by its path and, for a region conflict, its region key, replacing the pending conflicts the record held, which compute has already offered again in this change set or dropped; every conflict is still unresolved, because the application writes no conflicting file - `inst-app-record-pending`
+      2. [x] - `p1` - **ELSE**: leave the record without pending conflicts - `inst-app-clear-pending`
 3. [x] - `p1` - **CATCH** application error, including a failure writing the updated provenance record: - `inst-app-catch`
    1. [x] - `p1` - Restore `target` all affected files, including the provenance file, from the pre-upgrade snapshot, attempting every file even when restoring an earlier one fails; when every file is restored, the project is byte-for-byte unchanged - `inst-app-restore-on-error`
       1. [x] - `p1` - **IF** restoring a file fails: record that file and the failure, and continue with the next file - `inst-app-record-restore-failure`
@@ -211,6 +220,10 @@ Because a source-spec address may legitimately begin serving a different templat
 
 The change set for a record admitted on the repository-name match covers that template's exclusive subtrees only. Owned regions are matched by the identity the record carries, which no resolved version declares in its markers any more, so every `region-union` shared file **MUST** be left out of that change set whichever identity its markers carry, rather than contributing an entry a region comparison across the two identity schemes produced.
 
+A file, or an owned region of a shared file, whose project content already equals the target version's, or which is absent where the target removes it, **MUST** be left out of the change set, neither a clean entry nor a conflict.
+
+Each pending conflict the record carries **MUST** be offered again as a conflict against the target version's content, once, until it clears. It clears when the diff itself holds an entry at the same place, when the target no longer owns that place, when the project holds the target's content there, or when the developer has removed the file or the region. A malformed list of pending conflicts **MUST** be refused before any version is resolved or any project file is read.
+
 **Implements**:
 - `cpt-frontx-flow-upgrade-changeset-review-approval`
 - `cpt-frontx-algo-upgrade-changeset-compute`
@@ -223,6 +236,8 @@ The change set for a record admitted on the repository-name match covers that te
 - [x] `p1` - **ID**: `cpt-frontx-dod-upgrade-changeset-apply`
 
 The system **MUST** apply the approved change set non-destructively by writing only the approved entries as template content within the selected template's ownership boundary — rewriting only that template's own marker-delimited region(s) in a shared file and leaving every co-owning template's region untouched — retain a pre-upgrade snapshot for rollback, and update the selected applied template's provenance record to the newer version and to that version's declared ownership boundary upon successful application.
+
+The application writes no conflicting file, so every conflict of the approved change set is still unresolved once it has run. The system **MUST** still move the record to the newer version, so that a later upgrade diffs from the content the project now holds, and **MUST** keep each conflict in the record as a pending conflict, so that it is not lost. The pending conflicts written replace the ones the record held. The rule is the same whoever approves, including an invoker that approves without presenting the change set first, such as the CLI's `--yes`. There is no command to mark a pending conflict resolved: a developer who merges the template's change into their own edit by hand keeps seeing it, until the file holds the target's content, the template stops owning the path, or the developer removes the entry from the record.
 
 Once the application has succeeded, when the set of applied templates with a bundle changed, the system **MUST** invoke the AI content installer's bundle-list rewrite (`cpt-frontx-algo-ai-content-install-rewrite-bundle-list`). The bundle list is derived content outside the approved change set and outside the snapshot: a warning the rewrite returns **MUST** be reported with the applied outcome and **MUST NOT** undo the upgrade.
 
@@ -270,7 +285,11 @@ The system **MUST** provide exactly one change-set engine in `cpt-frontx-compone
 - [x] The computed diff and the applied change set are scoped to the ownership boundary the target version of the selected template declares: whole files for exclusive subtrees, and only the template's own marker-delimited region(s) for a shared file, leaving every co-owning template's region byte-for-byte unchanged.
 - [x] The change set holds the files the two versions add, modify and remove whichever version the local inventory holds, because each version's files come from the content fetched for it.
 - [x] No file outside the target version's declared ownership boundaries, such as the template's manifest, a README or anything under `.git/`, enters the change set, and a file the target version stops declaring is not removed.
-- [x] Approving the change set writes only the approved entries as template content and updates the selected applied template's provenance record to the newer version.
+- [x] Approving the change set writes only the approved entries as template content and updates the selected applied template's provenance record to the newer version, whether or not the change set holds conflicts.
+- [x] Approving a change set that holds a conflict leaves the conflicting file untouched and keeps the conflict as a pending conflict in the record; the next upgrade offers it again against its target's content, and offers none of the clean changes already applied.
+- [x] A pending conflict stops being offered once the file or region holds the target's content, the developer removes it, or the target no longer owns its path; a later version that changes the path again yields one conflict against the newer content.
+- [x] After an upgrade that left a conflict, an upgrade to a later version diffs from the version the record moved to, so the target's changes are delivered relative to the content the project holds.
+- [x] A file whose project content already equals the target version's, or which is absent where the target removes it, is neither a clean entry nor a conflict in the change set.
 - [x] After an applied upgrade the selected template's provenance record carries the target version's declared ownership boundary as its occupied ownership boundary, every other record is unchanged, and a record that held the whole-repository value `.` carries the declared boundary from then on.
 - [x] Declining the change set leaves the project byte-for-byte unchanged, with no file created, modified, or deleted.
 - [x] Applying a change set and then rolling it back restores the exact pre-upgrade template content, including the provenance record.

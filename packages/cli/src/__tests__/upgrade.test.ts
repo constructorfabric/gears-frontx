@@ -12,6 +12,8 @@ import type { ChangeSet, ConflictEntry } from '../upgrade/types';
 import type { ContentItem, ReadContentItemsFn } from '../scaffold/types';
 import type { FetchFn } from '../resolver/types';
 import type { OwnershipBoundary } from '../manifest/types';
+import type { ProvenanceRecord } from '../provenance/types';
+import { describeInvalidRecord, isValidProvenanceRecord } from '../provenance/validate';
 
 // Content items live SEPARATELY from the manifest, in a registry keyed by
 // "name@version", and are read via the injected `readContentItems` seam
@@ -723,5 +725,255 @@ describe('upgradeChangeSetReviewApproval (F14 change-set engine flow)', () => {
     // src/App.tsx sits between the two failures and is still restored.
     expect(files.get(appPath)).toBe('v1 content');
     expect(files.get(newPath)).toBe('new file');
+  });
+});
+
+// #806: a conflict left by an approved upgrade is offered again. The record
+// moves to the target and keeps each open conflict as a pending entry
+// (inst-app-record-pending); the next compute offers it again until it clears
+// (inst-cmp-for-each-pending and the steps under it).
+describe('a conflict left unresolved after approval (#806)', () => {
+  const provPath = `${PROJ_ROOT}/.frontx/provenance.json`;
+  const appPath = `${PROJ_ROOT}/src/App.tsx`;
+  const newPath = `${PROJ_ROOT}/src/new.ts`;
+  const oldPath = `${PROJ_ROOT}/src/old.ts`;
+
+  // 3.0.0 changes src/App.tsx again; 4.0.0 gives up `src` for `lib`.
+  registerVersion('my-template', '3.0.0', [{ path: 'src/App.tsx', content: 'v3 content' }, { path: 'src/new.ts', content: 'new file' }], SRC_SUBTREE);
+  registerVersion('my-template', '4.0.0', [{ path: 'lib/x.ts', content: 'x' }], { exclusiveSubtrees: ['lib'], sharedFiles: [] });
+
+  // A project seeded from 1.0.0 whose developer edited src/App.tsx.
+  function editedProject(appContent = 'locally modified content') {
+    return new Map<string, string>([
+      [provPath, JSON.stringify([BASE_PROVENANCE], null, 2)],
+      [appPath, appContent],
+      [oldPath, 'old file'],
+    ]);
+  }
+
+  function flowDeps(files: Map<string, string>, onPresent?: (cs: ChangeSet) => void): UpgradeFlowDeps {
+    return {
+      readProvenance: async () => record(files),
+      fetchFn,
+      readProjectFile: async (p) => files.get(p) ?? null,
+      readContentItems,
+      writeProjectFile: async (p, c) => { files.set(p, c); },
+      removeProjectFile: async (p) => { files.delete(p); },
+      writeProvenance: async (p, c) => { files.set(p, c); },
+      presentAndGetApproval: async (cs) => {
+        onPresent?.(cs);
+        return 'approved';
+      },
+    };
+  }
+
+  const record = (files: Map<string, string>) => (JSON.parse(files.get(provPath)!) as ProvenanceRecord[])[0];
+
+  async function upgradeTwice(files: Map<string, string>, secondTarget: string, between?: () => void) {
+    await upgradeChangeSetReviewApproval(PROJ_ROOT, '2.0.0', flowDeps(files));
+    between?.();
+    let second: ChangeSet | undefined;
+    const result = await upgradeChangeSetReviewApproval(PROJ_ROOT, secondTarget, flowDeps(files, (cs) => { second = cs; }));
+    return { second: second!, result };
+  }
+
+  it('applies the clean entries, leaves the conflict, moves the record and keeps the conflict as pending', async () => {
+    const files = editedProject();
+
+    const result = await upgradeChangeSetReviewApproval(PROJ_ROOT, '2.0.0', flowDeps(files));
+
+    expect(result.status).toBe('applied');
+    expect(files.get(appPath)).toBe('locally modified content');
+    expect(files.get(newPath)).toBe('new file');
+    expect(files.has(oldPath)).toBe(false);
+    expect(record(files)).toMatchObject({
+      scaffoldedFromVersion: '2.0.0',
+      occupiedOwnershipBoundary: SRC_SUBTREE,
+      pendingConflicts: [{ path: 'src/App.tsx' }],
+    });
+  });
+
+  it('offers the pending conflict again on the next upgrade, against the target content, and nothing already applied', async () => {
+    const { second } = await upgradeTwice(editedProject(), '2.0.0');
+
+    expect(second.baselineVersion).toBe('2.0.0');
+    expect(second.clean).toEqual([]);
+    expect(second.conflicts).toEqual([
+      { path: 'src/App.tsx', templateKind: 'modify', templateContent: 'v2 content', localContent: 'locally modified content', pending: true },
+    ]);
+  });
+
+  it('clears the entry once the developer takes the template content', async () => {
+    const files = editedProject();
+    const { second } = await upgradeTwice(files, '2.0.0', () => files.set(appPath, 'v2 content'));
+
+    expect(second).toMatchObject({ clean: [], conflicts: [] });
+    expect(record(files).pendingConflicts).toBeUndefined();
+  });
+
+  it('clears the entry once the developer removes the file', async () => {
+    const files = editedProject();
+    const { second } = await upgradeTwice(files, '2.0.0', () => files.delete(appPath));
+
+    expect(second.conflicts).toEqual([]);
+    expect(record(files).pendingConflicts).toBeUndefined();
+  });
+
+  it('offers one conflict, against the newer content, when a later version changes the path again', async () => {
+    const files = editedProject();
+    const { second } = await upgradeTwice(files, '3.0.0');
+
+    expect(second.conflicts).toEqual([
+      { path: 'src/App.tsx', templateKind: 'modify', templateContent: 'v3 content', localContent: 'locally modified content' },
+    ]);
+    expect(record(files)).toMatchObject({ scaffoldedFromVersion: '3.0.0', pendingConflicts: [{ path: 'src/App.tsx' }] });
+  });
+
+  it('drops the entry when the target no longer declares the path, leaving the file to the developer', async () => {
+    const files = editedProject();
+    const { second } = await upgradeTwice(files, '4.0.0');
+
+    expect(second.conflicts).toEqual([]);
+    expect(files.get(appPath)).toBe('locally modified content');
+    expect(record(files).pendingConflicts).toBeUndefined();
+  });
+
+  it('leaves out of the change set every file already holding the target content, including an add', async () => {
+    const files = new Map<string, string>([
+      [appPath, 'v2 content'],
+      [newPath, 'new file'],
+    ]);
+
+    const result = await computeChangeSet(PROJ_ROOT, '2.0.0', {
+      readProvenance: async () => BASE_PROVENANCE,
+      fetchFn,
+      readProjectFile: async (p) => files.get(p) ?? null,
+      readContentItems,
+    });
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.changeSet).toMatchObject({ clean: [], conflicts: [] });
+  });
+
+  describe('a pending conflict in an owned region of a shared file', () => {
+    const SHARED = 'app.config.js';
+    const sharedBoundary: OwnershipBoundary = {
+      exclusiveSubtrees: [],
+      sharedFiles: [{ path: SHARED, mergeStrategy: 'region-union', ownedRegions: ['setup'] }],
+    };
+    const region = (body: string) => ['// frontx:region my-template:setup', body, '// frontx:endregion my-template:setup'].join('\n');
+    const other = ['// frontx:region other-template:extra', 'const other = 1;', '// frontx:endregion other-template:extra'].join('\n');
+    registerVersion('my-template', '5.0.0', [{ path: SHARED, content: region('const setup = 5;') }], sharedBoundary);
+    const pendingRecord: ProvenanceRecord = {
+      ...BASE_PROVENANCE,
+      scaffoldedFromVersion: '5.0.0',
+      pendingConflicts: [{ path: SHARED, regionKey: 'setup' }],
+    };
+
+    async function computeWith(localFile: string) {
+      return computeChangeSet(PROJ_ROOT, '5.0.0', {
+        readProvenance: async () => pendingRecord,
+        fetchFn,
+        readProjectFile: async (p) => (p === `${PROJ_ROOT}/${SHARED}` ? localFile : null),
+        readContentItems,
+      });
+    }
+
+    it('is offered again for that region only while the region differs from the target', async () => {
+      const local = `${region('const setup = "mine";')}\n${other}`;
+      const result = await computeWith(local);
+      expect(result.ok && result.changeSet.conflicts).toEqual([
+        { path: SHARED, templateKind: 'modify', templateContent: region('const setup = 5;'), localContent: local, regionKey: 'setup', pending: true },
+      ]);
+    });
+
+    it('clears once the region holds the target content, whatever the other template region holds', async () => {
+      const result = await computeWith(`${region('const setup = 5;')}\n${other}`);
+      expect(result.ok && result.changeSet.conflicts).toEqual([]);
+    });
+  });
+
+  it('restores the files and the prior provenance when the provenance write fails with a conflict left', async () => {
+    const files = editedProject();
+    const before = new Map(files);
+    const changeSet: ChangeSet = {
+      templateIdentity: 'my-template',
+      baselineVersion: '1.0.0',
+      targetVersion: '2.0.0',
+      clean: [{ kind: 'add', path: 'src/new.ts', content: 'new file' }],
+      conflicts: [{ path: 'src/App.tsx', templateKind: 'modify', templateContent: 'v2 content', localContent: 'locally modified content' }],
+    };
+
+    const applyResult = await applyChangeSet(changeSet, PROJ_ROOT, BASE_PROVENANCE, {
+      readProjectFile: async (p) => files.get(p) ?? null,
+      writeProjectFile: async (p, c) => { files.set(p, c); },
+      removeProjectFile: async (p) => { files.delete(p); },
+      writeProvenance: async () => { throw new Error('disk full'); },
+    }, SRC_SUBTREE);
+
+    expect(applyResult.ok).toBe(false);
+    expect(files).toEqual(before);
+  });
+});
+
+// Records written before `pendingConflicts` existed carry no such field and
+// stay valid; a present field must be a list of safe entries
+// (cpt-frontx-algo-composed-provenance-pending-conflicts-read).
+describe('pending conflicts in the provenance record format', () => {
+  const malformed: Array<[string, unknown]> = [
+    ['not a list', { path: 'src/a.ts' }],
+    ['an entry without a path', [{ regionKey: 'setup' }]],
+    ['a path that climbs out of the project', [{ path: 'src/../../outside.txt' }]],
+    ['an absolute path', [{ path: '/etc/passwd' }]],
+    ['an empty region key', [{ path: 'a.js', regionKey: '' }]],
+  ];
+
+  it('accepts a record without the field, and one with valid entries', () => {
+    expect(isValidProvenanceRecord(BASE_PROVENANCE)).toBe(true);
+    expect(isValidProvenanceRecord({ ...BASE_PROVENANCE, pendingConflicts: [] })).toBe(true);
+    expect(
+      isValidProvenanceRecord({ ...BASE_PROVENANCE, pendingConflicts: [{ path: 'src/a.ts' }, { path: 'a.js', regionKey: 'setup' }] }),
+    ).toBe(true);
+  });
+
+  it.each(malformed)('refuses a record whose pending conflicts are %s, naming the field', (_label, value) => {
+    const bad = { ...BASE_PROVENANCE, pendingConflicts: value };
+    expect(isValidProvenanceRecord(bad)).toBe(false);
+    expect(describeInvalidRecord(bad)).toMatch(/pendingConflicts/);
+  });
+
+  it('refuses to compute from an unvalidated record with malformed pending conflicts, reading no project file', async () => {
+    const reads: string[] = [];
+    const result = await computeChangeSet(PROJ_ROOT, '2.0.0', {
+      readProvenance: async () => ({ ...BASE_PROVENANCE, pendingConflicts: [{ path: '../outside' }] }) as ProvenanceRecord,
+      fetchFn,
+      readProjectFile: async (p) => { reads.push(p); return null; },
+      readContentItems,
+    });
+    expect(result.ok).toBe(false);
+    expect(!result.ok && result.reason).toBe('invalid-provenance');
+    expect(reads).toEqual([]);
+  });
+
+  it('upgrades a record written before the field existed exactly as before', async () => {
+    const files = new Map<string, string>([
+      [`${PROJ_ROOT}/.frontx/provenance.json`, JSON.stringify([BASE_PROVENANCE], null, 2)],
+      [`${PROJ_ROOT}/src/App.tsx`, 'v1 content'],
+      [`${PROJ_ROOT}/src/old.ts`, 'old file'],
+    ]);
+    const result = await upgradeChangeSetReviewApproval(PROJ_ROOT, '2.0.0', {
+      readProvenance: async () => BASE_PROVENANCE,
+      fetchFn,
+      readProjectFile: async (p) => files.get(p) ?? null,
+      readContentItems,
+      writeProjectFile: async (p, c) => { files.set(p, c); },
+      removeProjectFile: async (p) => { files.delete(p); },
+      writeProvenance: async (p, c) => { files.set(p, c); },
+      presentAndGetApproval: async () => 'approved',
+    });
+    expect(result.status).toBe('applied');
+    const [stored] = JSON.parse(files.get(`${PROJ_ROOT}/.frontx/provenance.json`)!) as ProvenanceRecord[];
+    expect(stored).toEqual({ ...BASE_PROVENANCE, scaffoldedFromVersion: '2.0.0', occupiedOwnershipBoundary: SRC_SUBTREE });
   });
 });

@@ -19,6 +19,21 @@ export interface ProvenanceRecord {
   scaffoldedFromVersion: string;
   sourceSpec: string;
   occupiedOwnershipBoundary?: OwnershipBoundary | typeof LEGACY_WHOLE_REPOSITORY_BOUNDARY;
+  // The conflicts the template's last applied upgrade left unresolved, which
+  // the next upgrade offers again. Absent on a record written before the field
+  // existed and on one whose last upgrade left no conflict; both mean none.
+  pendingConflicts?: PendingConflict[];
+}
+
+/**
+ * One conflict an applied upgrade left unresolved. Every entry was left by the
+ * upgrade that moved the record to its `scaffoldedFromVersion`, so the entry
+ * carries no version of its own. `regionKey` is present only for a conflict
+ * within one owned region of a `region-union` shared file.
+ */
+export interface PendingConflict {
+  path: string;
+  regionKey?: string;
 }
 
 /**

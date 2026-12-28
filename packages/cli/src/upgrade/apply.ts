@@ -208,15 +208,38 @@ export async function applyChangeSet(
     // which restores every snapshotted file — `provPath` included,
     // snapshotted at the top of this function — so the prior provenance
     // bytes come back exactly like any rolled-back project file.
-    updatedRecords = existingRecords.map((record, index) =>
-      index === targetIndex
-        ? {
-            ...record,
-            scaffoldedFromVersion: changeSet.targetVersion,
-            ...(targetBoundary ? { occupiedOwnershipBoundary: declaredBoundary({ occupiedOwnershipBoundary: targetBoundary }) } : {}),
-          }
-        : record,
-    );
+    // The record moves to the target version and its declared boundary on
+    // every applied upgrade, conflicts or not: the clean entries just written
+    // are the target's content, so a later upgrade must diff from the target.
+    // Holding the record at the baseline instead (the first fix tried for #806)
+    // made a later upgrade to another version diff from content the project no
+    // longer held.
+    const { pendingConflicts: _previousPending, ...target } = existingRecords[targetIndex];
+    let updatedRecord: ProvenanceRecord = {
+      ...target,
+      scaffoldedFromVersion: changeSet.targetVersion,
+      ...(targetBoundary ? { occupiedOwnershipBoundary: declaredBoundary({ occupiedOwnershipBoundary: targetBoundary }) } : {}),
+    };
+    // @cpt-begin:cpt-frontx-algo-upgrade-changeset-apply:p1:inst-app-record-pending
+    // Every conflict of this change set is still unresolved: the application
+    // writes no conflicting file. They replace the record's earlier pending
+    // conflicts, which compute has already offered again in this change set or
+    // dropped (inst-cmp-for-each-pending), so nothing is lost by replacing them.
+    if (changeSet.conflicts.length > 0) {
+      updatedRecord = {
+        ...updatedRecord,
+        pendingConflicts: changeSet.conflicts.map(({ path, regionKey }) => ({
+          path,
+          ...(regionKey !== undefined ? { regionKey } : {}),
+        })),
+      };
+    }
+    // @cpt-end:cpt-frontx-algo-upgrade-changeset-apply:p1:inst-app-record-pending
+    // @cpt-begin:cpt-frontx-algo-upgrade-changeset-apply:p1:inst-app-clear-pending
+    // Otherwise the record carries no pending conflicts: the field is left out,
+    // so a record with none looks like one written before the field existed.
+    // @cpt-end:cpt-frontx-algo-upgrade-changeset-apply:p1:inst-app-clear-pending
+    updatedRecords = existingRecords.map((record, index) => (index === targetIndex ? updatedRecord : record));
     await deps.writeProvenance(provPath, JSON.stringify(updatedRecords, null, 2));
     // @cpt-end:cpt-frontx-algo-upgrade-changeset-apply:p1:inst-app-update-prov
   } catch (err) {

@@ -215,7 +215,10 @@ describe('change-set classification over any (baseline, target, local)', () => {
     return { baseline, target };
   }
 
-  it('puts every path where baseline and target differ in exactly one of clean/conflicts', async () => {
+  // A path whose local content already equals the target's (or is absent
+  // where the target removes it) has nothing to apply, so it is in neither
+  // list (inst-cmp-skip-already-at-target).
+  it('puts every path where baseline and target differ, and local is not already at the target, in exactly one of clean/conflicts', async () => {
     await fc.assert(
       fc.asyncProperty(exclusiveScenario, async (s) => {
         const { changeSet } = await computeOk(s, projectFor(s));
@@ -228,10 +231,11 @@ describe('change-set classification over any (baseline, target, local)', () => {
           // and how, is the open question of #807, covered by the known-failure
           // test below, so this property does not pin today's answer.
           if (differs && userDeleted(p)) continue;
+          const atTarget = (s.local[p] ?? null) === (target[p] ?? null);
           const occurrences =
             changeSet.clean.filter((e) => e.path === p).length + changeSet.conflicts.filter((e) => e.path === p).length;
-          expect(occurrences).toBe(differs ? 1 : 0);
-          if (!differs) continue;
+          expect(occurrences).toBe(differs && !atTarget ? 1 : 0);
+          if (!differs || atTarget) continue;
           const localSameAsBaseline = (s.local[p] ?? null) === (baseline[p] ?? null);
           const isConflict = changeSet.conflicts.some((e) => e.path === p);
           expect(isConflict).toBe(!localSameAsBaseline);
@@ -304,16 +308,15 @@ describe('change-set classification over any (baseline, target, local)', () => {
     expect(project.files.has(`${ROOT}/src/a.ts`)).toBe(false);
   });
 
-  // Known failure, tracked in #806 (cpt-frontx-algo-upgrade-changeset-compute,
-  // inst-cmp-flag-conflict; approval is inst-if-approved in the same FEATURE).
-  // Counterexample (shrunk): baseline {src/a.ts: ""}, target {src/a.ts: "x"},
-  // local {src/a.ts: "edited:"}. The change set flags src/a.ts as a conflict,
-  // the developer approves (open conflicts do not block approval), apply skips
-  // the file and bumps provenance to 2.0.0, and the next compute reports
-  // nothing: the template change is lost. #806 allows two fixes — refuse
-  // approval while conflicts are open, or keep reporting the change on the next
-  // upgrade — so both tests below accept either. Flip them to `it` once #806
-  // is resolved.
+  // Fixed in #806 (cpt-frontx-algo-upgrade-changeset-apply,
+  // inst-app-record-pending). Counterexample the property found (shrunk):
+  // baseline {src/a.ts: ""}, target {src/a.ts: "x"}, local {src/a.ts:
+  // "edited:"}. The change set flags src/a.ts as a conflict, the developer
+  // approves, and apply skips the file. Provenance moved to 2.0.0 with nothing
+  // else, so the next compute reported nothing and the template change was
+  // lost. Now the record keeps src/a.ts as a pending conflict, and the next
+  // compute offers it again. The tests still accept the other fix #806
+  // allowed (refusing approval while conflicts are open).
   const conflictScenario: ExclusiveScenario = {
     baseline: { version: '1.0.0', boundary: { exclusiveSubtrees: ['src'], sharedFiles: [] }, files: { 'src/a.ts': '' } },
     target: { version: '2.0.0', boundary: { exclusiveSubtrees: ['src'], sharedFiles: [] }, files: { 'src/a.ts': 'x' } },
@@ -333,7 +336,7 @@ describe('change-set classification over any (baseline, target, local)', () => {
     });
   }
 
-  it.fails('known failure #806: a change left as a conflict is not lost by approving the upgrade (example)', async () => {
+  it('#806: a change left as a conflict is not lost by approving the upgrade (example)', async () => {
     const project = projectFor(conflictScenario);
     const applied = await upgradeAcceptingEverything(conflictScenario, project);
     // Fix A: approval refused while conflicts are open. Nothing else to check.
@@ -346,9 +349,9 @@ describe('change-set classification over any (baseline, target, local)', () => {
 
   // Only conflicts whose local content still differs from the target count: when
   // the developer's file already equals the target, nothing is lost by dropping
-  // the conflict. A fixed seed plus the shrunk example keep `it.fails`
-  // deterministic: only ~3% of random scenarios reach a lost change.
-  it.fails('known failure #806: a change left as a conflict is not lost by approving the upgrade (property)', async () => {
+  // the conflict. Only ~3% of random scenarios reach a lost change, so the
+  // shrunk counterexample stays in `examples` and always runs.
+  it('#806: a change left as a conflict is not lost by approving the upgrade (property)', async () => {
     await fc.assert(
       fc.asyncProperty(exclusiveScenario, async (s) => {
         const { target } = oracle(s);
@@ -362,7 +365,37 @@ describe('change-set classification over any (baseline, target, local)', () => {
         const reported = new Set(next.ok ? next.changeSet.conflicts.map((c) => c.path) : []);
         for (const c of lost) expect(reported.has(c.path)).toBe(true);
       }),
-      { seed: 806, examples: [[conflictScenario]] },
+      { examples: [[conflictScenario]] },
+    );
+  });
+
+  // The #806 rule end to end (inst-app-record-pending,
+  // inst-cmp-for-each-pending): the record always moves to the target and keeps
+  // each conflict left unresolved, and recomputing offers exactly those again —
+  // no clean change already applied, every conflict whose file still differs
+  // from the target.
+  it('after an approved upgrade, recomputing offers exactly the conflicts still left and nothing already applied', async () => {
+    await fc.assert(
+      fc.asyncProperty(exclusiveScenario, async (s) => {
+        const { target } = oracle(s);
+        const project = projectFor(s);
+        const first = await computeOk(s, project);
+        const applied = await upgradeAcceptingEverything(s, project);
+        expect(applied.status).toBe('applied');
+        const left = first.changeSet.conflicts.map((c) => c.path).filter((p) => (s.local[p] ?? null) !== (target[p] ?? null));
+        const stored = firstRecord(project.files.get(PROV_PATH));
+        expect(stored?.scaffoldedFromVersion).toBe(s.target.version);
+        expect((stored?.pendingConflicts ?? []).map((e) => e.path).sort()).toEqual(
+          first.changeSet.conflicts.map((c) => c.path).sort(),
+        );
+        const next = await computeFor(project, [s.baseline, s.target], s.target.version);
+        expect(next.ok).toBe(true);
+        if (!next.ok) return;
+        expect(next.changeSet.clean).toEqual([]);
+        expect(next.changeSet.conflicts.map((c) => c.path).sort()).toEqual([...left].sort());
+        for (const c of next.changeSet.conflicts) expect(c.pending).toBe(true);
+      }),
+      { examples: [[conflictScenario]] },
     );
   });
 });

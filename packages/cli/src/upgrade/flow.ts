@@ -134,8 +134,8 @@ export async function upgradeChangeSetReviewApproval(
     // @cpt-end:cpt-frontx-state-upgrade-changeset-lifecycle:p1:inst-st-approved-to-applied
 
     // @cpt-begin:cpt-frontx-flow-upgrade-changeset-review-approval:p1:inst-update-provenance
-    // The record's new version and the target version's declared boundary are written
-    // inside applyChangeSet — inst-app-update-prov
+    // The record's new version, the target version's declared boundary and the
+    // conflicts left unresolved are written inside applyChangeSet — inst-app-update-prov
     // @cpt-end:cpt-frontx-flow-upgrade-changeset-review-approval:p1:inst-update-provenance
 
     // @cpt-begin:cpt-frontx-flow-upgrade-changeset-review-approval:p1:inst-return-success

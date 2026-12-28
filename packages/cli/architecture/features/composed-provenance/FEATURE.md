@@ -17,6 +17,7 @@ description: Specifies recursive resolution of a preset's referenced templates i
   - [Composed-Template Recursive Resolution](#composed-template-recursive-resolution)
   - [Project Provenance Record Write](#project-provenance-record-write)
   - [Occupied Boundary Read](#occupied-boundary-read)
+  - [Pending Conflicts Read](#pending-conflicts-read)
 - [4. States (CDSL)](#4-states-cdsl)
   - [Composition Resolution State Machine](#composition-resolution-state-machine)
 - [5. Definitions of Done](#5-definitions-of-done)
@@ -41,6 +42,8 @@ Resolves a preset's referenced templates recursively through the shared resolver
 This feature realizes the preset (referenced-template) recursive resolution decided in `cpt-frontx-cli-adr-composed-template-resolution` and the per-applied-template provenance decided in `cpt-frontx-cli-adr-project-provenance-record`, and owns the concrete provenance schema per `cpt-frontx-adr-contract-schema-ownership`. It covers the recursive resolution of a preset's referenced templates through the shared resolver into a deterministic per-template composition set handed unmodified to the pre-flight ownership-boundary conflict check for pre-write collision arbitration, the assembly of the full set in one operation, and the writing of one provenance record per applied template. The provenance is a set of records, one per applied template, with no single whole-repository origin. The provenance store is a single file `.frontx/provenance.json` at the repository root, holding the SET of records — one record per applied template, so this single file contains the whole set, consistent with "no single whole-repository origin record"; each record's field layout is already documented in this feature. This feature is the OWNER of `cpt-frontx-contract-project-provenance`.
 
 Each record's occupied ownership boundary is the declared ownership boundary the template was applied with: the exclusive subtrees and shared-file entries its manifest declares, as the composition set resolved them. Seed and add write it, add reads it as the ground the template occupies (`cpt-frontx-flow-cli-scaffolding-add-template`), and an upgrade rewrites it to the target version's declared boundary when it updates the record (`cpt-frontx-feature-upgrade-changeset`). The AI content installer (`cpt-frontx-feature-ai-content-install`) reads the records at run time, each one's identity and occupied ownership boundary, to decide which applied templates have a `.frontx/ai/<template-identity>/` bundle to list in a root rules file (`cpt-frontx-algo-ai-content-install-rewrite-bundle-list`). That is a read of data governed by `cpt-frontx-contract-project-provenance`, which this feature owns, and it adds no feature dependency in either direction.
+
+A record can also carry pending conflicts: the conflicts the template's last applied upgrade left unresolved, each named by its path and, for a conflict within an owned region of a shared file, its region key. Seed and add never write them. An upgrade writes them when its approved change set holds conflicts, and the next upgrade reads them to offer each conflict again (`cpt-frontx-feature-upgrade-changeset`). A record written before the field existed carries none and stays valid.
 
 **Requirements**: `cpt-frontx-fr-cli-composed-template-resolution`
 
@@ -140,7 +143,7 @@ Each record's occupied ownership boundary is the declared ownership boundary the
 
 **Input**: repository root path; the set of applied templates, each with its identity, applied-from version, source-spec that re-resolves it, and its declared ownership boundary as the composition set resolved it. Seed supplies every applied template from the composition set (`cpt-frontx-flow-composed-provenance-scaffold-composed-project`). Add supplies each newly applied template with the declared ownership boundary its staged-assembly entry carries, together with the repository's existing records, which are written back as read (`cpt-frontx-flow-cli-scaffolding-add-template`).
 
-**Output**: one in-repository provenance record written per applied template — the provenance set; or a write error. The concrete schema (`cpt-frontx-contract-project-provenance`): a set of records, one per applied template, each record `{ template identity, applied-from version, source-spec, occupied ownership boundary }`, with no single whole-repository origin record. The occupied ownership boundary holds the template's exclusive subtrees and its shared-file entries, each shared-file entry with its path, merge strategy and owned regions, in the shape the template manifest declares them (`cpt-frontx-contract-template-manifest`). The whole set is held in a single file `.frontx/provenance.json` at the repository root.
+**Output**: one in-repository provenance record written per applied template — the provenance set; or a write error. The concrete schema (`cpt-frontx-contract-project-provenance`): a set of records, one per applied template, each record `{ template identity, applied-from version, source-spec, occupied ownership boundary, pending conflicts }`, with no single whole-repository origin record. The pending conflicts are optional: a list of entries, each `{ path, region key }` with the region key present only for a conflict within an owned region of a `region-union` shared file, left out when there are none. Every entry was left by the upgrade that moved the record to its applied-from version, so an entry carries no version of its own. The occupied ownership boundary holds the template's exclusive subtrees and its shared-file entries, each shared-file entry with its path, merge strategy and owned regions, in the shape the template manifest declares them (`cpt-frontx-contract-template-manifest`). The whole set is held in a single file `.frontx/provenance.json` at the repository root.
 
 Terminology (owned here as the provenance schema owner): a template's **declared ownership boundary** is what its manifest declares (`cpt-frontx-feature-template-manifest`) and what the pre-flight conflict check and assembler read before apply (`cpt-frontx-feature-cli-scaffolding`); the **occupied ownership boundary** is that same boundary recorded into the provenance record at apply time. The two terms name the one boundary at two lifecycle stages — declared before apply, occupied once recorded. An upgrade rewrites the occupied boundary to the target version's declared boundary when it updates the record (`cpt-frontx-feature-upgrade-changeset`), and the AI content installer reads it to decide whether the template has a bundle to list (`cpt-frontx-algo-ai-content-install-rewrite-bundle-list`).
 
@@ -172,6 +175,24 @@ A project created by a CLI that did not record boundaries holds records whose oc
 2. [x] - `p1` - **IF** the occupied ownership boundary is absent or is the whole-repository value `.` - `inst-ob-if-not-recorded`
    1. [x] - `p1` - **RETURN** boundary not recorded; the record is valid - `inst-ob-return-not-recorded`
 3. [x] - `p1` - **RETURN** an invalid-record error naming the occupied-ownership-boundary field, so the read of the provenance set fails as it does for any other malformed record field - `inst-ob-return-invalid`
+
+### Pending Conflicts Read
+
+- [x] `p2` - **ID**: `cpt-frontx-algo-composed-provenance-pending-conflicts-read`
+
+**Input**: one provenance record read from `.frontx/provenance.json`
+
+**Output**: the record's pending conflicts; or none; or an invalid-record error
+
+The record is a file in the repository that anyone can edit, and each entry names a file an upgrade reads, so an entry's path is checked here as well as where the upgrade uses it.
+
+**Steps**:
+
+1. [x] - `p1` - **IF** the record has no pending conflicts field, as every record written before the field existed - `inst-pc-if-absent`
+   1. [x] - `p1` - **RETURN** none; the record is valid - `inst-pc-return-none`
+2. [x] - `p1` - **IF** the field is a list whose every entry has a path that is a safe relative path — not absolute, no backslash, no empty, `.` or `..` segment — and, when it has a region key, a non-empty one - `inst-pc-if-recorded`
+   1. [x] - `p1` - **RETURN** those entries - `inst-pc-return-recorded`
+3. [x] - `p1` - **RETURN** an invalid-record error naming the pending-conflicts field, so the read of the provenance set fails as it does for any other malformed record field - `inst-pc-return-invalid`
 
 ## 4. States (CDSL)
 
@@ -213,11 +234,12 @@ The system **MUST** implement recursive resolution of a preset's referenced temp
 
 - [x] `p1` - **ID**: `cpt-frontx-dod-composed-provenance-provenance-at-scaffold`
 
-The system **MUST** write one in-repository provenance record per applied template at apply time, at seed and at add alike — each capturing that template's identity, its applied-from version, a re-resolvable source-spec, and its occupied ownership boundary, which is the declared ownership boundary it was applied with and never a placeholder value — as a set of records with no single whole-repository origin, so a later per-template upgrade can establish a precise diff baseline from the matching record and the AI content installer can tell which applied templates have a bundle — realizing `cpt-frontx-algo-composed-provenance-provenance-write`. A record whose occupied ownership boundary is absent or the whole-repository value `.` **MUST** read as valid with its boundary not recorded, and any other value that is not a boundary **MUST** make the record invalid — realizing `cpt-frontx-algo-composed-provenance-occupied-boundary-read`.
+The system **MUST** write one in-repository provenance record per applied template at apply time, at seed and at add alike — each capturing that template's identity, its applied-from version, a re-resolvable source-spec, and its occupied ownership boundary, which is the declared ownership boundary it was applied with and never a placeholder value — as a set of records with no single whole-repository origin, so a later per-template upgrade can establish a precise diff baseline from the matching record and the AI content installer can tell which applied templates have a bundle — realizing `cpt-frontx-algo-composed-provenance-provenance-write`. A record whose occupied ownership boundary is absent or the whole-repository value `.` **MUST** read as valid with its boundary not recorded, and any other value that is not a boundary **MUST** make the record invalid — realizing `cpt-frontx-algo-composed-provenance-occupied-boundary-read`. A record without pending conflicts **MUST** read as valid with none, and a pending-conflicts value that is not a list of entries with safe relative paths and, where present, non-empty region keys **MUST** make the record invalid — realizing `cpt-frontx-algo-composed-provenance-pending-conflicts-read`.
 
 **Implements**:
 - `cpt-frontx-algo-composed-provenance-provenance-write`
 - `cpt-frontx-algo-composed-provenance-occupied-boundary-read`
+- `cpt-frontx-algo-composed-provenance-pending-conflicts-read`
 
 **Contracts**: `cpt-frontx-contract-project-provenance` (OWNER), `cpt-frontx-seq-composed-project-scaffold`
 
@@ -234,5 +256,6 @@ The system **MUST** write one in-repository provenance record per applied templa
 - [x] An assembled repository contains one provenance record per applied template, each capturing that template's identity, its applied-from version, a re-resolvable source-spec, and its occupied ownership boundary — the exclusive subtrees and shared-file entries that template's manifest declares — with no single whole-repository origin record.
 - [x] Adding a template writes its record with the declared ownership boundary it was applied with and leaves every existing record, its occupied ownership boundary included, as it was read.
 - [x] A record whose occupied ownership boundary is absent or the whole-repository value `.` reads as valid with its boundary not recorded, and add and upgrade proceed for it as for any other record; a record whose occupied ownership boundary holds any other value that is not a boundary is refused as invalid.
+- [x] A record without pending conflicts reads as valid with none; a record whose pending conflicts are not a list of entries, or name a path that is absolute or climbs out of the project, or carry an empty region key, is refused as invalid.
 - [x] `cfs --json validate --artifact packages/cli/architecture/features/composed-provenance/FEATURE.md --skip-code` returns PASS.
 - [x] `cfs --json validate-toc packages/cli/architecture/features/composed-provenance/FEATURE.md` returns PASS.
