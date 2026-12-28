@@ -3,14 +3,16 @@
  * (`cpt-frontx-algo-extension-domain-governance-mount-execution`:
  * `inst-me-join-in-progress-mount`, `inst-me-await-unmount-settle`,
  * `inst-um-await-mount-settle`, `inst-um-after-mount-success`,
- * `inst-um-after-mount-failure`), run through a real `DefaultMfeRegistry`
+ * `inst-um-after-mount-failure`, `inst-um-superseded-by-mount`), run through a real `DefaultMfeRegistry`
  * with a Concurrent domain, the shipped `ConcurrentMountStrategy`, and
  * lifecycle mount/unmount held open by controllable promises.
  *
  * For one extension, over arbitrary interleavings of mount and unmount
  * requests and of lifecycle completions: at most one physical mount is in
  * flight, no physical unmount overlaps a physical mount, and the final state
- * matches the latest accepted request.
+ * matches the latest accepted request. Lifecycle always succeeds here, so the
+ * only request that takes its fallback is an unmount a later mount replaced
+ * while it waited on a mount in progress.
  */
 // @cpt-algo:cpt-frontx-algo-extension-domain-governance-mount-execution:p2
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -94,21 +96,23 @@ describe('Concurrent domain per-extension ordering properties', () => {
         const r = await run(steps);
         expect(r.handler.maxMountsInFlight).toBeLessThanOrEqual(1);
         expect(r.handler.overlaps).toEqual([]);
-        // Every request chain settles, and with lifecycle always succeeding every request succeeds.
-        expect(r.outcomes.every((o) => o === 'next')).toBe(true);
+        // Every request chain settles. With lifecycle always succeeding, a request fails only when it
+        // is an unmount that a later accepted mount replaced (inst-um-superseded-by-mount).
+        r.outcomes.forEach((outcome, i) => {
+          if (outcome === 'next') return;
+          expect(r.accepted[i]).toBe('unmount');
+          expect(r.accepted.slice(i + 1)).toContain('mount');
+        });
       }),
       { numRuns: 120 }
     );
   });
 
-  // Known failure, tracked in #809 (spec gap between `inst-me-join-in-progress-mount` and
-  // `inst-um-await-mount-settle`); the plain example test below shows the minimal counterexample.
-  // Deterministic: a fixed seed, and the shrunk counterexample is passed as an explicit example so
-  // it is tried first and the property fails for certain while the bug exists.
-  it.fails('the final state matches the latest accepted request (latest wins)', async () => {
-    // Shrunk counterexample: mount, unmount, mount, then every lifecycle completes.
-    // inst-me-join-in-progress-mount joins the second mount to the first; inst-um-await-mount-settle
-    // then runs the waiting unmount after it, so A ends unmounted although the latest request was a mount.
+  // Found #809: mount, unmount, mount used to end unmounted, because the second mount joined the
+  // first and the waiting unmount then ran. inst-um-superseded-by-mount fixed it; the shrunk
+  // counterexample stays as an explicit example so it is always tried first.
+  it('the final state matches the latest accepted request (latest wins)', async () => {
+    // inst-me-join-in-progress-mount, inst-um-await-mount-settle, inst-um-superseded-by-mount
     await fc.assert(
       fc.asyncProperty(fc.array(stepArb, { maxLength: 24 }), async (steps) => {
         const r = await run(steps);
@@ -116,14 +120,17 @@ describe('Concurrent domain per-extension ordering properties', () => {
         if (latest === undefined) return;
         expect(r.mounted).toBe(latest === 'mount');
       }),
-      { numRuns: 200, seed: 809, examples: [[['mount', 'unmount', 'mount']]] }
+      { numRuns: 200, examples: [[['mount', 'unmount', 'mount']]] }
     );
   });
 
-  // Same known failure (#809), as a plain example of the shrunk counterexample.
-  it.fails('example: mount(A) in flight, unmount(A) waits, a second mount(A) joins — A ends unmounted though the latest request was a mount', async () => {
+  // The #809 counterexample as a plain example: the second mount replaces the waiting unmount,
+  // which takes its fallback, and A ends mounted.
+  it('example: mount(A) in flight, unmount(A) waits, a second mount(A) replaces it — A ends mounted', async () => {
     const r = await run(['mount', 'unmount', 'mount']);
     expect(r.accepted).toEqual(['mount', 'unmount', 'mount']);
+    expect(r.outcomes).toEqual(['next', 'fallback', 'next']);
     expect(r.mounted).toBe(true);
+    expect(r.handler.maxMountsInFlight).toBe(1);
   });
 });
