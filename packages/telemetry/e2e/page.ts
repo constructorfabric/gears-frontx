@@ -25,13 +25,22 @@ window.addEventListener('pagehide', () => void (phase = 'pagehide'), true);
 let held: string[] = [];
 let seq = 0;
 
+// The page's consent answer: a source and a writer over one localStorage key of this page.
+const CONSENT_KEY = 'e2e_consent';
+const consentSource = (): { state: 'unknown' | 'granted' | 'denied'; revocation: string; reset: string } => {
+  const stored = localStorage.getItem(CONSENT_KEY);
+  return stored === null ? { state: 'unknown', revocation: '', reset: '' } : JSON.parse(stored);
+};
+const consentWriter = (snapshot: { state: 'unknown' | 'granted' | 'denied'; revocation: string; reset: string }): void =>
+  localStorage.setItem(CONSENT_KEY, JSON.stringify(snapshot));
+
 const shell = createTelemetry({
   appName: 'shell',
   appVersion: '1',
   autocapture: false,
   navigationCapture: false,
   // Nothing is stored at start; the page grants right after start.
-  consent: { source: () => 'unknown' },
+  consent: { consentSource, consentWriter },
   connectors: [
     {
       onRecord: (record) => {

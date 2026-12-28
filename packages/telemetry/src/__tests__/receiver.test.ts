@@ -5,7 +5,7 @@ import Ajv2020 from 'ajv/dist/2020';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { BuildKind } from '../build-kind/kind';
 import type { TelemetryConnector } from '../connectors/types';
-import { nothingStored } from './helpers/consentSource';
+import { consentOptions, sharedAnswer } from './helpers/consentAnswer';
 import { createReceiverChecksState } from '../receiver/checks';
 import { createReceiver } from '../receiver/receiver';
 import { createErrorAllowance } from '../interaction/errorAllowance';
@@ -14,6 +14,7 @@ import { telemetryReportPayloadSchema } from '../reporting/payloadSchema';
 import { createTelemetryWithBuildKind } from '../services/telemetry';
 import type { TelemetryRecord } from '../utils/eventTypes';
 import * as gaps from './helpers/gapClient';
+import { settle } from './helpers/settle';
 
 const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: () => Promise.resolve({}) });
 
@@ -58,7 +59,7 @@ function client(options: Options = {}) {
       appVersion: '1',
       autocapture: false,
       navigationCapture: false,
-      consent: { unsetCountsAsGranted: true, source: nothingStored },
+      consent: consentOptions(sharedAnswer(), { unsetCountsAsGranted: true }),
       url: 'https://collector.test/events',
       namespace: 'shell',
       // A client delivers one way: with collectorOnly it has no connector and the collector is on.
@@ -618,6 +619,7 @@ describe('behaviour that mutation testing found unguarded', () => {
     };
     client.start();
     client.receiveReport(gaps.report([gaps.entry('billing.a'), gaps.entry('billing.b')]));
+    settle();
     expect(gaps.has('billing.b')).toBe(false);
   });
 

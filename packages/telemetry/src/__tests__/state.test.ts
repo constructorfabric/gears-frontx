@@ -3,7 +3,7 @@ import type { BuildKind } from '../build-kind/kind';
 import type { TelemetryConnector } from '../connectors/types';
 import { deriveTelemetryState } from '../services/state';
 import { createTelemetryWithBuildKind } from '../services/telemetry';
-import { nothingStored } from './helpers/consentSource';
+import { consentOptions, sharedAnswer } from './helpers/consentAnswer';
 
 const connector: TelemetryConnector = {};
 const base = { appName: 'app', appVersion: '1.0.0' };
@@ -79,7 +79,7 @@ describe.each<BuildKind>(['production', 'development'])('telemetry state (%s bui
       createTelemetryWithBuildKind({ ...base, ...config }, kind);
 
     test.each([
-      ['a connector', { connectors: [connector], consent: { source: nothingStored } }, true],
+      ['a connector', { connectors: [connector], consent: consentOptions(sharedAnswer()) }, true],
       ['suppression mode', { enabled: false }, true],
       ['no connector, collector off', { collector: false }, dev],
       ['default shipped client', {}, true],

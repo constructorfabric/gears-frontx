@@ -1,6 +1,6 @@
 // Verifies, through the client and what its connector receives, that nothing the package assigns
 // joins records made before a denial or a reset to records made after it:
-// cpt-frontx-telemetry-dod-identifier-storage-denial-pair, cpt-frontx-telemetry-dod-flow-events-denial-ends-attempt
+// cpt-frontx-telemetry-dod-identifier-storage-new-pair, cpt-frontx-telemetry-dod-flow-events-reset-ends-attempt
 // and cpt-frontx-telemetry-dod-event-collection-page-reference-cleared.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { TelemetryConnector, TelemetryConsentState } from '../connectors/types';
@@ -8,8 +8,9 @@ import { createTelemetryWithBuildKind } from '../services/telemetry';
 import type { TelemetryRecord } from '../utils/eventTypes';
 import type { TelemetryConfig } from '../utils/types';
 import { channelStandIn } from './helpers/channelStandIn';
-import { storedAnswer } from './helpers/consentSource';
-import { DEVICE_KEY, SESSION_KEY, storageStandIn, storedSession } from './helpers/storageStandIn';
+import { consentOptions, sharedAnswer, type SharedAnswer } from './helpers/consentAnswer';
+import { settle } from './helpers/settle';
+import { DEVICE_KEY, MARKERS_KEY, SESSION_KEY, storageStandIn, storedSession } from './helpers/storageStandIn';
 
 const T0 = new Date('2030-01-01T00:00:00Z').getTime();
 const built: { destroy: () => void }[] = [];
@@ -40,10 +41,14 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-// A client whose application stores its answer and then calls `setConsent`.
+// What the application stored before the client starts.
+const storedAnswer = (state: TelemetryConsentState) => sharedAnswer({ state });
+
+// A client over one shared answer. After each call the consent write runs, and with it the release
+// of the records that waited for it.
 function client(
   options: {
-    answer?: ReturnType<typeof storedAnswer>;
+    answer?: SharedAnswer;
     connector?: TelemetryConnector;
     config?: Partial<TelemetryConfig>;
     start?: boolean;
@@ -59,7 +64,7 @@ function client(
       autocapture: false,
       connectors: [connector],
       ...options.config,
-      consent: { source: answer.source, ...options.config?.consent },
+      consent: consentOptions(answer, options.config?.consent),
     } as TelemetryConfig,
     'production',
   );
@@ -68,11 +73,12 @@ function client(
     telemetry.start();
   }
   const consentTo = (state: TelemetryConsentState) => {
-    answer.write(state);
     telemetry.setConsent(state);
+    settle();
   };
   const event = (name = 'probe') => {
     telemetry.logEvent(name);
+    settle();
     const made = records.at(-1);
     expect(made?.name).toBe(name);
     return made as TelemetryRecord;
@@ -119,9 +125,12 @@ describe('a denial makes a new session and device identifier', () => {
     const c = client();
     const before = c.event();
     vi.advanceTimersByTime(1000);
+    const earlier = new Map(storage.data);
+    expect([...earlier.keys()].sort()).toEqual([DEVICE_KEY, MARKERS_KEY, SESSION_KEY].sort());
     c.consentTo('denied');
-    storage.data.set(DEVICE_KEY, String(before.context_device_id));
-    storage.data.set(SESSION_KEY, storedSession(String(before.context_session_id), T0, Date.now()));
+    for (const [key, value] of earlier) {
+      storage.data.set(key, value);
+    }
     c.consentTo('granted');
     const after = c.event();
     expectNewPair(before, after);
@@ -153,10 +162,12 @@ describe('a denial makes a new session and device identifier', () => {
         },
       },
     });
-    calls.deny = () => c.consentTo('denied');
+    calls.deny = () => c.telemetry.setConsent('denied');
     c.telemetry.logEvent('deny');
+    settle();
     c.consentTo('granted');
     c.telemetry.logEvent('after');
+    settle();
     expectNewPair(records.at(-2)!, records.at(-1)!);
   });
 
@@ -172,7 +183,7 @@ describe('a denial makes a new session and device identifier', () => {
         },
       },
     });
-    holder.deny = () => c.consentTo('denied');
+    holder.deny = () => c.telemetry.setConsent('denied');
     c.telemetry.plugin({
       name: 'names',
       setup: (context) => context.addHook('event', (record) => void names.push(record.name)),
@@ -187,15 +198,12 @@ describe('a denial makes a new session and device identifier', () => {
     c.consentTo('unknown');
     c.consentTo('granted');
     expect(pair(c.event())).toEqual(pair(before));
-    const seen: unknown[] = [];
-    c.telemetry.plugin();
     c.consentTo('denied');
     c.consentTo('denied');
     c.consentTo('granted');
     const after = c.event();
-    seen.push(...pair(after));
     c.consentTo('granted');
-    expect(pair(c.event())).toEqual(seen);
+    expect(pair(c.event())).toEqual(pair(after));
   });
 });
 
@@ -235,28 +243,30 @@ describe('a denial ends the open flow attempt', () => {
     expect(flows(b.records).map((record) => record.name)).toEqual(['frontx.flow_started']);
   });
 
-  it('a denial read at start', () => {
+  // The state read at start is the client's starting point and no denial it applies. No record of an
+  // attempt opened before start reached a connector, so what follows joins nothing to a denial.
+  it('denied read at start: an attempt opened before start goes on, and none of it was delivered before', () => {
     const c = client({ answer: storedAnswer('denied'), start: false });
+    const tracker = c.telemetry.createFlowTracker(flow);
+    tracker.start();
+    c.telemetry.start();
+    tracker.stepViewed('address');
+    expect(c.records).toEqual([]);
+    c.consentTo('granted');
+    tracker.complete();
+    settle();
+    expect(flows(c.records).map((record) => record.name)).toEqual(['frontx.flow_completed']);
+  });
+
+  it('a locked client delivers nothing of an attempt, before start or after', () => {
+    const c = client({ start: false, config: { consent: { consentSource: undefined } } as never });
     const tracker = c.telemetry.createFlowTracker(flow);
     tracker.start();
     c.telemetry.start();
     c.consentTo('granted');
     tracker.complete();
-    expect(flows(c.records)).toEqual([]);
-  });
-
-  it('the start of a locked client', () => {
-    const names: string[] = [];
-    const c = client({ start: false, config: { consent: { source: undefined } } as never });
-    c.telemetry.plugin({
-      name: 'names',
-      setup: (context) => context.addHook('event', (record) => void names.push(record.name)),
-    });
-    const tracker = c.telemetry.createFlowTracker(flow);
-    tracker.start();
-    c.telemetry.start();
-    tracker.complete();
-    expect(names).not.toContain('frontx.flow_completed');
+    settle();
+    expect(c.records).toEqual([]);
   });
 
   it('a change to unknown and back keeps the attempt', () => {
@@ -306,6 +316,7 @@ describe('the page view a record names', () => {
     visit('/a');
     expect(c.event().caused_by_id).toBeDefined();
     c.telemetry.resetIdentity();
+    settle();
     c.telemetry.identify('user-b');
     expect(c.event().caused_by_id).toBeUndefined();
     visit('/b');
@@ -319,6 +330,7 @@ describe('the page view a record names', () => {
     visit('/a');
     expect(b.event().caused_by_id).toBeDefined();
     a.telemetry.resetIdentity();
+    settle();
     channel.deliverAll();
     expect(b.event().caused_by_id).toBeUndefined();
   });
@@ -337,6 +349,7 @@ describe('the page view a record names', () => {
     holder.reset = () => c.telemetry.resetIdentity();
     visit('/a');
     c.telemetry.logEvent('after');
+    settle();
     expect(records.at(-1)?.name).toBe('after');
     expect(records.at(-1)?.caused_by_id).toBeUndefined();
   });
@@ -389,7 +402,7 @@ describe('a reset before start whose start stops early', () => {
     const holder: { destroy?: () => void } = {};
     const c = client({
       start: false,
-      config: { consent: { source: () => (holder.destroy?.(), 'granted') } } as never,
+      config: { consent: { consentSource: () => (holder.destroy?.(), { state: 'granted', revocation: '', reset: '' }) } } as never,
     });
     holder.destroy = () => c.telemetry.destroy();
     c.telemetry.resetIdentity();
