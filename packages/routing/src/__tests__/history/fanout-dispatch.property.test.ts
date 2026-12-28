@@ -6,8 +6,8 @@ import type { HistoryNotification, HistorySubscriber, ReleaseFunction } from '..
 
 // FEATURE (navigation-substrate) §3, Fan-Out Subscription Dispatch
 // (cpt-frontx-algo-routing-navigation-substrate-fanout-dispatch): the round
-// discipline — snapshot, still-live check, deferred reentrant rounds, bounded
-// drain — checked as a model-based property. A generated "program" gives each
+// discipline — snapshot, still-live check, deferred reentrant rounds where the
+// newest navigation wins, bounded drain — checked as a model-based property. A generated "program" gives each
 // subscriber a script of what to do when invoked (subscribe, unsubscribe,
 // navigate, throw); the same program runs against the real dispatcher and
 // against a small reference scheduler, and their invocation logs must agree.
@@ -42,6 +42,8 @@ interface RunResult {
   /** Per top-level dispatch (and the closing probe): whether it threw. */
   readonly threw: readonly boolean[];
   readonly nested: boolean;
+  /** Invocations whose round was not the newest navigation issued so far. */
+  readonly stale: number;
 }
 
 const MAX_SUBSCRIBERS = 24;
@@ -73,6 +75,7 @@ function run(program: Program, dispatcher: Dispatcher): RunResult {
   let nextRound = 0;
   let active = 0;
   let nested = false;
+  let stale = 0;
 
   const navigate = (): void => {
     dispatcher.dispatch({
@@ -95,6 +98,9 @@ function run(program: Program, dispatcher: Dispatcher): RunResult {
         active += 1;
         try {
           log.push(`${notification.location.position}:${id}`);
+          if (notification.location.position !== nextRound - 1) {
+            stale += 1;
+          }
           const call = invocations[id];
           invocations[id] += 1;
           let shouldThrow = false;
@@ -135,13 +141,16 @@ function run(program: Program, dispatcher: Dispatcher): RunResult {
       threw.push(true);
     }
   }
-  return { log, threw, nested };
+  return { log, threw, nested, stale };
 }
 
 /**
- * The reference: the same contract written as an explicit round queue
- * drained by the outermost call, instead of the production flag-and-recursion
- * shape. A registration is a record with a `live` flag.
+ * The reference: the same contract written as an explicit queue of every
+ * navigation drained by the outermost call, instead of the production
+ * single-slot shape. A registration is a record with a `live` flag. The
+ * newest navigation wins (#805): a round runs only the newest queued
+ * navigation and drops the older ones, and stops at the first slot reached
+ * after anything new was queued.
  */
 class ReferenceDispatcher implements Dispatcher {
   private readonly registrations: { live: boolean; callback: HistorySubscriber }[] = [];
@@ -171,12 +180,16 @@ class ReferenceDispatcher implements Dispatcher {
           throw new Error('round limit');
         }
         roundsRun += 1;
-        const round = queue.shift();
+        const round = queue.pop();
+        queue.length = 0;
         if (round === undefined) {
           break;
         }
         const snapshot = this.registrations.filter((registration) => registration.live);
         for (const registration of snapshot) {
+          if (queue.length > 0) {
+            break;
+          }
           if (!registration.live) {
             continue;
           }
@@ -207,17 +220,19 @@ describe('FanOutDispatcher — round discipline (property)', () => {
 
         // Rounds never nest: no callback starts while another is on the stack.
         expect(real.nested).toBe(false);
-        // Per-round membership, slot liveness, registration order, FIFO round
-        // order and breach behaviour, all at once.
+        // Per-round membership, slot liveness, registration order, superseded
+        // rounds and breach behaviour, all at once.
         expect(real.log).toEqual(reference.log);
         expect(real.threw).toEqual(reference.threw);
 
         // Independent of the reference: a subscriber is invoked at most once
-        // per round, and rounds are served in the order their navigations
-        // were issued (round ids are issued in navigation order).
+        // per round, rounds are served in the order their navigations were
+        // issued (round ids are issued in navigation order), and no callback
+        // receives a round older than the newest navigation issued so far.
         expect(new Set(real.log).size).toBe(real.log.length);
         const rounds = real.log.map((entry) => Number(entry.split(':')[0]));
         expect(rounds).toEqual([...rounds].sort((a, b) => a - b));
+        expect(real.stale).toBe(0);
       }),
       { numRuns: 300 },
     );

@@ -26,7 +26,13 @@ interface SubscriberToken {
 export class FanOutDispatcher {
   private readonly live = new Set<SubscriberToken>();
   private dispatching = false;
-  private readonly pending: HistoryNotification[] = [];
+  /**
+   * The one deferred round still waiting to run, if any. A single slot, not
+   * a queue: when a second navigation arrives before the first deferred
+   * round has run, the first one's notification is already older than
+   * `location`, so the newer one replaces it (step 4.4.2).
+   */
+  private pending: HistoryNotification | undefined;
 
   // @cpt-begin:cpt-frontx-algo-routing-navigation-substrate-fanout-dispatch:p2:inst-add-subscriber
   subscribe(callback: HistorySubscriber): ReleaseFunction {
@@ -55,20 +61,28 @@ export class FanOutDispatcher {
   /**
    * Dispatches one round for `notification`. A round triggered while another
    * is already in progress — a subscriber that navigates from inside its own
-   * callback — is deferred to run after the in-progress round finishes,
-   * never folded into it (step 4.4, reentrant navigation). Deferral is
-   * bounded: a subscriber that queues a fresh round from every round it
-   * receives is a feedback loop, not a cascade, and the drain below stops
-   * and throws rather than serving it forever (step 4.4.2).
+   * callback — is deferred to run after the in-progress round stops, never
+   * folded into it (step 4.4, reentrant navigation). The newest navigation
+   * wins (#805): the round in progress stops at its next slot (step 4.2.1),
+   * and a deferred round that has not run yet is replaced by a newer one
+   * (step 4.4.2), so no subscriber is handed a location older than
+   * `location`. Deferral is bounded: a subscriber that queues a fresh round
+   * from every round it receives is a feedback loop, not a cascade, and the
+   * drain below stops and throws rather than serving it forever (step 4.4.3).
    */
   dispatch(notification: HistoryNotification): void {
     if (this.dispatching) {
       // @cpt-begin:cpt-frontx-algo-routing-navigation-substrate-fanout-dispatch:p2:inst-if-reentrant-navigation
       // @cpt-begin:cpt-frontx-algo-routing-navigation-substrate-fanout-dispatch:p2:inst-reentrant-new-round
-      // Queuing rather than recursing into `runRound` is what keeps this
+      // Deferring rather than recursing into `runRound` is what keeps this
       // navigation's own dispatch a later, separate round instead of folding
       // it into the round already in progress.
-      this.pending.push(notification);
+      // @cpt-begin:cpt-frontx-algo-routing-navigation-substrate-fanout-dispatch:p2:inst-reentrant-newest-wins
+      // Overwriting, not appending: a round deferred earlier and not yet run
+      // carries a location this navigation has already replaced, so running
+      // it would hand every subscriber a stale notification.
+      this.pending = notification;
+      // @cpt-end:cpt-frontx-algo-routing-navigation-substrate-fanout-dispatch:p2:inst-reentrant-newest-wins
       // @cpt-end:cpt-frontx-algo-routing-navigation-substrate-fanout-dispatch:p2:inst-reentrant-new-round
       // @cpt-end:cpt-frontx-algo-routing-navigation-substrate-fanout-dispatch:p2:inst-if-reentrant-navigation
       return;
@@ -80,7 +94,7 @@ export class FanOutDispatcher {
       // A round dispatched while this one was running queued itself above
       // instead of interleaving; drain it now as its own, later round.
       let drained = 0;
-      while (this.pending.length > 0) {
+      while (this.pending !== undefined) {
         // @cpt-begin:cpt-frontx-algo-routing-navigation-substrate-fanout-dispatch:p2:inst-reentrant-round-limit
         // Checked before running the round rather than after, so the bound
         // counts rounds actually run and the breach costs no further
@@ -90,7 +104,7 @@ export class FanOutDispatcher {
         // and leaving it behind would hand the very next legitimate
         // navigation a queue already primed to breach again.
         if (drained >= REENTRANT_ROUND_LIMIT) {
-          this.pending.length = 0;
+          this.pending = undefined;
           throw RoutingError.reentrantRoundLimitExceeded(
             'navigation fan-out dispatch',
             REENTRANT_ROUND_LIMIT,
@@ -98,12 +112,14 @@ export class FanOutDispatcher {
         }
         // @cpt-end:cpt-frontx-algo-routing-navigation-substrate-fanout-dispatch:p2:inst-reentrant-round-limit
         drained += 1;
-        const next = this.pending.shift();
-        if (next !== undefined) {
-          this.runRound(next);
-        }
+        const next = this.pending;
+        this.pending = undefined;
+        this.runRound(next);
       }
     } finally {
+      // A deferred round left behind by an unexpected throw would stop the
+      // next top-level round at its first slot (step 4.2.1), so it goes too.
+      this.pending = undefined;
       this.dispatching = false;
     }
   }
@@ -116,6 +132,18 @@ export class FanOutDispatcher {
 
     // @cpt-begin:cpt-frontx-algo-routing-navigation-substrate-fanout-dispatch:p2:inst-foreach-subscriber
     for (const token of snapshot) {
+      // @cpt-begin:cpt-frontx-algo-routing-navigation-substrate-fanout-dispatch:p2:inst-if-round-superseded
+      // A deferred round is waiting only if a callback earlier in this round
+      // navigated. From then on this round's `notification` is older than
+      // `location`, so the slots it has not reached yet are left to the newer
+      // round, which reaches every subscriber with the current location
+      // (#805).
+      if (this.pending !== undefined) {
+        // @cpt-begin:cpt-frontx-algo-routing-navigation-substrate-fanout-dispatch:p2:inst-stop-superseded-round
+        break;
+        // @cpt-end:cpt-frontx-algo-routing-navigation-substrate-fanout-dispatch:p2:inst-stop-superseded-round
+      }
+      // @cpt-end:cpt-frontx-algo-routing-navigation-substrate-fanout-dispatch:p2:inst-if-round-superseded
       // @cpt-begin:cpt-frontx-algo-routing-navigation-substrate-fanout-dispatch:p2:inst-if-still-live
       // Marker wraps the liveness test itself — not only what happens once
       // it passes.

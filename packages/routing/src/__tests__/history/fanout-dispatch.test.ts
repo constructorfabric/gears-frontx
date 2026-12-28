@@ -107,13 +107,18 @@ describe('FanOutDispatcher — mid-round unsubscribe', () => {
 });
 
 describe('FanOutDispatcher — reentrant navigation', () => {
+  const second: HistoryNotification = {
+    location: { path: '/fr', search: '', hash: '', position: 1 },
+    kind: 'push',
+  };
+  const third: HistoryNotification = {
+    location: { path: '/de', search: '', hash: '', position: 2 },
+    kind: 'replace',
+  };
+
   it('a navigation triggered from inside a callback dispatches as a new, later round, not folded into the current one', () => {
     const dispatcher = new FanOutDispatcher();
     const order: string[] = [];
-    const second: HistoryNotification = {
-      location: { path: '/fr', search: '', hash: '', position: 1 },
-      kind: 'push',
-    };
 
     dispatcher.subscribe((n) => {
       order.push(`first-sees-${n.kind}-${n.location.path}`);
@@ -128,16 +133,114 @@ describe('FanOutDispatcher — reentrant navigation', () => {
 
     dispatcher.dispatch(notification);
 
-    // The reentrant dispatch call returns immediately (queued), and the
-    // round in progress finishes iterating its own snapshot before the
-    // queued round runs.
+    // The reentrant dispatch call returns immediately (deferred), and the
+    // deferred round runs only after the callback that triggered it returns.
+    // The second subscriber's '/en' slot is skipped: by then '/en' is no
+    // longer the current location (step 4.2.1, #805).
     expect(order).toEqual([
       'first-sees-push-/en',
       'reentrant-dispatch-returned',
-      'second-sees-push-/en',
       'first-sees-push-/fr',
       'second-sees-push-/fr',
     ]);
+  });
+
+  it('stops the round in progress at the next slot once a callback navigates, so no later slot sees the outdated notification', () => {
+    const dispatcher = new FanOutDispatcher();
+    const seen: string[] = [];
+    dispatcher.subscribe((n) => seen.push(`a:${n.location.path}`));
+    dispatcher.subscribe((n) => {
+      seen.push(`b:${n.location.path}`);
+      if (n === notification) {
+        dispatcher.dispatch(second);
+      }
+    });
+    dispatcher.subscribe((n) => seen.push(`c:${n.location.path}`));
+    dispatcher.subscribe((n) => seen.push(`d:${n.location.path}`));
+
+    dispatcher.dispatch(notification);
+
+    // 'a' and 'b' were invoked before the navigation and keep that
+    // invocation; 'c' and 'd' never see '/en'. Everyone sees '/fr'.
+    expect(seen).toEqual(['a:/en', 'b:/en', 'a:/fr', 'b:/fr', 'c:/fr', 'd:/fr']);
+  });
+
+  it('runs only the newest deferred round when one callback navigates more than once', () => {
+    const dispatcher = new FanOutDispatcher();
+    const seen: string[] = [];
+    dispatcher.subscribe((n) => {
+      seen.push(`a:${n.kind}-${n.location.path}`);
+      if (n === notification) {
+        dispatcher.dispatch(second);
+        dispatcher.dispatch(third);
+      }
+    });
+    dispatcher.subscribe((n) => seen.push(`b:${n.kind}-${n.location.path}`));
+
+    dispatcher.dispatch(notification);
+
+    // '/fr' was replaced by '/de' before its round could run, so no one
+    // receives it — the newest round carries its own kind.
+    expect(seen).toEqual(['a:push-/en', 'a:replace-/de', 'b:replace-/de']);
+  });
+
+  it('runs only the newest deferred round when different callbacks in one round each navigate', () => {
+    const dispatcher = new FanOutDispatcher();
+    const seen: string[] = [];
+    dispatcher.subscribe((n) => {
+      seen.push(`a:${n.location.path}`);
+      if (n === second) {
+        dispatcher.dispatch(third);
+      }
+    });
+    dispatcher.subscribe((n) => {
+      seen.push(`b:${n.location.path}`);
+      if (n === notification) {
+        dispatcher.dispatch(second);
+      }
+    });
+
+    dispatcher.dispatch(notification);
+
+    // 'b' navigates in round '/en'; 'a' navigates again in round '/fr',
+    // which then stops before 'b' sees '/fr'.
+    expect(seen).toEqual(['a:/en', 'b:/en', 'a:/fr', 'a:/de', 'b:/de']);
+  });
+
+  it('a callback that navigates and then throws still stops the outdated round, and the error is still reported', () => {
+    const dispatcher = new FanOutDispatcher();
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const seen: string[] = [];
+    dispatcher.subscribe((n) => {
+      seen.push(`a:${n.location.path}`);
+      if (n === notification) {
+        dispatcher.dispatch(second);
+        throw new Error('after navigating');
+      }
+    });
+    dispatcher.subscribe((n) => seen.push(`b:${n.location.path}`));
+
+    expect(() => dispatcher.dispatch(notification)).not.toThrow();
+
+    expect(seen).toEqual(['a:/en', 'a:/fr', 'b:/fr']);
+    expect(consoleError).toHaveBeenCalledTimes(1);
+    consoleError.mockRestore();
+  });
+
+  it('a navigation from the last slot of a round leaves that round complete', () => {
+    const dispatcher = new FanOutDispatcher();
+    const seen: string[] = [];
+    dispatcher.subscribe((n) => seen.push(`a:${n.location.path}`));
+    dispatcher.subscribe((n) => {
+      seen.push(`b:${n.location.path}`);
+      if (n === notification) {
+        dispatcher.dispatch(second);
+      }
+    });
+
+    dispatcher.dispatch(notification);
+
+    expect(seen).toEqual(['a:/en', 'b:/en', 'a:/fr', 'b:/fr']);
   });
 });
 

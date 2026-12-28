@@ -77,6 +77,53 @@ describe('createNavigationHistory — push/replace', () => {
   });
 });
 
+// FEATURE §1.5, Contract commitment, and §3, Fan-Out Subscription Dispatch,
+// steps 4.2.1 and 4.4.2 (#805): a navigation from inside a callback wins over
+// the round in progress, so no subscriber sees a location older than
+// `history.location`.
+describe('createNavigationHistory — navigation from inside a subscriber', () => {
+  it('a later subscriber skips the outdated push round and receives the newer replace, matching location', () => {
+    const history = createNavigationHistory(new FakeHistoryAdapter('/en'));
+    const received: unknown[] = [];
+    history.subscribe((notification) => {
+      if (notification.location.path === '/fr') {
+        history.replace('/de');
+      }
+    });
+    history.subscribe((notification) => {
+      expect(notification.location).toEqual(history.location);
+      received.push(notification);
+    });
+
+    history.push('/fr');
+
+    // The replace kept the push's own position (1): the later subscriber
+    // sees the entry as it is now, never the '/fr' it replaced.
+    expect(received).toEqual([{ location: { path: '/de', search: '', hash: '', position: 1 }, kind: 'replace' }]);
+  });
+
+  it('a redirect inside a popstate round reaches every subscriber as the newer round only', async () => {
+    const adapter = new FakeHistoryAdapter('/en');
+    const history = createNavigationHistory(adapter);
+    history.push('/fr');
+    const received: string[] = [];
+    history.subscribe((notification) => {
+      if (notification.kind === 'history') {
+        history.replace('/de');
+      }
+    });
+    history.subscribe((notification) => {
+      expect(notification.location).toEqual(history.location);
+      received.push(`${notification.kind}:${notification.location.path}`);
+    });
+
+    adapter.simulateExternalPop('/it');
+    await Promise.resolve();
+
+    expect(received).toEqual(['replace:/de']);
+  });
+});
+
 // FEATURE §3, Fan-Out Subscription Dispatch, step 2: a `go` call is observed
 // asynchronously through the underlying browser subscription, never
 // dispatched directly at its own call site (§1.5, Contract commitment).

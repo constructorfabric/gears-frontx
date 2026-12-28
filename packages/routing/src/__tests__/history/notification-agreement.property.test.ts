@@ -189,7 +189,8 @@ async function run(program: Program): Promise<Outcome> {
   return { strictViolations, weakDisagreements };
 }
 
-// The shrunk counterexample of the strict-form property (see #805 below).
+// The shrunk counterexample the strict-form property found before #805 was
+// fixed; kept as a fixed example so it is checked on every run.
 const STALE_ROUND_PROGRAM: Program = {
   initial: [
     {
@@ -220,33 +221,30 @@ describe('notification / live-location agreement (property)', () => {
     );
   });
 
-  // KNOWN FAILURE (#805) — breaks FEATURE (navigation-substrate) §1.5,
+  // Was a known failure (#805), now fixed. FEATURE (navigation-substrate) §1.5,
   // "A subscriber never observes a round whose notification is stale relative
-  // to `location`" (and its definition of done), together with the "Contract
-  // commitment" and "current as of the moment this round dispatches" lines.
-  // fanout-dispatch.ts implements inst-reentrant-new-round literally
-  // ("deferred to a new, later round"), so under the current design that
-  // instruction and the commitment cannot both hold; this is a spec conflict,
-  // not a deviation from either instruction.
-  // Shrunk counterexample (passed through `examples`, so the failure is certain
-  // while #805 is open): one program subscriber whose first invocation pushes
-  // twice, then a single top-level push. The first deferred round is delivered
-  // while the live location is already the second push's, so every subscriber
-  // (here the always-present mirror) sees a notification one navigation behind.
-  // navigation-history.ts builds the notification before dispatch and
-  // fanout-dispatch.ts queues it without refreshing it.
-  it.fails('strict form: in every callback, notification.location equals history.location', async () => {
+  // to `location`", held under reentrant navigation by fan-out dispatch step
+  // 4.2.1 (inst-stop-superseded-round) and step 4.4.2 (inst-reentrant-newest-wins):
+  // the newest navigation wins, so a round a callback's navigation replaced
+  // stops, and only the newest deferred round runs.
+  // `examples` keeps the shrunk counterexample from before the fix: one program
+  // subscriber whose first invocation pushes twice, then a single top-level
+  // push. Before the fix, the first deferred round was delivered while the
+  // live location was already the second push's.
+  it('strict form: in every callback, notification.location equals history.location', async () => {
     await fc.assert(
       fc.asyncProperty(programArb, async (program) => {
         const outcome = await run(program);
         expect(outcome.strictViolations).toEqual([]);
       }),
-      { seed: 805, numRuns: 200, examples: [[STALE_ROUND_PROGRAM]] },
+      { numRuns: 200, examples: [[STALE_ROUND_PROGRAM]] },
     );
   });
 
-  // KNOWN FAILURE — plain reproduction of the counterexample above (#805), same FEATURE statement.
-  it.fails('strict form, example: a later subscriber in the round sees the pre-navigation location after an earlier one navigates', () => {
+  // Plain reproduction of the #805 counterexample above, same FEATURE statement:
+  // the first subscriber's push stops the round, so the second subscriber sees
+  // only the newer round.
+  it('strict form, example: once an earlier subscriber navigates, a later one skips the outdated round and sees only the newer one', () => {
     const history = createNavigationHistory(new FakeHistoryAdapter('/en'));
     const seen: { notified: string; live: string }[] = [];
     let navigated = false;
@@ -262,15 +260,13 @@ describe('notification / live-location agreement (property)', () => {
 
     history.push('/x');
 
-    for (const entry of seen) {
-      expect(entry.notified).toBe(entry.live);
-    }
+    expect(seen).toEqual([{ notified: '/a', live: '/a' }]);
   });
 
-  // KNOWN FAILURE (#805) — same defect, deferred-round form: one subscriber pushing
-  // twice in one round makes the first deferred round carry '/a' while the
-  // live location is '/b'.
-  it.fails('strict form, example: a subscriber that pushes twice in one round receives a deferred round with a stale location', () => {
+  // Deferred-round form of #805: one subscriber pushing twice in one round
+  // used to get a deferred round carrying '/a' while the live location was
+  // '/b'. Only the newest deferred round ('/b') runs now.
+  it('strict form, example: a subscriber that pushes twice in one round receives only the newest deferred round', () => {
     const history = createNavigationHistory(new FakeHistoryAdapter('/en'));
     const seen: { notified: string; live: string }[] = [];
     let pushed = false;
@@ -285,8 +281,9 @@ describe('notification / live-location agreement (property)', () => {
 
     history.push('/x');
 
-    for (const entry of seen) {
-      expect(entry.notified).toBe(entry.live);
-    }
+    expect(seen).toEqual([
+      { notified: '/x', live: '/x' },
+      { notified: '/b', live: '/b' },
+    ]);
   });
 });
