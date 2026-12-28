@@ -67,7 +67,7 @@ describe('seeding v1 then upgrading to v2 equals seeding v2 (no local edits)', (
     const s: ExclusiveScenario = { baseline: v1, target: v2, local: {} };
     const computed = await computeOk(s, upgraded);
     expect(computed.changeSet.conflicts).toEqual([]);
-    const applied = await applyTo(upgraded, computed.changeSet, computed.provenance);
+    const applied = await applyTo(upgraded, computed.changeSet, computed.provenance, computed.targetBoundary);
     expect(applied.ok).toBe(true);
 
     const fresh = new MemProject();
@@ -100,7 +100,7 @@ describe('seeding v1 then upgrading to v2 equals seeding v2 (no local edits)', (
         const upgrade = { ...s, local: {} };
         const computed = await computeOk(upgrade, project);
         const touchedProject = new MemProject(project.files);
-        await applyTo(touchedProject, computed.changeSet, computed.provenance);
+        await applyTo(touchedProject, computed.changeSet, computed.provenance, computed.targetBoundary);
         for (const { path } of touchedProject.mutations) {
           if (path === PROV_PATH) continue;
           expect(within(path.slice(ROOT.length + 1), s.target.boundary)).toBe(true);
@@ -153,7 +153,7 @@ describe('seed/upgrade equivalence for region-union shared files', () => {
         const computed = await computeFor(upgraded, [v1, v2], '2.0.0');
         if (!computed.ok) throw new Error(computed.message);
         expect(computed.changeSet.conflicts).toEqual([]);
-        await applyTo(upgraded, computed.changeSet, computed.provenance);
+        await applyTo(upgraded, computed.changeSet, computed.provenance, computed.targetBoundary);
 
         const fresh = new MemProject();
         await seed(fresh, v2);
@@ -192,7 +192,7 @@ describe('seed/upgrade equivalence for region-union shared files', () => {
     await seed(upgraded, v1);
     const computed = await computeFor(upgraded, [v1, v2], '2.0.0');
     if (!computed.ok) throw new Error(computed.message);
-    await applyTo(upgraded, computed.changeSet, computed.provenance);
+    await applyTo(upgraded, computed.changeSet, computed.provenance, computed.targetBoundary);
     const fresh = new MemProject();
     await seed(fresh, v2);
     expect(upgraded.files.get(`${ROOT}/package.json`)).toBe(fresh.files.get(`${ROOT}/package.json`));
@@ -246,8 +246,8 @@ describe('change-set classification over any (baseline, target, local)', () => {
       fc.asyncProperty(exclusiveScenario, async (s) => {
         const project = projectFor(s);
         const before = project.snapshot();
-        const { changeSet, provenance } = await computeOk(s, project);
-        const result = await applyTo(project, changeSet, provenance);
+        const { changeSet, provenance, targetBoundary } = await computeOk(s, project);
+        const result = await applyTo(project, changeSet, provenance, targetBoundary);
         expect(result.ok).toBe(true);
         const { baseline, target } = oracle(s);
 
@@ -298,8 +298,8 @@ describe('change-set classification over any (baseline, target, local)', () => {
       local: {},
     };
     const project = projectFor(s);
-    const { changeSet, provenance } = await computeOk(s, project);
-    await applyTo(project, changeSet, provenance);
+    const { changeSet, provenance, targetBoundary } = await computeOk(s, project);
+    await applyTo(project, changeSet, provenance, targetBoundary);
     expect(project.files.has(`${ROOT}/src/a.ts`)).toBe(false);
   });
 
@@ -375,16 +375,16 @@ describe('apply is all-or-nothing', () => {
     await fc.assert(
       fc.asyncProperty(exclusiveScenario, async (s) => {
         const probe = projectFor(s);
-        const { changeSet, provenance } = await computeOk(s, probe);
+        const { changeSet, provenance, targetBoundary } = await computeOk(s, probe);
         const planned = new MemProject(probe.files);
-        await applyTo(planned, changeSet, provenance);
+        await applyTo(planned, changeSet, provenance, targetBoundary);
         const total = planned.mutationTotal;
 
         for (let failAt = 0; failAt < total; failAt++) {
           const project = projectFor(s);
           const before = project.snapshot();
           project.failAtMutation = failAt;
-          const result = await applyTo(project, changeSet, provenance);
+          const result = await applyTo(project, changeSet, provenance, targetBoundary);
           expect(result.ok).toBe(false);
           if (!result.ok) expect(result.unrestoredPaths).toBeUndefined();
           expect(project.files).toEqual(before);
@@ -398,8 +398,8 @@ describe('apply is all-or-nothing', () => {
       fc.asyncProperty(exclusiveScenario, async (s) => {
         const project = projectFor(s);
         const before = project.snapshot();
-        const { changeSet, provenance } = await computeOk(s, project);
-        const applied = await applyTo(project, changeSet, provenance);
+        const { changeSet, provenance, targetBoundary } = await computeOk(s, project);
+        const applied = await applyTo(project, changeSet, provenance, targetBoundary);
         if (!applied.ok) throw new Error(applied.message);
         const rolledBack = await rollbackChangeSet(applied.snapshot, ROOT, {
           writeProjectFile: project.write,
@@ -420,7 +420,7 @@ describe('apply is all-or-nothing', () => {
       local: { 'src/a.ts': 'x', 'src/b.ts': 'y' },
     };
     const project = projectFor(s);
-    const { changeSet, provenance } = await computeOk(s, project);
+    const { changeSet, provenance, targetBoundary } = await computeOk(s, project);
     let calls = 0;
     const result = await applyChangeSet(changeSet, ROOT, provenance, {
       readProjectFile: project.read,
@@ -432,7 +432,7 @@ describe('apply is all-or-nothing', () => {
       },
       removeProjectFile: project.remove,
       writeProvenance: project.write,
-    });
+    }, targetBoundary);
     expect(result.ok).toBe(false);
     if (result.ok) return;
     expect(result.unrestoredPaths).toEqual([`${ROOT}/src/a.ts`]);
