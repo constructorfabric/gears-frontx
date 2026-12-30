@@ -24,7 +24,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- **Breaking — `@gears-frontx/api` 0.4.0: the Axios peer is 1.22.0 instead of 1.14.0.** Fresh installs no longer select an Axios release with published advisories. A project that declares Axios itself must move to 1.22.0. npm refuses 1.14.0 with `ERESOLVE`.
+- **Breaking — `@gears-frontx/api` 0.4.0 requires Axios 1.22.0.** If your project declares Axios, update it to 1.22.0 before upgrading the API. npm rejects 1.14.0 with `ERESOLVE`.
 - **`@gears-frontx/mfes`: the per-load shared-dependency diagnostic is written at `console.info` level instead of `console.warn`.**
 - **Breaking — manifest references entries (#716).** A manifest now names the entries it serves in `exposes[K].entries`, and the MFE loader finds the one registered manifest serving an entry by querying the registered manifests on every load. An entry no longer carries a manifest reference or any build output: `entry_mf.v1` holds no `exposeAssets`, `exposedModule` or manifest field, and `mf_manifest.v1` is closed to `shared`, a top-level `name`, `remoteEntry` and the other retired build-output fields.
 - **Breaking — `MfeHandlerMF` takes the manifest type.** The constructor is now `new MfeHandlerMF(entryBaseTypeId, manifestTypeId, config)`; the handler queries `${manifestTypeId}*` (a manifest type id ends with `~`). Every host that constructs the handler must pass the manifest type id.
