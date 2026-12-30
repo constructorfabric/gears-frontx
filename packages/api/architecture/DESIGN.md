@@ -178,7 +178,7 @@ None. The package imports no other package in this ecosystem — the property ro
 | axios | HTTP transport client | Provides the request/response transport behind the protocol-separated surface; declared as a peer dependency so the surface carries no hard runtime coupling to a specific transport (`cpt-frontx-adr-api-surface-organization`). |
 
 **Dependency Rules** (per project conventions):
-- `axios` is a peer dependency (`>=1.0.0 <1.14.1`), not a runtime dependency — the package carries no runtime `dependencies` on any data-fetching or state-management library
+- The [package manifest](../package.json) pins the exact version of the `axios` peer dependency. The package lists no data-fetching or state-management library in `dependencies`.
 - The streaming protocol reaches the browser's native `EventSource` API directly rather than through any bundled dependency
 
 ### 3.6 Interactions & Sequences
