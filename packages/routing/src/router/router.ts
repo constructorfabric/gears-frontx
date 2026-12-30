@@ -520,17 +520,19 @@ export class FrontXRouter {
   /**
    * The chains of an `initial` or `history` transition: removals first, then
    * arrivals in URL order, each its own chain. A chain whose send throws holds
-   * back no later chain; once every chain has been sent, the failure is thrown
-   * again (one failure as it was thrown, several as an `AggregateError`), so
-   * the observer keeps its baseline and the fan-out reports it.
+   * back no later chain. The failure is reported, not thrown again: the other
+   * chains are already sent, so the observer must move its baseline to this
+   * transition, or the next step would never unmount what they mounted.
    */
   private dispatch(state: RoutedDomain, transition: Transition<string>): void {
-    const failures: unknown[] = [];
     const sendIsolated = (type: string, subject: string): void => {
       try {
         this.send(state.domainId, type, subject);
       } catch (error) {
-        failures.push(error);
+        reportRoutingDefect(
+          `sending the "${type}" chain for extension "${subject}" in domain "${state.domainId}" failed`,
+          error,
+        );
       }
     };
     // @cpt-begin:cpt-frontx-flow-routing-route-ownership-signal-deep-link-cold-mount:p1:inst-foreach-removed
@@ -567,18 +569,6 @@ export class FrontXRouter {
       }
     }
     // @cpt-end:cpt-frontx-flow-routing-route-ownership-signal-deep-link-cold-mount:p1:inst-foreach-added
-    if (failures.length === 1) {
-      throw failures[0];
-    }
-    if (failures.length > 1) {
-      // Reached via `globalThis`, not the bare `AggregateError` identifier,
-      // because the root `type-check:host` config's `lib` (ES2020) predates
-      // it; every runtime this package supports provides the constructor.
-      const { AggregateError: AggregateErrorCtor } = globalThis as unknown as {
-        AggregateError: new (errors: Iterable<unknown>, message?: string) => Error;
-      };
-      throw new AggregateErrorCtor(failures, `${PREFIX} ${failures.length} chains of one transition failed to send`);
-    }
   }
 
   /** The page load's one clear: every entry leaves the URL in one `replace`; the pathname, the hash and every foreign segment stay. */
