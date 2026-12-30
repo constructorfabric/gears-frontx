@@ -16,6 +16,25 @@ interface SubscriberToken {
   readonly callback: HistorySubscriber;
 }
 
+type NavigationKind = HistoryNotification['kind'];
+
+/**
+ * The one kind that sums up two navigations a callback is told about in a
+ * single notification (FEATURE §1.5, "Combined kind"): `history` if either
+ * was a history move, otherwise `push` if either added an entry, otherwise
+ * `replace`. A back or forward step therefore survives any redirect made
+ * while handling it, and an added entry survives a later replace of it.
+ */
+function combineKinds(earlier: NavigationKind, later: NavigationKind): NavigationKind {
+  if (earlier === 'history' || later === 'history') {
+    return 'history';
+  }
+  if (earlier === 'push' || later === 'push') {
+    return 'push';
+  }
+  return 'replace';
+}
+
 /**
  * The fan-out registry and round-dispatch machinery shared by both dispatch
  * triggers in FEATURE §3 (the underlying browser subscription, and this
@@ -33,6 +52,13 @@ export class FanOutDispatcher {
    * `location`, so the newer one replaces it (step 4.4.2).
    */
   private pending: HistoryNotification | undefined;
+  /**
+   * For each callback a round stopped before reaching (step 4.2.1), the kind
+   * of what it missed. Its next notification carries that kind combined with
+   * its own (step 4.2.2.1), so a back or forward step is never hidden from a
+   * callback by a redirect another callback made while handling it.
+   */
+  private readonly missed = new Map<SubscriberToken, NavigationKind>();
 
   // @cpt-begin:cpt-frontx-algo-routing-navigation-substrate-fanout-dispatch:p2:inst-add-subscriber
   subscribe(callback: HistorySubscriber): ReleaseFunction {
@@ -51,6 +77,7 @@ export class FanOutDispatcher {
       // round has not reached yet — an invocation already completed earlier
       // in this same round is never undone by this delete.
       this.live.delete(token);
+      this.missed.delete(token);
       // @cpt-end:cpt-frontx-algo-routing-navigation-substrate-fanout-dispatch:p2:inst-unsubscribe-mid-round-safe
       // @cpt-end:cpt-frontx-algo-routing-navigation-substrate-fanout-dispatch:p2:inst-if-unsubscribe-mid-round
       // @cpt-end:cpt-frontx-algo-routing-navigation-substrate-fanout-dispatch:p2:inst-remove-subscriber
@@ -66,9 +93,12 @@ export class FanOutDispatcher {
    * wins (#805): the round in progress stops at its next slot (step 4.2.1),
    * and a deferred round that has not run yet is replaced by a newer one
    * (step 4.4.2), so no subscriber is handed a location older than
-   * `location`. Deferral is bounded: a subscriber that queues a fresh round
-   * from every round it receives is a feedback loop, not a cascade, and the
-   * drain below stops and throws rather than serving it forever (step 4.4.3).
+   * `location`. A callback a cut round left out gets the kind it missed
+   * combined into its next notification's (step 4.2.2.1), so a back step a
+   * redirect cut short still reaches it as `history`. Deferral is bounded: a
+   * subscriber that queues a fresh round from every round it receives is a
+   * feedback loop, not a cascade, and the drain below stops and throws rather
+   * than serving it forever (step 4.4.3).
    */
   dispatch(notification: HistoryNotification): void {
     if (this.dispatching) {
@@ -80,8 +110,13 @@ export class FanOutDispatcher {
       // @cpt-begin:cpt-frontx-algo-routing-navigation-substrate-fanout-dispatch:p2:inst-reentrant-newest-wins
       // Overwriting, not appending: a round deferred earlier and not yet run
       // carries a location this navigation has already replaced, so running
-      // it would hand every subscriber a stale notification.
-      this.pending = notification;
+      // it would hand every subscriber a stale notification. No one received
+      // the replaced round, so its kind lives on in the combined kind of the
+      // round that replaces it.
+      this.pending =
+        this.pending === undefined
+          ? notification
+          : { location: notification.location, kind: combineKinds(this.pending.kind, notification.kind) };
       // @cpt-end:cpt-frontx-algo-routing-navigation-substrate-fanout-dispatch:p2:inst-reentrant-newest-wins
       // @cpt-end:cpt-frontx-algo-routing-navigation-substrate-fanout-dispatch:p2:inst-reentrant-new-round
       // @cpt-end:cpt-frontx-algo-routing-navigation-substrate-fanout-dispatch:p2:inst-if-reentrant-navigation
@@ -105,6 +140,7 @@ export class FanOutDispatcher {
         // navigation a queue already primed to breach again.
         if (drained >= REENTRANT_ROUND_LIMIT) {
           this.pending = undefined;
+          this.missed.clear();
           throw RoutingError.reentrantRoundLimitExceeded(
             'navigation fan-out dispatch',
             REENTRANT_ROUND_LIMIT,
@@ -120,6 +156,7 @@ export class FanOutDispatcher {
       // A deferred round left behind by an unexpected throw would stop the
       // next top-level round at its first slot (step 4.2.1), so it goes too.
       this.pending = undefined;
+      this.missed.clear();
       this.dispatching = false;
     }
   }
@@ -131,7 +168,8 @@ export class FanOutDispatcher {
     // @cpt-end:cpt-frontx-algo-routing-navigation-substrate-fanout-dispatch:p2:inst-snapshot-subscribers
 
     // @cpt-begin:cpt-frontx-algo-routing-navigation-substrate-fanout-dispatch:p2:inst-foreach-subscriber
-    for (const token of snapshot) {
+    for (let slot = 0; slot < snapshot.length; slot += 1) {
+      const token = snapshot[slot];
       // @cpt-begin:cpt-frontx-algo-routing-navigation-substrate-fanout-dispatch:p2:inst-if-round-superseded
       // A deferred round is waiting only if a callback earlier in this round
       // navigated. From then on this round's `notification` is older than
@@ -139,6 +177,17 @@ export class FanOutDispatcher {
       // round, which reaches every subscriber with the current location
       // (#805).
       if (this.pending !== undefined) {
+        // @cpt-begin:cpt-frontx-algo-routing-navigation-substrate-fanout-dispatch:p2:inst-owe-missed-kind
+        // The callbacks left out still owe this round's kind: the router
+        // acts on a `history` step, and the redirect that cut the round
+        // short must not hide that step from it.
+        for (const skipped of snapshot.slice(slot)) {
+          if (this.live.has(skipped)) {
+            const owed = this.missed.get(skipped);
+            this.missed.set(skipped, owed === undefined ? notification.kind : combineKinds(owed, notification.kind));
+          }
+        }
+        // @cpt-end:cpt-frontx-algo-routing-navigation-substrate-fanout-dispatch:p2:inst-owe-missed-kind
         // @cpt-begin:cpt-frontx-algo-routing-navigation-substrate-fanout-dispatch:p2:inst-stop-superseded-round
         break;
         // @cpt-end:cpt-frontx-algo-routing-navigation-substrate-fanout-dispatch:p2:inst-stop-superseded-round
@@ -154,6 +203,20 @@ export class FanOutDispatcher {
         // @cpt-end:cpt-frontx-algo-routing-navigation-substrate-fanout-dispatch:p2:inst-skip-unsubscribed-slot
         // @cpt-end:cpt-frontx-algo-routing-navigation-substrate-fanout-dispatch:p2:inst-else-unsubscribed-before-turn
       }
+      // @cpt-begin:cpt-frontx-algo-routing-navigation-substrate-fanout-dispatch:p2:inst-deliver-missed-kind
+      // A callback a cut round left out gets this round's location with the
+      // kind combined from what it missed; every other callback gets this
+      // round's notification unchanged.
+      let delivered = notification;
+      const owed = this.missed.get(token);
+      if (owed !== undefined) {
+        this.missed.delete(token);
+        const kind = combineKinds(owed, notification.kind);
+        if (kind !== notification.kind) {
+          delivered = { location: notification.location, kind };
+        }
+      }
+      // @cpt-end:cpt-frontx-algo-routing-navigation-substrate-fanout-dispatch:p2:inst-deliver-missed-kind
       // A subscriber's own thrown error is isolated by this whole
       // `try`/`catch` — not re-throwing it is what stops it from
       // propagating past this one callback's own invocation and out of
@@ -165,7 +228,7 @@ export class FanOutDispatcher {
       // @cpt-begin:cpt-frontx-algo-routing-navigation-substrate-fanout-dispatch:p2:inst-isolate-error
       try {
         // @cpt-begin:cpt-frontx-algo-routing-navigation-substrate-fanout-dispatch:p2:inst-invoke-subscriber
-        token.callback(notification);
+        token.callback(delivered);
         // @cpt-end:cpt-frontx-algo-routing-navigation-substrate-fanout-dispatch:p2:inst-invoke-subscriber
       } catch (error) {
         // @cpt-begin:cpt-frontx-algo-routing-navigation-substrate-fanout-dispatch:p2:inst-report-subscriber-error

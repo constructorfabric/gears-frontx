@@ -180,8 +180,9 @@ describe('FanOutDispatcher — reentrant navigation', () => {
     dispatcher.dispatch(notification);
 
     // '/fr' was replaced by '/de' before its round could run, so no one
-    // receives it — the newest round carries its own kind.
-    expect(seen).toEqual(['a:push-/en', 'a:replace-/de', 'b:replace-/de']);
+    // receives it. The round that replaced it carries both kinds combined:
+    // an entry was added, so it is a push.
+    expect(seen).toEqual(['a:push-/en', 'a:push-/de', 'b:push-/de']);
   });
 
   it('runs only the newest deferred round when different callbacks in one round each navigate', () => {
@@ -225,6 +226,62 @@ describe('FanOutDispatcher — reentrant navigation', () => {
     expect(seen).toEqual(['a:/en', 'a:/fr', 'b:/fr']);
     expect(consoleError).toHaveBeenCalledTimes(1);
     consoleError.mockRestore();
+  });
+
+  it('a history round cut short by a redirect still reaches the callbacks it left out as history; the redirecting callback gets its own kind', () => {
+    const dispatcher = new FanOutDispatcher();
+    const back: HistoryNotification = { location: { path: '/back', search: '', hash: '', position: 0 }, kind: 'history' };
+    const redirect: HistoryNotification = { location: { path: '/back-fixed', search: '', hash: '', position: 0 }, kind: 'replace' };
+    const seen: string[] = [];
+    dispatcher.subscribe((n) => {
+      seen.push(`redirector:${n.kind}-${n.location.path}`);
+      if (n.kind === 'history') {
+        dispatcher.dispatch(redirect);
+      }
+    });
+    dispatcher.subscribe((n) => seen.push(`router:${n.kind}-${n.location.path}`));
+
+    expect(() => dispatcher.dispatch(back)).not.toThrow();
+
+    // No loop: the redirector saw the step itself and is told only about its
+    // own redirect, so it never redirects again.
+    expect(seen).toEqual(['redirector:history-/back', 'redirector:replace-/back-fixed', 'router:history-/back-fixed']);
+  });
+
+  it('a callback left out of two cut rounds in a row gets both missed kinds combined', () => {
+    const dispatcher = new FanOutDispatcher();
+    const back: HistoryNotification = { location: { path: '/back', search: '', hash: '', position: 0 }, kind: 'history' };
+    const seen: string[] = [];
+    dispatcher.subscribe((n) => {
+      seen.push(`a:${n.kind}-${n.location.path}`);
+      if (n === back) {
+        dispatcher.dispatch(second);
+      } else if (n === second) {
+        dispatcher.dispatch(third);
+      }
+    });
+    dispatcher.subscribe((n) => seen.push(`b:${n.kind}-${n.location.path}`));
+
+    dispatcher.dispatch(back);
+
+    // 'b' missed the history round and the push round: history wins.
+    expect(seen).toEqual(['a:history-/back', 'a:push-/fr', 'a:replace-/de', 'b:history-/de']);
+  });
+
+  it('a callback that subscribes during a cut round owes nothing and gets the newer round as it is', () => {
+    const dispatcher = new FanOutDispatcher();
+    const back: HistoryNotification = { location: { path: '/back', search: '', hash: '', position: 0 }, kind: 'history' };
+    const seen: string[] = [];
+    dispatcher.subscribe((n) => {
+      if (n === back) {
+        dispatcher.subscribe((m) => seen.push(`late:${m.kind}-${m.location.path}`));
+        dispatcher.dispatch(third);
+      }
+    });
+
+    dispatcher.dispatch(back);
+
+    expect(seen).toEqual(['late:replace-/de']);
   });
 
   it('a navigation from the last slot of a round leaves that round complete', () => {
@@ -303,6 +360,31 @@ describe('FanOutDispatcher — bounded deferral', () => {
     expect(() => dispatcher.dispatch(notification)).not.toThrow();
 
     expect(rounds).toBe(3);
+  });
+
+  it('forgets every missed kind after a breach, so the next dispatch is delivered as it is', () => {
+    const dispatcher = new FanOutDispatcher();
+    const back: HistoryNotification = { location: { path: '/back', search: '', hash: '', position: 0 }, kind: 'history' };
+    const next: HistoryNotification = { location: { path: '/next', search: '', hash: '', position: 1 }, kind: 'replace' };
+    let looping = true;
+    let rounds = 0;
+    const laterSeen: string[] = [];
+    dispatcher.subscribe(() => {
+      rounds += 1;
+      if (looping && rounds < 5000) {
+        dispatcher.dispatch(next);
+      }
+    });
+    // Always left out while the loop runs, so it owes 'history' when the breach hits.
+    dispatcher.subscribe((n) => laterSeen.push(n.kind));
+
+    expectRoutingError(() => dispatcher.dispatch(back));
+    expect(laterSeen).toEqual([]);
+    looping = false;
+
+    dispatcher.dispatch(next);
+
+    expect(laterSeen).toEqual(['replace']);
   });
 
   it('starts the next dispatch from an empty queue after a breach', () => {

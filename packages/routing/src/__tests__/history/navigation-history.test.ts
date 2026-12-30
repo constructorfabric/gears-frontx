@@ -77,12 +77,13 @@ describe('createNavigationHistory — push/replace', () => {
   });
 });
 
-// FEATURE §1.5, Contract commitment, and §3, Fan-Out Subscription Dispatch,
-// steps 4.2.1 and 4.4.2 (#805): a navigation from inside a callback wins over
-// the round in progress, so no subscriber sees a location older than
-// `history.location`.
+// FEATURE §1.5, Contract commitment and Combined kind, and §3, Fan-Out
+// Subscription Dispatch, steps 4.2.1, 4.2.2.1 and 4.4.2 (#805): a navigation
+// from inside a callback wins over the round in progress, so no subscriber
+// sees a location older than `history.location`, and a subscriber the round
+// left out still learns the kind of what it missed.
 describe('createNavigationHistory — navigation from inside a subscriber', () => {
-  it('a later subscriber skips the outdated push round and receives the newer replace, matching location', () => {
+  it('a later subscriber skips the outdated push round and receives the current location, still marked as the push it missed', () => {
     const history = createNavigationHistory(new FakeHistoryAdapter('/en'));
     const received: unknown[] = [];
     history.subscribe((notification) => {
@@ -98,11 +99,12 @@ describe('createNavigationHistory — navigation from inside a subscriber', () =
     history.push('/fr');
 
     // The replace kept the push's own position (1): the later subscriber
-    // sees the entry as it is now, never the '/fr' it replaced.
-    expect(received).toEqual([{ location: { path: '/de', search: '', hash: '', position: 1 }, kind: 'replace' }]);
+    // sees the entry as it is now, never the '/fr' it replaced, and the
+    // kind still says an entry was added since its last notification.
+    expect(received).toEqual([{ location: { path: '/de', search: '', hash: '', position: 1 }, kind: 'push' }]);
   });
 
-  it('a redirect inside a popstate round reaches every subscriber as the newer round only', async () => {
+  it('a redirect inside a popstate round reaches a later subscriber as the newer round only, still marked as a history step', async () => {
     const adapter = new FakeHistoryAdapter('/en');
     const history = createNavigationHistory(adapter);
     history.push('/fr');
@@ -120,7 +122,25 @@ describe('createNavigationHistory — navigation from inside a subscriber', () =
     adapter.simulateExternalPop('/it');
     await Promise.resolve();
 
-    expect(received).toEqual(['replace:/de']);
+    expect(received).toEqual(['history:/de']);
+  });
+
+  it('the subscriber that redirected on a history step gets its own redirect as a replace, so it does not redirect again', async () => {
+    const adapter = new FakeHistoryAdapter('/en');
+    const history = createNavigationHistory(adapter);
+    const redirector: string[] = [];
+    history.subscribe((notification) => {
+      redirector.push(`${notification.kind}:${notification.location.path}`);
+      if (notification.kind === 'history') {
+        history.replace(`${notification.location.path}-canonical`);
+      }
+    });
+    history.subscribe(() => undefined);
+
+    adapter.simulateExternalPop('/it');
+    await Promise.resolve();
+
+    expect(redirector).toEqual(['history:/it', 'replace:/it-canonical']);
   });
 });
 
