@@ -46,6 +46,8 @@ const reporter = createTelemetryReporter<BillingEvents>({
   acceptsReportsSource: (listener) => {
     listener(true);
   },
+  // Stands in for the template wiring: the shell client's report context, read for each record.
+  reportContext: () => shell.reportContext(),
 });
 
 window.__errorCapture = {

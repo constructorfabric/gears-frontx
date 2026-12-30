@@ -133,6 +133,10 @@ describe('the consent check at the start of an identify', () => {
     vi.advanceTimersByTime(1500);
     a.telemetry.identify('user-2');
     settle();
-    expect(a.log.filter((line) => line.startsWith('id:'))).toEqual([]);
+    // Neither user reaches the connector. The identify of a different user counts as a reset, whose
+    // cleared identity is passed in every consent state and carries no identifier.
+    expect(a.log).not.toContain('id:user-1');
+    expect(a.log).not.toContain('id:user-2');
+    expect(a.log.filter((line) => line.startsWith('id:'))).toEqual(['id:undefined']);
   });
 });

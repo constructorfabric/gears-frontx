@@ -1,5 +1,5 @@
 ---
-description: Feature specification of the event catalog given as a type parameter, the namespace derived from it, the reserved namespaces a catalog refuses, the typed record call, and recording that never throws when a plugin fails on the surfaces this design adds.
+description: Feature specification of the event catalog given as a type parameter, the namespace derived from it, the reserved namespaces a catalog refuses, the lower-case rule for declared names, the catalog version, the typed record call, and recording that never throws when a plugin fails on the surfaces this design adds.
 ---
 
 # Feature: Declared Events And Namespaces
@@ -21,6 +21,8 @@ description: Feature specification of the event catalog given as a type paramete
   - [Typed Record Call Check](#typed-record-call-check)
   - [Typed Record At Runtime](#typed-record-at-runtime)
   - [Contained Enrichment On The New Surfaces](#contained-enrichment-on-the-new-surfaces)
+  - [Lower-Case Declared Names](#lower-case-declared-names)
+  - [Catalog Version On A Typed Record](#catalog-version-on-a-typed-record)
 - [4. States (CDSL)](#4-states-cdsl)
   - [Hook Failure Reporting State Machine](#hook-failure-reporting-state-machine)
 - [5. Definitions of Done](#5-definitions-of-done)
@@ -29,6 +31,8 @@ description: Feature specification of the event catalog given as a type paramete
   - [Reserved Namespaces Refused](#reserved-namespaces-refused)
   - [Typed Record Call](#typed-record-call)
   - [Contained Enrichment On The New Surfaces](#contained-enrichment-on-the-new-surfaces-1)
+  - [Declared Names Are Lower Case](#declared-names-are-lower-case)
+  - [The Catalog Version](#the-catalog-version)
 - [6. Acceptance Criteria](#6-acceptance-criteria)
 
 <!-- /toc -->
@@ -39,7 +43,11 @@ The feature-entry identifier the kit's template places here is deliberately abse
 
 ### 1.1 Overview
 
-Covers declared events: events an application lists in an event catalog, each with the shape of the event's data, which is a record of named JSON-like values. The catalog is a type the application writes and gives to the client as a type parameter, so the catalog exists only for the type checker and adds nothing at runtime. An event name is a list of segments separated by a dot. The first segment of an event name is a namespace, the short name of the shell or the microfrontend that owns the event, and at least one more segment follows. A namespace is 1 to 64 characters: a lower-case letter first, then lower-case letters, digits, `_` or `-`; the catalog check takes the namespace as one segment and does not check the namespace's characters, and the receiver refuses a microfrontend payload whose namespace breaks this rule, as the receiver's own feature specifies. This feature specifies the catalog's rules, the namespace option whose type comes from the catalog, the namespaces no catalog may use, and the typed record call that accepts only declared names and data. The package exports the catalog check as one type, which the client and the microfrontend reporter both use.
+Covers declared events: events an application lists in an event catalog, each with the shape of the event's data, which is a record of named JSON-like values. The catalog is a type the application writes and gives to the client as a type parameter, so the catalog exists only for the type checker and adds nothing at runtime. An event name is a list of segments separated by a dot. The first segment is a namespace, the short name of the shell or the microfrontend that owns the event, and at least one more segment follows. A namespace is 1 to 64 characters: a lower-case letter first, then lower-case letters, digits, `_` or `-`; the catalog check takes the namespace as one segment and does not check the namespace's characters, and the receiver refuses a microfrontend payload whose namespace breaks this rule, as the microfrontend-reporting feature specifies. This feature specifies the catalog's rules, the namespace option whose type comes from the catalog, the namespaces no catalog may use, and the typed record call that accepts only declared names and data. The package exports the catalog check as one type, which the client and the microfrontend reporter both use.
+
+A declared name is lower case: the name equals its own lower-case form, so the name holds no upper-case letter, and the catalog check refuses a name that does, `cpt-frontx-telemetry-algo-declared-events-lower-case`. After the namespace, a declared name, like a name the package defines, names an object and then what happened to that object, in the past tense, as in `orders.order_created`. That order is a convention: the package readme, as the connection guide, states the convention, and a lint rule in the templates repository checks the order where code is written. Nothing checks either rule when a record is made, so a record whose name breaks either rule is still delivered.
+
+The catalog version is one short string for every event a namespace declares in one build, so a backend can tell apart the data shapes of two builds that are live at once. The application gives the catalog version in the client's `catalogVersion` option, a string of at most 32 characters. Each record made through the typed record call carries the catalog version in the record field `context_catalog_version`; without the option those records carry no version. A longer value is left off, with a development notice. `cpt-frontx-telemetry-algo-declared-events-catalog-version` defines the catalog version for the shell. A microfrontend's reporter takes its own catalog version, which the receiver stamps on the microfrontend's declared events, as the microfrontend-reporting feature defines. Events are not versioned one by one.
 
 This feature also specifies how the surfaces this design adds keep a record going, and keep the caller safe, when a plugin fails while the record is being enriched. Such a failure is reported as a development notice, a console message that only the development build shows. Which build runs is a build-kind constant that the package's own build sets in each of its two builds, not the consumer's environment, and unit tests run the client under both values.
 
@@ -48,6 +56,9 @@ Out of scope, and touched only where a step meets one of these:
 - Flows, dialogs, key actions and error capture. These four are recording surfaces this design adds, so the contained enrichment specified here applies to each of the four, but the recording each surface does belongs to that surface's own feature.
 - Where a record goes after enrichment: the collector queue, the consent gate's stage and connector dispatch. That belongs to the connector-delivery feature.
 - The machine-readable event list, `cpt-frontx-telemetry-fr-event-inventory`, a p3 requirement the design has not yet covered.
+- The lint rule that checks the object-then-past-tense order of a declared name. The lint rule lives in the templates repository.
+- The 2 KB cap on the data of a record made through a declared call, the typed record call included. The consent-gate feature defines the cap.
+- The microfrontend's catalog version on a payload and the receiver's stamping of that version, which the microfrontend-reporting feature defines.
 
 ### 1.2 Purpose
 
@@ -135,7 +146,7 @@ Realizes the declared-event and namespace requirements, and the recording-surfac
    1. [x] - `p1` - **RETURN** a type error before the microfrontend is built - `inst-refuse-mfe-catalog`
 4. [x] - `p1` - **RETURN** the catalog accepted, with names an analyst can trace to the microfrontend by each name's first segment - `inst-return-mfe-declared`
 
-The microfrontend reporter takes the microfrontend's catalog through the same catalog-check type and applies the typed-call check to the reporter's declared-event call. Type tests check a microfrontend's catalog against the catalog-check type directly and through the reporter's options. The shell's receiver checks names again at runtime, as the receiver's own feature specifies.
+The microfrontend reporter takes the microfrontend's catalog through the same catalog-check type and applies the typed-call check to the reporter's declared-event call, as the microfrontend-reporting feature specifies. The type test for a microfrontend's catalog also runs against the catalog-check type directly. The shell's receiver checks names again at runtime, as the microfrontend-reporting feature specifies.
 
 ## 3. Processes / Business Logic (CDSL)
 
@@ -143,7 +154,7 @@ The microfrontend reporter takes the microfrontend's catalog through the same ca
 
 - [x] `p1` - **ID**: `cpt-frontx-telemetry-algo-declared-events-catalog-rules`
 
-The namespace option's type comes from the catalog because TypeScript cannot infer one type argument while another is given explicitly. The application gives the catalog explicitly, so the namespace's type cannot also be inferred from the value passed in the option; the check derives the namespace's type from the catalog instead. The package exports this check as one catalog-check type, which the client uses with the client's namespace option and the microfrontend reporter uses with a microfrontend's namespace.
+The namespace option's type comes from the catalog because TypeScript cannot infer one type argument while another is given explicitly. The application gives the catalog explicitly, so the namespace's type cannot also be inferred from the value passed in the option; the check derives the namespace's type from the catalog instead. The package exports the check as one catalog-check type, which the client uses with the client's namespace option and the microfrontend reporter uses with a microfrontend's namespace.
 
 **Input**: An event catalog type, and the namespace given beside the catalog: the client's namespace option, or a microfrontend's namespace
 
@@ -224,6 +235,39 @@ The namespace option's type comes from the catalog because TypeScript cannot inf
 2. [x] - `p1` - Rethrow nothing, so no hook's failure reaches the caller - `inst-no-rethrow`
 3. [x] - `p1` - **RETURN** the enriched record to the record hand-off, which rechecks teardown once, queues the record for the collector where the collector is on, and passes the record to the consent gate's stage - `inst-return-enriched`
 
+### Lower-Case Declared Names
+
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-algo-declared-events-lower-case`
+
+The lower-case rule runs inside `cpt-frontx-telemetry-algo-declared-events-catalog-rules`, for each name the catalog declares, after step `inst-check-data-values-json-like`. The rule is part of the exported catalog-check type, so the rule holds for the shell's catalog and for a microfrontend's catalog alike. Being the first segment of every name, the namespace is lower case too. The rule is a type-level rule only: the client and the receiver check no letter case at run time.
+
+**Input**: One name the catalog declares
+
+**Output**: The name accepted, or a type error that names the refused name; nothing of either exists at runtime
+
+**Steps**:
+1. [x] - `p1` - **IF** the name differs from its own lower-case form, because the name holds an upper-case letter - `inst-lc-check-case`
+   1. [x] - `p1` - **RETURN** a type error that names the name - `inst-lc-refuse`
+2. [x] - `p1` - **ELSE** **RETURN** the name accepted, for the remaining catalog rules - `inst-lc-accept`
+
+### Catalog Version On A Typed Record
+
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-algo-declared-events-catalog-version`
+
+The client reads the `catalogVersion` option once, when the client is created, and keeps the result for the client's life. A string of at most 32 characters is kept and stamped as given, an empty string and control characters included; the application and its backend agree on the value's form. The typed record call adds the kept value to its record call at step `inst-pass-to-events-manager` of `cpt-frontx-telemetry-algo-declared-events-typed-record`. Only records of the typed record call carry the kept value: records the package defines, records from the shipped `logEvent` and records of a microfrontend through the receiver get no value from this option.
+
+**Input**: The `catalogVersion` option when the client is created; then each typed record call
+
+**Output**: The kept catalog version or none, and each typed record carrying `context_catalog_version` with the kept version when a version is kept
+
+**Steps**:
+1. [x] - `p1` - **IF** the option is absent, keep no catalog version - `inst-cv-absent`
+2. [x] - `p1` - **ELSE IF** the option is a string of at most 32 characters, keep the string as given - `inst-cv-keep`
+3. [x] - `p1` - **ELSE IF** the option is a string longer than 32 characters, keep no catalog version, and **IF** the build is the development build, show one development notice that the catalog version is over its 32-character limit and is left off - `inst-cv-too-long`
+4. [x] - `p1` - **ELSE** the option is not a string, which the configuration type refuses: keep no catalog version - `inst-cv-not-string`
+5. [x] - `p1` - On each typed record call, **IF** a catalog version is kept, add `context_catalog_version` with the kept version to the name and data the call passes to the events manager, so the record path applies the identifier and the trigger time after `context_catalog_version` as for any caller field. **ELSE** add nothing - `inst-cv-stamp`
+6. [x] - `p1` - **RETURN** nothing; the record goes on through the typed record path - `inst-cv-return`
+
 ## 4. States (CDSL)
 
 ### Hook Failure Reporting State Machine
@@ -264,7 +308,7 @@ The client **MUST** take the application's event catalog as a type parameter, in
 
 - [x] `p1` - **ID**: `cpt-frontx-telemetry-dod-declared-events-namespace`
 
-Every name a catalog declares **MUST** share one first segment, and the namespace option's type **MUST** come from the catalog: the option **MUST** be exactly that segment. A catalog whose names do not share one first segment, a namespace option that does not match that segment, and a catalog given without the namespace option **MUST** each be a type error. A client with no catalog **MUST** need no namespace, so shipped clients compile unchanged. The package **MUST** export the catalog check as one type that both the client and the microfrontend reporter use. These are type-level rules only; the receiver checks names again at runtime, as the receiver's own feature specifies.
+Every name a catalog declares **MUST** share one first segment, and the namespace option's type **MUST** come from the catalog: the option **MUST** be exactly that segment. A catalog whose names do not share one first segment, a namespace option that does not match that segment, and a catalog given without the namespace option **MUST** each be a type error. A client with no catalog **MUST** need no namespace, so shipped clients compile unchanged. The package **MUST** export the catalog check as one type that both the client and the microfrontend reporter use. These are type-level rules only; the receiver checks names again at runtime, as the microfrontend-reporting feature specifies.
 
 **Verification**: Type tests assert that each of these fails to compile: a catalog whose names have two different first segments, a namespace option that does not match the shared segment, and a catalog given without the option. The type tests also assert that a client with no catalog and no namespace option compiles, and that the exported catalog-check type refuses a microfrontend catalog whose names do not start with the microfrontend's namespace.
 
@@ -323,6 +367,37 @@ On every recording surface this design adds, a plugin or hook that throws during
 **Touches**:
 - Entities: `Record`, `Plugin`
 
+### Declared Names Are Lower Case
+
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-dod-declared-events-lower-case`
+
+The exported catalog-check type **MUST** refuse a catalog that declares a name holding an upper-case letter, for the client's catalog and a microfrontend's catalog alike, and the type error **MUST** name that name. Nothing **MUST** check letter case, or the object-then-past-tense order, when a record is made.
+
+**Verification**: Type tests assert that a client catalog declaring `billing.Invoice_opened` fails to compile, that a catalog whose namespace is `Billing` fails to compile, that the exported catalog-check type refuses a microfrontend catalog with an upper-case name, and that `billing.invoice_opened` compiles.
+
+**Implements**:
+- `cpt-frontx-telemetry-algo-declared-events-lower-case`
+
+**Touches**:
+- Entities: `EventCatalog`
+
+### The Catalog Version
+
+- [x] `p1` - **ID**: `cpt-frontx-telemetry-dod-declared-events-catalog-version`
+
+The client **MUST** accept an optional `catalogVersion` string. Every record made through the typed record call **MUST** carry the catalog version in `context_catalog_version` when `catalogVersion` is a string of at most 32 characters, and no record **MUST** carry a catalog version from that option otherwise. A longer value **MUST** be left off with one development notice in the development build. Records the package defines and records from the shipped `logEvent` **MUST NOT** carry the shell's catalog version.
+
+**Verification**: Unit tests with a test connector: a client with `catalogVersion: '2025.06'` records a typed event and a dialog, and the test asserts the first record carries `context_catalog_version: '2025.06'` and the second carries none; a client without the option records a typed event with no such field; a 32-character value is carried and a 33-character value is not, with one notice under the development build-kind value and none under the production value. A type test asserts the option takes a string.
+
+**Implements**:
+- `cpt-frontx-telemetry-algo-declared-events-catalog-version`
+- `cpt-frontx-telemetry-algo-declared-events-typed-record`
+
+**Constraints**: `cpt-frontx-telemetry-constraint-external-record-schema`
+
+**Touches**:
+- Entities: `Record`, `EventCatalog`
+
 ## 6. Acceptance Criteria
 
 - [x] A typed record call with a declared name and the data shape declared for that name compiles; a call with an undeclared name or data of the wrong shape fails to compile.
@@ -334,5 +409,7 @@ On every recording surface this design adds, a plugin or hook that throws during
 - [x] The catalog leaves nothing in the built code.
 - [x] The typed record call returns no value and no promise, and the call's record carries the identifier and trigger time the SDK assigns.
 - [x] With a plugin whose event hook throws, a typed record still reaches a test connector, or the collector queue in a client without connectors, and nothing reaches the caller.
-- [x] Under the development build-kind value, one notice appears for a failing hook function however often the hook function fails; under the production value, none appears.
-- [x] The shipped `logEvent` still rethrows a hook's error and the record being logged goes no further, and records without a catalog keep working.
+- [x] Under the development build-kind value, one notice appears for a failing hook function however often the function fails; under the production value, none appears.
+- [x] The shipped `logEvent` still rethrows a hook's error and the record goes no further, and records without a catalog keep working.
+- [x] A catalog that declares a name holding an upper-case letter fails to compile, for the shell and for a microfrontend.
+- [x] With `catalogVersion` set to a string of at most 32 characters, every typed record carries that version in `context_catalog_version`; a longer value is left off with a development notice, and no other record carries the shell's catalog version.

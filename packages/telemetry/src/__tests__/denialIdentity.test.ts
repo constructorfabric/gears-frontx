@@ -4,6 +4,7 @@
 // and cpt-frontx-telemetry-dod-event-collection-page-reference-cleared.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { TelemetryConnector, TelemetryConsentState } from '../connectors/types';
+import { createTelemetryReporter } from '../reporter';
 import { createTelemetryWithBuildKind } from '../services/telemetry';
 import type { TelemetryRecord } from '../utils/eventTypes';
 import type { TelemetryConfig } from '../utils/types';
@@ -229,6 +230,43 @@ describe('a denial ends the open flow attempt', () => {
     expect(attempt(got[1])).not.toBe(attempt(got[0]));
   });
 
+  it.each([
+    ['a denial and a grant', (c: ReturnType<typeof client>) => (c.consentTo('denied'), c.consentTo('granted'))],
+    ['a reset', (c: ReturnType<typeof client>) => (c.telemetry.resetIdentity(), settle())],
+  ])('in a microfrontend, after %s in the shell: no further record, and another attempt at the next start', (_, change) => {
+    const c = client();
+    const reporter = createTelemetryReporter<{ 'billing.opened': { id: number } }>({
+      namespace: 'billing',
+      entryId: 'billing-entry',
+      send: (payload) => c.telemetry.receiveReport(payload),
+      acceptsReportsSource: (listener) => void listener(true),
+      reportContext: () => c.telemetry.reportContext(),
+    });
+    const handOver = () => {
+      reporter.flush();
+      settle();
+    };
+    vi.advanceTimersByTime(1);
+    const tracker = reporter.createFlowTracker(flow);
+    tracker.start();
+    handOver();
+    // Made before the change and not handed over yet: it never reaches the connector.
+    tracker.stepViewed('address');
+    vi.advanceTimersByTime(10);
+    change(c);
+    vi.advanceTimersByTime(10);
+    tracker.stepCompleted();
+    tracker.complete();
+    handOver();
+    expect(flows(c.records).map((record) => record.name)).toEqual(['frontx.flow_started']);
+    tracker.start();
+    tracker.complete();
+    handOver();
+    const got = flows(c.records);
+    expect(got.map((record) => record.name)).toEqual(['frontx.flow_started', 'frontx.flow_started', 'frontx.flow_completed']);
+    expect(attempt(got[1])).not.toBe(attempt(got[0]));
+  });
+
   it('a denial another tab made', () => {
     const answer = storedAnswer('granted');
     const a = client({ answer });
@@ -321,6 +359,20 @@ describe('the page view a record names', () => {
     expect(c.event().caused_by_id).toBeUndefined();
     visit('/b');
     expect(c.event().caused_by_id).toBeDefined();
+  });
+
+  it('is none after identify with a different user, which also gets another pair', () => {
+    const c = client();
+    c.telemetry.identify('user-a');
+    visit('/a');
+    const before = c.event();
+    expect(before.caused_by_id).toBeDefined();
+    c.telemetry.identify('user-b');
+    settle();
+    const after = c.event();
+    expect(after.context_user_id).toBe('user-b');
+    expect(after.caused_by_id).toBeUndefined();
+    expectNewPair(before, after);
   });
 
   it('is none after a reset another tab reports', () => {

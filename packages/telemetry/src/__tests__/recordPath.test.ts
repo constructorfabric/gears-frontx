@@ -5,6 +5,7 @@ import { createConnectorDispatch } from '../connectors/dispatch';
 import type { TelemetryConnector } from '../connectors/types';
 import type { Inspector } from '../inspector/inspector';
 import { createEventsManager } from '../managers/events';
+import { createPageLink } from '../plugins/navigation';
 import { deriveTelemetryState } from '../services/state';
 import type { TelemetryRecord } from '../utils/eventTypes';
 import { createHooks } from '../utils/hooks';
@@ -57,6 +58,7 @@ function setup({ buildKind, connectors = [], collector, inspector = {} }: SetupO
     gateStage: createGateStage(connectors, dispatch.dispatchRecord, logger, gate, () => false),
     generation: gate.accessor.generation,
     inspector: insp,
+    pageLink: createPageLink(),
   };
   const manager = createEventsManager(context);
   return { manager, hooks, dispatch, inspector: insp, logger };

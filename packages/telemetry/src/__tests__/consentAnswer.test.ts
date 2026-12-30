@@ -22,6 +22,7 @@ function build(answer = sharedAnswer(), isDestroyed = () => false) {
     pause: vi.fn(),
     endPause: vi.fn(),
     isPaused: () => false,
+    isClosing: () => false,
     effectiveState: () => 'unknown' as const,
     setConsent: vi.fn(),
     queuedOwnConsent: () => undefined,

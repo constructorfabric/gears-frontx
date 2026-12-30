@@ -59,19 +59,24 @@ const BASE: TelemetryConsentSnapshot = { state: 'granted', revocation: 'r0', res
 // the first connector's handler of that signal. The second connector's calls go to `second`.
 function tab(
   initial: Partial<TelemetryConsentSnapshot> = {},
-  options: { failStart?: boolean; reading?: () => void; verbose?: boolean } = {},
+  options: { failStart?: boolean; reading?: () => void; writing?: () => void; verbose?: boolean } = {},
 ) {
   const answer = sharedAnswer({ ...BASE, ...initial });
   const storage = storageStandIn();
   vi.stubGlobal('localStorage', storage.storage);
   const told: string[] = [];
   const second: string[] = [];
+  // What the application was told: a cleared identity of another tab, a changed report context; and
+  // that beside the first connector's signals, in order.
+  const cleared: string[] = [];
+  const events: string[] = [];
   const hooks = new Map<string, () => void>();
   const on = (signal: string, act: () => void) => void hooks.set(signal, act);
   // `always` runs at every signal.
   const listening: { always?: (signal: string) => void } = {};
   const note = (signal: string) => {
     told.push(signal);
+    events.push(signal);
     const act = hooks.get(signal);
     hooks.delete(signal);
     act?.();
@@ -108,8 +113,16 @@ function tab(
           options.reading?.();
           return answer.consentSource();
         },
-        consentWriter: answer.consentWriter,
+        consentWriter: (next) => {
+          options.writing?.();
+          answer.consentWriter(next);
+        },
       }),
+      onIdentityCleared: ({ reason }) => {
+        cleared.push(reason);
+        events.push(`cleared:${reason}`);
+      },
+      onReportContextChange: () => void events.push('context'),
     } as TelemetryConfig,
     'production',
   ).plugin(probe);
@@ -122,6 +135,8 @@ function tab(
   answer.restoreReads();
   told.length = 0;
   second.length = 0;
+  cleared.length = 0;
+  events.length = 0;
   const record = (name: string) => {
     const made = logEvent?.(name);
     return { device: made?.context_device_id, session: made?.context_session_id, user: made?.context_user_id };
@@ -132,7 +147,7 @@ function tab(
   };
   // What connectors were told of consent and identity.
   const signals = () => told.filter((signal) => signal !== 'flush' && !signal.startsWith('rec:'));
-  return { telemetry, answer, storage, told, second, on, listening, record, tick, signals };
+  return { telemetry, answer, storage, told, second, cleared, events, on, listening, record, tick, signals };
 }
 
 describe.each(ROUTES)('a handler that asks for %s', (route, check) => {
@@ -171,6 +186,7 @@ describe.each(ROUTES)('a handler that asks for %s', (route, check) => {
     settle();
     t.tick();
     expect(t.signals()).toEqual(['id:undefined', 'id:v']);
+    expect(t.cleared).toEqual(['remote-reset']);
   });
 
   it('a reset and a denial found by one read: the grant and the user given on hearing denied stay', () => {
@@ -185,6 +201,7 @@ describe.each(ROUTES)('a handler that asks for %s', (route, check) => {
     settle();
     t.tick();
     expect(t.signals()).toEqual(['id:undefined', 'denied', 'granted', 'id:v']);
+    expect(t.cleared).toEqual(['consent-revoked']);
     expect(t.answer.stored()).toEqual({ state: 'granted', revocation: 'r1', reset: 'x1' });
   });
 
@@ -205,6 +222,8 @@ describe.each(ROUTES)('a handler that asks for %s', (route, check) => {
     t.tick();
     t.tick();
     expect(t.signals()).toEqual(['denied', 'granted', 'id:v']);
+    // The first successful read sets the baseline and tells the application nothing.
+    expect(t.cleared).toEqual(failStart ? [] : ['consent-revoked']);
     expect(t.answer.stored()).toMatchObject({ state: 'granted', revocation: 'r1' });
   });
 
@@ -221,6 +240,7 @@ describe.each(ROUTES)('a handler that asks for %s', (route, check) => {
     t.tick();
     t.tick();
     expect(t.signals()).toEqual(['id:undefined', 'granted']);
+    expect(t.cleared).toEqual(['remote-reset']);
     expect(t.answer.stored()).toMatchObject({ state: 'granted', reset: 'x1' });
   });
 
@@ -236,6 +256,75 @@ describe.each(ROUTES)('a handler that asks for %s', (route, check) => {
     t.tick();
     t.tick();
     expect(t.signals()).toEqual(['id:undefined', 'id:undefined']);
+    expect(t.cleared).toEqual(['remote-reset', 'remote-reset']);
+  });
+
+  // cpt-frontx-telemetry-algo-consent-source-store-at-call
+  it.each([
+    ['of the record', 'rec:h'],
+    ['of that denial', 'denied'],
+  ])('an own denial, with the check asked for in the handler %s: one marker, and no denial of another tab', (_name, where) => {
+    const t = tab();
+    t.on('rec:h', () => {
+      t.telemetry.setConsent('denied');
+      if (where === 'rec:h') {
+        check();
+      }
+    });
+    if (where === 'denied') {
+      t.on('denied', check);
+    }
+    t.record('h');
+    // Stored at the call, before any lock is granted.
+    expect(t.answer.stored().state).toBe('denied');
+    const { revocation } = t.answer.stored();
+    settle();
+    t.tick();
+    expect(t.signals()).toEqual(['denied']);
+    expect(t.answer.stored()).toEqual({ state: 'denied', revocation, reset: 'x0' });
+    expect(new Set(t.answer.writes.map((write) => write.revocation))).toEqual(new Set([revocation]));
+    expect(t.cleared).toEqual([]);
+  });
+
+  it('a grant given on hearing an own denial stored at its call stays', () => {
+    const t = tab();
+    t.on('denied', () => {
+      t.telemetry.setConsent('granted');
+      check();
+    });
+    t.telemetry.setConsent('denied');
+    settle();
+    t.tick();
+    expect(t.signals()).toEqual(['denied', 'granted']);
+    expect(t.answer.stored().state).toBe('granted');
+    expect(t.cleared).toEqual([]);
+  });
+
+  it('an own reset stored at its call is not found as a reset of another tab', () => {
+    const t = tab();
+    t.on('id:undefined', check);
+    t.telemetry.resetIdentity();
+    settle();
+    t.tick();
+    expect(t.signals()).toEqual(['id:undefined']);
+    expect(t.cleared).toEqual([]);
+  });
+
+  // cpt-frontx-telemetry-algo-consent-gate-different-user
+  it('an identify of another user counts as one own reset and passes the user', () => {
+    const t = tab();
+    t.telemetry.identify('a');
+    t.told.length = 0;
+    t.on('rec:h', () => {
+      t.telemetry.identify('b');
+      check();
+    });
+    t.record('h');
+    settle();
+    t.tick();
+    expect(t.signals()).toEqual(['id:undefined', 'id:b']);
+    expect(new Set(t.answer.writes.map((write) => write.reset)).size).toBe(1);
+    expect(t.cleared).toEqual([]);
   });
 
   // The grant is asked before the tab has read the second denial. With a check it is dropped before
@@ -268,8 +357,9 @@ describe('what waits for the running gate operation', () => {
     });
     const reads = t.answer.reads.length;
     t.telemetry.resetIdentity();
-    // The reset's write is outstanding, so the check waits for it as any check does.
-    expect(t.answer.reads).toHaveLength(reads);
+    // The reset is stored at its call, with one read; its write is outstanding, so the check waits for
+    // it as any check does.
+    expect(t.answer.reads).toHaveLength(reads + 1);
     settle();
     t.answer.store({ ...t.answer.stored(), state: 'denied', revocation: 'r1' });
     t.on('id:k', () => {
@@ -434,6 +524,110 @@ describe('the gate goes on after the queue limit left nothing to run', () => {
     const told = ['denied', 'granted', 'rec:after', 'flush', 'shutdown'];
     expect(t.told).toEqual(told);
     expect(t.second).toEqual(told);
+  });
+});
+
+// inst-q-limit-last-consent, inst-q-limit-denial: the kept identify, and what makes it outdated.
+describe('an identify kept past the queue limit', () => {
+  const others = (t: ReturnType<typeof tab>, act?: (n: number) => void) => {
+    let cleared = 0;
+    t.listening.always = (signal) => {
+      if (signal === 'id:undefined') {
+        cleared += 1;
+        act?.(cleared);
+      }
+    };
+    t.on('rec:h', () => {
+      for (let n = 0; n < 150; n += 1) {
+        t.telemetry.identify(`u${n}`);
+      }
+    });
+    t.record('h');
+  };
+  // 150 identifies wait as a reset and an identify each, the first without a reset: the kept reset is
+  // the 51st cleared identity.
+  const KEPT_RESET = 51;
+
+  it('is told after the kept reset', () => {
+    const t = tab();
+    others(t);
+    expect(t.signals().slice(-2)).toEqual(['id:undefined', 'id:u149']);
+  });
+
+  it.each<[string, (t: ReturnType<typeof tab>) => void]>([
+    ['the handler resets the user', (t) => t.telemetry.resetIdentity()],
+    ['the handler identifies another user', (t) => void t.telemetry.identify('z')],
+    [
+      'a check finds a reset of another tab',
+      (t) => {
+        t.answer.store({ ...t.answer.stored(), reset: 'other' });
+        pagehide();
+      },
+    ],
+    [
+      'a check finds a denial of another tab',
+      (t) => {
+        t.answer.store({ ...t.answer.stored(), state: 'denied', revocation: 'other' });
+        pagehide();
+      },
+    ],
+    ['the handler denies', (t) => t.telemetry.setConsent('denied')],
+  ])('is not told once, on hearing the kept reset, %s', (_name, act) => {
+    const t = tab();
+    others(t, (n) => {
+      if (n === KEPT_RESET) {
+        act(t);
+      }
+    });
+    expect(t.signals()).not.toContain('id:u149');
+    expect(t.signals().filter((signal) => signal.startsWith('id:')).pop()).toBe('id:undefined');
+  });
+
+  it('after the handler identified another user, records carry that user and connectors stay cleared', () => {
+    const t = tab();
+    others(t, (n) => {
+      if (n === KEPT_RESET) {
+        t.telemetry.identify('z');
+      }
+    });
+    expect(t.signals().pop()).toBe('id:undefined');
+    expect(t.record('after').user).toBe('z');
+  });
+
+  it('is told when the handler resets the user and identifies the same one again, as records carry', () => {
+    const t = tab();
+    others(t, (n) => {
+      if (n === KEPT_RESET) {
+        t.telemetry.resetIdentity();
+        t.telemetry.identify('u149');
+      }
+    });
+    expect(t.signals().slice(-2)).toEqual(['id:undefined', 'id:u149']);
+    expect(t.record('after').user).toBe('u149');
+  });
+
+  it('a handler that resets the user and identifies one at every cleared identity: connectors end on that user', () => {
+    const t = tab();
+    t.listening.always = (signal) => {
+      if (signal === 'id:undefined') {
+        t.telemetry.resetIdentity();
+        t.telemetry.identify('x');
+      }
+    };
+    t.telemetry.resetIdentity();
+    t.listening.always = undefined;
+    expect(t.signals().pop()).toBe('id:x');
+    expect(t.record('after').user).toBe('x');
+  });
+
+  it('is told when the handler identifies the same user again', () => {
+    const t = tab();
+    others(t, (n) => {
+      if (n === KEPT_RESET) {
+        t.telemetry.identify('u149');
+      }
+    });
+    expect(t.signals().slice(-2)).toEqual(['id:undefined', 'id:u149']);
   });
 });
 
@@ -624,14 +818,145 @@ it.each<[string, () => void, string[]]>([
   expect(t.answer.stored().state).toBe('granted');
 });
 
+// cpt-frontx-telemetry-algo-consent-source-identity-cleared,
+// cpt-frontx-telemetry-algo-microfrontend-reporting-context-change: both wait for the gate to be idle.
+describe('what the application is told of a check a connector handler asked for', () => {
+  it('connectors first, then the report context once, then the cleared identity, before the call returns', () => {
+    const t = tab();
+    t.answer.store({ state: 'denied', revocation: 'r1', reset: 'x1' });
+    t.on('rec:h', pagehide);
+    t.record('h');
+    expect(t.events).toEqual(['rec:h', 'id:undefined', 'denied', 'flush', 'context', 'cleared:consent-revoked']);
+  });
+
+  it('two checks in one operation: in the order they applied', () => {
+    const t = tab();
+    t.answer.store({ ...BASE, reset: 'x1' });
+    t.on('id:undefined', () => {
+      t.answer.store({ state: 'denied', revocation: 'r1', reset: 'x1' });
+      pageshow();
+    });
+    pageshow();
+    expect(t.events).toEqual(['id:undefined', 'denied', 'context', 'cleared:remote-reset', 'cleared:consent-revoked']);
+  });
+
+  it.each([
+    ['on hearing the change', 'id:undefined'],
+    ['in the handler that asked for the check', 'rec:h'],
+  ])('nothing once a handler has called destroy %s, although destroy applies the change', (_name, where) => {
+    const t = tab();
+    t.answer.store({ ...BASE, reset: 'x1' });
+    t.on('rec:h', () => {
+      pageshow();
+      if (where === 'rec:h') {
+        t.telemetry.destroy();
+      }
+    });
+    t.on('id:undefined', () => {
+      if (where === 'id:undefined') {
+        t.telemetry.destroy();
+      }
+    });
+    t.record('h');
+    expect(t.events).toEqual(['rec:h', 'id:undefined', 'flush', 'shutdown']);
+    t.tick();
+    expect(t.events).toHaveLength(4);
+  });
+
+  it('a check asked for while start tells the state: the first context call is still the last step of start, once', () => {
+    const answer = sharedAnswer({ ...BASE });
+    vi.stubGlobal('localStorage', storageStandIn().storage);
+    const events: string[] = [];
+    const ref: { telemetry?: Tab } = {};
+    ref.telemetry = createTelemetryWithBuildKind(
+      {
+        appName: 'app',
+        appVersion: '1',
+        autocapture: false,
+        navigationCapture: false,
+        connectors: [
+          {
+            onRecord: (record) => {
+              events.push(record.name);
+              answer.store({ ...BASE, reset: 'x1' });
+              pageshow();
+            },
+            onIdentityChange: (id) => void events.push(`id:${String(id)}`),
+          },
+        ],
+        consent: consentOptions(answer),
+        onIdentityCleared: () => void events.push('cleared'),
+        onReportContextChange: ({ generation }) => void events.push(`context:${String(generation === ref.telemetry?.reportContext().generation)}`),
+      } as TelemetryConfig,
+      'production',
+    );
+    built.push(ref.telemetry);
+    ref.telemetry.start();
+    events.push('start returns');
+    expect(events).toEqual(['session_start', 'id:undefined', 'cleared', 'context:true', 'start returns']);
+  });
+});
+
+// cpt-frontx-telemetry-dod-consent-source-reentry: a call the source makes is stored under the lock
+// only, and only that call.
+it('a grant the source asked for and a denial discarded leaves a later own denial stored at its call', () => {
+  const answer = sharedAnswer({ ...BASE });
+  vi.stubGlobal('localStorage', storageStandIn().storage);
+  let armed = false;
+  const ref: { telemetry?: Tab } = {};
+  const telemetry = createTelemetryWithBuildKind(
+    {
+      appName: 'app',
+      appVersion: '1',
+      autocapture: false,
+      navigationCapture: false,
+      connectors: [
+        {
+          onIdentityChange: (id) => {
+            if (id === undefined) {
+              answer.store({ ...answer.stored(), state: 'granted', revocation: 'r1' });
+              pagehide();
+              ref.telemetry?.setConsent('denied');
+            }
+          },
+        },
+      ],
+      consent: {
+        consentSource: () => {
+          if (armed) {
+            armed = false;
+            ref.telemetry?.setConsent('granted');
+          }
+          return answer.consentSource();
+        },
+        consentWriter: answer.consentWriter,
+      },
+    } as TelemetryConfig,
+    'production',
+  );
+  ref.telemetry = telemetry;
+  built.push(telemetry);
+  telemetry.start();
+  settle();
+  // The reset is stored at its call, whose read makes the source ask for a grant.
+  armed = true;
+  telemetry.resetIdentity();
+  expect(armed).toBe(false);
+  // Before any lock is granted.
+  expect(answer.stored().state).toBe('denied');
+  settle();
+  expect(answer.stored().state).toBe('denied');
+});
+
 // inst-q-own-steps: the source's call is the later one, so it runs behind the calls that wait.
 describe('a call the consent source makes in a check a handler asked for, after the handler made one', () => {
   type Act = (telemetry: Tab) => void;
+  const denies: Act = (telemetry) => telemetry.setConsent('denied');
   it.each<[string, Act, Act, string[], string, unknown]>([
     [
       'a grant, then a denial',
       (telemetry) => telemetry.setConsent('granted'),
-      (telemetry) => telemetry.setConsent('denied'),
+      denies,
       ['id:undefined', 'denied'],
       'denied',
       undefined,
@@ -649,7 +974,8 @@ describe('a call the consent source makes in a check a handler asked for, after 
       'an identify, then one of another user',
       (telemetry) => void telemetry.identify('b'),
       (telemetry) => void telemetry.identify('c'),
-      ['id:undefined', 'id:c'],
+      // The first is the reset of another tab, the second the one identifying `c` implies.
+      ['id:undefined', 'id:undefined', 'id:c'],
       'granted',
       'c',
     ],
@@ -682,6 +1008,10 @@ describe('a call the consent source makes in a check a handler asked for, after 
       pageshow();
     });
     pageshow();
+    // The source's own call is stored under the lock only, also when it waited.
+    if (source === denies) {
+      expect(t.answer.writes).toEqual([]);
+    }
     settle();
     t.tick();
     expect(ref.armed).toBe(false);
@@ -701,6 +1031,14 @@ describe.each(['a handler', 'the application'])('calls made while the client clo
     t.record('held2');
     t.answer.store({ ...BASE });
     act(t);
+    let atFlush: TelemetryConsentSnapshot | undefined;
+    const always = t.listening.always;
+    t.listening.always = (signal) => {
+      if (signal === 'flush') {
+        atFlush = t.answer.stored();
+      }
+      always?.(signal);
+    };
     if (caller === 'a handler') {
       t.on('granted', () => t.telemetry.destroy());
       pageshow();
@@ -712,22 +1050,28 @@ describe.each(['a handler', 'the application'])('calls made while the client clo
     settle();
     t.tick();
     expect(t.told).toEqual(told);
-    return t;
+    // No lock is granted before the flush: what is stored then was stored at its call.
+    expect(atFlush).toBeDefined();
+    return { ...t, atFlush: atFlush as TelemetryConsentSnapshot };
   };
 
-  it('a denial asked for in the last pass is told to every connector before the flush, and stored', () => {
+  it('a denial asked for in the last pass is told to every connector and stored before the flush', () => {
     const t = closing((c) => c.on('rec:held', () => c.telemetry.setConsent('denied')));
     expect(t.told).toEqual(['granted', 'rec:held', 'denied', 'flush', 'shutdown']);
     expect(t.second).toEqual(['granted', 'denied', 'flush', 'shutdown']);
     expect(t.answer.stored().state).toBe('denied');
     expect(t.answer.stored().revocation).not.toBe('r0');
+    expect(t.atFlush).toEqual(t.answer.stored());
+    expect(new Set(t.answer.writes.map((write) => write.revocation)).size).toBe(1);
   });
 
-  it('a reset asked for in the last pass is told to every connector before the flush, and stored', () => {
+  it('a reset asked for in the last pass is told to every connector and stored before the flush', () => {
     const t = closing((c) => c.on('rec:held', () => c.telemetry.resetIdentity()));
     expect(t.told).toEqual(['granted', 'rec:held', 'id:undefined', 'flush', 'shutdown']);
     expect(t.second).toEqual(['granted', 'id:undefined', 'flush', 'shutdown']);
     expect(t.answer.stored().reset).not.toBe('x0');
+    expect(t.atFlush).toEqual(t.answer.stored());
+    expect(new Set(t.answer.writes.map((write) => write.reset)).size).toBe(1);
   });
 
   it.each<[string, (telemetry: Tab) => void]>([
@@ -738,6 +1082,38 @@ describe.each(['a handler', 'the application'])('calls made while the client clo
     const t = closing((c) => c.on('rec:held', () => act(c.telemetry)));
     expect(t.told).toEqual(['granted', 'rec:held', 'rec:held2', 'flush', 'shutdown']);
     expect(t.answer.writes).toEqual([]);
+  });
+
+  it('an identify of another user is ignored as a whole: no reset is told or stored', () => {
+    const t = closing((c) => {
+      c.telemetry.identify('known');
+      c.on('rec:held', () => void c.telemetry.identify('late'));
+    });
+    // Held under unknown, a set identity is passed no more once the handler has called destroy.
+    const known = caller === 'a handler' ? [] : ['id:known'];
+    expect(t.told).toEqual(['granted', ...known, 'rec:held', 'rec:held2', 'flush', 'shutdown']);
+    expect(t.answer.writes).toEqual([]);
+  });
+
+  // cpt-frontx-telemetry-algo-consent-source-identity-cleared (inst-ic-check-destroyed),
+  // cpt-frontx-telemetry-algo-microfrontend-reporting-context-change (inst-cx-check-client)
+  it('the application is told nothing: of a change of another tab destroy finds, or of a reset a handler asks for', () => {
+    const t = tab();
+    t.on('id:undefined', () => t.telemetry.resetIdentity());
+    const close = () => {
+      t.answer.store({ state: 'denied', revocation: 'r1', reset: 'x1' });
+      t.telemetry.destroy();
+    };
+    if (caller === 'a handler') {
+      t.on('rec:h', close);
+      t.record('h');
+    } else {
+      close();
+    }
+    settle();
+    t.tick();
+    const events = ['id:undefined', 'denied', 'id:undefined', 'flush', 'shutdown'];
+    expect(t.events).toEqual(caller === 'a handler' ? ['rec:h', ...events] : events);
   });
 
   it('a grant given on hearing a denial is neither told nor stored', () => {
@@ -839,6 +1215,111 @@ it.each([
   vi.unstubAllGlobals();
 });
 
+// cpt-frontx-telemetry-algo-consent-source-store-at-call: destroy follows in the same handler.
+it.each<[string, (telemetry: Tab) => void, 'revocation' | 'reset']>([
+  ['a denial', (telemetry) => telemetry.setConsent('denied'), 'revocation'],
+  ['a reset', (telemetry) => telemetry.resetIdentity(), 'reset'],
+])('%s and then destroy in one handler: stored before any lock is granted, with one marker', (_name, act, field) => {
+  const t = tab();
+  t.on('rec:h', () => {
+    act(t.telemetry);
+    t.telemetry.destroy();
+  });
+  t.record('h');
+  const stored = t.answer.stored();
+  expect(stored[field]).not.toBe(BASE[field]);
+  expect(stored.state).toBe(field === 'revocation' ? 'denied' : 'granted');
+  settle();
+  expect(t.answer.stored()).toEqual(stored);
+  expect(new Set(t.answer.writes.map((write) => write[field]))).toEqual(new Set([stored[field]]));
+});
+
+// cpt-frontx-telemetry-algo-consent-source-write (inst-wr-destroyed): the check destroy runs does not
+// take the reset this tab stored at its call for one of another tab.
+it('destroy on hearing the denial an own reset write found: the cleared identity is told once', () => {
+  const t = tab();
+  t.telemetry.resetIdentity();
+  t.answer.store({ ...t.answer.stored(), state: 'denied', revocation: 'r1' });
+  t.on('denied', () => t.telemetry.destroy());
+  settle();
+  expect(t.told).toEqual(['id:undefined', 'denied', 'flush', 'shutdown']);
+});
+
+// What waits for the gate to be idle runs one after the other.
+describe('a callback that starts a gate operation', () => {
+  const run = (inside: (telemetry: Tab, reason: string) => void, answer = sharedAnswer({ ...BASE })) => {
+    vi.stubGlobal('localStorage', storageStandIn().storage);
+    const events: string[] = [];
+    const ref: { telemetry?: Tab } = {};
+    const telemetry = createTelemetryWithBuildKind(
+      {
+        appName: 'app',
+        appVersion: '1',
+        autocapture: false,
+        navigationCapture: false,
+        connectors: [
+          {
+            onRecord: (record) => void events.push(`rec:${record.name}`),
+            onIdentityChange: (id) => void events.push(`id:${String(id)}`),
+          },
+        ],
+        consent: consentOptions(answer),
+        onReportContextChange: () => {
+          events.push('context');
+          if (ref.telemetry !== undefined) {
+            inside(ref.telemetry, 'context');
+          }
+          events.push('context ends');
+        },
+        onIdentityCleared: () => {
+          events.push('cleared');
+          if (ref.telemetry !== undefined) {
+            inside(ref.telemetry, 'cleared');
+          }
+          events.push('cleared ends');
+        },
+      } as TelemetryConfig,
+      'production',
+    );
+    built.push(telemetry);
+    telemetry.start();
+    settle();
+    events.length = 0;
+    ref.telemetry = telemetry;
+    return { answer, events };
+  };
+
+  it('onReportContextChange records: onIdentityCleared follows once it has ended', () => {
+    const { answer, events } = run((telemetry, callback) => {
+      if (callback === 'context') {
+        telemetry.logEvent('inside');
+      } else {
+        telemetry.identify('z');
+      }
+    });
+    answer.store({ ...BASE, reset: 'x1' });
+    pageshow();
+    expect(events).toEqual(['id:undefined', 'context', 'rec:inside', 'context ends', 'cleared', 'id:z', 'cleared ends']);
+  });
+
+  it('onIdentityCleared that causes a change of another tab every time comes to rest and never runs inside itself', () => {
+    let changes = 0;
+    const shared = sharedAnswer({ ...BASE });
+    const { answer, events } = run((_telemetry, callback) => {
+      if (callback === 'cleared' && changes < 5000) {
+        changes += 1;
+        shared.store({ ...BASE, reset: `y${changes}` });
+        pageshow();
+      }
+    }, shared);
+    answer.store({ ...BASE, reset: 'x1' });
+    pageshow();
+    expect(changes).toBeLessThan(200);
+    const calls = events.filter((event) => event.startsWith('cleared'));
+    expect(calls.every((event, index) => event === (index % 2 === 0 ? 'cleared' : 'cleared ends'))).toBe(true);
+  });
+});
+
 // cpt-frontx-telemetry-algo-consent-gate-operation-queue (inst-q-run-deferred): the check of a page
 // hide a handler causes runs before the calls that wait, its pass and its flush after them.
 describe('a page hide in the handler that makes a call: connectors hear of the call before the flush', () => {
@@ -857,6 +1338,52 @@ describe('a page hide in the handler that makes a call: connectors hear of the c
       settle();
       expect(t.answer.stored().state).toBe('denied');
       expect(t.told).toHaveLength(3);
+    });
+
+    it('an own denial is stored at its call, before the flush', () => {
+      const t = tab();
+      let atFlush: TelemetryConsentSnapshot | undefined;
+      t.on('flush', () => {
+        atFlush = t.answer.stored();
+      });
+      t.on('rec:h', () => both(() => t.telemetry.setConsent('denied')));
+      t.record('h');
+      // No lock is granted yet.
+      expect(atFlush?.state).toBe('denied');
+      settle();
+      expect(t.answer.stored()).toEqual(atFlush);
+    });
+
+    // cpt-frontx-telemetry-algo-consent-gate-different-user
+    it('an identify of another user: the cleared identity and the user, and no record of the earlier one', () => {
+      const t = tab({ state: 'unknown' });
+      t.telemetry.identify('a');
+      t.record('held');
+      t.answer.store({ ...BASE });
+      t.on('granted', () => both(() => void t.telemetry.identify('b')));
+      pageshow();
+      expect(t.told).toEqual(['granted', 'id:undefined', 'id:b', 'flush']);
+      expect(t.second).toEqual(['granted', 'id:undefined', 'id:b', 'flush']);
+      settle();
+      t.tick();
+      expect(t.told).toHaveLength(4);
+    });
+
+    // Both callbacks wait for the gate to be idle, so for the flush too.
+    it('onReportContextChange and then onIdentityCleared follow the flush', () => {
+      const own = tab();
+      own.on('rec:h', () => both(() => own.telemetry.resetIdentity()));
+      own.record('h');
+      expect(own.events).toEqual(['rec:h', 'id:undefined', 'flush', 'context']);
+      const other = tab();
+      other.on('rec:h', () =>
+        both(() => {
+          other.telemetry.identify('b');
+          other.answer.store({ ...BASE, reset: 'x1' });
+        }),
+      );
+      other.record('h');
+      expect(other.events).toEqual(['rec:h', 'id:undefined', 'flush', 'context', 'cleared:remote-reset']);
     });
 
     it('an own reset, and no record or user from before it passes', () => {
@@ -904,6 +1431,21 @@ describe('a page hide in the handler that makes a call: connectors hear of the c
       t.record('h');
       expect(t.told.filter((signal) => signal === 'denied' || signal === 'flush')).toEqual(['denied', 'flush']);
       expect(t.second.slice(-2)).toEqual(['id:undefined', 'flush']);
+    });
+
+    it('150 users past the limit: the kept identify is told before the flush', () => {
+      const t = tab();
+      t.on('rec:h', () =>
+        both(() => {
+          for (let index = 0; index < 150; index += 1) {
+            t.telemetry.identify(`u${index}`);
+          }
+        }),
+      );
+      t.record('h');
+      expect(t.told.slice(-3)).toEqual(['id:undefined', 'id:u149', 'flush']);
+      expect(t.told.filter((signal) => signal === 'flush')).toHaveLength(1);
+      expect(t.record('after').user).toBe('u149');
     });
 
     it('nothing but invalid calls past the limit: the flush still follows', () => {
@@ -996,11 +1538,15 @@ describe('a page hide in the handler that makes a call: connectors hear of the c
         t.telemetry.setConsent('denied');
         pagehide();
       });
+      // Produced after the start pass, whose time counts as a period that drops records.
+      vi.advanceTimersByTime(10);
       t.telemetry.receiveReport({
         namespace: 'mfe',
         mfe_entry_id: 'entry',
-        protocol_version: 1,
-        entries: [{ kind: 'declared', name: 'mfe.a', time_produced: Date.now() }],
+        protocol_version: 2,
+        entries: [
+          { kind: 'declared', name: 'mfe.a', time_produced: Date.now(), generation: t.telemetry.reportContext().generation },
+        ],
       });
       // The page hide of the handler, then the receiver's own pass.
       expect(t.told).toEqual(['rec:mfe.a', 'denied', 'flush', 'flush']);
@@ -1129,4 +1675,93 @@ describe('a page hide the consent source causes in its read: connectors hear of 
     t.record('h');
     expect(t.told).toEqual(['flush', 'flush', 'rec:h', 'denied', 'flush']);
   });
+});
+
+// cpt-frontx-telemetry-algo-consent-source-store-at-call: the store reads the source and calls the
+// writer before connectors are told of the change.
+describe.each(['source', 'writer'] as const)('a page hide the consent %s causes while a change is stored at its call', (by) => {
+  const hidingTab = () => {
+    const hiding = { next: false };
+    const hide = () => {
+      if (hiding.next) {
+        hiding.next = false;
+        pagehide();
+      }
+    };
+    const t = tab({}, by === 'source' ? { reading: hide } : { writing: hide });
+    let atFlush: TelemetryConsentSnapshot | undefined;
+    t.on('flush', () => {
+      atFlush = t.answer.stored();
+    });
+    return { ...t, hiding, atFlush: () => atFlush };
+  };
+  const cases: [string, (telemetry: Tab) => void, string[], 'revocation' | 'reset'][] = [
+    ['a denial', (telemetry) => telemetry.setConsent('denied'), ['denied'], 'revocation'],
+    ['a reset', (telemetry) => telemetry.resetIdentity(), ['id:undefined'], 'reset'],
+    ['an identify of another user', (telemetry) => void telemetry.identify('b'), ['id:undefined', 'id:b'], 'reset'],
+  ];
+
+  it.each(cases)('%s the application calls', (_name, act, told, field) => {
+    const t = hidingTab();
+    t.telemetry.identify('a');
+    t.told.length = 0;
+    t.second.length = 0;
+    t.events.length = 0;
+    t.hiding.next = true;
+    act(t.telemetry);
+    expect(t.hiding.next).toBe(false);
+    expect(t.events).toEqual([...told, 'flush', 'context']);
+    expect(t.second).toEqual([...told, 'flush']);
+    // No lock is granted yet.
+    expect(t.atFlush()?.[field]).not.toBe(BASE[field]);
+    settle();
+    t.tick();
+    expect(t.answer.stored()).toEqual(t.atFlush());
+    expect(t.events).toHaveLength(told.length + 2);
+  });
+
+  it.each(cases)('%s a connector handler calls', (_name, act, told, field) => {
+    const t = hidingTab();
+    t.telemetry.identify('a');
+    t.told.length = 0;
+    t.second.length = 0;
+    t.events.length = 0;
+    t.on('rec:h', () => {
+      act(t.telemetry);
+      t.hiding.next = true;
+    });
+    t.record('h');
+    expect(t.hiding.next).toBe(false);
+    expect(t.events).toEqual(['rec:h', ...told, 'flush', 'context']);
+    expect(t.second).toEqual([...told, 'flush']);
+    expect(t.atFlush()?.[field]).not.toBe(BASE[field]);
+  });
+
+  it('a denial, over a reset of another tab: the pass finds the reset, and the callbacks follow the flush', () => {
+    const t = hidingTab();
+    t.answer.store({ ...BASE, reset: 'x1' });
+    t.hiding.next = true;
+    t.telemetry.setConsent('denied');
+    expect(t.events).toEqual(['denied', 'id:undefined', 'flush', 'context', 'cleared:remote-reset']);
+    expect(t.second).toEqual(['denied', 'id:undefined', 'flush']);
+  });
+});
+
+it('a page hide the consent source causes in the read that finds a reset of another tab: the callbacks follow the flush', () => {
+  const ref = { hide: false };
+  const t = tab(
+    {},
+    {
+      reading: () => {
+        if (ref.hide) {
+          ref.hide = false;
+          pagehide();
+        }
+      },
+    },
+  );
+  t.answer.store({ ...BASE, reset: 'x1' });
+  ref.hide = true;
+  pageshow();
+  expect(t.events).toEqual(['id:undefined', 'flush', 'context', 'cleared:remote-reset']);
 });

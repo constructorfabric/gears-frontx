@@ -152,7 +152,18 @@ function runOrdering(scenario: Scenario, steps: readonly Step[]) {
   const snapshots = new Map<string, Snapshot>();
   // What each tab's source returned and its writer stored, in order, for the oracle's own model of
   // the consent check. A read followed at once by a write of the same tab is the write's read inside the lock.
-  type TabLog = { kind: 'read' | 'write'; snapshot: TelemetryConsentSnapshot };
+  // `atCall` marks a read or a write made inside a `setConsent` or `resetIdentity` call: the store at
+  // the call of a denial or a reset, which applies nothing it reads.
+  type TabLog = { kind: 'read' | 'write'; snapshot: TelemetryConsentSnapshot; atCall: boolean };
+  let inCall = false;
+  const call = (run: () => void) => {
+    inCall = true;
+    try {
+      run();
+    } finally {
+      inCall = false;
+    }
+  };
   const logs: TabLog[][] = [];
   const modelApplied: ({ revocation: string; reset: string } | undefined)[] = [];
   let script: StandInInstance | undefined;
@@ -203,11 +214,11 @@ function runOrdering(scenario: Scenario, steps: readonly Step[]) {
     modelApplied[index] = undefined;
     const source = () => {
       const read = shared.consentSource();
-      log.push({ kind: 'read', snapshot: { ...read } });
+      log.push({ kind: 'read', snapshot: { ...read }, atCall: inCall });
       return read;
     };
     const writer = (next: TelemetryConsentSnapshot) => {
-      log.push({ kind: 'write', snapshot: { ...next } });
+      log.push({ kind: 'write', snapshot: { ...next }, atCall: inCall });
       shared.consentWriter(next);
     };
     const telemetry = createTelemetryWithBuildKind(
@@ -287,9 +298,14 @@ function runOrdering(scenario: Scenario, steps: readonly Step[]) {
       for (let at = 0; at < log.length; at += 1) {
         const entry = log[at];
         if (entry.kind === 'write') {
-          // A write that changed the reset marker stores the oldest reset of this client not stored yet.
+          // A write that changed the reset marker stores the oldest reset of this client not stored yet;
+          // a write under the lock that stores again a marker the store at the call stored stores none.
           const before = log[at - 1];
-          if (before?.kind === 'read' && before.snapshot.reset !== entry.snapshot.reset) {
+          if (
+            before?.kind === 'read' &&
+            before.snapshot.reset !== entry.snapshot.reset &&
+            !snapshots.has(entry.snapshot.reset)
+          ) {
             const taken = tab.resets.shift();
             if (taken) {
               snapshots.set(entry.snapshot.reset, taken);
@@ -297,7 +313,8 @@ function runOrdering(scenario: Scenario, steps: readonly Step[]) {
           }
           continue;
         }
-        if (tab.lifecycle === 'destroyed') {
+        // A read at the call applies nothing: the client only builds the snapshot it stores there.
+        if (tab.lifecycle === 'destroyed' || entry.atCall) {
           continue;
         }
         const read = entry.snapshot;
@@ -438,14 +455,23 @@ function runOrdering(scenario: Scenario, steps: readonly Step[]) {
       case 'granted':
       case 'denied':
       case 'unknown':
-        // After start the client's consent write stores the answer once its lock is granted; before
-        // start the call is replaced by the read at start and nothing is stored.
-        tab.telemetry.setConsent(event);
-        removesKeys(tab);
+        // After start the client's consent write stores the answer once its lock is granted, and a
+        // denial or a reset already at the call; before start the call is replaced by the read at
+        // start and nothing is stored.
+        {
+          const before = observed(tab);
+          call(() => tab.telemetry.setConsent(event));
+          // A call removes both keys when it moves the effective state from granted or into denied; one
+          // that leaves a state that is not granted as it is, or moves it from denied to unknown, removes nothing.
+          const after = observed(tab);
+          if (before === 'granted' || (after === 'denied' && before !== 'denied')) {
+            removesKeys(tab);
+          }
+        }
         break;
       case 'reset': {
         const taken = snapshot();
-        tab.telemetry.resetIdentity();
+        call(() => tab.telemetry.resetIdentity());
         if (tab.lifecycle === 'created') {
           tab.pendingReset = taken;
         } else {

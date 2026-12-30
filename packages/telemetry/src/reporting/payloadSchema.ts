@@ -11,6 +11,8 @@ export const telemetryReportPayloadSchema = {
     protocol_version: { type: 'integer', minimum: 1 },
     namespace: { type: 'string' },
     mfe_entry_id: { type: 'string' },
+    // Optional and with no length rule: the receiver keeps a version of at most 32 characters.
+    catalog_version: { type: 'string' },
     entries: {
       type: 'array',
       minItems: 1,
@@ -23,6 +25,9 @@ export const telemetryReportPayloadSchema = {
           kind: { type: 'string' },
           name: { type: 'string' },
           time_produced: { type: 'number' },
+          // Not required, and with no range or pattern: the receiver checks the values.
+          generation: { type: 'integer' },
+          page: { type: ['string', 'null'] },
           data: { type: 'object' },
         },
       },

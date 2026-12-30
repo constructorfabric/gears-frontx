@@ -46,6 +46,8 @@ The feature-entry identifier the kit's template places here is deliberately abse
 
 Covers recording user interaction from the DOM without per-element instrumentation: the document listeners, the ancestor walk that performs suppression, redaction, attribution and field collection in one pass, the element-hook contract by which a subtree governs its own capture, and the error discipline that keeps an untrusted hook from costing an event.
 
+Redaction covers what automatic capture collects from the page. A record made through a declared call, such as the typed record call or a dialog, carries the data the application passes for that record, and redaction does not inspect that data. A record from automatic capture is not made through a declared call, so the consent gate's 2 KB data cap does not apply to a record from automatic capture; automatic capture trims each value to 1000 characters and not the number of attributes, so the data of such a record can be larger than 2 KB. Both hold until automatic capture is retired under the decision record on declared capture.
+
 ### 1.2 Purpose
 
 Realizes the automatic-capture requirements and the sequence `cpt-frontx-telemetry-seq-autocapture-walk`. This is the feature that makes interaction data available without an instrumentation project, and this feature is also where every safety decision lives, because autocapture is the only part of the SDK that records data nobody wrote for the purpose.

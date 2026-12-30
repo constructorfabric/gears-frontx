@@ -1,10 +1,10 @@
 // Verifies cpt-frontx-telemetry-dod-microfrontend-reporting-denied-period and
-// cpt-frontx-telemetry-dod-consent-gate-denied-end: the gate keeps the time the effective consent
-// state last stopped being denied, and the receiver drops a reported entry produced at or before it.
+// cpt-frontx-telemetry-dod-consent-gate-denied-end: the gate keeps the time it last began to take
+// records again, and the receiver drops a reported entry produced at or before it.
 // Both times are read from the page's monotonic clock; the fake timers start it at T0 and move it
 // with each advance, while a set of the system time moves only `Date.now()`.
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
-import { createConsentGate, type ConsentChangeDeps } from '../connectors/consentGate';
+import { createConsentGate, type IdentityDeps } from '../connectors/consentGate';
 import type { TelemetryConnector, TelemetryConsentState } from '../connectors/types';
 import { createInspector } from '../inspector/inspector';
 import { createTelemetryWithBuildKind } from '../services/telemetry';
@@ -13,6 +13,7 @@ import { pageTime } from '../utils/pageTime';
 import type { TelemetryConsentOptions } from '../utils/types';
 import { channelStandIn } from './helpers/channelStandIn';
 import { consentOptions, sharedAnswer, type SharedAnswer } from './helpers/consentAnswer';
+import { receive } from './helpers/report';
 import { settle } from './helpers/settle';
 
 const T0 = new Date('2030-01-01T00:00:00Z').getTime();
@@ -84,11 +85,11 @@ const errorEntry = (time: number) => ({
   data: { error_kind: 'invoice_load_failed' },
   time_produced: time,
 });
-const payload = (entries: unknown[]) => ({ protocol_version: 1, namespace: 'billing', mfe_entry_id: 'billing-entry', entries });
+const payload = (entries: unknown[]) => ({ namespace: 'billing', mfe_entry_id: 'billing-entry', entries });
 const delivered = (records: TelemetryRecord[]) =>
   records.filter((r) => r.name === 'billing.paid').map((r) => (r.data as { id: string }).id);
 const deniedLogs = () =>
-  (errors.mock.calls as unknown[][]).filter((call) => String(call[0]).includes('last stopped being denied'));
+  (errors.mock.calls as unknown[][]).filter((call) => String(call[0]).includes('at a time whose records'));
 
 describe('a reported entry made while consent was denied', () => {
   it('does not reach a connector after a later grant', () => {
@@ -100,7 +101,7 @@ describe('a reported entry made while consent was denied', () => {
     telemetry.setConsent('granted');
     settle();
     vi.advanceTimersByTime(10);
-    telemetry.receiveReport(payload([entry('during-denial', produced)]));
+    receive(telemetry, payload([entry('during-denial', produced)]));
     expect(delivered(records)).toEqual([]);
   });
 
@@ -115,7 +116,7 @@ describe('a reported entry made while consent was denied', () => {
     settle();
     vi.advanceTimersByTime(10);
     const afterGrant = pageTime();
-    telemetry.receiveReport(payload([entry('during-denial', produced), entry('after-grant', afterGrant)]));
+    receive(telemetry, payload([entry('during-denial', produced), entry('after-grant', afterGrant)]));
     expect(delivered(records)).toEqual(['after-grant']);
   });
 
@@ -128,17 +129,16 @@ describe('a reported entry made while consent was denied', () => {
     telemetry.setConsent('granted');
     settle();
     vi.advanceTimersByTime(10);
-    telemetry.receiveReport(payload([entry('before-denial', produced)]));
+    receive(telemetry, payload([entry('before-denial', produced)]));
     expect(delivered(records)).toEqual([]);
   });
 
   it('is delivered when consent was never denied', () => {
     const answer = sharedAnswer({ state: 'granted' });
     const { telemetry, records } = client({ answer });
-    telemetry.receiveReport(payload([entry('old', 1000), entry('now', pageTime())]));
     vi.advanceTimersByTime(10);
-    telemetry.receiveReport(payload([entry('later', pageTime() - 5)]));
-    expect(delivered(records)).toEqual(['old', 'now', 'later']);
+    receive(telemetry, payload([entry('early', pageTime() - 9), entry('now', pageTime())]));
+    expect(delivered(records)).toEqual(['early', 'now']);
     expect(deniedLogs()).toEqual([]);
   });
 
@@ -153,7 +153,7 @@ describe('a reported entry made while consent was denied', () => {
     vi.advanceTimersByTime(5);
     const afterGrant = pageTime();
     vi.advanceTimersByTime(5);
-    telemetry.receiveReport(
+    receive(telemetry,
       payload([entry('before', duringDenial), entry('after', afterGrant), entry('before-2', duringDenial)]),
     );
     expect(delivered(records)).toEqual(['after']);
@@ -167,7 +167,7 @@ describe('a reported entry made while consent was denied', () => {
     settle();
     const grantedAt = pageTime();
     vi.advanceTimersByTime(10);
-    telemetry.receiveReport(payload([entry('at', grantedAt), entry('one-later', grantedAt + 1)]));
+    receive(telemetry, payload([entry('at', grantedAt), entry('one-later', grantedAt + 1)]));
     expect(delivered(records)).toEqual(['one-later']);
   });
 
@@ -181,7 +181,7 @@ describe('a reported entry made while consent was denied', () => {
     vi.advanceTimersByTime(5);
     const whileUnknown = pageTime();
     vi.advanceTimersByTime(5);
-    telemetry.receiveReport(payload([entry('denied', duringDenial), entry('unknown', whileUnknown)]));
+    receive(telemetry, payload([entry('denied', duringDenial), entry('unknown', whileUnknown)]));
     expect(delivered(records)).toEqual([]);
     telemetry.setConsent('granted');
     settle();
@@ -205,7 +205,7 @@ describe('a reported entry made while consent was denied', () => {
     channel.deliverAll();
     vi.advanceTimersByTime(5);
     const afterGrant = pageTime();
-    here.telemetry.receiveReport(payload([entry('denied', duringDenial), entry('granted', afterGrant)]));
+    receive(here.telemetry, payload([entry('denied', duringDenial), entry('granted', afterGrant)]));
     expect(delivered(here.records)).toEqual(['granted']);
   });
 
@@ -224,7 +224,7 @@ describe('a reported entry made while consent was denied', () => {
     channel.deliverAll();
     vi.advanceTimersByTime(5);
     const afterCheck = pageTime();
-    here.telemetry.receiveReport(payload([entry('before', beforeCheck), entry('after', afterCheck)]));
+    receive(here.telemetry, payload([entry('before', beforeCheck), entry('after', afterCheck)]));
     expect(delivered(here.records)).toEqual(['after']);
   });
 
@@ -237,9 +237,9 @@ describe('a reported entry made while consent was denied', () => {
     telemetry.setConsent('granted');
     settle();
     vi.advanceTimersByTime(10);
-    telemetry.receiveReport(payload(Array.from({ length: 20 }, () => errorEntry(duringDenial))));
+    receive(telemetry, payload(Array.from({ length: 20 }, () => errorEntry(duringDenial))));
     const afterGrant = pageTime();
-    telemetry.receiveReport(payload(Array.from({ length: 12 }, () => errorEntry(afterGrant))));
+    receive(telemetry, payload(Array.from({ length: 12 }, () => errorEntry(afterGrant))));
     const errorRecords = records.filter((r) => r.name === 'frontx.error_occurred');
     expect(errorRecords.map((r) => r.context_mfe_produced_time)).toEqual(Array.from({ length: 10 }, () => afterGrant));
   });
@@ -253,7 +253,7 @@ describe('a reported entry made while consent was denied', () => {
     telemetry.setConsent('granted');
     settle();
     vi.advanceTimersByTime(10);
-    telemetry.receiveReport(payload([entry('secret-a', duringDenial), entry('secret-b', duringDenial)]));
+    receive(telemetry, payload([entry('secret-a', duringDenial), entry('secret-b', duringDenial)]));
     const logs = deniedLogs();
     expect(logs).toHaveLength(1);
     expect(logs[0]).toHaveLength(1);
@@ -280,7 +280,7 @@ describe('a reported entry made while consent was denied', () => {
     vi.advanceTimersByTime(10);
     telemetry.setConsent('granted');
     settle();
-    telemetry.receiveReport(payload([entry('collected', duringDenial)]));
+    receive(telemetry, payload([entry('collected', duringDenial)]));
     telemetry.destroy();
     const posted = fetchMock.mock.calls.map(([, init]) => String((init as RequestInit).body)).join('');
     expect(posted).toContain('billing.paid');
@@ -288,15 +288,21 @@ describe('a reported entry made while consent was denied', () => {
 });
 
 // The consent source fails, which pauses the gate, while the effective state is denied; the first
-// successful read, one second later, ends the denial.
-describe.each([false, true])('a denial that ends with a pause, unsetCountsAsGranted %s', (unsetCountsAsGranted) => {
+// successful read ends the denial; or a call's own stale check reads that it has ended.
+describe.each([false, true])('a denial that ends with a pause or a stale check, unsetCountsAsGranted %s', (unsetCountsAsGranted) => {
   const consent = { unsetCountsAsGranted };
   // One tick of the backup check.
   const check = () => vi.advanceTimersByTime(1000);
-  // The entries reported once the pause has ended: one produced at `denied`, one produced now.
-  const report = (c: ReturnType<typeof client>, denied: number) => {
+  // An entry a reporter makes now, stamped with the client's current generation.
+  const make = (c: ReturnType<typeof client>, id: string) =>
+    entry(id, pageTime(), { generation: c.telemetry.reportContext().generation });
+  // Reports the entry made during the denial with one made after it. Both are of the current
+  // generation, so only the time the denial ended tells them apart.
+  const report = (c: ReturnType<typeof client>, denied: ReturnType<typeof entry>) => {
     vi.advanceTimersByTime(5);
-    c.telemetry.receiveReport(payload([entry('denied', denied), entry('after', pageTime())]));
+    const after = make(c, 'after');
+    expect(denied).toMatchObject({ generation: c.telemetry.reportContext().generation });
+    receive(c.telemetry, payload([denied, after]));
     settle();
   };
 
@@ -304,7 +310,7 @@ describe.each([false, true])('a denial that ends with a pause, unsetCountsAsGran
     const answer = sharedAnswer({ state: 'granted' });
     answer.failReads('throw');
     const c = client({ answer, consent, setBeforeStart: 'denied' });
-    const denied = pageTime();
+    const denied = make(c, 'denied');
     vi.advanceTimersByTime(10);
     answer.restoreReads();
     check();
@@ -317,7 +323,7 @@ describe.each([false, true])('a denial that ends with a pause, unsetCountsAsGran
     const answer = sharedAnswer({ state: 'unknown' });
     answer.failReads('throw');
     const c = client({ answer, consent, setBeforeStart: 'denied' });
-    const denied = pageTime();
+    const denied = make(c, 'denied');
     vi.advanceTimersByTime(10);
     answer.restoreReads();
     check();
@@ -334,7 +340,7 @@ describe.each([false, true])('a denial that ends with a pause, unsetCountsAsGran
     const answer = sharedAnswer({ state: 'unknown' });
     answer.failReads('throw');
     const c = client({ answer, consent, setBeforeStart: 'denied' });
-    const denied = pageTime();
+    const denied = make(c, 'denied');
     vi.advanceTimersByTime(10);
     c.telemetry.setConsent('granted');
     settle();
@@ -352,7 +358,7 @@ describe.each([false, true])('a denial that ends with a pause, unsetCountsAsGran
     c.telemetry.setConsent('denied');
     settle();
     vi.advanceTimersByTime(10);
-    const denied = pageTime();
+    const denied = make(c, 'denied');
     answer.failReads('throw');
     check();
     answer.restoreReads();
@@ -370,7 +376,7 @@ describe.each([false, true])('a denial that ends with a pause, unsetCountsAsGran
     check();
     c.telemetry.setConsent('denied');
     vi.advanceTimersByTime(10);
-    const denied = pageTime();
+    const denied = make(c, 'denied');
     answer.restoreReads();
     settle();
     answer.store({ ...answer.stored(), state: 'granted' });
@@ -386,7 +392,7 @@ describe.each([false, true])('a denial that ends with a pause, unsetCountsAsGran
     answer.store({ ...answer.stored(), state: 'denied', revocation: 'rev-1' });
     check();
     vi.advanceTimersByTime(10);
-    const denied = pageTime();
+    const denied = make(c, 'denied');
     answer.failReads('throw');
     check();
     answer.restoreReads();
@@ -396,25 +402,69 @@ describe.each([false, true])('a denial that ends with a pause, unsetCountsAsGran
     expect(delivered(c.records)).toEqual(['after']);
     expect(c.changes).toEqual(['granted', 'denied', 'granted']);
   });
+
+  // The browser throttled the timers, so the client's own call runs the check.
+  it.each([
+    ['identify', 'granted'],
+    ['a grant', 'granted'],
+    ['a grant', 'unknown'],
+  ] as const)('ended by the stale check of %s, which reads %s: the entry is dropped', (call, state) => {
+    const answer = sharedAnswer({ state: 'denied' });
+    const c = client({ answer, consent });
+    const denied = make(c, 'denied');
+    vi.clearAllTimers();
+    vi.advanceTimersByTime(40_000);
+    answer.store({ ...answer.stored(), state });
+    if (call === 'identify') {
+      c.telemetry.identify('u' as never);
+    } else {
+      c.telemetry.setConsent('granted');
+    }
+    settle();
+    report(c, denied);
+    expect(delivered(c.records)).toEqual(['after']);
+    expect(c.changes).toEqual(state === 'unknown' && !unsetCountsAsGranted ? ['denied', 'unknown', 'granted'] : ['denied', 'granted']);
+  });
+
+  it('set before start, a grant whose own stale check fails and pauses: the entry is dropped', () => {
+    const answer = sharedAnswer({ state: 'denied' });
+    const c = client({ answer, consent, setBeforeStart: 'denied' });
+    const denied = make(c, 'denied');
+    vi.clearAllTimers();
+    vi.advanceTimersByTime(40_000);
+    answer.failReads('throw');
+    c.telemetry.setConsent('granted');
+    // The pause keeps the grant, and tells connectors nothing over a denial.
+    expect(c.changes).toEqual(['denied']);
+    answer.restoreReads();
+    settle();
+    // The page is shown again, which runs the check that ends the pause.
+    window.dispatchEvent(new Event('pageshow'));
+    settle();
+    report(c, denied);
+    expect(delivered(c.records)).toEqual(['after']);
+    expect(c.changes).toEqual(['denied', 'granted']);
+  });
 });
 
-describe('the gate keeps the time the effective state last stopped being denied', () => {
+describe('the gate keeps the time it last began to take records', () => {
   function gate(options: { consent?: TelemetryConsentOptions; locked?: boolean } = {}) {
     const g = createConsentGate({
       consent: options.consent,
       inspector: createInspector('production'),
       lockCause: options.locked ? 'no-source' : undefined,
     });
-    const deps: ConsentChangeDeps = {
+    const deps: IdentityDeps = {
       dispatchRecord: () => undefined,
       logger: { logError: vi.fn() },
       isDestroyed: () => false,
       dispatchConsentChange: () => undefined,
       dispatchIdentityChange: () => undefined,
       isDispatchOpen: () => true,
+      userInfo: { identify: () => undefined, clear: () => undefined },
     };
     const set = (state: TelemetryConsentState) => g.setConsent(state, deps);
-    return { g, set };
+    return { g, set, deps };
   }
 
   it('keeps none before any denial, and none while denied', () => {
@@ -470,10 +520,73 @@ describe('the gate keeps the time the effective state last stopped being denied'
   });
 
   it('keeps none in a locked gate, which is denied for life', () => {
-    const { g, set } = gate({ locked: true });
+    const { g, set, deps } = gate({ locked: true });
     set('denied');
     set('granted');
     g.takeSourceState('granted');
+    g.startPass(deps);
     expect(g.accessor.deniedEnd()).toBeUndefined();
+  });
+
+  it.each(['granted', 'unknown', 'denied'] as const)('keeps the time of the start pass, stored %s', (state) => {
+    const { g, deps } = gate();
+    g.takeSourceState(state);
+    vi.advanceTimersByTime(10);
+    g.startPass(deps);
+    expect(g.accessor.deniedEnd()).toBe(T0 + 10);
+  });
+
+  it('with holding off, keeps the time unknown changes to granted, and none when it changes to denied or back', () => {
+    const { g, set } = gate({ consent: { holdWhileUnknown: false } });
+    set('denied');
+    set('unknown');
+    expect(g.accessor.deniedEnd()).toBeUndefined();
+    vi.advanceTimersByTime(10);
+    set('granted');
+    expect(g.accessor.deniedEnd()).toBe(T0 + 10);
+    vi.advanceTimersByTime(10);
+    set('unknown');
+    expect(g.accessor.deniedEnd()).toBe(T0 + 10);
+  });
+
+  it('with holding off and unset counting as granted, a change between unknown and granted keeps none', () => {
+    const { g, set } = gate({ consent: { holdWhileUnknown: false, unsetCountsAsGranted: true } });
+    set('granted');
+    set('unknown');
+    set('granted');
+    expect(g.accessor.deniedEnd()).toBeUndefined();
+  });
+
+  it('answers for a pause its two edges and what lies between them, and moves no denied-end time', () => {
+    const { g, set, deps } = gate();
+    set('granted');
+    vi.advanceTimersByTime(10);
+    g.pause(deps);
+    vi.advanceTimersByTime(10);
+    g.endPause('granted');
+    const at = (offset: number) => g.accessor.madeWhileDropping(T0 + offset);
+    expect([9, 10, 15, 20, 21].map(at)).toEqual([false, true, true, true, false]);
+    expect(g.accessor.deniedEnd()).toBeUndefined();
+  });
+
+  it('keeps 100 ended pauses; one more moves the denied-end time to the end of the oldest', () => {
+    const { g, set, deps } = gate();
+    set('granted');
+    const pauseOnce = () => {
+      vi.advanceTimersByTime(10);
+      g.pause(deps);
+      vi.advanceTimersByTime(10);
+      g.endPause('granted');
+    };
+    for (let round = 0; round < 100; round += 1) {
+      pauseOnce();
+    }
+    expect(g.accessor.deniedEnd()).toBeUndefined();
+    expect(g.accessor.madeWhileDropping(T0 + 5)).toBe(false);
+    pauseOnce();
+    expect(g.accessor.deniedEnd()).toBe(T0 + 20);
+    expect(g.accessor.madeWhileDropping(T0 + 5)).toBe(true);
+    expect(g.accessor.madeWhileDropping(T0 + 25)).toBe(false);
+    expect(g.accessor.madeWhileDropping(T0 + 30)).toBe(true);
   });
 });

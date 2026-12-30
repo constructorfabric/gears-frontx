@@ -65,7 +65,7 @@ export type FlowCheck = {
  * Reads the generation: in the shell, the consent gate's, which a reset or a denial the client
  * applies changes. An attempt opened under another generation has ended.
  */
-export type FlowGeneration = () => number;
+export type FlowGeneration = () => number | undefined;
 
 /**
  * Builds a tracker over `sink`. The declaration is read once; a tracker whose declaration is

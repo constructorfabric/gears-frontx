@@ -7,8 +7,9 @@ import { gzipSync } from 'node:zlib';
 import { transformSync } from 'esbuild';
 
 // The measured size of the entry with the dialog, action and error calls, the flow tracker, the
-// page clock and the protocol version (1309 bytes), rounded up to a multiple of 100 bytes. The DESIGN's 2 kB, 2048 bytes, is
-// the target, so the limit stays at most 2000, the largest multiple of 100 within it.
+// page clock, the stamp, the protocol version, the catalog version and the flow tracker's generation
+// read (1385 bytes), rounded up to a multiple of 100 bytes. The DESIGN's 2 kB, 2048 bytes, is the
+// target, so the limit stays at most 2000, the largest multiple of 100 within it.
 export const LIMIT = 1400;
 
 export function measureGzipMinified(path) {
