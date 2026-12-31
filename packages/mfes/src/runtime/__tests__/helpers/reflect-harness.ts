@@ -150,6 +150,8 @@ export class ControlledHandler extends MfeHandler {
   }
   releaseUnmount(id: string): void { this.unmountGates.get(id)?.resolve(); }
   failMount(id: string): void { this.failing.add(id); }
+  /** Ends `failMount`: later mounts of `id` succeed again. */
+  recoverMount(id: string): void { this.failing.delete(id); }
   failUnmount(id: string): void { this.failingUnmount.add(id); }
   mountStarted(id: string): Promise<void> { return this.signal(this.mountSignals, id).deferred.promise; }
   unmountStarted(id: string): Promise<void> { return this.signal(this.unmountSignals, id).deferred.promise; }
