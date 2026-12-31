@@ -1,0 +1,9 @@
+{
+  "vendorPackage": "acme.widgets",
+  "titlePrefix": "Widgets",
+  "componentsDir": "src",
+  "componentFile": "pascal",
+  "contractsDir": "contracts",
+  "tsconfig": "tsconfig.lib.json",
+  "wrappedLibraries": ["lucide-react/"]
+}

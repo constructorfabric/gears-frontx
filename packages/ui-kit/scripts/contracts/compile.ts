@@ -61,7 +61,7 @@
 // Usage: npm run contracts:compile -- <directory>
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { pathToFileURL } from 'node:url';
 
 import type { ErrorObject, ValidateFunction } from 'ajv';
 // Draft 2020-12 needs Ajv's 2020 build; the metamodel and overlay schemas
@@ -98,6 +98,7 @@ import {
   vocabularyTypeId,
   VENDOR_PACKAGE,
 } from './ids';
+import { activeKit, componentEntryFileName, componentsRoot, contractsRoot } from './kit-config';
 
 export { COMPONENT_TYPE_ID, elementTypeId, elementTypeRef, propsSchemaId, componentRef };
 
@@ -524,12 +525,22 @@ export type CompiledContract = ContractMeaning & {
   props: PropsSchema;
 };
 
-const kitRoot = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
+// The kit being described, read once (kit-config.ts): this package unless a
+// configuration file says otherwise.
+const KIT = activeKit();
+const COMPONENTS_DIR = componentsRoot(KIT);
+// The word every schema title starts with, and the two kit-relative
+// directories as a reader of an error message or a schema description should
+// see them.
+const TITLE_PREFIX = KIT.titlePrefix;
+const COMPONENTS_REL = KIT.componentsDir;
+const CONTRACTS_REL = KIT.contractsDir;
 
 // The hand-written normative types this compiler derives from and names. Read
 // from disk rather than inlined so the artifacts, the conformance test and Ajv
-// all see one copy of each.
-const SCHEMA_DIR = dirname(fileURLToPath(import.meta.url));
+// all see one copy of each. They belong to the KIT, not to the tooling: for
+// this package the two directories are the same one.
+const SCHEMA_DIR = contractsRoot(KIT);
 const ELEMENTS_DIR = join(SCHEMA_DIR, 'elements');
 const VOCABULARY_DIR = join(SCHEMA_DIR, 'vocabulary');
 
@@ -641,7 +652,7 @@ export function assertKnownAttestationClaims(component: string, overlay: Overlay
     // @cpt-end:cpt-frontx-ui-kit-algo-component-contracts-overlay-admission:p1:inst-oa-attestation-claims
       // @cpt-begin:cpt-frontx-ui-kit-algo-component-contracts-overlay-admission:p1:inst-oa-attestation-claims-refuse
       throw new Error(
-        `${component}: attestation claim "${claim}" is not in the claim list - add it to scripts/contracts/attestation-claims.json`,
+        `${component}: attestation claim "${claim}" is not in the claim list - add it to ${CONTRACTS_REL}/attestation-claims.json`,
       );
       // @cpt-end:cpt-frontx-ui-kit-algo-component-contracts-overlay-admission:p1:inst-oa-attestation-claims-refuse
     }
@@ -714,7 +725,7 @@ export const loadElementSurfaceByToken = memoizeSchemaBy((token: string): Record
   if (!existsSync(path)) {
     throw new Error(
       `no hand-written surface "${token}" - expected ` +
-        `scripts/contracts/elements/${token}.json. Write it (see dom_button.json for the shape: the common ` +
+        `${CONTRACTS_REL}/elements/${token}.json. Write it (see dom_button.json for the shape: the common ` +
         `attributes, the element's own, and the aria-/data-/on* patterns) rather than deriving one per component`,
     );
   }
@@ -1049,13 +1060,13 @@ function vocabularyType(token: string, title: string, description: string, body:
 export const buildVocabularyTypes = memoizeSchema((): Record<string, unknown>[] => [
     vocabularyType(
       'component_reference',
-      'UiKit component reference',
+      `${TITLE_PREFIX} component reference`,
       componentRefSchema().description as string,
       componentRefSchema(),
     ),
     vocabularyType(
       'prop_name',
-      'UiKit prop name',
+      `${TITLE_PREFIX} prop name`,
       propNameSchema().description as string,
       propNameSchema(),
     ),
@@ -1063,7 +1074,7 @@ export const buildVocabularyTypes = memoizeSchema((): Record<string, unknown>[] 
     // @cpt-begin:cpt-frontx-ui-kit-algo-component-contracts-component-type-schema:p2:inst-ts-recommendation-shape
     vocabularyType(
       'recommendation',
-      'UiKit recommendation',
+      `${TITLE_PREFIX} recommendation`,
       'Where a "don\'t" sends the reader instead. `target` is required and is what a person acts on, named as plainly as they will have to act on it. `component` is added when the kit ships one, so a resolver has an identifier to follow - and its absence is the honest statement that the kit ships nothing for this case, which naming the nearest kit component as a stand-in hid: that read to a resolver as a real recommendation and to an agent as an instruction to reach for the component the rule was written to steer it away from.',
       {
         type: 'object',
@@ -1090,7 +1101,7 @@ export const buildVocabularyTypes = memoizeSchema((): Record<string, unknown>[] 
     // @cpt-begin:cpt-frontx-ui-kit-algo-component-contracts-component-type-schema:p2:inst-ts-vocabulary
     vocabularyType(
       'dont_use_when_rule',
-      'UiKit dont-use-when rule',
+      `${TITLE_PREFIX} dont-use-when rule`,
       'One use this component is the wrong answer for, with the alternative that IS the answer. A "don\'t" without an alternative leaves the reader with no next move, so `instead` is required; it is one type rather than a union, because "what to use" and "is there a kit component for it" are two facts about one recommendation and not two kinds of recommendation.',
       {
         type: 'object',
@@ -1108,7 +1119,7 @@ export const buildVocabularyTypes = memoizeSchema((): Record<string, unknown>[] 
     ),
     vocabularyType(
       'accepted_content',
-      'UiKit accepted content',
+      `${TITLE_PREFIX} accepted content`,
       'What may appear inside this component. `content` answers it outright for two of its three values: "unconstrained" for a layout component that accepts whatever a consumer puts in it - which it cannot state by enumerating a kit it does not know or by claiming a content kind it does not require - and "nothing" for a component that renders its own body internally (DataTable renders its Table from columns/data, so "text" would claim a slot that does not exist). "specified" is the case with detail, and then at least one of `components`/`text` carries it. Neither may appear with any other `content`, so a contract cannot say both that nothing may appear inside and that something may.',
       {
         type: 'object',
@@ -1154,7 +1165,7 @@ export const buildVocabularyTypes = memoizeSchema((): Record<string, unknown>[] 
     // @cpt-begin:cpt-frontx-ui-kit-algo-component-contracts-component-type-schema:p2:inst-ts-mount-point-shape
     vocabularyType(
       'mount_point',
-      'UiKit mount point',
+      `${TITLE_PREFIX} mount point`,
       'One place this component may be mounted, ONE shape whichever way it is known - resolvability is an attribute of the fact, not a boundary between two kinds of fact (the same move `recommendation` already made for "what to use instead"). `container` is required and is what a reader acts on either way: a kit component\'s own export name when `component` is filled, or a container outside the kit named as plainly as the reader will have to act on it when it is not. `component` is FILLED by the compiler from every other contract\'s accepted components, so the two directions of one nesting relationship cannot disagree - an overlay may not author it, and one that tries still fails the compile. `note` is authored for the outside-the-kit case: why no kit component fits, and what that container hands the component - a live instance, a render callback\'s arguments.',
       {
         type: 'object',
@@ -1192,7 +1203,7 @@ export const buildVocabularyTypes = memoizeSchema((): Record<string, unknown>[] 
     // @cpt-begin:cpt-frontx-ui-kit-algo-component-contracts-component-type-schema:p2:inst-ts-vocabulary
     vocabularyType(
       'prop_deprecation',
-      'UiKit prop deprecation',
+      `${TITLE_PREFIX} prop deprecation`,
       'One deprecated prop: when it was deprecated, the prop that replaces it, and what a caller has to do differently. All three are required - a deprecation without a replacement leaves the caller with no next move, which is the same failure a "don\'t" without an alternative has.',
       {
         type: 'object',
@@ -1205,7 +1216,7 @@ export const buildVocabularyTypes = memoizeSchema((): Record<string, unknown>[] 
         additionalProperties: false,
       },
     ),
-    vocabularyType('deprecations', 'UiKit deprecations', "Everything about this component that is on its way out, keyed by the prop's own name.", {
+    vocabularyType('deprecations', `${TITLE_PREFIX} deprecations`, "Everything about this component that is on its way out, keyed by the prop's own name.", {
       type: 'object',
       properties: {
         props: { type: 'object', additionalProperties: { $ref: vocabularyTypeId('prop_deprecation') } },
@@ -1216,7 +1227,7 @@ export const buildVocabularyTypes = memoizeSchema((): Record<string, unknown>[] 
     // @cpt-begin:cpt-frontx-ui-kit-algo-component-contracts-component-type-schema:p2:inst-ts-three-answers
     vocabularyType(
       'attestation',
-      'UiKit attestation',
+      `${TITLE_PREFIX} attestation`,
       'The answer to one claim a contract makes about itself, plus who or what established it. "failed" (looked at, does not hold) and "unknown" (nobody looked) are different answers and may not collapse into one. `by` is optional and names a role, a suite or a primitive\'s own behaviour - never a person: a "verified" nothing attributes is a claim a later reader cannot re-check.',
       {
         type: 'object',
@@ -1236,7 +1247,7 @@ export const buildVocabularyTypes = memoizeSchema((): Record<string, unknown>[] 
     // @cpt-begin:cpt-frontx-ui-kit-algo-component-contracts-component-type-schema:p2:inst-ts-keyed-statements
     vocabularyType(
       'prop_statement',
-      'UiKit prop statement',
+      `${TITLE_PREFIX} prop statement`,
       'What one of this component\'s own properties states and why nothing checks it further, keyed on the property itself so the statement can be checked against the property it is about. Required for every prop the schema does not state in full (partly typed, or description-only) and forbidden for one it states completely: a claim about a fully typed prop would be a claim about a different contract. The conformance suite pairs the keys of the overlay\'s `prop_statements` map with those properties, both ways.',
       {
         type: 'object',
@@ -1260,7 +1271,7 @@ export const buildVocabularyTypes = memoizeSchema((): Record<string, unknown>[] 
     // @cpt-begin:cpt-frontx-ui-kit-algo-component-contracts-component-type-schema:p2:inst-ts-vocabulary
     vocabularyType(
       'prop_statement_group',
-      'UiKit prop statement group',
+      `${TITLE_PREFIX} prop statement group`,
       "One statement about every partially typed property whose name a pattern matches, for a set of properties that all state the same fact - a library's adapted event handlers. It covers a matched property no explicit statement names; an explicit statement about a property wins over it. A property two groups match and no explicit statement names is covered by neither, and a group that covers no property is an orphan, both reported by the same pairing that checks single statements. A fully typed property the pattern also matches is left alone: the pattern names a shape of name, not a claim about that property.",
       {
         type: 'object',
@@ -1288,7 +1299,7 @@ export const buildVocabularyTypes = memoizeSchema((): Record<string, unknown>[] 
     ),
     vocabularyType(
       'unexposed_part',
-      'UiKit unexposed part',
+      `${TITLE_PREFIX} unexposed part`,
       'Internal structure of the primitive underneath that the kit does not expose as a component of its own - a Header glued onto a Trigger inside one exported component. The other half of "what the kit deliberately does not offer" beside `withheld`: that field names a PROP the kit does not advertise, this names a PART.',
       {
         type: 'object',
@@ -1306,7 +1317,7 @@ export const buildVocabularyTypes = memoizeSchema((): Record<string, unknown>[] 
     ),
     vocabularyType(
       'invariant',
-      'UiKit invariant',
+      `${TITLE_PREFIX} invariant`,
       'One fact about the component that its props type never carries - internal state, a runtime relationship - stated with a stable id a lint finding or an eval can cite.',
       {
         type: 'object',
@@ -1320,7 +1331,7 @@ export const buildVocabularyTypes = memoizeSchema((): Record<string, unknown>[] 
     ),
     vocabularyType(
       'anti_pattern',
-      'UiKit anti-pattern',
+      `${TITLE_PREFIX} anti-pattern`,
       'One way this component gets misused, with the fix. `do_instead` (never `instead` - that word stays the recommendation of a DIFFERENT component in `dont_use_when`): the fix here stays inside this component\'s own API, which is the one-word-one-concept distinction the two fields draw.',
       {
         type: 'object',
@@ -1334,7 +1345,7 @@ export const buildVocabularyTypes = memoizeSchema((): Record<string, unknown>[] 
     ),
     vocabularyType(
       'example_pair',
-      'UiKit example pair',
+      `${TITLE_PREFIX} example pair`,
       'One canonical snippet: a title and the code. `why` is present on a counter-example (an `examples.bad` entry) and absent on one to copy (`examples.good`) - a counter-example without its reason teaches the shape, not the rule, so the container enforces `why` on the bad half on top of what this type states.',
       {
         type: 'object',
@@ -1349,7 +1360,7 @@ export const buildVocabularyTypes = memoizeSchema((): Record<string, unknown>[] 
     ),
     vocabularyType(
       'withheld_prop',
-      'UiKit withheld prop',
+      `${TITLE_PREFIX} withheld prop`,
       'One prop of the primitive underneath that the kit does not advertise, and why it is not. Both halves are required: the name is what the compiler checks against the extraction, and the reason is what tells a reader a deliberate omission from a forgotten one.',
       {
         type: 'object',
@@ -1367,7 +1378,7 @@ export const buildVocabularyTypes = memoizeSchema((): Record<string, unknown>[] 
     ),
     vocabularyType(
       'family_membership',
-      'UiKit family membership',
+      `${TITLE_PREFIX} family membership`,
       "Membership in a compound component's family (Accordion, its Item, Trigger and Content), when this component is one. Deliberately NOT expressed as a schema-level derivation (a part's props schema does not chain from the root's - an item does not inherit the root's props, and a closed parent would reject them as undeclared if it did): the relationship lives here, in the instance. The family is named by a TOKEN rather than by the root's identifier, so every member states its own membership instead of pointing at somebody else's contract, and `members` is filled by the compiler on the root from every contract naming the same family as a part - one root per family name, checked at compile time.",
       {
         type: 'object',
@@ -1394,7 +1405,7 @@ export const buildVocabularyTypes = memoizeSchema((): Record<string, unknown>[] 
     ),
     vocabularyType(
       'slot',
-      'UiKit slot',
+      `${TITLE_PREFIX} slot`,
       "A prop through which the consumer supplies content, declared at the component level as extension surface - a growth point named once instead of enumerating every prop a plugin author might touch (DataTable's `columns` accepts arbitrary third-party ColumnDefs, whose own render functions are opaque to a JSON Schema extractor regardless of how many are listed). Regardless of typeability: a slot is defined by what it IS (a prop the consumer supplies), not by whether the schema happens to be able to state its type.",
       {
         type: 'object',
@@ -1414,7 +1425,7 @@ export const buildVocabularyTypes = memoizeSchema((): Record<string, unknown>[] 
     ),
     vocabularyType(
       'capability',
-      'UiKit capability',
+      `${TITLE_PREFIX} capability`,
       'Something this component can do that a consumer turns on, with the prop that turns it on. Not a slot: the consumer supplies no value here, it flips a switch and the component does the rest - which is why the interesting fact is the enabling prop and `typed_by` has no place here at all, not even an optional one.',
       {
         type: 'object',
@@ -1433,7 +1444,7 @@ export const buildVocabularyTypes = memoizeSchema((): Record<string, unknown>[] 
     ),
     vocabularyType(
       'companion',
-      'UiKit companion',
+      `${TITLE_PREFIX} companion`,
       "An export beside the component that a consumer builds this component's input with - a column helper, a ready-made column, the feature set the component registers. Keyed by the export rather than by a prop, because that is what a consumer imports; the extractor generates no contract for it, since it is not a React component.",
       {
         type: 'object',
@@ -1635,7 +1646,7 @@ export const buildMeaningFields = memoizeSchema((): { properties: Record<string,
         'x-gts-type-ref': ELEMENT_REF_TARGET,
         description:
           "GTS id of the hand-written surface for the host element this component forwards to. A component forwards to exactly one element surface, and it is REFERENCED by id rather than composed into the schema: a surface shared kit-wide by every component that renders the same element is something this component uses, not a second thing it IS. Whoever needs the surface resolves it through this reference and applies it beside the contract; nothing in the props schema merges it in. `x-gts-type-ref` declares what the value must resolve to, and a GTS store checks it; `type` and `pattern` check the grammar for a reader without one. Absent entirely for a component that forwards to no host element of its own - DataTable, which renders its Table internally and correctly declares none.",
-        $comment: "The element token, not the tag: `dom_button` for a <button>, normalized by domElementToken - the same token the committed file under scripts/contracts/elements/ is named by, so the reference and the file name are one identity. Named `forwards_to` rather than `host_element`: the value is the element surface the component FORWARDS TO, and a field named for the element read as a bug on a component (DataTable) that has one and declares none.",
+        $comment: "The element token, not the tag: `dom_button` for a <button>, normalized by domElementToken - the same token the committed file under " + CONTRACTS_REL + "/elements/ is named by, so the reference and the file name are one identity. Named `forwards_to` rather than `host_element`: the value is the element surface the component FORWARDS TO, and a field named for the element read as a bug on a component (DataTable) that has one and declares none.",
       },
       // @cpt-end:cpt-frontx-ui-kit-algo-component-contracts-component-type-schema:p2:inst-ts-host
   },
@@ -1679,7 +1690,7 @@ export const buildComponentType = memoizeSchema((): Record<string, unknown> => {
       type: 'string',
       pattern: componentRefPattern(),
       description:
-        "GTS instance id of this component: the component type, then the component's own instance segment (frontx.uikit._.<name>.v<major>), with no trailing `~` - an instance is not a type. The ONE identifier this document carries; the props surface it holds gets its own stamped on when something registers or diffs it.",
+        "GTS instance id of this component: the component type, then the component's own instance segment (" + VENDOR_PACKAGE + "._.<name>.v<major>), with no trailing `~` - an instance is not a type. The ONE identifier this document carries; the props surface it holds gets its own stamped on when something registers or diffs it.",
     },
     // How gts-ts finds the type an instance is an instance OF: it reads a
     // schema-id field off the entity itself (GtsExtractor's schemaIdFields
@@ -1713,7 +1724,7 @@ export const buildComponentType = memoizeSchema((): Record<string, unknown> => {
       type: 'string',
       pattern: '^[a-z][a-z0-9-]*$',
       description:
-        "Kit directory name under src/components/, or - for one export of a compound component - that export's own kebab-case stem, which shares the directory's name as a prefix (accordion-item lives in src/components/accordion/).",
+        "Kit directory name under " + COMPONENTS_REL + "/, or - for one export of a compound component - that export's own kebab-case stem, which shares the directory's name as a prefix (accordion-item lives in " + COMPONENTS_REL + "/accordion/).",
     },
   };
   // @cpt-end:cpt-frontx-ui-kit-algo-component-contracts-component-type-schema:p2:inst-ts-fields
@@ -1771,7 +1782,7 @@ export const buildComponentType = memoizeSchema((): Record<string, unknown> => {
   properties.props = {
     type: 'object',
     description:
-      "The component's props surface: a standalone JSON Schema body carrying the variant axes, the props the component declares itself and the props the primitive states for the part it wraps. It has no `$id` or `$schema` of its own here - liftPropsSchema stamps both back on (gts.frontx.uikit.props.<name>.v<major>~) at the moment something registers or diffs it, so this document holds one identifier at one depth. Left OPEN: `unevaluatedProperties` carries the annotation `x-uikit-classification: unchecked`, because a schema cannot tell a typo'd kit prop from an attribute this harness has not classified.",
+      "The component's props surface: a standalone JSON Schema body carrying the variant axes, the props the component declares itself and the props the primitive states for the part it wraps. It has no `$id` or `$schema` of its own here - liftPropsSchema stamps both back on (gts." + VENDOR_PACKAGE + ".props.<name>.v<major>~) at the moment something registers or diffs it, so this document holds one identifier at one depth. Left OPEN: `unevaluatedProperties` carries the annotation `x-uikit-classification: unchecked`, because a schema cannot tell a typo'd kit prop from an attribute this harness has not classified.",
     required: ['title', 'type', 'properties', 'required', 'unevaluatedProperties'],
   };
   // @cpt-end:cpt-frontx-ui-kit-algo-component-contracts-component-type-schema:p2:inst-ts-fields
@@ -1780,9 +1791,9 @@ export const buildComponentType = memoizeSchema((): Record<string, unknown> => {
   return {
     $id: COMPONENT_TYPE_ID,
     $schema: 'https://json-schema.org/draft/2020-12/schema',
-    title: 'UiKit component',
+    title: `${TITLE_PREFIX} component`,
     description:
-      "The type every kit component is a well-known INSTANCE of. A component is not a type derived from an abstract component type, so this type carries the whole content model directly: the instance's identity, the version of the vocabulary it was compiled against, everything asserted about the component, what the extraction read off its source, and its props surface. A field whose shape another type owns is a reference to that type (gts.frontx.uikit.vocabulary.*) rather than an inline definition; only a sentence, a capped list of strings and the host element's surface reference, which no other field holds, stay inline. See the domain model in the package DESIGN for how they relate.",
+      "The type every kit component is a well-known INSTANCE of. A component is not a type derived from an abstract component type, so this type carries the whole content model directly: the instance's identity, the version of the vocabulary it was compiled against, everything asserted about the component, what the extraction read off its source, and its props surface. A field whose shape another type owns is a reference to that type (gts." + VENDOR_PACKAGE + ".vocabulary.*) rather than an inline definition; only a sentence, a capped list of strings and the host element's surface reference, which no other field holds, stay inline. See the domain model in the package DESIGN for how they relate.",
     type: 'object',
     properties,
     required: ['$id', 'gts_type', 'metamodel', 'component', ...fields.required, 'x-uikit', 'props'],
@@ -1871,7 +1882,7 @@ export function buildOverlaySchema(): Record<string, unknown> {
     type: 'string',
     pattern: '^[A-Z][A-Za-z0-9]*$',
     description:
-      "The export this overlay describes, when its name is not the stem in PascalCase. The stem still extends the directory's name (toast-toaster in src/components/toast/), because that is what keeps a reference resolvable to one directory; this names the export the stem cannot spell (Toaster). Absent means the stem in PascalCase.",
+      "The export this overlay describes, when its name is not the stem in PascalCase. The stem still extends the directory's name (toast-toaster in " + COMPONENTS_REL + "/toast/), because that is what keeps a reference resolvable to one directory; this names the export the stem cannot spell (Toaster). Absent means the stem in PascalCase.",
   };
   properties.major = {
     type: 'integer',
@@ -1883,7 +1894,7 @@ export function buildOverlaySchema(): Record<string, unknown> {
   // @cpt-begin:cpt-frontx-ui-kit-algo-component-contracts-component-type-schema:p2:inst-ts-fields
   return {
     $schema: 'https://json-schema.org/draft/2020-12/schema',
-    title: 'UiKit component overlay',
+    title: `${TITLE_PREFIX} component overlay`,
     description:
       "Shape of the hand-written overlay a contract compiles from: every field an author may state about a component, plus the contract major its identifiers carry. `forwards_to` is not among them, because which element a component forwards to is a fact of its source rather than a claim an author gets to make - and neither are the compiler-filled entries inside `mounted_in` and `family_membership`, which the field admits for the compiled artifact's sake and parseOverlay refuses on the authoring side.",
     type: 'object',
@@ -1892,7 +1903,7 @@ export function buildOverlaySchema(): Record<string, unknown> {
         type: 'string',
         pattern: '^[a-z][a-z0-9-]*$',
         description:
-          "Kit directory name under src/components/, or - for one export of a compound component - that export's own kebab-case stem, which shares the directory's name as a prefix (accordion-item lives in src/components/accordion/).",
+          "Kit directory name under " + COMPONENTS_REL + "/, or - for one export of a compound component - that export's own kebab-case stem, which shares the directory's name as a prefix (accordion-item lives in " + COMPONENTS_REL + "/accordion/).",
       },
       ...properties,
     },
@@ -2139,7 +2150,7 @@ function assertStemBelongsToDirectory(directory: string, exportStem: string): vo
 function loadOverlay(directory: string, exportStem: string = directory): Overlay {
   assertStemBelongsToDirectory(directory, exportStem);
   // @cpt-begin:cpt-frontx-ui-kit-flow-component-contracts-compile:p1:inst-author-overlay
-  const path = join(kitRoot, 'src', 'components', directory, `${exportStem}.contract.yaml`);
+  const path = join(COMPONENTS_DIR, directory, `${exportStem}.contract.yaml`);
   const raw: unknown = parseYaml(readFileSync(path, 'utf8'));
   return parseOverlay(exportStem, raw);
   // @cpt-end:cpt-frontx-ui-kit-flow-component-contracts-compile:p1:inst-author-overlay
@@ -2446,7 +2457,7 @@ export function noHostElementRefusal(directory: string, exportStem: string, extr
   return new Error(
     `${exportStem}: ${extraction.forwardedProps.length} forwarded DOM prop(s) found (e.g. ` +
       `"${extraction.forwardedProps[0]?.name}") but no host element kind could be resolved from ` +
-      `${directory}.tsx's props type - cannot say which element surface they belong to` +
+      `${componentEntryFileName(directory, KIT)}'s props type - cannot say which element surface they belong to` +
       (unread.length === 0
         ? `. Nothing in its heritage was left unread: no helper it is built from names an element, by tag or by DOM ` +
           `interface, so the library's own types do not say which element it renders`
@@ -2710,7 +2721,7 @@ export function pascalCase(component: string): string {
 // has written one.
 // @cpt-begin:cpt-frontx-ui-kit-algo-component-contracts-compilation:p1:inst-cc-select
 export function exportNameOf(directory: string, exportStem: string = directory): string {
-  const path = join(kitRoot, 'src', 'components', directory, `${exportStem}.contract.yaml`);
+  const path = join(COMPONENTS_DIR, directory, `${exportStem}.contract.yaml`);
   if (!existsSync(path)) return pascalCase(exportStem);
   return loadOverlay(directory, exportStem).export ?? pascalCase(exportStem);
 }
@@ -2732,13 +2743,13 @@ export function resolveTargetExtraction(
   exportName: string = exportNameOf(directory, exportStem),
 ): ComponentExtraction {
   // @cpt-begin:cpt-frontx-ui-kit-algo-component-contracts-compilation:p1:inst-cc-select
-  const dir = join(kitRoot, 'src', 'components', directory);
-  const extractions = extractComponent(join(dir, `${directory}.tsx`));
+  const entryFileName = componentEntryFileName(directory, KIT);
+  const extractions = extractComponent(join(COMPONENTS_DIR, directory, entryFileName));
   const extraction = extractions.find((e) => e.name === exportName);
   if (!extraction) {
     const available = extractions.map((e) => e.name).join(', ') || '(none)';
     const how = exportName === pascalCase(exportStem) ? `overlay stem "${exportStem}" in PascalCase` : `the overlay's \`export\``;
-    throw new Error(`${exportStem}: no exported component named "${exportName}" (${how}) - ${directory}.tsx exports: ${available}`);
+    throw new Error(`${exportStem}: no exported component named "${exportName}" (${how}) - ${entryFileName} exports: ${available}`);
   }
   // @cpt-end:cpt-frontx-ui-kit-algo-component-contracts-compilation:p1:inst-cc-select
   // @cpt-begin:cpt-frontx-ui-kit-algo-component-contracts-compilation:p1:inst-cc-select
@@ -3019,7 +3030,7 @@ export function overlayFailuresMentioning(failures: readonly OverlayFailure[], n
 
 // @cpt-begin:cpt-frontx-ui-kit-algo-component-contracts-structure-derivation:p1:inst-co-derive
 function readOverlaySources(): OverlaySource[] {
-  const componentsDir = join(kitRoot, 'src', 'components');
+  const componentsDir = COMPONENTS_DIR;
   const sources: OverlaySource[] = [];
   for (const entry of readdirSync(componentsDir, { withFileTypes: true })) {
     if (!entry.isDirectory()) continue;
@@ -3311,7 +3322,7 @@ export function compileContractFrom(
     // stamps one on for whoever needs a schema. Left OPEN: a prop nothing
     // evaluates is classified as unchecked rather than rejected.
     props: {
-      title: `UiKit ${overlay.export ?? pascalCase(exportStem)}`,
+      title: `${TITLE_PREFIX} ${overlay.export ?? pascalCase(exportStem)}`,
       type: 'object',
       properties,
       required,
@@ -3358,7 +3369,7 @@ function invokedDirectly(): boolean {
 // picked up as a normal overlay if it exists.
 // @cpt-begin:cpt-frontx-ui-kit-flow-component-contracts-compile:p1:inst-no-overlay
 export function overlayStems(directory: string): string[] {
-  const dir = join(kitRoot, 'src', 'components', directory);
+  const dir = join(COMPONENTS_DIR, directory);
   return readdirSync(dir)
     .filter((name) => name.endsWith('.contract.yaml'))
     .map((name) => name.slice(0, -'.contract.yaml'.length))
@@ -3373,7 +3384,7 @@ function compileOne(directory: string, exportStem: string): void {
   // compiled from - not dist/contracts, which does not exist until a build
   // runs. The committed artifact IS the compiled contract; dist/ gets its
   // own copy through the normal build/publish step.
-  const out = join(kitRoot, 'src', 'components', directory, `${exportStem}.contract.json`);
+  const out = join(COMPONENTS_DIR, directory, `${exportStem}.contract.json`);
   mkdirSync(dirname(out), { recursive: true });
   writeFileSync(out, `${JSON.stringify(contract, null, 2)}\n`);
   // @cpt-end:cpt-frontx-ui-kit-flow-component-contracts-compile:p1:inst-compile-each
@@ -3434,7 +3445,7 @@ if (invokedDirectly()) {
   const stems = overlayStems(directory);
   if (stems.length === 0) {
     // @cpt-begin:cpt-frontx-ui-kit-flow-component-contracts-compile:p1:inst-no-overlay-exit
-    console.error(`${directory}: no *.contract.yaml overlay found directly under src/components/${directory}/`);
+    console.error(`${directory}: no *.contract.yaml overlay found directly under ${COMPONENTS_REL}/${directory}/`);
     process.exit(1);
     // @cpt-end:cpt-frontx-ui-kit-flow-component-contracts-compile:p1:inst-no-overlay-exit
   }

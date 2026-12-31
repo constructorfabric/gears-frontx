@@ -40,9 +40,10 @@
 // guessing which side of the API/forwarded line the prop falls on (see the
 // coupling note below).
 import { dirname, relative, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 
 import ts from 'typescript';
+
+import { activeKit, tsconfigPath, type KitConfig } from './kit-config';
 
 export interface ExtractedProp {
   name: string;
@@ -1537,18 +1538,20 @@ function variantSourceLabelsOf(
 // A prop from any other package is filed nowhere and the component is
 // refused: which side of the API/forwarded line it falls on is a question
 // about that package that this list has not answered. Adding a library is one
-// more prefix here, plus a heritage shape for its props helper when it has
-// one - a decision about that library, not a config toggle.
+// more prefix, plus a heritage shape for its props helper when it has one - a
+// decision about that library. The lists this package was written against are
+// the defaults in kit-config.ts; another kit adds the libraries IT wraps in
+// its own configuration file, which is where that kit takes the same
+// decision. Adding is all a configuration can do: it cannot drop a default,
+// and a package on neither list is still refused.
 // @cpt-begin:cpt-frontx-ui-kit-algo-component-contracts-extraction:p1:inst-ex-file-class
-const PRIMITIVE_LIBRARY_PREFIXES = ['@base-ui/react/', '@shadcn/react/'];
-const WRAPPED_LIBRARY_PREFIXES = ['recharts/', 'react-day-picker/', 'cmdk/', 'react-resizable-panels/'];
 const REACT_DOM_TYPES_PREFIX = '@types/react/';
 
 export type PropDeclarationSite = 'primitive-library' | 'wrapped-library' | 'react-dom' | 'elsewhere';
 
-export function classifyDeclarationSite(declarationFile: string): PropDeclarationSite {
-  if (PRIMITIVE_LIBRARY_PREFIXES.some((prefix) => declarationFile.startsWith(prefix))) return 'primitive-library';
-  if (WRAPPED_LIBRARY_PREFIXES.some((prefix) => declarationFile.startsWith(prefix))) return 'wrapped-library';
+export function classifyDeclarationSite(declarationFile: string, kit: KitConfig = activeKit()): PropDeclarationSite {
+  if (kit.primitiveLibraries.some((prefix) => declarationFile.startsWith(prefix))) return 'primitive-library';
+  if (kit.wrappedLibraries.some((prefix) => declarationFile.startsWith(prefix))) return 'wrapped-library';
   if (declarationFile.startsWith(REACT_DOM_TYPES_PREFIX)) return 'react-dom';
   return 'elsewhere';
 }
@@ -1878,9 +1881,10 @@ function isNodeExported(node: ts.Node): boolean {
   // @cpt-end:cpt-frontx-ui-kit-algo-component-contracts-extraction:p1:inst-ex-candidates
 }
 
-const kitRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
+const kitRoot = activeKit().kitRoot;
 
-// One parsed tsconfig.src.json for every extraction in the process - the
+// One parsed tsconfig (the kit's own, tsconfig.src.json for this package) for
+// every extraction in the process - the
 // compiler options that decide module resolution and JSX must match what
 // actually ships, and re-reading/re-parsing the config file per component
 // would be wasted work across a kit-wide run (see T4's enrollment report).
@@ -1888,7 +1892,7 @@ let cachedCompilerOptions: ts.CompilerOptions | undefined;
 // @cpt-begin:cpt-frontx-ui-kit-algo-component-contracts-extraction:p1:inst-ex-program
 function loadCompilerOptions(): ts.CompilerOptions {
   if (cachedCompilerOptions) return cachedCompilerOptions;
-  const configPath = resolve(kitRoot, 'tsconfig.src.json');
+  const configPath = tsconfigPath();
   const configFile = ts.readConfigFile(configPath, ts.sys.readFile);
   if (configFile.error) {
     throw new Error(`extract: failed to read ${configPath}: ${ts.flattenDiagnosticMessageText(configFile.error.messageText, ' ')}`);

@@ -4,6 +4,11 @@
 // loads inputs (git show, fs.readFileSync, GTS.checkCompatibility) and hands
 // them to these functions; keeping the split lets the decision rules be unit
 // tested with in-memory fixtures instead of a checked-out git ref.
+//
+// The one thing a rule here takes from outside its arguments is the kit's
+// LAYOUT - which directory holds components, which holds contract data - and
+// only as the default of a parameter a caller may pass instead.
+import { activeKit, type KitConfig } from './kit-config';
 
 // Structural JSON diff, order-independent for objects (JSON.stringify would
 // report two schemas that only differ in property insertion order as
@@ -591,18 +596,28 @@ export function synthesizeVersionedId(id: string, minor: number): string {
 // DIFFERENT question, answered by touchesSharedContractTooling below, not by
 // widening this regex.
 // @cpt-begin:cpt-frontx-ui-kit-algo-component-contracts-guard:p1:inst-gd-map
-export function mapChangedFilesToComponents(changedFiles: string[]): Set<string> {
+export function mapChangedFilesToComponents(changedFiles: string[], layout: KitLayout = activeKit()): Set<string> {
   const components = new Set<string>();
+  const prefix = `${layout.componentsDir}/`;
   for (const file of changedFiles) {
-    const match = /^src\/components\/([a-z][a-z0-9-]*)\//.exec(file);
+    if (!file.startsWith(prefix)) continue;
+    const match = /^([a-z][a-z0-9-]*)\//.exec(file.slice(prefix.length));
     if (match) components.add(match[1]);
   }
   return components;
 }
 // @cpt-end:cpt-frontx-ui-kit-algo-component-contracts-guard:p1:inst-gd-map
 
+// The two kit-relative directories the change-set rules below match paths
+// against - `src/components` and `scripts/contracts` for this package, and
+// whatever another kit's configuration states. A parameter with the active
+// kit as its default, so the rules stay decisions over their arguments.
+export type KitLayout = Pick<KitConfig, 'componentsDir' | 'contractsDir'>;
+
 // @cpt-begin:cpt-frontx-ui-kit-algo-component-contracts-guard:p1:inst-gd-widen
-const CONTRACTS_TOOLING_PREFIX = 'scripts/contracts/';
+function contractsToolingPrefix(layout: KitLayout): string {
+  return `${layout.contractsDir}/`;
+}
 // @cpt-end:cpt-frontx-ui-kit-algo-component-contracts-guard:p1:inst-gd-widen
 
 // Files under scripts/contracts/ that are neither shared build/extraction
@@ -642,10 +657,11 @@ const NON_TOOLING_CONTRACTS_FILES = new Set(['check.ts', 'enrolled.json', 'PILOT
 // component's compiled contract without touching that component's own
 // files at all.
 // @cpt-begin:cpt-frontx-ui-kit-algo-component-contracts-guard:p1:inst-gd-widen
-export function touchesSharedContractTooling(changedFiles: string[]): boolean {
+export function touchesSharedContractTooling(changedFiles: string[], layout: KitLayout = activeKit()): boolean {
+  const prefix = contractsToolingPrefix(layout);
   return changedFiles.some((file) => {
-    if (!file.startsWith(CONTRACTS_TOOLING_PREFIX)) return false;
-    const rest = file.slice(CONTRACTS_TOOLING_PREFIX.length);
+    if (!file.startsWith(prefix)) return false;
+    const rest = file.slice(prefix.length);
     if (rest.startsWith('__fixtures__/')) return false;
     if (rest.endsWith('.test.ts')) return false;
     return !NON_TOOLING_CONTRACTS_FILES.has(rest);
@@ -663,10 +679,8 @@ export function touchesSharedContractTooling(changedFiles: string[]): boolean {
 // than a widening of touchesSharedContractTooling, so the two reasons stay
 // distinguishable in the guard's own output and in the rule above.
 // @cpt-begin:cpt-frontx-ui-kit-algo-component-contracts-guard:p1:inst-gd-widen-allowlist
-const ENROLLMENT_FILE = `${CONTRACTS_TOOLING_PREFIX}enrolled.json`;
-
-export function touchesEnrollmentList(changedFiles: string[]): boolean {
-  return changedFiles.includes(ENROLLMENT_FILE);
+export function touchesEnrollmentList(changedFiles: string[], layout: KitLayout = activeKit()): boolean {
+  return changedFiles.includes(`${contractsToolingPrefix(layout)}enrolled.json`);
 }
 // @cpt-end:cpt-frontx-ui-kit-algo-component-contracts-guard:p1:inst-gd-widen-allowlist
 
@@ -683,8 +697,11 @@ export function touchesEnrollmentList(changedFiles: string[]): boolean {
 // in the guard's own output, and this one is about authored content rather
 // than about the machinery that compiles it.
 // @cpt-begin:cpt-frontx-ui-kit-algo-component-contracts-guard:p1:inst-gd-widen-overlay
-export function touchesAnyOverlay(changedFiles: string[]): boolean {
-  return changedFiles.some((file) => /^src\/components\/[a-z][a-z0-9-]*\/[a-z][a-z0-9-]*\.contract\.yaml$/.test(file));
+export function touchesAnyOverlay(changedFiles: string[], layout: KitLayout = activeKit()): boolean {
+  const prefix = `${layout.componentsDir}/`;
+  return changedFiles.some(
+    (file) => file.startsWith(prefix) && /^[a-z][a-z0-9-]*\/[a-z][a-z0-9-]*\.contract\.yaml$/.test(file.slice(prefix.length)),
+  );
 }
 // @cpt-end:cpt-frontx-ui-kit-algo-component-contracts-guard:p1:inst-gd-widen-overlay
 
@@ -782,13 +799,16 @@ export function findRemovedContracts(input: {
   baseContracts: BaseRefContractEntry[];
   comparedBasePaths: string[];
   enrolled: string[];
+  layout?: KitLayout;
 }): ContractRemoval[] {
+  const componentsPrefix = `${(input.layout ?? activeKit()).componentsDir}/`;
   const compared = new Set(input.comparedBasePaths);
   const enrolledSet = new Set(input.enrolled);
   const removals: ContractRemoval[] = [];
   for (const entry of input.baseContracts) {
     if (compared.has(entry.path)) continue;
-    const directory = /^src\/components\/([^/]+)\//.exec(entry.path)?.[1] ?? entry.stem;
+    const underComponents = entry.path.startsWith(componentsPrefix) ? entry.path.slice(componentsPrefix.length) : '';
+    const directory = /^([^/]+)\//.exec(underComponents)?.[1] ?? entry.stem;
     removals.push({ path: entry.path, stem: entry.stem, directory, acknowledged: !enrolledSet.has(directory) });
   }
   return removals;

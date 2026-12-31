@@ -22,8 +22,8 @@
 //   npm run contracts:enrollment [-- --json]
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
-import { dirname, join } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 import { GTS } from '@globaltypesystem/gts-ts';
 
@@ -71,8 +71,13 @@ import {
 import { bareGtsId } from './ids';
 import { listComponentExportNames, listExportedDeclarationNames } from './extract';
 import { checkComponentFreshness } from './freshness';
+import { activeKit, componentEntryFile, componentsRoot, contractsRoot } from './kit-config';
 
-const packageRoot = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
+// The kit this run describes (kit-config.ts): its root, and the layout every
+// path below is built from. A context may carry a root of its own - the tests
+// run the guard against a temporary repository - and keeps this layout.
+const KIT = activeKit();
+const packageRoot = KIT.kitRoot;
 
 // Everything the three subcommands do that is not a pure decision over
 // already-loaded JSON. `overlayStems`, the export lists and the freshness
@@ -114,8 +119,7 @@ export interface CheckContext {
 }
 
 export function defaultCheckContext(): CheckContext {
-  const componentsDir = join(packageRoot, 'src', 'components');
-  const entryFile = (directory: string): string => join(componentsDir, directory, `${directory}.tsx`);
+  const entryFile = (directory: string): string => componentEntryFile(directory, KIT);
   // Component export names for whichever directories this run declared, read
   // out of one shared program rather than one per directory. Names only, and
   // never through the extraction cache a compile reads - see
@@ -127,7 +131,7 @@ export function defaultCheckContext(): CheckContext {
     overlayStems,
     // @cpt-begin:cpt-frontx-ui-kit-algo-component-contracts-guard:p1:inst-gd-suite
     contractTestExists: (directory) => {
-      const dir = join(packageRoot, 'src', 'components', directory);
+      const dir = join(componentsRoot(KIT), directory);
       if (!existsSync(dir)) return false;
       return readdirSync(dir).some((name) => name.endsWith('.contract.test.ts'));
     },
@@ -214,15 +218,15 @@ export function defaultCheckContext(): CheckContext {
 }
 
 function componentsDir(ctx: CheckContext): string {
-  return join(ctx.kitRoot, 'src', 'components');
+  return componentsRoot(KIT, ctx.kitRoot);
 }
 
 function elementsDir(ctx: CheckContext): string {
-  return join(ctx.kitRoot, 'scripts', 'contracts', 'elements');
+  return join(contractsRoot(KIT, ctx.kitRoot), 'elements');
 }
 
 function enrolledPath(ctx: CheckContext): string {
-  return join(ctx.kitRoot, 'scripts', 'contracts', 'enrolled.json');
+  return join(contractsRoot(KIT, ctx.kitRoot), 'enrolled.json');
 }
 
 // @cpt-begin:cpt-frontx-ui-kit-algo-component-contracts-enrollment:p2:inst-en-count
@@ -376,7 +380,7 @@ function listBaseRefContracts(ctx: CheckContext, base: string): BaseRefContractE
   const prefix = packagePrefix(ctx);
   const output = gitOrThrow(
     ctx,
-    ['ls-tree', '-r', '--name-only', base, '--', `${prefix}src/components`],
+    ['ls-tree', '-r', '--name-only', base, '--', `${prefix}${KIT.componentsDir}`],
     'listing contracts at the base ref',
   );
   const entries: BaseRefContractEntry[] = [];
@@ -460,7 +464,7 @@ function checkCompatForUnit(
 ): UnitCompatResult {
   // @cpt-begin:cpt-frontx-ui-kit-algo-component-contracts-compat-unit:p1:inst-cu-read
   const { directory, stem: component } = unit;
-  const relPath = `src/components/${directory}/${component}.contract.json`;
+  const relPath = `${KIT.componentsDir}/${directory}/${component}.contract.json`;
   const newRaw = readFileSync(join(ctx.kitRoot, relPath), 'utf8');
   const newContract = JSON.parse(newRaw) as CompiledContract;
 
@@ -548,7 +552,7 @@ function checkCompatForUnit(
     }
   }
   const oldElementSurface =
-    oldElement === undefined ? undefined : readJsonAt(ctx, base, `scripts/contracts/elements/${oldElement}.json`);
+    oldElement === undefined ? undefined : readJsonAt(ctx, base, `${KIT.contractsDir}/elements/${oldElement}.json`);
   // The old revision's own surface, when it is a different type from the new
   // one: registered so the surface BOTH synthetic revisions name is
   // resolvable, not only the current one's. Skipped when the element is
@@ -728,7 +732,7 @@ export function runGuard(base: string, options: { json: boolean }, ctx: CheckCon
   // same edit is the acknowledgement the removal sweep accepts, so it must
   // not also be the edit nothing looks at.
   // @cpt-begin:cpt-frontx-ui-kit-algo-component-contracts-guard:p1:inst-gd-widen-allowlist-union
-  const baseEnrolled = (readJsonAt(ctx, base, 'scripts/contracts/enrolled.json') as unknown as string[] | undefined) ?? enrolled;
+  const baseEnrolled = (readJsonAt(ctx, base, `${KIT.contractsDir}/enrolled.json`) as unknown as string[] | undefined) ?? enrolled;
   // @cpt-end:cpt-frontx-ui-kit-algo-component-contracts-guard:p1:inst-gd-widen-allowlist-union
   // @cpt-begin:cpt-frontx-ui-kit-algo-component-contracts-guard:p1:inst-gd-map
   const touchedDirectly = mapChangedFilesToComponents(changedFiles);
