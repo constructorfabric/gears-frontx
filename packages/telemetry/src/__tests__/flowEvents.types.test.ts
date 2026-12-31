@@ -10,6 +10,7 @@ import type {
   TelemetryFlowTracker as ReporterFlowTracker,
   TelemetryReportsSource,
 } from '../reporter';
+import { generationZero } from './helpers/report';
 
 const source: TelemetryReportsSource = () => undefined;
 const declaration: TelemetryFlowDeclaration = { flowId: 'checkout', steps: ['address', 'payment'] };
@@ -42,7 +43,7 @@ function makeClient() {
 }
 
 function makeReporter() {
-  return createTelemetryReporter({ namespace: 'billing', entryId: 'billing-mfe', send: () => undefined, acceptsReportsSource: source });
+  return createTelemetryReporter({ namespace: 'billing', entryId: 'billing-mfe', send: () => undefined, acceptsReportsSource: source, reportContext: generationZero });
 }
 
 function clientTracker(): TelemetryFlowTracker {

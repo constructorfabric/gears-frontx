@@ -23,10 +23,10 @@ Importing the package on a server is safe - a client just collects nothing. When
 undefined, `start()`, `plugin()`, `identify()`, `setConsent()`, `resetIdentity()`,
 `receiveReport()`, `destroy()` and every record call, those of a flow tracker included, do nothing
 and return what they always return: no user id or consent state is kept, no event is queued or
-held, no timer is set, the consent source and the consent writer are not called and no connector is
-called. `acceptsReports()` still answers. A microfrontend reporter does not check for `window`: on a
-server it buffers records and hands them over once its accepts-reports source answers `true`, so
-give it no such answer there.
+held, no timer is set, the consent source and the consent writer are not called and no connector or
+configuration callback is called. `acceptsReports()` and `reportContext()` still answer. A microfrontend reporter does not check
+for `window`: on a server it buffers records and hands them over once its accepts-reports source
+answers `true`, so give it no such answer there.
 
 ## Usage
 
@@ -49,7 +49,34 @@ telemetry.logEvent('settings_saved', { theme: 'dark' });
 and installs their listeners. All but navigation are registered unconditionally; see
 `navigationCapture` below. Out of the box that gives you a `session_start` event for a new session, a
 `page_view` on every path change (`pushState`, `replaceState`, `popstate`), device, OS, client,
-viewport and timezone fields on every record, and captured user interactions.
+viewport and timezone fields on every record, and captured user interactions. No `page_view` is
+recorded at `start()` itself: the first navigation after it records one, whatever it changed.
+
+A page is a path unless the application says otherwise. A router that keeps the screen in the query
+(`/?screen=orders`) changes no path when the screen changes, so give `pageKey`, which returns the
+page key of a location:
+
+```ts
+createTelemetry({
+  appName: 'my-app',
+  appVersion: '1.4.2',
+  pageKey: (location) => {
+    const screen = new URLSearchParams(location.search).get('screen') ?? '';
+    return `${location.pathname}?screen=${screen.split(';')[0]}`;
+  },
+});
+```
+
+A `page_view` is then recorded when the key changes: a change of the screen's name or of the path
+makes one, a change of any other query parameter does not. The example keeps only the name at the
+start of the `screen` value, because a router can keep a screen's own parameters in the same value
+(`/?screen=orders;customer=42`), and the whole value would put those parameters into the key and
+record a `page_view` each time one of them changes. **The key is recorded as the `url` of the
+`page_view`**, so do not put personal data in it: pick the part that names the page rather than
+returning a whole parameter or the whole query. A key over 1000 characters is truncated, like the
+captured values. A `pageKey` that throws or returns something other than a string breaks no
+navigation: the path is used for that check, and a development build says so once. An empty string
+is a valid key.
 
 An application that routes page views itself can turn page-view capture off with
 `navigationCapture: false`. The navigation plugin is then never registered, which has four
@@ -61,7 +88,7 @@ consequences worth knowing:
   host that owns its page views can stamp the field itself from an `event` hook - see *Writing a
   plugin* - or register its own plugin under the `navigation` name, which is free once the built-in
   is off.
-- A path change no longer refreshes the session. Scroll, keypress and click stay the only activity
+- A page change does not refresh the session. Scroll, keypress and click stay the only activity
   the session manager watches, so an application that moves users by timer or redirect can see one
   visit split across two sessions.
 
@@ -90,7 +117,8 @@ only passes calls through.
 | `appVersion`        | `string`  | *required* | Application version, sent as `context_source_app_version` and mirrored into `context_app_version`.                                                                |
 | `url`               | `string`  | see below  | Endpoint events are POSTed to. Defaults to the same-origin path `/api/events` when `apiVersion` is `1`, otherwise `/api/telemetry/v{apiVersion}/events`.           |
 | `autocapture`       | `boolean` | `true`     | Automatically capture `click`, `change` and `submit` events from the page.                                                                                         |
-| `navigationCapture` | `boolean` | `true`     | Record a `page_view` on every path change, and stamp later records with `caused_by_id`. When `false` the navigation plugin is not registered and `window.history` is left unwrapped. |
+| `navigationCapture` | `boolean` | `true`     | Record a `page_view` on every path change, or on every change of the key `pageKey` returns when it is given, and stamp later records with `caused_by_id`. When `false` the navigation plugin is not registered and `window.history` is left unwrapped. |
+| `pageKey`           | `(location: Location) => string` | the path | Says what a page is. Called with `window.location` after each `pushState`, `replaceState` and `popstate`; a `page_view` is recorded when the returned key changes. The key is recorded as the `url` of the `page_view`, so put no personal data in it. Not called with `navigationCapture: false`. See *Usage*. |
 | `enabled`           | `boolean` | `true`     | When `false`, events are still collected, enriched and drained from the queue - only the POST is skipped.                                                          |
 | `verbose`           | `boolean` | `false`    | Log SDK activity to the console.                                                                                                                                  |
 | `storagePrefix`     | `string`  | none       | Infix for the `localStorage` keys the SDK owns: `telemetry_{storagePrefix}_device_id` and `telemetry_{storagePrefix}_session`. Set it to keep two clients apart.   |
@@ -99,6 +127,9 @@ only passes calls through.
 | `collector`         | `boolean` | `true` without connectors | Switches the shipped collector (queue and POST) on or off in a client without connectors. Ignored with connectors, where the collector is always off. |
 | `consent`           | `{ consentSource?: () => TelemetryConsentSnapshot; consentWriter?: (snapshot: TelemetryConsentSnapshot) => void; unsetCountsAsGranted?: boolean; holdWhileUnknown?: boolean }` | `{ unsetCountsAsGranted: false, holdWhileUnknown: true }` | `consentSource` returns the consent answer the application stored and `consentWriter` stores it; both are required with connectors, and a client with connectors that lacks either, or runs in a browser without the Web Locks API, is locked to denied. The two flags set how the consent gate treats connectors while consent is unknown. See *Consent*. |
 | `namespace`         | `string`  | none       | Required when a catalog is given; must equal the catalog's first name segment. See *Declared events*. |
+| `catalogVersion`    | `string`  | none       | The catalog version: at most 32 characters, carried as `context_catalog_version` by every record made through `record()`. It is stamped as given, an empty string and control characters included, so agree on its form with your backend. A longer value is left off, and a development build says so. See *Declared events*. |
+| `onIdentityCleared` | `({ reason }) => unknown` | none | Called after the client applied a denial (`'consent-revoked'`) or an identity reset (`'remote-reset'`) that another tab made. See *Other tabs*. |
+| `onReportContextChange` | `(context: TelemetryReportContext) => void` | none | Called with the value `reportContext()` returns, once as the last step of `start()` and then whenever its `generation` or `page` differs from the value last given. See *Microfrontend reporting*. |
 | `apiVersion`        | `number`  | `1`        | Event envelope version. `2` hoists fields shared by every record in a multi-record batch into `meta`, and drops `context_user_id` and `context_tenant_id`.         |
 
 > **`url` defaults to the same-origin path `/api/events`, and a failed send loses the batch.**
@@ -111,7 +142,7 @@ only passes calls through.
 | Method                 | Returns           | Description                                                                        |
 | ---------------------- | ----------------- | ---------------------------------------------------------------------------------- |
 | `start()`              | `TelemetryService`| Begin collecting. Registers the built-in plugins, installs listeners, starts the flush scheduler. |
-| `identify(id)`         | `TelemetryService`| Attach a user id to subsequent events. `string \| number`.                          |
+| `identify(id)`         | `TelemetryService`| Attach a user id to subsequent events. `string \| number`. An id other than the one identified now is taken as `resetIdentity()` followed by `identify(id)`. |
 | `logEvent(name, data?)`| `void`            | Record a custom event. Also accepts a full record: `logEvent({ name, data, ... })`. |
 | `record(name, data)`   | `undefined`       | Record a declared event from the catalog. Never throws. See *Declared events*.      |
 | `recordDialogOpened(dialogId)` / `recordDialogClosed(dialogId)` | `undefined` | Record `frontx.dialog_opened` / `frontx.dialog_closed` with `dialog_id`. Never throws. See *Dialogs, actions and errors*. |
@@ -120,6 +151,7 @@ only passes calls through.
 | `createFlowTracker(declaration)` | `TelemetryFlowTracker` | A tracker for one declared flow (`TelemetryFlowDeclaration`), recording the eight `frontx.flow_*` events. Never throws. See *Flows*. |
 | `acceptsReports()`     | `boolean`         | Whether this client takes reports anywhere. Fixed at construction.                  |
 | `receiveReport(payload)` | `void`          | Check a payload a microfrontend's reporter sent and record each accepted entry with the microfrontend's declared attribution. Never throws; a refused payload or entry is dropped and logged. See *Microfrontend reporting*. |
+| `reportContext()`      | `TelemetryReportContext` | The current `{ generation, page }`, which a microfrontend's reporter stamps on each record it makes. `page` is `null` while there is no page view to refer to. See *Microfrontend reporting*. |
 | `getRecords()`         | `TelemetryRecord[]` | The latest enriched records (up to 1000) in a development build; `[]` in production. |
 | `buildKind`            | `'development' \| 'production'` | Which build of the package this is. A property, not a method. Assert it in a test to learn whether your toolchain resolves the `development` export condition. |
 | `setConsent(state)`    | `void`            | Set the consent state: `'unknown'`, `'granted'` or `'denied'`. Governs what connectors receive and, in a client with connectors, where the device id and the session are kept. Never throws; an invalid value is ignored and logged. In a client with connectors the change is stored through the consent writer under a Web Lock and then announced to the other tabs. See *Consent*. |
@@ -127,7 +159,7 @@ only passes calls through.
 | `plugin(...plugins)`   | `TelemetryService`| Register plugins. Falsy entries are ignored, so `cond && myPlugin()` is safe.       |
 | `destroy()`            | `void`            | Run the `destroy` hooks, send the queue, then, if the client was started, call every connector's `onFlush` and `onShutdown`, remove listeners (page listeners included), stop collecting. Called from a connector handler it returns before `onFlush` and `onShutdown` run; see *Connectors*. |
 
-All methods except `logEvent`, `record`, the dialog, action and error calls, `createFlowTracker`, `acceptsReports`, `receiveReport`, `getRecords`, `setConsent`, `resetIdentity` and `destroy` are chainable.
+All methods except `logEvent`, `record`, the dialog, action and error calls, `createFlowTracker`, `acceptsReports`, `receiveReport`, `reportContext`, `getRecords`, `setConsent`, `resetIdentity` and `destroy` are chainable.
 
 `acceptsReports()` is `false` only in a production build whose client has no application
 connector and the collector switched off; it is `true` in every other case: an application
@@ -163,7 +195,30 @@ A connector that calls `destroy()` from one of its handlers gets control back be
 `onShutdown` run, so it must not close its transport on the line after `destroy()`; `onShutdown` is
 the place for that.
 
-A record made before `start()` never reaches a connector, whatever the consent state.
+A record made before `start()`, by the shell or by a microfrontend, never reaches a connector,
+whatever the consent state.
+
+This readme is the connection guide for connector authors. A connector has these duties, beyond
+returning without waiting for its sending:
+
+- On a change to `'denied'`, and on a cleared identity (`onIdentityChange(undefined)`), which every
+  identity reset passes, it stops new sends, clears what it has not yet sent and removes its
+  backend's association with the user. It need not cancel a request already in flight.
+- A connector that cannot do this stays disabled, sending nothing, until it can. The other
+  connectors go on.
+- On a change to `'unknown'`, which a pause of the consent gate also passes, it starts no new send
+  and keeps what it holds.
+- It sends over HTTPS only, puts no secret in a URL, and authenticates to its backend as that
+  backend requires.
+
+The package cannot enforce these duties and does not check them; they are the connector's.
+
+Two rules go with them:
+
+- Supply a user identifier only through `identify`, and put none in event data. Event data
+  reaches every connector, and a reset does not remove an identifier from it.
+- Start a backend's own client switched off, and review what it collects by itself. The consent gate
+  covers only what the package hands to a connector.
 
 ### Consent
 
@@ -181,15 +236,16 @@ governs what connectors receive:
   browser task, each further portion in a later task. A portion runs only while consent is granted
   and the consent source can be read, and the client checks the consent source before each portion.
   With
-  `consent.holdWhileUnknown: false` those records are dropped instead of held.
+  `consent.holdWhileUnknown: false` those records are dropped instead of held, also a microfrontend
+  record that arrives after a later grant.
 - **Denied**: nothing reaches connectors except the consent change itself, and whatever was held
   is dropped. The client replaces the session and the device id with new ones, as `resetIdentity()`
-  does, ends the open flow attempts of the shell's trackers and clears the page view that later
-  records name in `caused_by_id`, so none of these joins records from before the denial to records
-  made after a later grant. After a denial, records passed to connectors lack the six
-  `context_user_*` identity fields (`context_user_data` stays) until the application calls `identify`
-  again while consent allows it and that identity has been passed to connectors. An `identify` made
-  while consent is denied is dropped. A microfrontend record produced while consent was denied, or before a denial,
+  does, ends the open flow attempts of the shell's and the microfrontends' trackers and clears the
+  page view that later records name in `caused_by_id`, so none of these joins records from before the
+  denial to records made after a later grant. After a denial, records passed to connectors lack the
+  six `context_user_*` identity fields (`context_user_data` stays) until the application calls
+  `identify` again while consent allows it and that identity has been passed to connectors. An
+  `identify` made while consent is denied is dropped. A microfrontend record produced while consent was denied, or before a denial,
   is dropped when it arrives, also after a later grant (see *Microfrontend reporting*).
 
 With the default options a client that supplies connectors passes them no records and no identity
@@ -242,17 +298,26 @@ record, a connector call or a tab message.
 - **A client stores every change it makes.** Every valid `setConsent` call after start and every
   `resetIdentity()` call is stored through the writer inside the exclusive Web Lock
   `telemetry_<storagePrefix>_consent` (`telemetry_consent` without a prefix), in call order. A
-  later `setConsent` call replaces an earlier one whose write has not started or has failed, and a
-  later `resetIdentity()` replaces an earlier reset in the same way: the replaced change is not passed
-  to the writer and not announced. The change that replaces a denial stores a new revocation marker when
-  the stored state is not denied, so the other tabs still find that denial. No
+  later `setConsent` call replaces an earlier one whose write under the lock has not started or has
+  failed, and a later `resetIdentity()` replaces an earlier reset in the same way: the replaced change
+  is not written under the lock and not announced. A replaced denial or reset has usually been passed
+  to the writer at its own call. It has not when the source could not be read at that call, when a
+  denial found a stored denial there that this tab knew already, or when the source or the writer itself made the call. Unless
+  the stored state was already denied, the change that replaces a denial is stored with that denial's
+  revocation marker, or with a new one if none was stored, so the other tabs still find the denial.
+  For example, `'granted'`, `'denied'` and `'unknown'` set in a row pass the writer the denial and
+  then the unknown, both with the same revocation marker. No
   network call and no connector handler runs inside the lock. A `setConsent` call for the state that is
   stored already calls no writer and posts no message, so a store subscriber may call `setConsent`
   with the state it was told. A tab that already knows the stored denial makes no
   marker for a further one, because `setConsent` cannot tell a user's answer from a repeated one, and
   neither does a tab that has no baseline yet, because its read at `start()` failed: a
   grant another tab asked for after that denial and could not store is then stored later. The change
-  takes effect in the tab at once and is announced to the other tabs only after the write has finished. A write that fails
+  takes effect in the tab at once and is announced to the other tabs only after the write has finished. A denial and a reset
+  are also stored at the call, before the lock is asked for, so they survive a reload, a redirect or
+  a closing tab right after the call; a grant made right before the page unloads can stay unstored. A
+  reset stores a change to unknown or denied that still waits for its lock with it, so a store that
+  tells a subscriber does not have it undone; a grant that waits is stored by its own write. A write that fails
   (the read inside the lock or the writer throws) is logged, shows a development notice, and is tried
   again at a later successful check, ahead of any later write. When the failed write schedules a
   release, the first check after it, normally the release's own, does not try the write again and
@@ -273,18 +338,25 @@ record, a connector call or a tab message.
   before an immediate record, an `identify` call or a `setConsent` call that is not a denial, when the
   last check is more than one second old. A grant or unknown whose check finds another tab's denial is
   dropped; call `setConsent` again for a later grant. A check waits while a
-  write of this tab is outstanding. What a check applies is neither stored nor announced, and a
+  write of this tab is outstanding, and an `identify` or a `setConsent` other than a denial then makes
+  no check. So a tab that has not checked for more than one second can pass a new identity or a grant
+  to connectors before it applies another tab's denial, until its own write has run. Records wait for
+  that write, except in the page-hide pass and in `destroy()`, which read the stored answer first and
+  then pass them. What a check applies is neither stored nor announced, and a
   message alone never changes consent. A denial made in one page therefore stops delivery in
   another page within one second, also when no tab message arrives.
 - **A source that cannot be read pauses the gate.** A source that throws, or returns anything else
   than a snapshot, a promise included, pauses the gate, at start and at every later read, also with
   `unsetCountsAsGranted` on; the client never throws, and a development build
   shows a notice, at most once a minute while the reads fail. During the pause connectors are
-  told `'unknown'` once, nothing is released or added, records are dropped and stored identifiers
-  stay as they are. A denial the application sets then takes effect at once; the pause ends at the
+  told `'unknown'` once, nothing is released or added, records are dropped, also a microfrontend
+  record made during the pause that arrives after it, and stored identifiers stay as they are. A denial the application sets then takes effect at once; the pause ends at the
   first successful read. A failing source never ends in a grant.
 - A `setConsent` call the source makes while it runs takes effect first, and the source's answer
-  after it. A `destroy()` it makes leaves the answer unapplied. An event it records while it runs
+  after it. While a denial is stored at its call, a grant or an unknown the source or the writer
+  sets is dropped, so a store that sets its own state again does not undo the denial. While a reset is
+  stored, a grant is dropped, and an unknown takes effect, for example to ask the next user again; it
+  also cancels a grant that still waits for its lock. A denial set there is always kept. A `destroy()` it makes leaves the answer unapplied. An event it records while it runs
   at start reaches no connector, and an `identify`, `resetIdentity` or `setConsent` call it makes
   then is handled as one made before start.
 - **A client with connectors is locked** when it has no `consentSource`, no `consentWriter`, runs in
@@ -312,24 +384,35 @@ identity given before start if the state allows it. `onConsentChange` is called 
 the effective state changes; setting the same state passes nothing.
 
 `identify(id)` keeps stamping later records as before, and passes the identity to connectors as
-consent allows. `resetIdentity()` clears the stamp and, after start, passes a cleared identity
-(`undefined`) at once, whatever the consent state, because it carries no identity. In a client with
+consent allows. While a user is identified, `identify` with a different id (compared strictly, so
+`1` and `'1'` differ) is taken as `resetIdentity()` followed by `identify(id)`, and a development
+build says so: connectors get the cleared identity first, and no record made for the earlier user
+reaches a connector after the call. `identify` after anonymous use, the first one after a page load
+or a reset, and `identify` of the same id again are no reset. `resetIdentity()` clears the stamp
+and, after start, passes a cleared identity (`undefined`) at once, whatever the consent state,
+because it carries no identity. In a client with
 connectors it also replaces the session and the device id with new ones, so the next user's records
 share neither with the previous user's.
+
+The user is compared in memory only, so a page load starts with no known user and an `identify` after
+it is no reset. Call `resetIdentity()` before a sign-out that redirects or reloads the page:
+otherwise the next user to sign in continues the previous user's session and device id.
 
 A call to `setConsent`, `identify` or `resetIdentity` made from a connector handler waits until the
 current gate step finishes, then runs in order. A change a connector handler asks for is stored but
 not announced. A consent check a handler causes, by an event it dispatches, runs right after that
 step too, before the calls that wait. When a handler hides the page, or the consent source does
-while a consent check reads it, `onFlush` follows those calls, so every connector hears of a denial
-or a reset first. After `destroy()` nothing reaches connectors. Called from a connector handler,
-`destroy()` returns to the handler first; the last records, `onFlush` and `onShutdown` follow as
-soon as the current gate step finishes. A consent change or a cleared identity being passed still
-reaches every connector before that. Calls made after `destroy()` do nothing, with one exception,
-the same whoever called `destroy()`: `setConsent('denied')` or `resetIdentity()` called from a
-connector handler while the last changes and records are passed, so before `onFlush`, is told to
-every connector and stored. Asking the connectors to flush is a gate step too, so all of this holds
-inside `onFlush`.
+while a consent check reads it, or the source or the writer does while a denial or a reset is stored
+at its call, `onFlush` follows those calls, so every connector hears of a denial or a reset first.
+After `destroy()` nothing reaches connectors. Called from a connector handler, `destroy()` returns
+to the handler first; the last records, `onFlush` and `onShutdown` follow as soon as the current
+gate step finishes. A consent change or a cleared identity being passed still reaches every
+connector before that. A denial or a reset made in the same handler before `destroy()` is told and
+stored first; one made after it is ignored, and the last records still leave. Calls made after
+`destroy()` do nothing, with one exception, the same whoever called `destroy()`:
+`setConsent('denied')` or `resetIdentity()` called from a connector handler while the last changes
+and records are passed, so before `onFlush`, is told to every connector and stored. Asking the
+connectors to flush is a gate step too, so all of this holds inside `onFlush`.
 
 #### Other tabs
 
@@ -348,8 +431,23 @@ consent check; the message itself changes nothing.
   source and applies the answer it returns. A tab reads the answer as it is when it checks, and a
   changed revocation marker makes it apply a denial it missed, so a denial followed at once by a grant
   reaches it as a denial and then the grant.
+- Another tab's `resetIdentity()`, or its `identify` of a different user, can displace a denial whose
+  tab had already finished storing it, which can put a granted state back.
 - A change made in a connector handler while a change from another tab is being applied takes
   effect in that tab only.
+- When a tab applies a denial or a reset another tab made, it calls the application's
+  `onIdentityCleared({ reason })` once, with `'consent-revoked'` for a denial (also when a reset came
+  with it) or `'remote-reset'` for a reset, after its connectors were told and outside the consent
+  gate's work, so the callback may call `identify`, `setConsent` or `destroy`. It is never called
+  for a change this tab made itself, while the consent source cannot be read, or after `destroy()`.
+  The client never identifies the earlier user again by itself. Its result is not awaited; a throw
+  or a rejected promise is caught and shown as a development notice.
+- **Identify the current user again on `'remote-reset'`** when your application identifies a different
+  user in every open tab, for example because each tab handles a sign-in event. Each tab's `identify`
+  of a different user makes a reset of its own. Each tab then applies the reset of another tab and
+  clears the user it has just identified, so without that call every tab can end anonymous. Tabs that
+  each call `resetIdentity()` and then `identify` can end anonymous the same way. The `identify` call
+  in the callback makes no further reset.
 - A message takes a moment to arrive, and a tab that is closed, frozen or in the back/forward cache
   gets none. A running tab finds the change on its next check, within one second; a suspended page
   finds it when the browser next runs the page. A record made in that gap carries the tab's earlier
@@ -370,8 +468,9 @@ development build says so in the console.
 
 Rules for connector code:
 
-- Handlers run synchronously on the caller's stack, in the order the connectors were given. Keep
-  them cheap.
+- A handler runs either inside the call that made the record or the change, on the caller's stack, or
+  in a later task, as for records released after a grant. Rely on neither, and keep handlers cheap.
+  Connectors are called one after the other, in the order they were given.
 - Never record from a handler, including after an `await`. A record made synchronously inside a
   handler is dropped.
 - Catch your own requests. A handler that throws or rejects is contained and does not stop other
@@ -415,6 +514,21 @@ shell's receiver refuses a microfrontend payload whose namespace breaks the rule
 can check its own catalog with the exported `CatalogCheck<Catalog, 'namespace'>` type. Without a
 catalog, the client's `record` cannot be called and the client needs no `namespace`; `logEvent` keeps
 working as before. A microfrontend's reporter takes a `namespace` with or without a catalog.
+
+Declared names are lower case: the catalog type refuses a name with an upper-case letter. The naming
+convention for a declared name: after the namespace, name an object and then what happened to it,
+in the past tense, as in `orders.order_created`. The convention is not checked when a record is made
+(a lint rule in the templates repository checks it), so a record whose name breaks it is still
+delivered.
+
+`catalogVersion` is one short string for every event the catalog declares in one build, so a
+backend can tell apart the data shapes of two builds that are live at once. Each record made through
+`record()` carries it as `context_catalog_version`; other records do not. A microfrontend's reporter
+takes its own `catalogVersion`, and the shell stamps it on that microfrontend's declared events.
+
+The data of a record made through `record()`, the dialog, action and error calls, a flow tracker or a
+microfrontend report may take at most 2048 bytes as JSON in UTF-8; a larger one is dropped before it
+reaches a connector, and a development build says so. `logEvent` and automatic capture are not capped.
 
 ## Dialogs, actions and errors
 
@@ -482,7 +596,8 @@ lives in memory, so a reload starts over with a new attempt.
 `resetIdentity()`, in this tab or another, ends every open attempt of the shell's trackers with no
 record, so one attempt never spans two users: call `start()` again for the next user. In a client with
 connectors a denial does the same: call `start()` again after a grant. A tracker in a microfrontend
-is told of neither, and its attempt goes on.
+reads the shell's generation through its reporter's report context, so a reset or
+an applied denial in the shell ends its open attempt the same way.
 
 ## Two builds
 
@@ -494,19 +609,33 @@ example that no connector is configured). The inspector shows every record the a
 before the consent rules, so it also lists records the gate holds or drops; it is not a log of what
 connectors received. In production `getRecords()` returns `[]`.
 
-## Changes in 0.4.0 and 0.5.0
+## Changes in 0.4.0 to 0.6.0
 
-0.5.0 is the second of three releases that add delivery to application connectors. From 0.6.0 a denial or a reset survives a page that unloads right after the call, microfrontend records and flow attempts end with the user or the consent they were made under, `identify` with a different user counts as a reset, and declared events over 2 KB are dropped. An application that relies on any of these waits for 0.6.0.
+An application that uses 0.5.0 changes the following for 0.6.0:
 
-0.5.0 has these known gaps:
+- Remove code that stores the denied state itself, with a revocation marker of its own, before
+  `setConsent('denied')` and a reload. `setConsent('denied')` stores the denial before it returns. With
+  that code left in, the client takes the application's marker for another tab's denial: the denial
+  stands, but a `setConsent('granted')` made right after it is refused and `onIdentityCleared` is called.
+- `setConsent('denied')`, `resetIdentity()` and an `identify` of a different user call the consent
+  source and the consent writer before they return, on the caller's stack. Keep both cheap and
+  synchronous. The write under the Web Lock still follows.
+- A microfrontend built with the 0.4.0 or 0.5.0 reporter must be rebuilt with this version. That
+  reporter writes `protocol_version: 1`, which this receiver refuses, so its records are lost until
+  then.
+- `createTelemetryReporter` requires `reportContext`, a function that returns the shell client's
+  `reportContext()`. A reporter without it drops every record silently.
+- The catalog type refuses a declared name with an upper-case letter, so a catalog with such a name
+  fails to compile.
+- A declared event whose data takes more than 2048 bytes as JSON is dropped.
+- `identify` with an id other than the one identified is taken as `resetIdentity()` followed by
+  `identify(id)`, so pending records are dropped. A call to `resetIdentity()` before it is not needed.
+- An application that identifies a different user in every open tab must call `identify` with the
+  current user again when `onIdentityCleared` reports `'remote-reset'`. Without that call every tab
+  can end anonymous. See *Other tabs*.
 
-- `setConsent('denied')` followed at once by a reload or a redirect can leave the earlier answer stored, because the client stores the answer under the Web Lock, after the call has returned. An application that reloads or redirects right after a denial stores the denied state itself before the call, with a new unique revocation marker, such as `crypto.randomUUID()`, and the reset marker as it is; 0.6.0 closes this. The new marker is needed: with the earlier one, another tab can miss the denial and store an older change over it. Do this only for a page that really unloads after the call: while the page stays, the client takes that marker for another tab's denial, and refuses a `setConsent('granted')` made before the write of the denial has finished. This is the only case in which the application makes a marker.
-- A microfrontend record made under user A can be credited to user B when it arrives after the user changed; 0.6.0 closes this.
-- A flow attempt open in a microfrontend goes on after a reset or a denial, so its later records carry the attempt id from before; 0.6.0 closes this.
-- `identify` with a different user keeps the same session and device id, so call `resetIdentity()` first when the user changes; 0.6.0 closes this.
-- A declared event the shell records with more than 2 KB of data is delivered, not dropped; 0.6.0 closes this.
-
-An application that uses 0.4.0 with connectors changes its configuration for 0.5.0:
+An application that uses 0.4.0 changes the same, has no such code to remove, and also changes the
+following:
 
 - `consent.source`, which returns a state, is replaced by `consent.consentSource`, which returns a
   snapshot `{ state, revocation, reset }`.
@@ -515,7 +644,7 @@ An application that uses 0.4.0 with connectors changes its configuration for 0.5
   leaves the client locked to denied, so connectors receive nothing; a development build shows a
   notice and a production build shows none. See *Consent*.
 
-0.4.0 and 0.5.0 change the following:
+0.4.0 to 0.6.0 change the following:
 
 - Consent: connectors receive records and identity changes only as consent allows. New
   `setConsent(state)` and `resetIdentity()` client methods, a `consent` option
@@ -529,12 +658,27 @@ An application that uses 0.4.0 with connectors changes its configuration for 0.5
   reports. A size check keeps its minified and gzipped build at most 1400 bytes. The reporter entry has
   no development build.
 - Payload schema: `telemetryReportPayloadSchema` and the `TelemetryReportPayload` type describe
-  what a reporter sends. A payload states `protocol_version: 1`; the receiver refuses any other version.
+  what a reporter sends. A payload states `protocol_version: 2`; the receiver refuses any other version.
 - Receiver: the client's `receiveReport(payload)` checks a payload and records each accepted entry
   with declared attribution, adding `context_mfe_namespace`, `context_mfe_produced_time` and
   `context_mfe_attribution: 'declared'` to the record.
+- Report context: the client's `reportContext()` returns `{ generation, page }` (the
+  `TelemetryReportContext` type), which a reporter stamps on each record when it makes it. The
+  receiver drops an entry made before a reset or an applied denial.
+- Report context callback: the `onReportContextChange` option is called with the report context as
+  the last step of `start()` and at every change of it, so a shell can keep a shared value current.
+- Page key: the `pageKey` option returns what counts as a page for a location, so a router that keeps
+  the screen in the query gets a `page_view` for each screen. Without it a page is a path.
 - Consent hold: records from microfrontends have their own limit of 500 in the hold, separate from
   the 1000 for the shell's own records.
+- Late microfrontend records: the receiver drops a record made at a time when the shell dropped its
+  own: before `start()`, while consent was denied or before a denial, while it was unknown with
+  `holdWhileUnknown: false`, or during a pause. 0.4.0 and 0.5.0 drop only the ones made while consent was
+  denied or before a denial.
+- Cleared identity callback: the `onIdentityCleared` option is called after the client applied a
+  denial or a reset of another tab, so the application can identify its user again. See *Other tabs*.
+- Catalog version: the `catalogVersion` option of the client and of the reporter puts the version of
+  the event catalog on declared events, as `context_catalog_version`. See *Declared events*.
 - Identifier storage: a client with connectors keeps the device id and the session in
   `localStorage` only while consent is granted, and in memory otherwise. `resetIdentity()` and a
   denial replace both in such a client. A client without connectors stores them as before.
@@ -542,7 +686,9 @@ An application that uses 0.4.0 with connectors changes its configuration for 0.5
   consent snapshot (the state and two markers), `consent.consentWriter`, which stores one, and the
   `TelemetryConsentSnapshot`, `TelemetryConsentSource` and `TelemetryConsentWriter` types. Both
   are required with connectors. The client makes a revocation marker and a reset marker, and stores
-  every change it makes through the writer inside a Web Lock. A client with connectors and no
+  every change it makes through the writer inside a Web Lock. It stores a denial and a reset also
+  inside the call that makes them, before it asks for the lock, so they survive a page that unloads
+  right after the call. A client with connectors and no
   source, no writer or no Web Locks API is locked to denied. See *Consent*.
 - Consent check: the client reads the source on every tab message, every second, when the page
   becomes visible or is shown, before each release portion, before the page-hide pass and before a
@@ -564,9 +710,11 @@ An application that uses 0.4.0 with connectors changes its configuration for 0.5
   wrapper is the current one. A wrapper another client or tool added after `start()` stays and keeps
   working, and the destroyed client's wrapper under it records and stores nothing.
 - Server: without a `window`, `identify()` and `logEvent()` do nothing, as `start()`, `plugin()` and
-  `destroy()` do, and so do the recording, consent and report methods 0.4.0 adds. An event logged on
+  `destroy()` do, and so do the recording, consent and report methods 0.4.0 to 0.6.0 add. An event logged on
   a server is not sent.
 
+- `destroy()` called from a connector handler returns before `onFlush` and `onShutdown` run. In 0.4.0
+  they run inside the call. See *Connectors*.
 - `destroy()`: when no teardown hook threw, an error from the final send is thrown after the
   connectors are flushed and shut down, not at once.
 - The plugin context's `logEvent` returns `TelemetryRecord | undefined`. It is `undefined` only
@@ -593,6 +741,19 @@ meanwhile is sent: pass an object you do not change afterwards.
 
 ```ts
 import { createTelemetryReporter } from '@gears-frontx/telemetry/reporter';
+import type { TelemetryReportContext, TelemetryReportPayload } from '@gears-frontx/telemetry';
+
+// Written by your application over its own transport; it is not part of this package or of the
+// microfrontend bridge.
+interface TelemetryAdapter {
+  /** Hands a payload to the shell, whose handler calls `client.receiveReport(payload)`. */
+  sendReport(payload: TelemetryReportPayload): void | Promise<void>;
+  /** Calls the listener with the shell client's `acceptsReports()`; returns the unsubscribe. */
+  onAcceptsReports(listener: (accepts: boolean) => void): () => void;
+  /** The shell client's current `reportContext()`. */
+  currentReportContext(): TelemetryReportContext;
+}
+declare const telemetryAdapter: TelemetryAdapter;
 
 type BillingEvents = {
   'billing.invoice_opened': { id: number };
@@ -601,8 +762,12 @@ type BillingEvents = {
 const reporter = createTelemetryReporter<BillingEvents>({
   namespace: 'billing',
   entryId: 'billing-entry',
-  send: (payload) => bridge.send(payload),
-  acceptsReportsSource: (listener) => bridge.onAcceptsReports(listener),
+  send: (payload) => telemetryAdapter.sendReport(payload),
+  acceptsReportsSource: (listener) => telemetryAdapter.onAcceptsReports(listener),
+  // The shell client's report context, read for each record the reporter makes.
+  reportContext: () => telemetryAdapter.currentReportContext(),
+  // Optional: put on every payload as `catalog_version`.
+  catalogVersion: '2025.06',
 });
 reporter.record('billing.invoice_opened', { id: 42 });
 
@@ -610,6 +775,12 @@ reporter.record('billing.invoice_opened', { id: 42 });
 reporter.flush();
 reporter.dispose();
 ```
+
+With `catalogVersion` every payload carries it as `catalog_version`. The shell keeps a version of at
+most 32 characters, as given (an empty string and control characters included), and stamps it as `context_catalog_version` on the payload's declared events, not
+on its dialog, action, error or flow events; a longer one is left off, the events are kept, and a
+development build says so once for the namespace. The version is declared by the microfrontend and
+not verified.
 
 The reporter also offers `recordDialogOpened`, `recordDialogClosed`, `recordAction` and
 `reportError`, with the client's parameters; `@gears-frontx/telemetry/reporter` also exports the
@@ -624,27 +795,69 @@ checks each flow entry's values and drops one that fails on its own. For a decla
 accepts, the shell and the microfrontend number the same calls the same way. The reporter's tracker
 records nothing when the declaration's step list is missing, empty or not a list.
 
-Each payload states `protocol_version: 1`.
+Every record is stamped, when it is made, with the shell's report context: `reportContext` returns
+the shell client's `reportContext()`, `{ generation, page }`, the consent gate's generation and the
+record identifier of the current page view (`null` with navigation capture off, before the first
+page view, and after a reset or a denial until the next page view). A record the reporter cannot stamp, because the function is missing, throws or returns no
+numeric `generation`, is dropped silently, so in a shell whose client has no `reportContext()` every
+record is dropped. Each payload states `protocol_version: 2`; upgrade the shell and its
+microfrontends' reporters together, as *Changes in 0.4.0 to 0.6.0* describes.
+
+When the shell shares the report context with microfrontends as a pushed value, give the client an
+`onReportContextChange` callback and store its argument in the shared value:
+
+```ts
+const client = createTelemetry({
+  // ...the shell's other options
+  onReportContextChange: (context) => shared.set('telemetryReportContext', context),
+});
+```
+
+The client calls it once as the last step of `start()`, when records already carry the session, the
+device and the application, so no separate first read is needed. It is called also when a start step
+throws, before `start()` throws. After that the client calls it for every
+change: after `resetIdentity()`, an `identify` of a different user, an applied denial and a page
+view, each before the call that caused the change returns, and after a consent check or a consent
+write that applied a denial or a reset of another tab, before `onIdentityCleared`. It never gets the
+same value twice in a row. A call the callback makes on the client runs at once, and the change it
+causes is told after the callback returns; a callback that causes a change every time is stopped
+after 100 calls. A throw or a rejected promise is caught and shown as a development notice. Every
+client calls it, also one whose `acceptsReports()` is `false`, but nothing is called without a
+`window` or after `destroy()`.
 
 On the shell side, the handler passes each payload to `client.receiveReport(payload)`. The receiver
-refuses the whole payload whose `protocol_version` is missing, not a positive integer or not 1 (with a
-development notice, once per version, for another version), before it reads anything else. The
-receiver also refuses the whole payload for the shell's own namespace, a second entry identity for a namespace
+refuses the whole payload whose `protocol_version` is missing, not a positive integer or not 2 (with a
+development notice, once per version, for another version), before it reads anything else. It drops,
+each on its own, an entry whose `generation` is not the shell's current one, so a record made before
+a reset or an applied denial never reaches a connector after it, and logs the count once per
+payload; and an entry whose `page` is present and not a record identifier. An accepted record's
+`caused_by_id` is the page its entry states. Both values are declared by the microfrontend and not
+verified. The receiver also refuses the whole payload for the shell's own namespace, a second entry identity for a namespace
 that is already held, more than 64 namespaces, a namespace that breaks the namespace rule (see
 *Declared events*) or is reserved, and an entry identity over 256 characters. An entry whose event
 name is over 128 characters or whose data is over 2 KB is dropped on its own while the rest of the
 payload goes on. A development build shows a notice for the shell's namespace, a second entry
 identity, the 64-namespace limit, a namespace or entry identity that is too long, an event name that
 is too long and data that is too large; the other refusals are only logged. In a client with
-connectors, the receiver also drops an entry whose `time_produced` is at or before the moment
-consent last stopped being denied, so a record a microfrontend made while consent was denied, or
-before a denial, never reaches a connector after a later grant; the drop is logged once per payload
-with its count. Both times are read from the page's monotonic clock, as milliseconds since the
+connectors, the receiver also drops an entry whose `time_produced` falls at a time when the shell
+dropped its own records: before the client's start, while consent was denied or before a denial,
+while consent was unknown with `holdWhileUnknown: false` or before that, or during a pause. Such a
+record never reaches a connector, however late it arrives; one made in the same millisecond as the
+end of such a time is dropped too. The drop is logged once per payload
+with its count. The times are read from the page's monotonic clock, as milliseconds since the
 epoch (`performance.timeOrigin + performance.now()`, rounded to a whole millisecond), so a change
-of the system clock does not move either; a payload built by hand can still state a later
-production time. The template
-wiring (transport, schema registration, shell handler and the accepts-reports signal) lives in the
-templates repository; this package has no framework-plugin entry.
+of the system clock does not move them; a payload built by hand can still state a later
+production time.
+
+These per-entry drops are the receiver's. A transport that validates a payload against
+`telemetryReportPayloadSchema` before it calls the handler refuses the whole payload, up to 100
+entries, when one entry fails the schema: an entry without `kind`, `name` or `time_produced`, or
+with a field of the wrong type, such as a `generation` that is a string or a `page` that is a
+number. The receiver never sees such a payload. The schema checks types only, so an entry with a
+wrong value or length passes the schema and is dropped on its own by the receiver.
+
+The template wiring (transport, schema registration, shell handler and the accepts-reports signal)
+lives in the templates repository; this package has no framework-plugin entry.
 
 ## Framework integration
 
@@ -788,9 +1001,10 @@ rules follow the table.
 | `telemetry_identifier_markers` | with connectors only: the two consent markers the stored pair was written with | written after the pair and removed with it |
 
 `context_device_id` is a persistent pseudonymous identifier: it is not derived from anything the
-user typed, and `identify()` does not affect it, but it does correlate every event from this browser
-across sessions, reloads and signed-out visits. Treat it as personal data in your own privacy
-assessment, and disclose it wherever you disclose cookies.
+user typed, and `identify()` does not affect it, except that in a client with connectors an
+`identify` of a different user replaces it, as `resetIdentity()` does. It does correlate every event
+from this browser across sessions, reloads and signed-out visits. Treat it as personal data in your
+own privacy assessment, and disclose it wherever you disclose cookies.
 
 A client with connectors writes the two keys only while consent is granted:
 

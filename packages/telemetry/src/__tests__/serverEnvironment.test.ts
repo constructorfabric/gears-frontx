@@ -4,8 +4,10 @@ import { Window } from 'happy-dom';
 import { createTelemetry } from '../index';
 import type { TelemetryConnector } from '../index';
 import { createTelemetryReporter } from '../reporter/index';
+import { pageTime } from '../utils/pageTime';
 import { consentOptions, sharedAnswer } from './helpers/consentAnswer';
 import { currentMessageChannel } from './helpers/messageChannel';
+import { receive, withProtocol } from './helpers/report';
 import { settle } from './helpers/settle';
 import { storageStandIn } from './helpers/storageStandIn';
 import { currentWebLocks } from './helpers/webLocks';
@@ -99,6 +101,7 @@ describe('every client method without a window', () => {
     onFlush: () => void signals.push('flush'),
     onShutdown: () => void signals.push('shutdown'),
   };
+  const onIdentityCleared = (event: { reason: string }) => void signals.push(`cleared:${event.reason}`);
 
   class CountedChannel {
     constructor() {
@@ -130,17 +133,18 @@ describe('every client method without a window', () => {
       namespace: 'shell',
       connectors: [connector],
       consent: consentOptions(answer, { unsetCountsAsGranted: true }),
+      onIdentityCleared,
     });
   }
 
   type Client = ReturnType<typeof collectorClient>;
 
+  /** A report without the generation of its entry, which `receive` adds. */
   function report(entryId: string, name = 'billing.paid') {
     return {
-      protocol_version: 1,
       namespace: 'billing',
       mfe_entry_id: entryId,
-      entries: [{ kind: 'declared', name, data: { a: 1 }, time_produced: Date.now() }],
+      entries: [{ kind: 'declared', name, data: { a: 1 }, page: null, time_produced: pageTime() }],
     };
   }
 
@@ -151,7 +155,7 @@ describe('every client method without a window', () => {
     expect(client.recordDialogClosed('dialog')).toBeUndefined();
     expect(client.recordAction('save', 'primary')).toBeUndefined();
     expect(client.reportError('save_failed')).toBeUndefined();
-    expect(client.receiveReport(report('entry-1'))).toBeUndefined();
+    expect(receive(client, report('entry-1'))).toBeUndefined();
     const flow = client.createFlowTracker({ flowId: 'checkout', steps: ['address'] });
     expect(flow.start()).toBeUndefined();
     expect(flow.stepViewed('address')).toBeUndefined();
@@ -226,6 +230,8 @@ describe('every client method without a window', () => {
     ['a connector', connectorClient],
   ])('should record, hold, store, announce and send nothing in a client with %s', (_case, create) => {
     const client = create();
+    const context = client.reportContext();
+    expect(context).toEqual({ generation: expect.any(Number), page: null });
 
     callEveryRecordMethod(client);
     expect(client.start()).toBe(client);
@@ -243,6 +249,8 @@ describe('every client method without a window', () => {
     client.resetIdentity();
     expectNothingHappened(client);
     expect(client.acceptsReports()).toBe(true);
+    // The same generation: no reset and no denial was applied.
+    expect(client.reportContext()).toEqual(context);
   });
 
   test.each([
@@ -265,17 +273,44 @@ describe('every client method without a window', () => {
     client.destroy();
   });
 
-  test('should not count a denial set without a window as one that ended at start', () => {
+  test('should start no generation for a denial set without a window', () => {
     const client = connectorClient();
+    const { generation } = client.reportContext();
     client.setConsent('denied');
 
     openWindow();
     client.start();
-    // An entry made at or before the end of a denial is dropped.
-    client.receiveReport(report('entry-1'));
+    // An entry made at or before the client's start is dropped whatever its generation.
+    vi.advanceTimersByTime(5);
+    // An entry of a generation before a denial is dropped.
+    client.receiveReport(withProtocol(report('entry-1'), generation));
 
     expect(recorded).toContain('billing.paid');
     client.destroy();
+  });
+
+  test('should not call onIdentityCleared for a denial and a reset another tab stored', () => {
+    const client = connectorClient();
+    client.start();
+    answer.store({ state: 'denied', revocation: 'other-tab', reset: 'other-tab' });
+
+    client.identify('user-1');
+    client.setConsent('granted');
+    client.resetIdentity();
+    callEveryRecordMethod(client);
+    client.destroy();
+    expectNothingHappened(client);
+
+    // The callback is wired: the same client configuration calls it in a window.
+    openWindow();
+    answer.store({ state: 'granted', revocation: '', reset: '' });
+    const opened = connectorClient();
+    opened.start();
+    settle();
+    answer.store({ state: 'denied', revocation: 'other-tab', reset: '' });
+    vi.advanceTimersByTime(1_000);
+    expect(signals).toContain('cleared:consent-revoked');
+    opened.destroy();
   });
 
   test('should not use the error allowance', () => {
@@ -292,10 +327,10 @@ describe('every client method without a window', () => {
 
   test('should not claim a namespace for a report', () => {
     const client = collectorClient();
-    client.receiveReport(report('entry-1'));
+    receive(client, report('entry-1'));
 
     openWindow();
-    client.receiveReport(report('entry-2'));
+    receive(client, report('entry-2'));
 
     expect(client.getRecords().map((record) => record.name)).toEqual(['billing.paid']);
   });
@@ -312,6 +347,7 @@ describe('every client method without a window', () => {
       acceptsReportsSource: (listener) => {
         answer = listener;
       },
+      reportContext: () => client.reportContext(),
     });
 
     reporter.record('billing.paid', { a: 1 });

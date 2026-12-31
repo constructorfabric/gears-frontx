@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createTelemetryReporter } from '../reporter';
-import type { TelemetryReportPayload } from '../reporting/payload';
+import type { TelemetryReportContext, TelemetryReportPayload } from '../reporting/payload';
+import { generationZero } from './helpers/report';
 
 type Cat = { 'billing.opened': { n: number } };
 
@@ -30,6 +31,7 @@ function setup(
   opts: Partial<{
     send: (p: TelemetryReportPayload) => unknown;
     source: never;
+    reportContext: () => TelemetryReportContext;
   }> = {},
 ) {
   const sent: TelemetryReportPayload[] = [];
@@ -40,6 +42,7 @@ function setup(
     entryId: 'billing-mfe',
     send,
     acceptsReportsSource: source,
+    reportContext: opts.reportContext ?? generationZero,
   });
   return { reporter, sent, state };
 }
@@ -274,6 +277,7 @@ describe('reporter scope', () => {
           throw new Error('x');
         };
       },
+      reportContext: generationZero,
     });
     listener?.(true);
     reporter.record('billing.opened', { n: 1 });
@@ -295,6 +299,7 @@ describe('reporter scope', () => {
       acceptsReportsSource: () => {
         throw new Error('x');
       },
+      reportContext: generationZero,
     });
     reporter.record('billing.opened', { n: 1 });
     vi.advanceTimersByTime(5000);

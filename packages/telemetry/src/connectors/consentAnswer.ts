@@ -6,6 +6,8 @@
 // @cpt-dod:cpt-frontx-telemetry-dod-consent-source-markers:p1
 // @cpt-dod:cpt-frontx-telemetry-dod-consent-source-e2e:p1
 // @cpt-dod:cpt-frontx-telemetry-dod-consent-source-backup-check:p1
+// @cpt-dod:cpt-frontx-telemetry-dod-consent-source-identity-cleared:p1
+// @cpt-dod:cpt-frontx-telemetry-dod-consent-source-store-at-call:p1
 
 // The client's consent answer: the markers it last applied, its baseline, the time of its last
 // consent check and the read at start. It is built only for a client with application connectors
@@ -14,8 +16,15 @@
 import type { Inspector } from '../inspector/inspector';
 import type { TabMessageKind } from '../sync/tabSync';
 import type { TelemetryLoggerService } from '../utils/logger';
+import { describeThrown } from '../utils/hooks';
 import { pageTime } from '../utils/pageTime';
-import type { TelemetryConsentSnapshot, TelemetryConsentSource, TelemetryConsentWriter } from '../utils/types';
+import type {
+  TelemetryConfigCommon,
+  TelemetryConsentSnapshot,
+  TelemetryConsentSource,
+  TelemetryConsentWriter,
+  TelemetryIdentityClearedReason,
+} from '../utils/types';
 import { getLocalStorageKey } from '../utils/utils';
 import { newMarker } from '../utils/marker';
 import { isThenable, readConsentSource } from './consentSource';
@@ -39,18 +48,37 @@ const WRITER_PROMISE_NOTICE =
 export type AppliedMarkers = { revocation: string; reset: string };
 
 /**
- * What a write did inside the lock: the snapshot it read and the one it stored, or the failure.
- * `unchanged` is set when the stored answer held the change already: the writer was not called.
+ * What a write did inside the lock: the markers it read and the snapshot it stored, or the failure.
+ * `denied` says that the read found a denial this tab did not store. `unchanged` is set when nothing
+ * was stored for the change: the stored answer held it already, or a later own denial replaced it.
+ * `atCall` is the count of stores at the call made before its read: the markers it stored cover them.
  */
-type StoredWrite = { kind: 'stored'; read: TelemetryConsentSnapshot; stored: TelemetryConsentSnapshot; unchanged?: true };
+type StoredWrite = { kind: 'stored'; read: AppliedMarkers; stored: TelemetryConsentSnapshot; denied: boolean; atCall: number; unchanged?: true };
+
+// One store at the call of an own denial or reset: the marker field it set, the marker, the value
+// the field held before it, and whether the writer stored it. Until a write under the lock takes
+// the stored markers as applied, a read that finds this marker counts as finding the earlier value,
+// so the tab never applies its own change as one from another tab.
+type AtCallStore = {
+  request: ConsentWriteRequest;
+  field: 'revocation' | 'reset';
+  marker: string;
+  before: string;
+  order: number;
+  stored: boolean;
+  taken: boolean;
+};
 // A write refused inside the lock: it would store a state that is not denied over another tab's denial.
-type RefusedWrite = { kind: 'refused'; read: TelemetryConsentSnapshot };
+type RefusedWrite = { kind: 'refused'; read: TelemetryConsentSnapshot; denied: boolean };
 type LockedWrite =
   | StoredWrite
   | RefusedWrite
   | { kind: 'read-failed' | 'lock-failed'; error: unknown; writerPromise?: boolean }
-  // The writer threw or returned a promise after the read inside the lock gave this snapshot.
-  | { kind: 'store-failed'; error: unknown; writerPromise?: boolean; read: TelemetryConsentSnapshot };
+  // The writer threw or returned a promise after the read inside the lock gave these markers.
+  | { kind: 'store-failed'; error: unknown; writerPromise?: boolean; read: AppliedMarkers; denied: boolean };
+
+// What one consent check or one consent write applied that no call in this tab asked for.
+type Found = { denial: boolean; reset: boolean };
 
 /** What the read at start left: the gate locked, or start going on to its start pass. */
 export type StartReadResult = 'locked' | 'continue';
@@ -98,8 +126,18 @@ export type ConsentAnswer = {
   messageRead: () => void;
   /** Runs the check a connector handler asked for, once the gate operation has ended; it never throws. */
   runDeferredCheck: () => void;
-  /** Whether the consent source or the consent writer runs now. */
+  /**
+   * Whether the consent source or the consent writer runs now. A public call made then is stored under
+   * the lock only, so a source that calls `setConsent` on every read cannot loop through stores at the
+   * call.
+   */
   readerRuns: () => boolean;
+  /**
+   * Whether a state the source or the writer asks for now is dropped as its answer to the change being
+   * stored at its call: a grant, and for a denial an unknown too. An unknown during a reset can ask the
+   * next user again, so it is kept, and so is every denial.
+   */
+  answersStoreAtCall: (state: TelemetryConsentState) => boolean;
 };
 
 export function createConsentAnswer(params: {
@@ -117,6 +155,7 @@ export function createConsentAnswer(params: {
     | 'pause'
     | 'endPause'
     | 'isPaused'
+    | 'isClosing'
     | 'effectiveState'
     | 'setConsent'
     | 'queuedOwnConsent'
@@ -138,7 +177,17 @@ export function createConsentAnswer(params: {
   /** What the gate's pause needs from the client; read when the read at start fails. */
   gateDeps: () => ConsentChangeDeps;
   isDestroyed: () => boolean;
+  /** The application's `onIdentityCleared`, called after a check or a write that applied a missed denial or reset. */
+  onIdentityCleared?: TelemetryConfigCommon['onIdentityCleared'];
+  /** Runs a call once no consent gate operation runs; absent, it runs at once. */
+  whenIdle?: (call: () => void) => void;
+  /**
+   * Runs the steps of one check or one write after its lock, and tells the application the client's
+   * report context once they have ended, also when they threw. Absent, the steps only run.
+   */
+  tellContextAfter?: <T>(steps: () => T) => T;
 }): ConsentAnswer {
+  const tellContextAfter = params.tellContextAfter ?? (<T>(steps: () => T): T => steps());
   let applied: AppliedMarkers | undefined;
   let lastCheck: number | undefined;
   // The write line: the changes waiting for their turn, and whether one is running now.
@@ -159,9 +208,8 @@ export function createConsentAnswer(params: {
   const unsaved: ConsentWriteRequest[] = [];
   // The changes a later own change of the same kind superseded: a failed one is not kept for another try.
   const superseded = new WeakSet<ConsentWriteRequest>();
-  // The changes the stored answer holds, whose steps after the lock may still have to run. A change
-  // that supersedes one of them carries no new revocation marker for it.
-  const held = new WeakSet<ConsentWriteRequest>();
+  // The grants and unknowns a later own denial superseded: their writes store nothing.
+  const deniedSince = new WeakSet<ConsentWriteRequest>();
   // Counts the revocation markers of other tabs this tab has learned, by a check or after a write's
   // lock; each change remembers the count it was asked under. A change asked before the tab learned
   // of another tab's denial never saw it, so its write stores nothing.
@@ -172,6 +220,8 @@ export function createConsentAnswer(params: {
   // makes a marker only over a marker not in here, so tabs that repeat each other's denial, or a
   // subscriber that repeats this tab's, make at most one marker for each baseline and come to rest.
   const knownDenials = new Set<string>();
+  // The changes a reset stored with it. Their own write finds them stored and still announces them.
+  const storedByReset = new WeakSet<ConsentWriteRequest>();
   // The changes the consent source or the consent writer asked for while it ran.
   const askedByReader = new WeakSet<ConsentWriteRequest>();
   const newDenialMarker = (): string => {
@@ -189,12 +239,67 @@ export function createConsentAnswer(params: {
   // The time of the last failure log and notice of the running streak of failed writes; undefined while none runs.
   let failNoticeAt: number | undefined;
   const lockName = getLocalStorageKey('consent', params.storagePrefix);
+  // What the running check or write has applied that no call in this tab asked for. A check that runs
+  // inside a write keeps its own and puts the write's back when it ends.
+  let found: Found = { denial: false, reset: false };
+
+  // The stores at the call whose marker no write under the lock has taken as applied yet, and those
+  // of changes still on the line, running or unsaved, oldest first; `atCallCount` counts them all.
+  const atCall: AtCallStore[] = [];
+  let atCallCount = 0;
+  // The revocation-marker obligation of an own denial: one object, shared by the denial and every
+  // later consent change that supersedes it, or a change that carries it, unwritten. `done` is the
+  // store that met it: the denial's store at the call (also a failed one, whose marker a later write
+  // reuses), a read at the call that found a denied state (`found`), or a write under the lock that
+  // stored a revocation marker for it. So one own denial gets one revocation marker, whichever change
+  // stores it, and another tab applies it once.
+  // A change that supersedes several such changes at once, a running denial and queued ones with no
+  // own grant stored between them, carries all their obligations: they are one denial for the other
+  // tabs, met by whichever of them stores a marker.
+  type Done = AtCallStore & { found?: true; anyMarker?: boolean };
+  // `replacedGrant` is set for a denial that superseded an own grant or unknown not written yet, and
+  // `overDenied` when its read at the call then found a stored denial. That denial changed this tab's
+  // effective state and stored no marker, so an own grant or unknown that supersedes it stores one.
+  type Obligation = { done?: Done; links?: Obligation[]; replacedGrant?: true; overDenied?: true };
+  const obligations = new WeakMap<ConsentWriteRequest, Obligation>();
+  // The store that met an obligation or one it links, the latest by its order; a stored one first.
+  const doneOf = (obligation: Obligation | undefined): Done | undefined => {
+    if (obligation === undefined) {
+      return undefined;
+    }
+    let best = obligation.done;
+    for (const link of obligation.links ?? []) {
+      const done = doneOf(link);
+      if (done !== undefined && (best === undefined || (done.stored && !best.stored) || (done.stored === best.stored && done.order > best.order))) {
+        best = done;
+      }
+    }
+    return best;
+  };
+  const owesOverDenied = (obligation: Obligation | undefined): boolean =>
+    obligation !== undefined &&
+    doneOf(obligation) === undefined &&
+    (obligation.overDenied === true || (obligation.links ?? []).some(owesOverDenied));
+  // Whether the obligation a dropped change carries is met already, so no denial is written in its place.
+  // As for `revocationFor`, it is met only while the stored revocation marker, as this tab last read
+  // or stored it, is not back to the one from before that denial.
+  let storedRevocation: string | undefined;
+  const obligationMet = (request: ConsentWriteRequest): boolean => {
+    const done = doneOf(obligations.get(request));
+    return done !== undefined && done.stored && (done.anyMarker === true || storedRevocation !== done.before);
+  };
   // How many calls into the consent source or the consent writer run now.
   let readerDepth = 0;
+  // What the store at the call that runs now stores.
+  let storingAtCall: 'denial' | 'reset' | undefined;
   const readSource = (deps: { isDestroyed: () => boolean }) => {
     readerDepth += 1;
     try {
-      return readConsentSource(params.source, deps);
+      const read = readConsentSource(params.source, deps);
+      if (read?.kind === 'snapshot') {
+        storedRevocation = read.snapshot.revocation;
+      }
+      return read;
     } finally {
       readerDepth -= 1;
     }
@@ -202,10 +307,122 @@ export function createConsentAnswer(params: {
   const callWriter = (next: TelemetryConsentSnapshot): unknown => {
     readerDepth += 1;
     try {
-      return params.writer(next);
+      const returned: unknown = params.writer(next);
+      if (!isThenable(returned)) {
+        storedRevocation = next.revocation;
+      }
+      return returned;
     } finally {
       readerDepth -= 1;
     }
+  };
+
+  // The markers read, with a marker this tab stored at the call and no write under the lock took as
+  // applied yet replaced by the value its field held before that store: the check, the page-hide
+  // pass and the write compare those with the applied markers, so the own change is not found again.
+  // Newest first, so a chain of own resets leads back to the value before the first.
+  const ownBefore = (read: AppliedMarkers): AppliedMarkers => {
+    let { revocation, reset } = read;
+    for (let index = atCall.length - 1; index >= 0; index -= 1) {
+      const entry = atCall[index] as AtCallStore;
+      if (entry.taken) {
+        continue;
+      }
+      if (entry.field === 'revocation' && revocation === entry.marker) {
+        revocation = entry.before;
+      } else if (entry.field === 'reset' && reset === entry.marker) {
+        reset = entry.before;
+      }
+    }
+    return { revocation, reset };
+  };
+
+  // Whether the snapshot read is denied by a denial this tab did not store: a denial it stored at the
+  // call is its own, also before the tab has a baseline.
+  const deniedElsewhere = (read: TelemetryConsentSnapshot): boolean =>
+    read.state === 'denied' && ownBefore(read).revocation === read.revocation;
+
+  // Whether the change a store at the call stored stands: the stored marker of its field is no longer
+  // the one it replaced, so it holds this change's marker or the marker of a later change another tab
+  // built over it, which other tabs find as a change all the same. A write that put the earlier
+  // marker back, a store at the call of another tab that read the answer before this one, displaced it.
+  const holds = (entry: AtCallStore, read: TelemetryConsentSnapshot): boolean => read[entry.field] !== entry.before;
+
+  // A write under the lock stored or kept these markers: every store at the call made before its read
+  // is covered by them. An entry is dropped once it is taken and its change is no longer on the line,
+  // running or unsaved.
+  const takeAtCall = (upTo: number): void => {
+    for (let index = atCall.length - 1; index >= 0; index -= 1) {
+      const entry = atCall[index] as AtCallStore;
+      if (entry.order <= upTo) {
+        entry.taken = true;
+      }
+      if (entry.taken && entry.request !== current && !line.includes(entry.request) && !unsaved.includes(entry.request)) {
+        atCall.splice(index, 1);
+      }
+    }
+  };
+
+  // A callback that threw or whose promise rejected: a development notice, and nothing reaches the
+  // check or the write, which have finished their steps.
+  const callbackFailed = (error: unknown): void => {
+    // @cpt-begin:cpt-frontx-telemetry-algo-consent-source-identity-cleared:p1:inst-ic-notice
+    params.logger.logError('Telemetry: the onIdentityCleared callback failed.', error);
+    params.inspector.notice(`The onIdentityCleared callback threw: ${describeThrown(error)}`);
+    // @cpt-end:cpt-frontx-telemetry-algo-consent-source-identity-cleared:p1:inst-ic-notice
+  };
+
+  // Tells the application, once, that the check or the write that just ended cleared the identity
+  // for a denial or a reset of another tab. It runs once no gate operation runs, which is at once
+  // after a check or a write unless one of them ran inside an operation, and after connectors were
+  // told. The client never identifies the earlier user by itself.
+  // @cpt-algo:cpt-frontx-telemetry-algo-consent-source-identity-cleared:p1
+  const identityCleared = (applied: Found): void => {
+    // @cpt-begin:cpt-frontx-telemetry-algo-consent-source-identity-cleared:p1:inst-ic-check-applied
+    const callback = params.onIdentityCleared;
+    if (callback === undefined || (!applied.denial && !applied.reset)) {
+      return;
+    }
+    // @cpt-end:cpt-frontx-telemetry-algo-consent-source-identity-cleared:p1:inst-ic-check-applied
+    // @cpt-begin:cpt-frontx-telemetry-algo-consent-source-identity-cleared:p1:inst-ic-revoked
+    // @cpt-begin:cpt-frontx-telemetry-algo-consent-source-identity-cleared:p1:inst-ic-reset
+    const reason: TelemetryIdentityClearedReason = applied.denial ? 'consent-revoked' : 'remote-reset';
+    // @cpt-end:cpt-frontx-telemetry-algo-consent-source-identity-cleared:p1:inst-ic-reset
+    // @cpt-end:cpt-frontx-telemetry-algo-consent-source-identity-cleared:p1:inst-ic-revoked
+    const call = (): void => {
+      // Asked again when the call waited for the gate: a destroyed client calls nothing.
+      // @cpt-begin:cpt-frontx-telemetry-algo-consent-source-identity-cleared:p1:inst-ic-check-destroyed
+      if (params.isDestroyed()) {
+        return;
+      }
+      // @cpt-end:cpt-frontx-telemetry-algo-consent-source-identity-cleared:p1:inst-ic-check-destroyed
+      // @cpt-begin:cpt-frontx-telemetry-algo-consent-source-identity-cleared:p1:inst-ic-call
+      try {
+        const result = callback({ reason });
+        // Not awaited; a rejection is caught as a throw is.
+        if (isThenable(result)) {
+          try {
+            (result as PromiseLike<unknown>).then(undefined, callbackFailed);
+          } catch (error) {
+            callbackFailed(error);
+          }
+        }
+        // @cpt-end:cpt-frontx-telemetry-algo-consent-source-identity-cleared:p1:inst-ic-call
+        // @cpt-begin:cpt-frontx-telemetry-algo-consent-source-identity-cleared:p1:inst-ic-catch
+      } catch (error) {
+        callbackFailed(error);
+      }
+      // @cpt-end:cpt-frontx-telemetry-algo-consent-source-identity-cleared:p1:inst-ic-catch
+    };
+    // @cpt-begin:cpt-frontx-telemetry-algo-consent-source-identity-cleared:p1:inst-ic-check-destroyed
+    if (params.isDestroyed()) {
+      return;
+    }
+    // @cpt-end:cpt-frontx-telemetry-algo-consent-source-identity-cleared:p1:inst-ic-check-destroyed
+    (params.whenIdle ?? ((run: () => void) => run()))(call);
+    // @cpt-begin:cpt-frontx-telemetry-algo-consent-source-identity-cleared:p1:inst-ic-return
+    return;
+    // @cpt-end:cpt-frontx-telemetry-algo-consent-source-identity-cleared:p1:inst-ic-return
   };
 
   // Whether an own change of this tab is still outstanding or unsaved: on the write line, the write
@@ -236,7 +453,7 @@ export function createConsentAnswer(params: {
   // that denial was written: the denial is then written in its place, see `replaceLostDenial`.
   let lostDenial = false;
   const noteDropped = (request: ConsentWriteRequest): void => {
-    if (request.kind === 'consent' && request.revoke === true) {
+    if (request.kind === 'consent' && request.revoke === true && !obligationMet(request)) {
       lostDenial = true;
     }
   };
@@ -296,50 +513,234 @@ export function createConsentAnswer(params: {
   // Whether an own denial over a stored denial makes a revocation marker, so that another tab drops a
   // grant or unknown it could not store yet. Only a denial asked outside the source and the writer,
   // over the marker this tab has applied and does not know as a denial. A marker that differs from
-  // the applied one is another tab's later denial, which this tab learns from the same write.
+  // the applied one is another tab's later denial, which this tab learns from the same write. A
+  // marker this tab stored at a call is known, so a further denial over it makes none.
   const renewsDenial = (request: ConsentWriteRequest, read: TelemetryConsentSnapshot): boolean =>
     request.kind === 'consent' &&
     request.state === 'denied' &&
     read.state === 'denied' &&
     !askedByReader.has(request) &&
     applied !== undefined &&
-    read.revocation === applied.revocation &&
+    ownBefore(read).revocation === applied.revocation &&
     !knownDenials.has(read.revocation);
 
-  // Builds the snapshot a write stores from the one it read inside the lock.
-  const buildNext = (request: ConsentWriteRequest, read: TelemetryConsentSnapshot): TelemetryConsentSnapshot =>
-    request.kind === 'consent'
-      ? {
-          state: request.state,
-          reset: read.reset,
-          // A new revocation marker when going into denied from a stored state that is not denied, for a
-          // change that superseded an unwritten denial of this tab, over such a state, and for a denial
-          // over a stored denial whose marker this tab does not know as a denial.
-          // @cpt-begin:cpt-frontx-telemetry-algo-consent-source-write:p1:inst-wr-renew-denial
-          revocation:
-            ((request.state === 'denied' || request.revoke === true) && read.state !== 'denied') || renewsDenial(request, read)
-              ? newDenialMarker()
-              : read.revocation,
-          // @cpt-end:cpt-frontx-telemetry-algo-consent-source-write:p1:inst-wr-renew-denial
-        }
-      : { state: read.state, revocation: read.revocation, reset: request.marker ?? newMarker() };
+  // The revocation marker a consent write stores. A denial into a stored state that is not denied, or
+  // a change that superseded an unwritten own denial, over such a state, needs one: a denial stored at
+  // the call keeps the marker it made there, so other tabs see one change. A change that superseded a
+  // denial whose store at the call stored its marker carries that denial's obligation as met while the
+  // stored revocation marker is not the one that store replaced, so it keeps the marker read; when a
+  // write put the earlier marker back, it stores that denial's marker again. Over a stored denied
+  // state only a denial that renews it needs one, or a grant or unknown that superseded an own denial
+  // which needed one and has not stored it.
+  const revocationFor = (request: ConsentWriteRequest & { kind: 'consent' }, read: TelemetryConsentSnapshot): string => {
+    if (request.state !== 'denied' && request.revoke !== true) {
+      return read.revocation;
+    }
+    const done = doneOf(obligations.get(request));
+    if (read.state === 'denied') {
+      // The marker an own denial made at its call, while the one it replaced is stored: the store
+      // there failed, or another tab's write displaced it. The same denial never gets a second one.
+      const made = done !== undefined && done.found !== true && done.before === read.revocation && done.marker !== read.revocation ? done.marker : undefined;
+      if (request.state === 'denied') {
+        // @cpt-begin:cpt-frontx-telemetry-algo-consent-source-write:p1:inst-wr-renew-denial
+        return renewsDenial(request, read) ? (made ?? newDenialMarker()) : read.revocation;
+        // @cpt-end:cpt-frontx-telemetry-algo-consent-source-write:p1:inst-wr-renew-denial
+      }
+      return made ?? (owesOverDenied(obligations.get(request)) ? newDenialMarker() : read.revocation);
+    }
+    // Met by another change of the chain, and the stored marker is not back to the one it replaced.
+    if (done !== undefined && done.request !== request && done.stored && (done.anyMarker === true || holds(done, read))) {
+      return read.revocation;
+    }
+    return done !== undefined && done.found !== true ? done.marker : newDenialMarker();
+  };
+
+  // A write under the lock met the own denial's obligation its change carries: it stored a revocation
+  // marker for that denial, or it found a denied state, or the change stored already, and needed none.
+  // A change that supersedes this one before its steps after the lock have run then makes no marker.
+  const meetObligation = (
+    request: ConsentWriteRequest,
+    read: TelemetryConsentSnapshot,
+    stored: TelemetryConsentSnapshot,
+    order: number,
+  ): void => {
+    const obligation = obligations.get(request);
+    const kept = stored.revocation === read.revocation;
+    if (obligation === undefined || (kept && doneOf(obligation)?.stored === true)) {
+      return;
+    }
+    obligation.done = {
+      request,
+      field: 'revocation',
+      marker: stored.revocation,
+      before: read.revocation,
+      order,
+      stored: true,
+      taken: true,
+      anyMarker: kept,
+    };
+  };
+
+  // The change to unknown or denied of this tab that is not stored yet, and that a reset stores with it:
+  // a store that tells a subscriber the state from before the change would have it set that state again.
+  // None when another tab's denial wins over the change, or when an own denial was stored already, so
+  // the state read is a later one. A grant is stored by its own write only.
+  const pendingChange = (read: TelemetryConsentSnapshot): (ConsentWriteRequest & { kind: 'consent' }) | undefined => {
+    for (const own of [...unsaved, ...(current === undefined ? [] : [current]), ...line]) {
+      if (own.kind !== 'consent' || own.state === 'granted' || superseded.has(own)) {
+        continue;
+      }
+      const done = own.state === 'denied' ? doneOf(obligations.get(own)) : undefined;
+      const met = done !== undefined && done.stored && (done.anyMarker === true || holds(done, read));
+      return met || overOtherDenial(own, ownBefore(read), deniedElsewhere(read)) ? undefined : own;
+    }
+    return undefined;
+  };
+
+  // Builds the snapshot a write stores from the one it read, inside the lock or at the call. A reset
+  // keeps the state and the revocation marker read, or stores the pending change of this tab with it.
+  const buildNext = (
+    request: ConsentWriteRequest,
+    read: TelemetryConsentSnapshot,
+    pending?: ConsentWriteRequest & { kind: 'consent' },
+  ): TelemetryConsentSnapshot => {
+    if (request.kind === 'consent') {
+      return { state: request.state, reset: read.reset, revocation: revocationFor(request, read) };
+    }
+    return {
+      state: pending?.state ?? read.state,
+      // An unknown that owes the marker of a denial it superseded stores that marker with its own write.
+      revocation: pending?.state === 'denied' ? revocationFor(pending, read) : read.revocation,
+      reset: request.marker ?? newMarker(),
+    };
+  };
 
   // Whether a change would store what the snapshot holds already: a consent change to the state
-  // stored that makes no marker.
+  // stored that makes no revocation marker.
   const storesNothing = (request: ConsentWriteRequest, read: TelemetryConsentSnapshot): boolean =>
-    request.kind === 'consent' &&
-    request.state === read.state &&
-    (read.state === 'denied' ? !renewsDenial(request, read) : request.revoke !== true);
+    request.kind === 'consent' && request.state === read.state && revocationFor(request, read) === read.revocation;
+
+  // The store at the call of an own denial or an own reset made after start, and of the one reset of
+  // the resets called before start, at the step after the start pass: one read through the consent
+  // source, the snapshot built as the write under the lock builds it, and one synchronous store
+  // through the consent writer, before the write asks for its lock, so the change survives a page
+  // that unloads right after the call. It applies nothing it reads. A grant, unknown, a reset whose
+  // marker could not be made at the step after the start pass, a call
+  // the source or the writer made while it ran, a locked, closed or destroyed client, and a denial
+  // whose read finds a denied state it does not renew store nothing here. A failed read or store changes nothing: the
+  // write under the lock stores the change or leaves it unsaved, as for any write.
+  // @cpt-algo:cpt-frontx-telemetry-algo-consent-source-store-at-call:p1
+  const storeAtCall = (request: ConsentWriteRequest, nested: boolean): void => {
+    // @cpt-begin:cpt-frontx-telemetry-algo-consent-source-store-at-call:p1:inst-ac-check-kind
+    // A call that ran before destroy's last pass has ended is stored here too: a handler can deny and
+    // then destroy, and the page may unload before the write gets its lock.
+    const destroyed = (): boolean => params.isDestroyed() && !params.gate.isClosing();
+    const denial = request.kind === 'consent' && request.state === 'denied';
+    const reset = request.kind === 'reset' && request.marker !== undefined;
+    if (
+      (!denial && !reset) ||
+      nested ||
+      destroyed() ||
+      params.gate.accessor.lockCause() !== undefined ||
+      params.gate.accessor.closed()
+    ) {
+      return;
+    }
+    // @cpt-end:cpt-frontx-telemetry-algo-consent-source-store-at-call:p1:inst-ac-check-kind
+    // @cpt-begin:cpt-frontx-telemetry-algo-consent-source-store-at-call:p1:inst-ac-read
+    const result = readSource({ isDestroyed: destroyed });
+    if (result?.kind !== 'snapshot') {
+      return;
+    }
+    if (denial && result.snapshot.state === 'denied' && !renewsDenial(request, result.snapshot)) {
+      const obligation = obligations.get(request);
+      if (obligation?.replacedGrant === true) {
+        obligation.overDenied = true;
+      } else if (obligation !== undefined) {
+        // Met while the stored revocation marker is not the one this tab applied before the denial,
+        // so a write that put that one back leaves it to the change that carries it; met for good when
+        // this tab has no baseline or had applied the denial it found already.
+        const marker = result.snapshot.revocation;
+        const before = applied?.revocation;
+        obligation.done = {
+          request,
+          field: 'revocation',
+          marker,
+          before: before ?? marker,
+          order: 0,
+          stored: true,
+          taken: true,
+          found: true,
+          anyMarker: before === undefined || before === marker,
+        };
+      }
+      return;
+    }
+    // @cpt-end:cpt-frontx-telemetry-algo-consent-source-store-at-call:p1:inst-ac-read
+    // @cpt-begin:cpt-frontx-telemetry-algo-consent-source-store-at-call:p1:inst-ac-build
+    const pending = reset ? pendingChange(result.snapshot) : undefined;
+    const next = buildNext(request, result.snapshot, pending);
+    const note = (change: ConsentWriteRequest, field: AtCallStore['field']): AtCallStore => {
+      atCallCount += 1;
+      const entry: AtCallStore = {
+        request: change,
+        field,
+        marker: next[field],
+        before: result.snapshot[field],
+        order: atCallCount,
+        stored: false,
+        taken: false,
+      };
+      atCall.push(entry);
+      const obligation = field === 'revocation' ? obligations.get(change) : undefined;
+      if (obligation !== undefined) {
+        obligation.done = entry;
+      }
+      return entry;
+    };
+    const entries = [note(request, denial ? 'revocation' : 'reset')];
+    // The pending change stored with a reset made a revocation marker: it counts as stored at its call.
+    if (pending !== undefined && next.revocation !== result.snapshot.revocation) {
+      entries.push(note(pending, 'revocation'));
+    }
+    // @cpt-end:cpt-frontx-telemetry-algo-consent-source-store-at-call:p1:inst-ac-build
+    // @cpt-begin:cpt-frontx-telemetry-algo-consent-source-store-at-call:p1:inst-ac-store
+    let returned: unknown;
+    try {
+      returned = callWriter(next);
+    } catch {
+      return;
+    }
+    if (isThenable(returned)) {
+      try {
+        returned.then(undefined, () => undefined);
+      } catch {
+        // A thenable whose `then` throws has no rejection to handle.
+      }
+      return;
+    }
+    for (const entry of entries) {
+      entry.stored = true;
+    }
+    if (pending !== undefined) {
+      storedByReset.add(pending);
+    }
+    // @cpt-end:cpt-frontx-telemetry-algo-consent-source-store-at-call:p1:inst-ac-store
+    // @cpt-begin:cpt-frontx-telemetry-algo-consent-source-store-at-call:p1:inst-ac-return
+    return;
+    // @cpt-end:cpt-frontx-telemetry-algo-consent-source-store-at-call:p1:inst-ac-return
+  };
 
   // Another tab's denial wins over a write of this tab: a state that is not denied is not stored when
   // the stored revocation marker differs from the one this tab applied, whatever state is stored, or
   // when the tab learned another tab's revocation marker after the change was asked for. A tab without
-  // a baseline has seen no stored answer, so a denial it reads is one the change never saw.
-  const overOtherDenial = (request: ConsentWriteRequest, read: TelemetryConsentSnapshot): boolean =>
+  // a baseline has seen no stored answer, so a denial it reads and did not store itself is one the
+  // change never saw.
+  const overOtherDenial = (request: ConsentWriteRequest, read: AppliedMarkers, denied: boolean): boolean =>
     request.kind === 'consent' &&
     request.state !== 'denied' &&
     (applied === undefined
-      ? read.state === 'denied'
+      ? denied
       : read.revocation !== applied.revocation || (askedUnder.get(request) ?? learnedDenials) !== learnedDenials);
 
   // A reset marker that differs from the applied one: this tab missed a reset. Applied once, as a
@@ -357,6 +758,7 @@ export function createConsentAnswer(params: {
       // @cpt-begin:cpt-frontx-telemetry-flow-tab-sync-reset:p1:inst-rr-new-pair
       // @cpt-begin:cpt-frontx-telemetry-flow-tab-sync-reset:p1:inst-rr-record
       params.resetFound();
+      found.reset = true;
       // @cpt-end:cpt-frontx-telemetry-flow-tab-sync-reset:p1:inst-rr-record
       // @cpt-end:cpt-frontx-telemetry-flow-tab-sync-reset:p1:inst-rr-new-pair
       // @cpt-end:cpt-frontx-telemetry-algo-tab-sync-apply:p1:inst-ap-own-pair
@@ -396,6 +798,7 @@ export function createConsentAnswer(params: {
     // @cpt-begin:cpt-frontx-telemetry-algo-consent-source-check:p1:inst-chk-apply-denial
     discardUnsaved((request) => request.kind === 'consent' && request.state !== 'denied');
     params.gate.setConsent('denied', params.gateDeps(), 'missed-denial');
+    found.denial = true;
     // The marker read is taken, here and by the store, once the denial made its new pair, so a gate
     // call that throws moves neither.
     applied = taken;
@@ -451,12 +854,12 @@ export function createConsentAnswer(params: {
   // The first successful read of a client whose read at start failed, when a write made it: its
   // markers become the baseline and nothing is replayed for them. A stored denial is applied through
   // the gate, which is still paused, and discards the grants and unknowns asked for before this tab
-  // read it. The next consent check ends the pause.
-  const takeWriteBaseline = (read: TelemetryConsentSnapshot, stillOwn: () => boolean): void => {
+  // read it; a denial this tab stored at its own call does neither. The next consent check ends the pause.
+  const takeWriteBaseline = (read: AppliedMarkers, denied: boolean, stillOwn: () => boolean): void => {
     // @cpt-begin:cpt-frontx-telemetry-algo-consent-source-write:p1:inst-wr-baseline
     // @cpt-begin:cpt-frontx-telemetry-state-consent-source-use:p1:inst-us-write-baseline
     // @cpt-begin:cpt-frontx-telemetry-algo-consent-source-write:p1:inst-wr-baseline-denied
-    if (read.state === 'denied') {
+    if (denied) {
       learnDenial();
       params.gate.setConsent('denied', params.gateDeps(), 'missed-denial');
       discardAfterDenial();
@@ -486,7 +889,7 @@ export function createConsentAnswer(params: {
     }
     // @cpt-end:cpt-frontx-telemetry-algo-consent-source-write:p1:inst-wr-destroyed
     if (applied === undefined) {
-      takeWriteBaseline(outcome.read, ownOutstanding);
+      takeWriteBaseline(outcome.read, outcome.denied, ownOutstanding);
     }
     // @cpt-begin:cpt-frontx-telemetry-algo-consent-source-write:p1:inst-wr-compare
     else {
@@ -502,6 +905,7 @@ export function createConsentAnswer(params: {
         // The markers this write made are its own; a denial it read and has not applied is left.
         const { revocation, reset } = outcome.stored;
         applied = { revocation: revocation === outcome.read.revocation ? applied.revocation : revocation, reset };
+        takeAtCall(outcome.atCall);
         return;
       }
       if (denied) {
@@ -517,6 +921,7 @@ export function createConsentAnswer(params: {
     // it only takes them as current.
     // @cpt-begin:cpt-frontx-telemetry-algo-consent-source-write:p1:inst-wr-take
     applied = { revocation: outcome.stored.revocation, reset: outcome.stored.reset };
+    takeAtCall(outcome.atCall);
     if (ownOutstanding()) {
       params.identifierStore?.markers(applied, true);
     } else {
@@ -541,14 +946,13 @@ export function createConsentAnswer(params: {
   // own changes asked before it, and the markers read are taken as applied; the state it tried to
   // store is not applied. The failed change itself is not kept when the denial's discard drops it; a
   // failed own reset is always kept for another try.
-  const applyFailedWriteRead = (request: ConsentWriteRequest, snapshot: TelemetryConsentSnapshot): void => {
-    const read: AppliedMarkers = { revocation: snapshot.revocation, reset: snapshot.reset };
+  const applyFailedWriteRead = (request: ConsentWriteRequest, read: AppliedMarkers, denied: boolean): void => {
     // The failed change itself stays unsaved unless a later own change superseded it or the
     // denial's discard dropped it, so it counts as outstanding for the store.
     const stillOwn = (): boolean => ownOutstanding() || !superseded.has(request);
     // @cpt-begin:cpt-frontx-telemetry-algo-consent-source-write:p1:inst-wr-store-failed
     if (applied === undefined) {
-      takeWriteBaseline(snapshot, stillOwn);
+      takeWriteBaseline(read, denied, stillOwn);
       return;
     }
     applyMissed(read);
@@ -576,13 +980,13 @@ export function createConsentAnswer(params: {
     request: ConsentWriteRequest,
     error: unknown,
     writerPromise: boolean,
-    read?: TelemetryConsentSnapshot,
+    read?: { markers: AppliedMarkers; denied: boolean },
   ): void => {
     if (params.isDestroyed()) {
       return;
     }
     if (read !== undefined) {
-      applyFailedWriteRead(request, read);
+      applyFailedWriteRead(request, read.markers, read.denied);
     }
     failWrite(request, error, writerPromise);
   };
@@ -603,7 +1007,7 @@ export function createConsentAnswer(params: {
     // denial is written in its place and the tab stays denied.
     noteDropped(request);
     if (applied === undefined) {
-      takeWriteBaseline(outcome.read, ownOutstanding);
+      takeWriteBaseline(read, outcome.denied, ownOutstanding);
       return;
     }
     // The tab applies the denial it missed and then the state read, as the consent check does.
@@ -630,6 +1034,7 @@ export function createConsentAnswer(params: {
     // @cpt-begin:cpt-frontx-telemetry-algo-consent-source-write:p1:inst-wr-read
     // A write after destroy still reads: the read skips its destroyed step.
     const read = readSource({ isDestroyed: () => false });
+    const readAtCall = atCallCount;
     // @cpt-end:cpt-frontx-telemetry-algo-consent-source-write:p1:inst-wr-read
     // @cpt-begin:cpt-frontx-telemetry-algo-consent-source-write:p1:inst-wr-read-failed
     if (read?.kind !== 'snapshot') {
@@ -639,19 +1044,56 @@ export function createConsentAnswer(params: {
       };
     }
     // @cpt-end:cpt-frontx-telemetry-algo-consent-source-write:p1:inst-wr-read-failed
+    // The markers read, compared with the ones applied before this tab's own stores at the call.
+    const compared = ownBefore(read.snapshot);
+    const denied = deniedElsewhere(read.snapshot);
+    // @cpt-begin:cpt-frontx-telemetry-algo-consent-source-write:p1:inst-wr-stands
+    // The stored answer still holds the marker this change stored at the call: nothing more is stored
+    // for it. A started write a later own change of its kind superseded stores nothing either while
+    // that later change's store at the call stands, so it never replaces a denial or a reset stored
+    // at the call.
+    const order = askedAt.get(request) ?? 0;
+    const stands = atCall.some(
+      (entry) =>
+        entry.stored &&
+        holds(entry, read.snapshot) &&
+        (entry.request === request ||
+          (superseded.has(request) && entry.request.kind === request.kind && (askedAt.get(entry.request) ?? 0) > order)),
+    );
+    if (stands) {
+      return { kind: 'stored', read: compared, stored: read.snapshot, denied, atCall: readAtCall };
+    }
+    // @cpt-end:cpt-frontx-telemetry-algo-consent-source-write:p1:inst-wr-stands
+    // A started grant or unknown a later own denial superseded stores nothing, also when that denial
+    // stored nothing at its call because it found a stored denial, or when its store there failed. So
+    // no page that unloads before the denial's own write leaves the grant stored. Nor does a started grant
+    // when the stored answer holds the state of the later own change that superseded it, as after a reset
+    // that stored that change.
+    // @cpt-begin:cpt-frontx-telemetry-algo-consent-source-write:p1:inst-wr-denied-since
+    const laterIsStored = (): boolean =>
+      request.kind === 'consent' &&
+      request.state === 'granted' &&
+      superseded.has(request) &&
+      [...unsaved, ...line].some((later) => later.kind === 'consent' && later.state === read.snapshot.state && !superseded.has(later));
+    if (deniedSince.has(request) || laterIsStored()) {
+      return { kind: 'stored', read: compared, stored: read.snapshot, denied, atCall: readAtCall, unchanged: true };
+    }
+    // @cpt-end:cpt-frontx-telemetry-algo-consent-source-write:p1:inst-wr-denied-since
     // @cpt-begin:cpt-frontx-telemetry-algo-consent-source-write:p1:inst-wr-build
-    if (overOtherDenial(request, read.snapshot)) {
-      return { kind: 'refused', read: read.snapshot };
+    if (overOtherDenial(request, compared, denied)) {
+      return { kind: 'refused', read: { ...read.snapshot, ...compared }, denied };
     }
     // A change the stored answer holds already calls no writer, so a store that tells a subscriber
     // which sets the same state again comes to rest.
     // @cpt-begin:cpt-frontx-telemetry-algo-consent-source-write:p1:inst-wr-unchanged
     if (storesNothing(request, read.snapshot)) {
-      held.add(request);
-      return { kind: 'stored', read: read.snapshot, stored: read.snapshot, unchanged: true };
+      meetObligation(request, read.snapshot, read.snapshot, readAtCall);
+      const found = { kind: 'stored', read: compared, stored: read.snapshot, denied, atCall: readAtCall } as const;
+      return storedByReset.has(request) ? found : { ...found, unchanged: true };
     }
     // @cpt-end:cpt-frontx-telemetry-algo-consent-source-write:p1:inst-wr-unchanged
-    const next = buildNext(request, read.snapshot);
+    const pending = request.kind === 'reset' ? pendingChange(read.snapshot) : undefined;
+    const next = buildNext(request, read.snapshot, pending);
     // @cpt-end:cpt-frontx-telemetry-algo-consent-source-write:p1:inst-wr-build
     // @cpt-begin:cpt-frontx-telemetry-algo-consent-source-write:p1:inst-wr-store
     let returned: unknown;
@@ -660,7 +1102,7 @@ export function createConsentAnswer(params: {
       // @cpt-end:cpt-frontx-telemetry-algo-consent-source-write:p1:inst-wr-store
       // @cpt-begin:cpt-frontx-telemetry-algo-consent-source-write:p1:inst-wr-store-failed
     } catch (error) {
-      return { kind: 'store-failed', error, read: read.snapshot };
+      return { kind: 'store-failed', error, read: compared, denied };
     }
     // The writer stores synchronously: one that returns a promise counts as failed, and the
     // promise's rejection is handled so nothing is left unhandled.
@@ -674,12 +1116,19 @@ export function createConsentAnswer(params: {
         kind: 'store-failed',
         error: new Error('consent.consentWriter returned a promise; it must store synchronously'),
         writerPromise: true,
-        read: read.snapshot,
+        read: compared,
+        denied,
       };
     }
     // @cpt-end:cpt-frontx-telemetry-algo-consent-source-write:p1:inst-wr-store-failed
-    held.add(request);
-    return { kind: 'stored', read: read.snapshot, stored: next };
+    meetObligation(request, read.snapshot, next, readAtCall);
+    if (pending !== undefined) {
+      if (pending.state === 'denied') {
+        meetObligation(pending, read.snapshot, next, readAtCall);
+      }
+      storedByReset.add(pending);
+    }
+    return { kind: 'stored', read: compared, stored: next, denied, atCall: readAtCall };
   };
 
   // One write, from its lock request to the end of the steps after the lock. The lock is held only
@@ -689,6 +1138,8 @@ export function createConsentAnswer(params: {
   const startWrite = (request: ConsentWriteRequest): void => {
     current = request;
     const afterLock = (outcome: LockedWrite): void => {
+      const outer = found;
+      found = { denial: false, reset: false };
       try {
         // The lock was released when the callback returned.
         // @cpt-begin:cpt-frontx-telemetry-algo-consent-source-write:p1:inst-wr-release
@@ -696,20 +1147,27 @@ export function createConsentAnswer(params: {
         outstanding -= 1;
         // @cpt-end:cpt-frontx-telemetry-algo-consent-source-write:p1:inst-wr-release
         // One gate operation: a call or a check a connector handler asks for meanwhile runs once the
-        // write has taken its markers, so it never takes them for another tab's.
+        // write has taken its markers, so it never takes them for another tab's. What the application
+        // is told of it, the report context and then a cleared identity, waits for the gate to be idle.
         params.gate.asOperation(() => {
-          if (outcome.kind === 'stored') {
-            afterStored(request, outcome);
-          } else if (outcome.kind === 'refused') {
-            afterRefused(request, outcome);
-          } else {
-            afterFailed(
-              request,
-              outcome.error,
-              outcome.writerPromise === true,
-              outcome.kind === 'store-failed' ? outcome.read : undefined,
-            );
-          }
+          // @cpt-begin:cpt-frontx-telemetry-algo-microfrontend-reporting-context-change:p1:inst-cx-write
+          tellContextAfter(() => {
+            if (outcome.kind === 'stored') {
+              afterStored(request, outcome);
+            } else if (outcome.kind === 'refused') {
+              afterRefused(request, outcome);
+            } else {
+              afterFailed(
+                request,
+                outcome.error,
+                outcome.writerPromise === true,
+                outcome.kind === 'store-failed' ? { markers: outcome.read, denied: outcome.denied } : undefined,
+              );
+            }
+          });
+          // @cpt-end:cpt-frontx-telemetry-algo-microfrontend-reporting-context-change:p1:inst-cx-write
+          // Also for a write refused over another tab's denial and for one whose writer failed after its read.
+          identityCleared(found);
         });
         // @cpt-begin:cpt-frontx-telemetry-algo-consent-source-write:p1:inst-wr-run-check
         runWaitingCheck();
@@ -726,6 +1184,7 @@ export function createConsentAnswer(params: {
         return;
         // @cpt-end:cpt-frontx-telemetry-algo-consent-source-write:p1:inst-wr-return
       } finally {
+        found = outer;
         running = false;
         pump();
       }
@@ -769,18 +1228,33 @@ export function createConsentAnswer(params: {
   // denial carries its new revocation marker, so the other tabs still find the denial.
   const supersede = (request: ConsentWriteRequest): ConsentWriteRequest => {
     let revoke = false;
+    // The store at the call of the latest denial this change replaces, whose obligation it carries.
+    const carried: Obligation[] = [];
     // Whether a change this one replaces unwritten was the application's own: then this one is announced.
     let announce = false;
+    // Whether this change is a denial that replaces a grant or unknown still in effect here.
+    let replacedGrant = false;
+    // Whether it repeats a change a reset stored, whose own write has not announced it yet.
+    let byReset = false;
     const mark = (earlier: ConsentWriteRequest | undefined, removed: boolean): boolean => {
       if (earlier?.kind !== request.kind) {
         return false;
       }
-      if (earlier.kind === 'consent' && !held.has(earlier) && (earlier.state === 'denied' || earlier.revoke === true)) {
+      if (earlier.kind === 'consent' && (earlier.state === 'denied' || earlier.revoke === true)) {
         revoke = true;
+        const obligation = obligations.get(earlier);
+        if (obligation !== undefined) {
+          carried.push(obligation);
+        }
       }
       if (removed && !earlier.askedByHandler) {
         announce = true;
       }
+      if (request.kind === 'consent' && request.state === 'denied' && earlier.kind === 'consent' && earlier.state !== 'denied') {
+        replacedGrant ||= !superseded.has(earlier);
+        deniedSince.add(earlier);
+      }
+      byReset ||= request.kind === 'consent' && earlier.kind === 'consent' && earlier.state === request.state && storedByReset.has(earlier);
       superseded.add(earlier);
       return true;
     };
@@ -804,6 +1278,16 @@ export function createConsentAnswer(params: {
     if (announce && result.askedByHandler) {
       result = { ...result, askedByHandler: false };
     }
+    if (result.kind === 'consent' && (result.state === 'denied' || result.revoke === true)) {
+      const own = result.state === 'denied' || carried.length === 0 ? (obligations.get(result) ?? {}) : undefined;
+      if (own !== undefined && replacedGrant) {
+        own.replacedGrant = true;
+      }
+      obligations.set(result, own ?? (carried.length === 1 ? (carried[0] as Obligation) : { links: carried }));
+    }
+    if (byReset) {
+      storedByReset.add(result);
+    }
     return result;
   };
 
@@ -811,7 +1295,6 @@ export function createConsentAnswer(params: {
   // consent change asks for already, one that is running, waits on the line or is unsaved. That change
   // stands for the call: it is stored, or kept for a later try, once.
   const repeatsOwnChange = (asked: ConsentWriteRequest): boolean =>
-    readerDepth > 0 &&
     asked.kind === 'consent' &&
     [...unsaved, ...(current === undefined ? [] : [current]), ...line].some(
       (own) =>
@@ -840,20 +1323,35 @@ export function createConsentAnswer(params: {
 
   // @cpt-begin:cpt-frontx-telemetry-algo-consent-source-write:p1:inst-wr-queue
   const requestWrite = (asked: ConsentWriteRequest): void => {
+    // A call made while the consent source or the writer ran is stored under the lock only, also one
+    // that waited in the gate's queue: the call carries that itself.
+    const nested = readerDepth > 0 || asked.askedByReader === true;
     // @cpt-begin:cpt-frontx-telemetry-algo-consent-source-write:p1:inst-wr-repeated
-    if (repeatsOwnChange(asked)) {
+    if (nested && repeatsOwnChange(asked)) {
       return;
     }
     // @cpt-end:cpt-frontx-telemetry-algo-consent-source-write:p1:inst-wr-repeated
     const request = supersede(asked);
     requested += 1;
     askedAt.set(request, requested);
-    if (readerDepth > 0) {
+    if (nested) {
       askedByReader.add(request);
     }
     askedUnder.set(request, learnedDenials);
     outstanding += 1;
     line.push(request);
+    // @cpt-end:cpt-frontx-telemetry-algo-consent-source-write:p1:inst-wr-queue
+    // @cpt-begin:cpt-frontx-telemetry-algo-consent-source-write:p1:inst-wr-at-call
+    // A call the source or the writer makes during a store comes through here too, and ends inside it.
+    const outer = storingAtCall;
+    storingAtCall = nested ? outer : request.kind === 'consent' ? 'denial' : 'reset';
+    try {
+      storeAtCall(request, nested);
+    } finally {
+      storingAtCall = outer;
+    }
+    // @cpt-end:cpt-frontx-telemetry-algo-consent-source-write:p1:inst-wr-at-call
+    // @cpt-begin:cpt-frontx-telemetry-algo-consent-source-write:p1:inst-wr-queue
     // A change the source or the writer asks for while it runs waits until it has returned: the check
     // whose read it was, or the write that is running, goes on with the line.
     if (readerDepth === 0) {
@@ -936,9 +1434,20 @@ export function createConsentAnswer(params: {
     // @cpt-end:cpt-frontx-telemetry-algo-consent-source-check:p1:inst-chk-wait-write
     checkWaiting = false;
     let readOk = false;
-    params.gate.asOperation(() => {
-      readOk = readAndApply(options);
-    });
+    // What the application is told of the check, the report context and then a cleared identity, waits
+    // for the gate to be idle. A check that throws tells of no cleared identity.
+    const outer = found;
+    found = { denial: false, reset: false };
+    try {
+      params.gate.asOperation(() => {
+        // @cpt-begin:cpt-frontx-telemetry-algo-microfrontend-reporting-context-change:p1:inst-cx-check
+        readOk = tellContextAfter(() => readAndApply(options));
+        // @cpt-end:cpt-frontx-telemetry-algo-microfrontend-reporting-context-change:p1:inst-cx-check
+        identityCleared(found);
+      });
+    } finally {
+      found = outer;
+    }
     return readOk;
   }
 
@@ -982,14 +1491,11 @@ export function createConsentAnswer(params: {
     const read = result.snapshot;
     // What a consent call the source made while it ran asked for is older than the read: the read is applied after it.
     const askedBeforeRead = requested;
-    const markers: AppliedMarkers = { revocation: read.revocation, reset: read.reset };
+    // A marker this tab stored at the call counts as applied: the check compares the value before it.
+    // @cpt-begin:cpt-frontx-telemetry-algo-consent-source-check:p1:inst-chk-own-at-call
+    const markers: AppliedMarkers = ownBefore(read);
     const before = applied;
-    const unchanged = before === undefined || (before.revocation === markers.revocation && before.reset === markers.reset);
-    // Whether an own consent change is kept over the state read whatever the reset marker says. A reset
-    // says nothing about consent, so an own unknown needs only the revocation marker unchanged; an own
-    // grant needs both. A denial found by the first successful read of a client without a baseline is
-    // one no own change of this tab saw, so that read keeps no grant and no unknown.
-    const firstDenial = before === undefined && read.state === 'denied';
+    const firstDenial = before === undefined && deniedElsewhere(read);
     // @cpt-begin:cpt-frontx-telemetry-algo-consent-source-check:p1:inst-chk-note-queued
     // A grant, unknown or identify that waits in the gate's queue was asked for before this check: when
     // the read holds a denial the tab missed, none of them decides anything below.
@@ -997,6 +1503,35 @@ export function createConsentAnswer(params: {
       params.gate.discardQueued();
     }
     // @cpt-end:cpt-frontx-telemetry-algo-consent-source-check:p1:inst-chk-note-queued
+    // The state read beside this tab's own denial stored at the call is this tab's own too: the state
+    // of the latest own consent change not stored yet stays in effect over it. A call waiting in the
+    // gate's queue is the latest of all.
+    let stateRead = read.state;
+    if (markers.revocation !== read.revocation) {
+      let latest: ConsentWriteRequest | undefined;
+      for (const request of [...unsaved, ...(current === undefined ? [] : [current]), ...line]) {
+        if (
+          request.kind === 'consent' &&
+          !superseded.has(request) &&
+          (latest === undefined || (askedAt.get(request) ?? 0) > (askedAt.get(latest) ?? 0))
+        ) {
+          latest = request;
+        }
+      }
+      const own = params.gate.queuedOwnConsent() ?? (latest?.kind === 'consent' ? latest.state : undefined);
+      // Another tab's denial this read finds discards an own grant or unknown called before it: that
+      // change is not put back over the state read.
+      const discarded = own !== 'denied' && before !== undefined && before.revocation !== markers.revocation;
+      if (own !== undefined && !discarded) {
+        stateRead = own;
+      }
+    }
+    // @cpt-end:cpt-frontx-telemetry-algo-consent-source-check:p1:inst-chk-own-at-call
+    const unchanged = before === undefined || (before.revocation === markers.revocation && before.reset === markers.reset);
+    // Whether an own consent change is kept over the state read whatever the reset marker says. A reset
+    // says nothing about consent, so an own unknown needs only the revocation marker unchanged; an own
+    // grant needs both. A denial found by the first successful read of a client without a baseline is
+    // one no own change of this tab saw, so that read keeps no grant and no unknown.
     const keepsOwn = (own: TelemetryConsentState): boolean =>
       (unchanged && !firstDenial) || (own === 'unknown' && before?.revocation === markers.revocation);
     // The state of this tab's own consent change that is not stored yet, or undefined when there is
@@ -1028,7 +1563,8 @@ export function createConsentAnswer(params: {
     const wasPaused = params.gate.isPaused();
     if (wasPaused) {
       const own = ownState();
-      const inForce = own !== undefined && (keepsOwn(own) || own === 'denied') ? own : read.state;
+      const inForce = own !== undefined && (keepsOwn(own) || own === 'denied') ? own : stateRead;
+      // The answer goes as it was read: it only decides adoption in a store that has not started.
       params.gate.endPause(inForce, { answer: read.state, markers });
     }
     // @cpt-end:cpt-frontx-telemetry-state-consent-gate-pause:p1:inst-pz-end
@@ -1093,7 +1629,7 @@ export function createConsentAnswer(params: {
     // @cpt-end:cpt-frontx-telemetry-algo-consent-source-check:p1:inst-chk-keep-unsaved-denial
     // @cpt-begin:cpt-frontx-telemetry-algo-consent-source-check:p1:inst-chk-apply-read
     else {
-      params.gate.setConsent(read.state, deps, 'source');
+      params.gate.setConsent(stateRead, deps, 'source');
       if (unchanged && unsaved.length > 0 && !skipRetry) {
         rewriteUnsaved();
       }
@@ -1218,6 +1754,8 @@ export function createConsentAnswer(params: {
     messageRead,
     runDeferredCheck,
     readerRuns: () => readerDepth > 0,
+    answersStoreAtCall: (state) =>
+      (state === 'granted' && storingAtCall !== undefined) || (state === 'unknown' && storingAtCall === 'denial'),
     readAtStart,
     appliedMarkers: () => applied,
     lastCheckTime: () => lastCheck,
@@ -1227,3 +1765,4 @@ export function createConsentAnswer(params: {
     unsavedChanges: () => [...unsaved],
   };
 }
+

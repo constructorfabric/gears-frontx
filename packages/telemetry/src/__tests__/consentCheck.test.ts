@@ -644,6 +644,7 @@ describe("a consent call waiting in the gate's queue when a check learns another
     handlers: { cleared: (telemetry: TestClient['telemetry'], call: number) => void; denied?: (telemetry: TestClient['telemetry']) => void },
   ) => {
     const heard: TelemetryConsentState[] = [];
+    const ids: unknown[] = [];
     const ref: { c?: TestClient } = {};
     let calls = 0;
     let deniedRan = false;
@@ -657,6 +658,7 @@ describe("a consent call waiting in the gate's queue when a check learns another
           }
         },
         onIdentityChange: (id) => {
+          ids.push(id);
           if (id === undefined) {
             calls += 1;
             handlers.cleared((ref.c as TestClient).telemetry, calls);
@@ -664,7 +666,7 @@ describe("a consent call waiting in the gate's queue when a check learns another
         },
       },
     });
-    return { c: start(p, ref.c), heard };
+    return { c: start(p, ref.c), heard, ids };
   };
 
   it.each([
@@ -684,7 +686,7 @@ describe("a consent call waiting in the gate's queue when a check learns another
     settle();
     expect(heard).toEqual(['unknown', 'denied']);
     expect(p.answer.stored()).toMatchObject({ state: 'denied', revocation: 'r1' });
-    expect(p.answer.writes.every((write) => write.state === 'denied')).toBe(true);
+    expect(p.answer.writes.map((write) => write.state)).not.toContain('granted');
   });
 
   it('a waiting unknown is never told, and a grant asked for on hearing the denial is kept', () => {
@@ -740,6 +742,93 @@ describe("a consent call waiting in the gate's queue when a check learns another
     settle();
     expect(heard).toEqual(['unknown', 'denied']);
     expect(p.answer.stored().state).toBe('denied');
+  });
+
+  it('an identify past the queue limit, asked under the dropped grant, is not passed', () => {
+    const p = page({ state: 'unknown', ...base });
+    const { c, heard, ids } = client(p, {
+      cleared: (telemetry, call) => {
+        if (call > 1) {
+          p.answer.store(denial);
+          pagehide();
+          return;
+        }
+        for (let index = 0; index < 100; index += 1) {
+          telemetry.identify('u');
+        }
+        telemetry.resetIdentity();
+        telemetry.setConsent('granted');
+        telemetry.identify('v');
+      },
+    });
+    c.telemetry.resetIdentity();
+    settle();
+    expect(heard).toEqual(['unknown', 'denied']);
+    expect(ids).toEqual([undefined, undefined]);
+  });
+
+  // cpt-frontx-telemetry-algo-consent-source-store-at-call: the own denial is stored at its call, and
+  // its write still waits for the lock when the check reads.
+  it("an own denial stored at the call is not another tab's: a waiting grant is told and stored", () => {
+    const p = page({ state: 'granted', ...base });
+    const { c, heard } = client(p, {
+      cleared: (telemetry) => {
+        telemetry.setConsent('granted');
+        pagehide();
+      },
+    });
+    c.telemetry.setConsent('denied');
+    expect(p.answer.stored().state).toBe('denied');
+    c.telemetry.resetIdentity();
+    settle();
+    expect(heard).toEqual(['granted', 'denied', 'granted']);
+    expect(p.answer.stored().state).toBe('granted');
+  });
+
+  it.each(['denied', 'granted'] as const)(
+    "another tab's denial read as %s over an own denial stored at the call drops a waiting grant",
+    (state) => {
+      const p = page({ state: 'granted', ...base });
+      const { c, heard } = client(p, {
+        cleared: (telemetry) => {
+          telemetry.setConsent('granted');
+          p.answer.store({ ...denial, state });
+          pagehide();
+        },
+      });
+      c.telemetry.setConsent('denied');
+      c.telemetry.resetIdentity();
+      settle();
+      expect(heard).toEqual(['granted', 'denied']);
+      // The other tab's answer is the later one, so it stands and the next check applies it.
+      expect(p.answer.stored()).toMatchObject({ state, revocation: 'r1' });
+      pagehide();
+      expect(heard).toEqual(state === 'granted' ? ['granted', 'denied', 'granted'] : ['granted', 'denied']);
+    },
+  );
+
+  // The unsaved grant carries the obligation of an own denial no store met. The check drops it and
+  // the waiting unknown, and the own denial is written in their place.
+  it('a waiting unknown is dropped beside an unsaved grant that owes an own denial, and that denial is stored', () => {
+    const p = page({ state: 'granted', ...base });
+    const { c, heard } = client(p, {
+      cleared: (telemetry) => {
+        telemetry.setConsent('unknown');
+        p.answer.store({ ...denial, state: 'granted' });
+        pagehide();
+      },
+    });
+    p.answer.failWrites(true);
+    c.telemetry.setConsent('denied');
+    c.telemetry.setConsent('granted');
+    settle();
+    p.answer.failWrites(false);
+    expect(heard).toEqual(['granted', 'denied', 'granted']);
+    c.telemetry.resetIdentity();
+    settle();
+    expect(heard).toEqual(['granted', 'denied', 'granted', 'denied']);
+    expect(p.answer.stored().state).toBe('denied');
+    expect(p.answer.stored().revocation).not.toBe('r1');
   });
 
   // cpt-frontx-telemetry-algo-consent-gate-operation-queue (inst-q-limit-last-consent, inst-q-limit-denial):
@@ -997,6 +1086,24 @@ describe("a consent call waiting in the gate's queue when a check learns another
       expect(p.answer.stored()).toMatchObject({ state: 'denied', revocation: 'r1' });
     },
   );
+
+  it('a first successful read that finds the own denial stored at its call keeps a waiting grant', () => {
+    const p = page({ state: 'granted', ...base });
+    p.answer.failReads('throw');
+    const { c, heard } = client(p, {
+      cleared: (telemetry) => {
+        telemetry.setConsent('granted');
+        pagehide();
+      },
+    });
+    p.answer.restoreReads();
+    c.telemetry.setConsent('denied');
+    expect(p.answer.stored().state).toBe('denied');
+    c.telemetry.resetIdentity();
+    settle();
+    expect(heard).toEqual(['unknown', 'denied', 'granted']);
+    expect(p.answer.stored().state).toBe('granted');
+  });
 });
 
 // cpt-frontx-telemetry-algo-consent-source-check (inst-chk-check-reset, inst-chk-apply-denial): one
@@ -1004,7 +1111,12 @@ describe("a consent call waiting in the gate's queue when a check learns another
 // identity asks for a grant and identifies a user; the tab has learned the denial by then.
 describe('a reset and a denial of another tab found by one read', () => {
   const both = { revocation: 'r1', reset: 'x1' };
-  const answering = () => {
+  const answering = (
+    answer: (telemetry: TestClient['telemetry']) => void = (telemetry) => {
+      telemetry.setConsent('granted');
+      telemetry.identify('v');
+    },
+  ) => {
     const p = page({ state: 'granted', revocation: 'r0', reset: 'x0' });
     const told: string[] = [];
     const ref: { c?: TestClient; armed?: boolean } = {};
@@ -1015,8 +1127,7 @@ describe('a reset and a denial of another tab found by one read', () => {
           told.push(`id:${String(id)}`);
           if (id === undefined && ref.armed === true) {
             ref.armed = false;
-            ref.c?.telemetry.setConsent('granted');
-            ref.c?.telemetry.identify('v');
+            answer((ref.c as TestClient).telemetry);
           }
         },
       },
@@ -1061,6 +1172,53 @@ describe('a reset and a denial of another tab found by one read', () => {
 
   it('a grant the other tab stored after its denial follows the denial, and the user is not passed', () => {
     expect(found('the consent check', 'granted').told).toEqual(['id:undefined', 'denied', 'granted']);
+  });
+
+  it('an own denial the handler gives is stored at its call, over the grant the other tab stored', () => {
+    const x = answering((telemetry) => telemetry.setConsent('denied'));
+    x.arm();
+    x.p.answer.store({ state: 'granted', ...both });
+    window.dispatchEvent(new Event('pageshow'));
+    // Before any lock is granted.
+    expect(x.p.answer.stored()).toMatchObject({ state: 'denied', reset: 'x1' });
+    const { revocation } = x.p.answer.stored();
+    expect(['r0', 'r1']).not.toContain(revocation);
+    settle();
+    window.dispatchEvent(new Event('pageshow'));
+    settle();
+    expect(x.told).toEqual(['id:undefined', 'denied']);
+    expect(x.p.answer.stored()).toEqual({ state: 'denied', revocation, reset: 'x1' });
+  });
+
+  it.each([
+    ['with the denial no user is passed', 'denied', ['id:undefined', 'denied', 'id:undefined']],
+    ['with the reset alone the second user is', 'reset only', ['id:undefined', 'id:undefined', 'id:w']],
+  ] as const)('a second user the handler identifies counts as an own reset: %s', (_name, state, told) => {
+    const x = answering((telemetry) => {
+      telemetry.identify('v');
+      telemetry.identify('w');
+    });
+    x.arm();
+    x.p.answer.store(state === 'denied' ? { state, ...both } : { state: 'granted', revocation: 'r0', reset: 'x1' });
+    window.dispatchEvent(new Event('pageshow'));
+    settle();
+    expect(x.told).toEqual(told);
+    expect(['x0', 'x1']).not.toContain(x.p.answer.stored().reset);
+  });
+
+  it('an unsaved grant that owes an own denial is dropped with the grant of the handler, and that denial is stored', () => {
+    const x = answering();
+    x.p.answer.failWrites(true);
+    x.c.telemetry.setConsent('denied');
+    x.c.telemetry.setConsent('granted');
+    settle();
+    x.p.answer.failWrites(false);
+    x.arm();
+    x.p.answer.store({ state: 'granted', ...both });
+    window.dispatchEvent(new Event('pageshow'));
+    settle();
+    expect(x.told).toEqual(['id:undefined', 'denied']);
+    expect(x.p.answer.stored()).toMatchObject({ state: 'denied', reset: 'x1' });
   });
 
   it('found by a check a connector handler asked for: the same, once the operation that called it has ended', () => {
@@ -1142,6 +1300,37 @@ describe('a grant asked for on hearing a denial, with a check run right after it
       expect(p.answer.stored()).toEqual({ state: 'granted', revocation: 'r1', reset: 'x0' });
     },
   );
+});
+
+describe('a grant asked for on hearing a denial, in a tab whose own denial was stored at its call', () => {
+  // The own grant after that denial still waits for its lock and carries the denial's marker.
+  it('is kept although the handler then runs a check, and is stored under the marker of the other tab', () => {
+    const p = page({ state: 'granted', revocation: 'r0', reset: 'x0' });
+    const heard: TelemetryConsentState[] = [];
+    const ref: { c?: TestClient; armed?: boolean } = {};
+    ref.c = p.client('a', {
+      connector: {
+        onConsentChange: (state) => {
+          heard.push(state);
+          if (state === 'denied' && ref.armed === true) {
+            ref.armed = false;
+            ref.c?.telemetry.setConsent('granted');
+            window.dispatchEvent(new Event('pagehide'));
+          }
+        },
+      },
+    });
+    const c = start(p, ref.c);
+    c.telemetry.setConsent('denied');
+    expect(p.answer.stored().state).toBe('denied');
+    c.telemetry.setConsent('granted');
+    ref.armed = true;
+    p.answer.store({ state: 'denied', revocation: 'r1', reset: 'x0' });
+    window.dispatchEvent(new Event('pagehide'));
+    settle();
+    expect(heard).toEqual(['granted', 'denied', 'granted', 'denied', 'granted']);
+    expect(p.answer.stored()).toEqual({ state: 'granted', revocation: 'r1', reset: 'x0' });
+  });
 });
 
 describe('a handler that answers what was read from the stored answer with a consent call', () => {
@@ -1669,6 +1858,7 @@ describe('the consent check on the module', () => {
         state.paused = false;
       }),
       isPaused: () => state.paused,
+      isClosing: () => false,
       effectiveState: () => options.effective ?? 'granted',
       setConsent,
       queuedOwnConsent: () => undefined,
@@ -1769,7 +1959,7 @@ describe('the consent check on the module', () => {
     const h = harness();
     h.answer.readAtStart();
     h.source.mockClear();
-    h.answer.requestWrite({ kind: 'consent', state: 'denied', askedByHandler: false });
+    h.answer.requestWrite({ kind: 'consent', state: 'granted', askedByHandler: false });
     h.answer.check();
     expect(h.source).not.toHaveBeenCalled();
     currentWebLocks()?.grantAll();
@@ -1781,7 +1971,7 @@ describe('the consent check on the module', () => {
     const h = harness();
     h.answer.readAtStart();
     h.source.mockClear();
-    h.answer.requestWrite({ kind: 'consent', state: 'denied', askedByHandler: false });
+    h.answer.requestWrite({ kind: 'consent', state: 'granted', askedByHandler: false });
     h.answer.check({ waitForWrite: false });
     expect(h.source).toHaveBeenCalledTimes(1);
   });
@@ -1844,6 +2034,20 @@ describe('the consent check on the module', () => {
     // The markers read go with the answer, so a store that has not started takes them first.
     expect(h.gate.endPause).toHaveBeenCalledWith('granted', { answer: 'granted', markers: { revocation: 'r0', reset: 'x0' } });
     expect(h.gate.settleHeldIdentity).toHaveBeenCalledTimes(1);
+  });
+
+  // The denied state read is this tab's own, stored at the call, and the later grant replaces it. The
+  // other tab's reset changes a marker, so the check does not keep the grant as an unsaved change.
+  it("ends a pause with this tab's later grant, not with its own denial stored at the call that was read", () => {
+    const h = harness();
+    h.answer.readAtStart();
+    h.answer.requestWrite({ kind: 'consent', state: 'denied', askedByHandler: false });
+    h.answer.requestWrite({ kind: 'consent', state: 'granted', askedByHandler: false });
+    h.set({ ...h.source(), reset: 'x1' });
+    expect(h.source()).toMatchObject({ state: 'denied', reset: 'x1' });
+    h.state.paused = true;
+    h.answer.check({ waitForWrite: false });
+    expect(h.gate.endPause).toHaveBeenCalledWith('granted', { answer: 'denied', markers: { revocation: 'r0', reset: 'x1' } });
   });
 
   it('ends a pause with an unsaved own unknown in force when only the reset marker changed', () => {

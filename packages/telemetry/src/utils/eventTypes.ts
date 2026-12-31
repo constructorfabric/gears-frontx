@@ -49,6 +49,11 @@ export type TelemetryEventRecord = {
   context_language?: string;
   context_timezone_name?: string;
   context_timezone_utc_offset?: number;
+  /**
+   * The catalog version of a declared event: the client's `catalogVersion` on a record made through
+   * the typed record call, or the one a microfrontend's payload carried on its declared events.
+   */
+  context_catalog_version?: string;
 
   /** Set by the receiver for a microfrontend record; `logEvent` removes it from caller input. */
   context_mfe_namespace?: string;

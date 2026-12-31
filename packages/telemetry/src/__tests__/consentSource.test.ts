@@ -412,8 +412,77 @@ describe('the user id after a denial read at start', () => {
     c.record();
     c.telemetry.identify('u2');
     c.record();
-    expect(c.onIdentityChange.mock.calls).toEqual([['u2']]);
+    // `u2` is another user than `u1`, so the identify is a reset first, and the record waits for
+    // the write that stores it.
+    currentWebLocks()?.grantAll();
+    currentMessageChannel()?.deliverAll();
+    expect(c.onIdentityChange.mock.calls).toEqual([[undefined], ['u2']]);
     expect(passedUserIds(c)).toEqual([undefined, 'u2']);
+  });
+
+  it('an identify of the same user after the grant is passed with no reset, and later records carry the id', () => {
+    const p = page();
+    p.answer.write('denied');
+    const c = p.client('a');
+    c.telemetry.start();
+    c.telemetry.identify('u1');
+    c.consentTo('granted');
+    c.record();
+    c.telemetry.identify('u1');
+    c.record();
+    expect(c.onIdentityChange.mock.calls).toEqual([['u1']]);
+    expect(passedUserIds(c)).toEqual([undefined, 'u1']);
+  });
+
+  it('another user identified after the denial: the reset it implies does not let the new id through', () => {
+    const p = page();
+    p.answer.write('denied');
+    const c = p.client('a');
+    c.telemetry.identify('u0');
+    c.telemetry.start();
+    c.telemetry.identify('u1');
+    c.consentTo('granted');
+    c.record();
+    expect(c.onIdentityChange.mock.calls).toEqual([[undefined]]);
+    expect(passedUserIds(c)).toEqual([undefined]);
+  });
+
+  // The browser throttled the timers, so the grant runs its own stale check first.
+  it.each(['denied', 'granted'] as const)('a grant whose own stale check reads %s removes the id', (state) => {
+    const p = page();
+    p.answer.write('denied');
+    const c = p.client('a');
+    c.telemetry.start();
+    c.telemetry.identify('u1');
+    vi.clearAllTimers();
+    vi.advanceTimersByTime(40 * SECOND);
+    p.answer.write(state);
+    c.consentTo('granted');
+    expect(c.reads.length).toBeGreaterThan(1);
+    c.record();
+    expect(c.onConsentChange.mock.calls).toEqual([['denied'], ['granted']]);
+    expect(passedUserIds(c)).toEqual([undefined]);
+    expect(c.onIdentityChange).not.toHaveBeenCalled();
+  });
+
+  it('a grant discarded for a denial its own stale check learned of, then a new grant: the id is removed', () => {
+    const p = page();
+    let answer: TelemetryConsentSnapshot | undefined = { state: 'granted', revocation: 'rev-1', reset: '' };
+    const c = p.client('a', { source: () => answer ?? p.answer.source() });
+    c.telemetry.start();
+    c.telemetry.identify('u1');
+    vi.clearAllTimers();
+    vi.advanceTimersByTime(40 * SECOND);
+    answer = { ...answer, state: 'denied', revocation: 'rev-2' };
+    c.telemetry.setConsent('granted');
+    currentWebLocks()?.grantAll();
+    expect(c.onConsentChange.mock.calls).toEqual([['granted'], ['denied']]);
+    c.telemetry.setConsent('granted');
+    currentWebLocks()?.grantAll();
+    c.record();
+    expect(c.onConsentChange.mock.calls).toEqual([['granted'], ['denied'], ['granted']]);
+    expect(passedUserIds(c)).toEqual([undefined]);
+    expect(c.onIdentityChange.mock.calls).toEqual([['u1']]);
   });
 
   it('a record held while consent is unknown after the denial is released without the id', () => {
@@ -699,9 +768,14 @@ describe('calls the source makes while it runs', () => {
     (answer) => {
       const p = page();
       const ref: { c?: ReturnType<typeof p.client> } = {};
+      // The source identifies at its first read, the read at start.
+      let reads = 0;
       ref.c = p.client('a', {
         source: () => {
-          ref.c?.telemetry.identify('user-b');
+          reads += 1;
+          if (reads === 1) {
+            ref.c?.telemetry.identify('user-b');
+          }
           return snap(answer);
         },
       });
