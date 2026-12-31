@@ -6,16 +6,20 @@ import type { HistoryNotification, HistorySubscriber, ReleaseFunction } from '..
 
 // FEATURE (navigation-substrate) §3, Fan-Out Subscription Dispatch
 // (cpt-frontx-algo-routing-navigation-substrate-fanout-dispatch): the round
-// discipline — snapshot, still-live check, deferred reentrant rounds, bounded
-// drain — checked as a model-based property. A generated "program" gives each
-// subscriber a script of what to do when invoked (subscribe, unsubscribe,
-// navigate, throw); the same program runs against the real dispatcher and
-// against a small reference scheduler, and their invocation logs must agree.
+// discipline — snapshot, still-live check, deferred reentrant rounds where the
+// newest navigation wins, the combined kind a callback a cut round left out
+// receives, bounded drain — checked as a model-based property. A generated
+// "program" gives each subscriber a script of what to do when invoked
+// (subscribe, unsubscribe, navigate, throw); the same program runs against the
+// real dispatcher and against a small reference scheduler, and their
+// invocation logs must agree.
+
+type NavigationKind = HistoryNotification['kind'];
 
 type Action =
   | { readonly kind: 'subscribe'; readonly spawn: number }
   | { readonly kind: 'unsubscribe'; readonly target: number }
-  | { readonly kind: 'navigate' }
+  | { readonly kind: 'navigate'; readonly navigation: NavigationKind }
   | { readonly kind: 'throw' };
 
 interface Behavior {
@@ -28,7 +32,8 @@ interface Behavior {
 interface Program {
   readonly initial: readonly Behavior[];
   readonly spawnable: readonly Behavior[];
-  readonly topLevelDispatches: number;
+  /** One top-level navigation per entry, with its kind. */
+  readonly topLevel: readonly NavigationKind[];
 }
 
 interface Dispatcher {
@@ -37,11 +42,13 @@ interface Dispatcher {
 }
 
 interface RunResult {
-  /** `round:subscriber` per invocation, in invocation order. */
+  /** `round:subscriber:kind` per invocation, in invocation order. */
   readonly log: readonly string[];
   /** Per top-level dispatch (and the closing probe): whether it threw. */
   readonly threw: readonly boolean[];
   readonly nested: boolean;
+  /** Invocations whose round was not the newest navigation issued so far. */
+  readonly stale: number;
 }
 
 const MAX_SUBSCRIBERS = 24;
@@ -49,7 +56,12 @@ const MAX_SUBSCRIBERS = 24;
 const actionArb: fc.Arbitrary<Action> = fc.oneof(
   { weight: 2, arbitrary: fc.nat(3).map((spawn): Action => ({ kind: 'subscribe', spawn })) },
   { weight: 3, arbitrary: fc.nat(30).map((target): Action => ({ kind: 'unsubscribe', target })) },
-  { weight: 4, arbitrary: fc.constant<Action>({ kind: 'navigate' }) },
+  {
+    weight: 4,
+    arbitrary: fc
+      .constantFrom<NavigationKind>('push', 'replace', 'history')
+      .map((navigation): Action => ({ kind: 'navigate', navigation })),
+  },
   { weight: 1, arbitrary: fc.constant<Action>({ kind: 'throw' }) },
 );
 
@@ -61,7 +73,7 @@ const behaviorArb: fc.Arbitrary<Behavior> = fc.record({
 const programArb: fc.Arbitrary<Program> = fc.record({
   initial: fc.array(behaviorArb, { minLength: 1, maxLength: 5 }),
   spawnable: fc.array(behaviorArb, { minLength: 1, maxLength: 3 }),
-  topLevelDispatches: fc.integer({ min: 1, max: 3 }),
+  topLevel: fc.array(fc.constantFrom<NavigationKind>('push', 'replace', 'history'), { minLength: 1, maxLength: 3 }),
 });
 
 /** Interprets a program against any dispatcher; the notification's `position` carries its round id. */
@@ -73,11 +85,12 @@ function run(program: Program, dispatcher: Dispatcher): RunResult {
   let nextRound = 0;
   let active = 0;
   let nested = false;
+  let stale = 0;
 
-  const navigate = (): void => {
+  const navigate = (kind: NavigationKind): void => {
     dispatcher.dispatch({
       location: { path: '/', search: '', hash: '', position: nextRound++ },
-      kind: 'push',
+      kind,
     });
   };
 
@@ -94,7 +107,10 @@ function run(program: Program, dispatcher: Dispatcher): RunResult {
         }
         active += 1;
         try {
-          log.push(`${notification.location.position}:${id}`);
+          log.push(`${notification.location.position}:${id}:${notification.kind}`);
+          if (notification.location.position !== nextRound - 1) {
+            stale += 1;
+          }
           const call = invocations[id];
           invocations[id] += 1;
           let shouldThrow = false;
@@ -104,14 +120,14 @@ function run(program: Program, dispatcher: Dispatcher): RunResult {
             } else if (action.kind === 'unsubscribe') {
               releases[action.target % releases.length]();
             } else if (action.kind === 'navigate') {
-              navigate();
+              navigate(action.navigation);
             } else {
               shouldThrow = true;
               break;
             }
           }
           if (behavior.loop) {
-            navigate();
+            navigate('push');
           }
           if (shouldThrow) {
             throw new Error('subscriber failure');
@@ -127,28 +143,42 @@ function run(program: Program, dispatcher: Dispatcher): RunResult {
     register(behavior);
   }
   // The last dispatch is the probe that a breach leaves the dispatcher usable.
-  for (let i = 0; i < program.topLevelDispatches + 1; i += 1) {
+  for (const kind of [...program.topLevel, 'push' as const]) {
     try {
-      navigate();
+      navigate(kind);
       threw.push(false);
     } catch {
       threw.push(true);
     }
   }
-  return { log, threw, nested };
+  return { log, threw, nested, stale };
 }
 
+/** Ranks kinds so the combined kind of several navigations is the highest-ranked one. */
+const KIND_RANK: Record<NavigationKind, number> = { replace: 0, push: 1, history: 2 };
+
 /**
- * The reference: the same contract written as an explicit round queue
- * drained by the outermost call, instead of the production flag-and-recursion
- * shape. A registration is a record with a `live` flag.
+ * The reference: the same contract written as an explicit queue of every
+ * navigation drained by the outermost call, instead of the production
+ * single-slot shape. A registration is a record with a `live` flag. The
+ * newest navigation wins (#805): a round runs only the newest queued
+ * navigation and drops the older ones, and stops at the first slot reached
+ * after anything new was queued.
+ *
+ * Kinds are worked out another way than production's missed-kind map: each
+ * registration remembers the id of the last round it saw (or the round under
+ * way when it subscribed), and a delivery's kind is the highest-ranked kind
+ * of every navigation since then, so a skipped history step is never lost.
  */
 class ReferenceDispatcher implements Dispatcher {
-  private readonly registrations: { live: boolean; callback: HistorySubscriber }[] = [];
+  private readonly registrations: { live: boolean; seen: number; callback: HistorySubscriber }[] = [];
   private queue: HistoryNotification[] | undefined;
+  private readonly kinds = new Map<number, NavigationKind>();
+  private issued = -1;
+  private running: number | undefined;
 
   subscribe(callback: HistorySubscriber): ReleaseFunction {
-    const registration = { live: true, callback };
+    const registration = { live: true, seen: this.running ?? this.issued, callback };
     this.registrations.push(registration);
     return () => {
       registration.live = false;
@@ -156,6 +186,8 @@ class ReferenceDispatcher implements Dispatcher {
   }
 
   dispatch(notification: HistoryNotification): void {
+    this.kinds.set(notification.location.position, notification.kind);
+    this.issued = Math.max(this.issued, notification.location.position);
     if (this.queue !== undefined) {
       this.queue.push(notification);
       return;
@@ -168,20 +200,38 @@ class ReferenceDispatcher implements Dispatcher {
         // The first round plus at most REENTRANT_ROUND_LIMIT deferred ones.
         if (roundsRun === REENTRANT_ROUND_LIMIT + 1) {
           queue.length = 0;
+          // Nothing abandoned is owed to anyone.
+          for (const registration of this.registrations) {
+            registration.seen = this.issued;
+          }
           throw new Error('round limit');
         }
         roundsRun += 1;
-        const round = queue.shift();
+        const round = queue.pop();
+        queue.length = 0;
         if (round === undefined) {
           break;
         }
+        const id = round.location.position;
+        this.running = id;
         const snapshot = this.registrations.filter((registration) => registration.live);
         for (const registration of snapshot) {
+          if (queue.length > 0) {
+            break;
+          }
           if (!registration.live) {
             continue;
           }
+          let kind: NavigationKind = 'replace';
+          for (let since = registration.seen + 1; since <= id; since += 1) {
+            const missed = this.kinds.get(since);
+            if (missed !== undefined && KIND_RANK[missed] > KIND_RANK[kind]) {
+              kind = missed;
+            }
+          }
+          registration.seen = id;
           try {
-            registration.callback(round);
+            registration.callback({ location: round.location, kind });
           } catch {
             // isolated, like the production round
           }
@@ -189,6 +239,7 @@ class ReferenceDispatcher implements Dispatcher {
       }
     } finally {
       this.queue = undefined;
+      this.running = undefined;
     }
   }
 }
@@ -207,17 +258,19 @@ describe('FanOutDispatcher — round discipline (property)', () => {
 
         // Rounds never nest: no callback starts while another is on the stack.
         expect(real.nested).toBe(false);
-        // Per-round membership, slot liveness, registration order, FIFO round
-        // order and breach behaviour, all at once.
+        // Per-round membership, slot liveness, registration order, superseded
+        // rounds, combined kinds and breach behaviour, all at once.
         expect(real.log).toEqual(reference.log);
         expect(real.threw).toEqual(reference.threw);
 
         // Independent of the reference: a subscriber is invoked at most once
-        // per round, and rounds are served in the order their navigations
-        // were issued (round ids are issued in navigation order).
+        // per round, rounds are served in the order their navigations were
+        // issued (round ids are issued in navigation order), and no callback
+        // receives a round older than the newest navigation issued so far.
         expect(new Set(real.log).size).toBe(real.log.length);
         const rounds = real.log.map((entry) => Number(entry.split(':')[0]));
         expect(rounds).toEqual([...rounds].sort((a, b) => a - b));
+        expect(real.stale).toBe(0);
       }),
       { numRuns: 300 },
     );
