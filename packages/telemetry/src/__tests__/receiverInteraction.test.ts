@@ -5,8 +5,9 @@ import type { TelemetryConnector } from '../connectors/types';
 import { createTelemetryWithBuildKind } from '../services/telemetry';
 import type { TelemetryRecord } from '../utils/eventTypes';
 import type { TelemetryConsentOptions } from '../utils/types';
-import { nothingStored } from './helpers/consentSource';
+import { consentOptions, sharedAnswer } from './helpers/consentAnswer';
 import * as gaps from './helpers/gapClient';
+import { settle } from './helpers/settle';
 
 const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: () => Promise.resolve({}) });
 
@@ -40,7 +41,7 @@ function client(options: { verbose?: boolean; consent?: TelemetryConsentOptions 
       navigationCapture: false,
       url: 'https://collector.test/events',
       namespace: 'shell',
-      consent: options.consent ?? { unsetCountsAsGranted: true, source: nothingStored },
+      consent: options.consent ?? consentOptions(sharedAnswer(), { unsetCountsAsGranted: true }),
       connectors: [connector],
       verbose: options.verbose,
     } as never,
@@ -165,13 +166,14 @@ describe('microfrontend records and attribution', () => {
 
   it('are held within the microfrontend limit while consent is unknown', () => {
     quietConsole();
-    const { telemetry, records } = client({ consent: { source: nothingStored } });
+    const { telemetry, records } = client({ consent: consentOptions(sharedAnswer()) });
     const entries = Array.from({ length: 501 }, (_, i) => pkg('frontx.dialog_opened', { dialog_id: `d${i}` }));
     for (let i = 0; i < entries.length; i += 100) {
       telemetry.receiveReport(payload(entries.slice(i, i + 100)));
     }
     expect(ours(records)).toEqual([]);
     telemetry.setConsent('granted');
+    settle();
     const ids = ours(records).map((r) => (r.data as { dialog_id: string }).dialog_id);
     expect(ids).toEqual(Array.from({ length: 500 }, (_, i) => `d${i + 1}`));
   });

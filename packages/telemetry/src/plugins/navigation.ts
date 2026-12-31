@@ -4,20 +4,20 @@ import type { TelemetryPlugin, TelemetryPluginContext } from '../utils/types';
 // @cpt-dod:cpt-frontx-telemetry-dod-event-collection-builtin-context:p1
 // @cpt-dod:cpt-frontx-telemetry-dod-event-collection-page-reference-cleared:p1
 /**
- * `identityEnds` is the client's count of the resets and denials it has applied. A page view kept
- * under an earlier count belongs to the user before that change, so no later record names it.
- * `wasDropped` says whether the record path or the consent gate dropped a page view: later records
- * name the last one that was not dropped.
+ * `generation` reads the consent gate's generation, which a reset or a denial the client applies
+ * changes. A page view kept from an earlier one belongs to the user before that change, so no later
+ * record names it. `wasDropped` says whether the record path or the consent gate dropped a page view:
+ * later records name the last one that was not dropped.
  */
 export function navigationPlugin(
-  identityEnds: () => number = () => 0,
+  generation: () => number = () => 0,
   wasDropped: (record: TelemetryRecord) => boolean = () => false,
 ): TelemetryPlugin {
   return {
     name: 'navigation',
     setup: (context: TelemetryPluginContext) => {
       let currentUrl: string | null = null;
-      let currentPage: { id: TelemetryRecordId; ends: number } | null = null;
+      let currentPage: { id: TelemetryRecordId; generation: number } | null = null;
       let destroyed = false;
       const originalPushState = window.history.pushState;
       const originalReplaceState = window.history.replaceState;
@@ -32,7 +32,7 @@ export function navigationPlugin(
         if (record.name === 'page_view' || record.name === 'session_start') {
           return;
         }
-        if (currentPage && currentPage.ends === identityEnds()) {
+        if (currentPage && currentPage.generation === generation()) {
           record.caused_by_id = currentPage.id;
         }
       }
@@ -46,10 +46,10 @@ export function navigationPlugin(
         context.refreshSession();
         currentUrl = window.location.pathname;
         // Read before the event: a connector can reset the user or deny while it receives it.
-        const ends = identityEnds();
+        const taken = generation();
         const record = context.logEvent('page_view', { url: currentUrl });
         if (record && !wasDropped(record)) {
-          currentPage = { id: record.id, ends };
+          currentPage = { id: record.id, generation: taken };
         }
       }
 

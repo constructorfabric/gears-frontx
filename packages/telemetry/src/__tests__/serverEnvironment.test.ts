@@ -4,7 +4,11 @@ import { Window } from 'happy-dom';
 import { createTelemetry } from '../index';
 import type { TelemetryConnector } from '../index';
 import { createTelemetryReporter } from '../reporter/index';
+import { consentOptions, sharedAnswer } from './helpers/consentAnswer';
+import { currentMessageChannel } from './helpers/messageChannel';
+import { settle } from './helpers/settle';
 import { storageStandIn } from './helpers/storageStandIn';
+import { currentWebLocks } from './helpers/webLocks';
 
 describe('client without a window', () => {
   const fetchMock = vi.fn();
@@ -80,9 +84,10 @@ describe('client without a window', () => {
 
 describe('every client method without a window', () => {
   const fetchMock = vi.fn();
-  const source = vi.fn(() => 'granted' as const);
   const posted: unknown[] = [];
+  let answer = sharedAnswer();
   let channels = 0;
+  let messageChannels = 0;
   let storage = storageStandIn();
   let signals: string[] = [];
   let recorded: string[] = [];
@@ -124,7 +129,7 @@ describe('every client method without a window', () => {
       appVersion: '1.0.0',
       namespace: 'shell',
       connectors: [connector],
-      consent: { source, unsetCountsAsGranted: true },
+      consent: consentOptions(answer, { unsetCountsAsGranted: true }),
     });
   }
 
@@ -163,9 +168,12 @@ describe('every client method without a window', () => {
     expect(vi.getTimerCount()).toBe(0);
     vi.advanceTimersByTime(60_000);
     expect(fetchMock).not.toHaveBeenCalled();
-    expect(source).not.toHaveBeenCalled();
+    expect(answer.reads).toEqual([]);
+    expect(answer.writes).toEqual([]);
+    expect(currentWebLocks()!.log).toEqual([]);
     expect(storage.calls).toEqual([]);
     expect(channels).toBe(0);
+    expect(messageChannels).toBe(0);
     expect(signals).toEqual([]);
     expect(recorded).toEqual([]);
     expect(client.getRecords()).toEqual([]);
@@ -177,19 +185,32 @@ describe('every client method without a window', () => {
     vi.stubGlobal('window', page);
     vi.stubGlobal('document', page.document);
     vi.stubGlobal('navigator', page.navigator);
+    // Without the Web Locks API the consent gate of a client with a connector is locked to denied.
+    Object.defineProperty(page.navigator, 'locks', { value: currentWebLocks()!.locks });
   }
 
   beforeEach(() => {
     fetchMock.mockReset().mockResolvedValue({ ok: true });
-    source.mockClear();
+    answer = sharedAnswer({ state: 'granted' });
     posted.length = 0;
     channels = 0;
+    messageChannels = 0;
     storage = storageStandIn();
     signals = [];
     recorded = [];
     vi.stubGlobal('fetch', fetchMock);
     vi.stubGlobal('localStorage', storage.storage);
     vi.stubGlobal('BroadcastChannel', CountedChannel);
+    const StandIn = currentMessageChannel()!.MessageChannel;
+    vi.stubGlobal(
+      'MessageChannel',
+      class extends StandIn {
+        constructor() {
+          super();
+          messageChannels += 1;
+        }
+      },
+    );
     vi.useFakeTimers();
     // The development build prints each record it shows.
     vi.spyOn(console, 'groupCollapsed').mockImplementation(() => {});
@@ -234,9 +255,26 @@ describe('every client method without a window', () => {
 
     openWindow();
     client.start();
+    settle();
 
     expect(signals).toEqual(['consent:granted']);
+    expect(answer.reads.length).toBeGreaterThan(0);
+    expect(answer.writes).toEqual([]);
+    expect(currentWebLocks()!.log).toEqual([]);
     expect(posted).toEqual([]);
+    client.destroy();
+  });
+
+  test('should not count a denial set without a window as one that ended at start', () => {
+    const client = connectorClient();
+    client.setConsent('denied');
+
+    openWindow();
+    client.start();
+    // An entry made at or before the end of a denial is dropped.
+    client.receiveReport(report('entry-1'));
+
+    expect(recorded).toContain('billing.paid');
     client.destroy();
   });
 

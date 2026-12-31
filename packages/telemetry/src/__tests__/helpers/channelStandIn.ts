@@ -30,6 +30,7 @@ export function channelStandIn(onCall: (call: ChannelCall) => void = () => {}) {
   const instances: StandInInstance[] = [];
   const calls: ChannelCall[] = [];
   const fail = { construct: false, listen: false, unlisten: false, post: false, close: false };
+  let dropping = false;
   const note = (call: ChannelCall) => {
     calls.push(call);
     onCall(call);
@@ -73,7 +74,7 @@ export function channelStandIn(onCall: (call: ChannelCall) => void = () => {}) {
       if (fail.post) {
         throw new Error('channel post blocked');
       }
-      for (const other of instances) {
+      for (const other of dropping ? [] : instances) {
         if (other !== this && other.name === this.name && !other.closed) {
           other.held.push(value);
         }
@@ -122,6 +123,10 @@ export function channelStandIn(onCall: (call: ChannelCall) => void = () => {}) {
     fire,
     deliverNext,
     deliverAll,
+    /** While on, a post is recorded and delivered to nobody. */
+    dropPosts: (on: boolean) => {
+      dropping = on;
+    },
     posts: () => calls.filter((call) => call.op === 'post'),
     of: (op: ChannelCall['op']) => calls.filter((call) => call.op === op),
   };

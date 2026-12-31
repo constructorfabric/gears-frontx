@@ -373,7 +373,7 @@ The root `package.json` uses the `overrides` field to centralize version resolut
 
 | Dependency | Pinned Version | Reason |
 |---|---|---|
-| `axios` | 1.20.0 | HTTP client — pinned to prevent transitive downgrade |
+| `axios` | 1.22.0 | HTTP client — pinned to prevent transitive downgrade |
 | `lodash` | 4.18.1 | Utility library — pinned to patched version |
 | `ajv` | 8.18.0 | JSON Schema validator — pinned for `@fastify/ajv-compiler`, `fast-json-stringify`, `@modelcontextprotocol/sdk` |
 | `esbuild` | 0.25.12 | Build tool — pinned to prevent supply-chain tampering |

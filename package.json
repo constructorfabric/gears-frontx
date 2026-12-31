@@ -82,7 +82,7 @@
     "@gears-frontx/api": "*"
   },
   "overrides": {
-    "axios": "1.20.0",
+    "axios": "1.22.0",
     "fastify": "5.12.5",
     "lodash": "4.18.1",
     "@fastify/ajv-compiler": {

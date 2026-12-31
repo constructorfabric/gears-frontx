@@ -64,7 +64,7 @@ A few terms used throughout:
 
 Out of scope, and touched only where a step meets one of these:
 - The consent gate's rules: the one consent state, the hold, identity, the start-time consent pass, and dropping what the gate holds at destroy. These rules belong to the consent feature, which is stacked on this one and built: the consent feature's rules take the pass-through step's place (`cpt-frontx-telemetry-algo-consent-gate-apply-rules`), and the consent feature attaches at one named point in start and one in destroy. The two are released together, so connectors never receive records without a consent check.
-- The microfrontend reporter and receiver. Dispatch offers a flush-request entry that any component can call; the receiver will be one caller.
+- The microfrontend reporter and receiver. Dispatch offers a flush-request entry that any component can call; the receiver is one caller.
 - Flows, dialogs and key actions.
 - Error capture, including its window listeners, which destroy removes at the step this feature names.
 - Measurements. Nothing calls a connector's handler for a measurement.
@@ -124,7 +124,7 @@ Realizes the connector, telemetry-state and development-visibility requirements,
 - A connector has no handler for a signal: the connector is skipped for that signal only.
 - A record's data cannot be copied because the data holds a function, a symbol, a bigint or cyclic data, which have no JSON form: the record reaches no connector, the failure goes to the shipped logger, and the caller sees nothing.
 - The application switches the collector on while the application supplies connectors: the collector stays off, because a client delivers one way, and a development build shows a notice saying the switch is ignored.
-- A connector handler calls destroy: the connectors after that connector do not receive that record, and destroy runs as usual.
+- A connector handler calls destroy: the connectors after that connector do not receive that record or that set identity, but do hear a consent change or a cleared identity being passed, and the client's own teardown runs at once. The connector steps of destroy, its last pass, the flush and the shutdown, run right after the gate operation that called the handler, before control returns to whoever started that operation.
 - A teardown hook throws during destroy: every connector is still flushed and shut down and the listeners are still removed, and then the hook's error reaches the caller.
 - Anything reaches dispatch before start or after destroy: whatever arrived is dropped silently.
 
@@ -244,7 +244,7 @@ The shell then sets, from that value, the accepts-reports signal that microfront
    2. [x] - `p1` - **ELSE** - `inst-collector-off`
       1. [x] - `p1` - Leave the queue untouched, so nothing is queued, drained or posted, whether or not connectors exist - `inst-skip-collector`
    3. [x] - `p1` - **IF** dispatch is open - `inst-check-dispatch-open`
-      1. [x] - `p1` - Hand the record to the consent gate's stage, using `cpt-frontx-telemetry-algo-connector-delivery-gate-pass-through`, and note the record as dropped when the stage says so - `inst-hand-toward-connectors`
+      1. [x] - `p1` - Hand the record to the consent gate's stage, using `cpt-frontx-telemetry-algo-connector-delivery-gate-pass-through`, with the generation the record carries beside the record, as `cpt-frontx-telemetry-algo-consent-gate-record-generation` defines, and note the record as dropped when the stage says so - `inst-hand-toward-connectors`
    4. [x] - `p1` - **ELSE** - `inst-dispatch-not-open`
       1. [x] - `p1` - Leave connectors out: the client has not started yet, so the record is queued for the collector where the collector is on, as shipped, and does not go toward connectors - `inst-skip-connectors-before-start`
    5. [x] - `p1` - **IF** the build is the development build - `inst-check-dev-build-record`
@@ -339,11 +339,11 @@ This is the stage of `cpt-frontx-telemetry-component-consent-gate` that sits bef
 1. [x] - `p1` - **IF** the trigger is a visibility change - `inst-check-visibility-trigger`
    1. [x] - `p1` - **IF** the page is not hidden - `inst-check-page-hidden`
       1. [x] - `p1` - **RETURN** without a flush - `inst-return-page-visible`
-   2. [x] - `p1` - Request a flush using `cpt-frontx-telemetry-algo-connector-delivery-dispatch-signal`, synchronously inside the event's handler, so a connector can still start a request before the handler returns - `inst-flush-on-hidden`
+   2. [x] - `p1` - Request a flush using `cpt-frontx-telemetry-algo-connector-delivery-dispatch-signal`, synchronously inside the event's handler, so a connector can still start a request before the handler returns. An error of a consent or identity call that waited for the request is logged and never reaches the event. The request is a gate operation: a page-hide pass a flush handler causes waits until every connector has been asked. The request of a pass a connector handler causes, or the consent source while a consent check reads the source, follows every consent and identity call that waits and every change that check applies, so connectors hear of those first. A destroy a flush handler calls runs after every connector has been asked - `inst-flush-on-hidden`
 2. [x] - `p1` - **ELSE IF** the trigger is pagehide - `inst-check-pagehide-trigger`
    1. [x] - `p1` - Request a flush in the same way, synchronously inside the event's handler - `inst-flush-on-pagehide`
 3. [x] - `p1` - **ELSE** the trigger is a flush request from a component - `inst-check-request-trigger`
-   1. [x] - `p1` - Request a flush in the same way. Any component can make this call; the microfrontend receiver will make it after a payload the receiver handles while the page is hidden - `inst-flush-on-request`
+   1. [x] - `p1` - Request a flush in the same way. Any component can make this call; the microfrontend receiver makes this call after a payload from which the receiver recorded at least one entry while the page is hidden - `inst-flush-on-request`
 4. [x] - `p1` - **RETURN** nothing. No shutdown request follows a page close, so this flush may be a connector's last call; the shipped forced collector drain on the page becoming hidden is separate and unchanged - `inst-return-page-flush`
 
 ### Client Destroy Additions
@@ -362,9 +362,10 @@ This is the stage of `cpt-frontx-telemetry-component-consent-gate` that sits bef
 
 **Steps**:
 1. [x] - `p1` - Run after the shipped events-manager teardown, whether or not a teardown hook or the final send threw. The shipped guards for a missing `window` and a repeated destroy return before this point, so these steps run at most once - `inst-attach-after-shipped-teardown`
-2. [x] - `p1` - Request a flush from every connector with a flush handler, using `cpt-frontx-telemetry-algo-connector-delivery-dispatch-signal`; if the client never started, dispatch is not open and no connector is called - `inst-destroy-flush`
-3. [x] - `p1` - Then request a shutdown from every connector with a shutdown handler, in the same way - `inst-destroy-shutdown`
-4. [x] - `p1` - Close dispatch. Closing is allowed while a connector handler runs: when destroy was called from inside a handler, the dispatch loop that called the handler stops before the loop's next connector - `inst-close-dispatch`
+   1. [x] - `p1` - **IF** a connector handler called destroy while a gate operation runs, hold dispatch back, so no further connector gets a record or a set identity in that operation, while a consent change, a cleared identity or a flush being passed goes on to every connector, keep the steps below, up to `inst-remove-page-listeners`, until that operation has ended, as step `inst-q-defer-check` of `cpt-frontx-telemetry-algo-consent-gate-operation-queue` says, and return control to the handler, with a held error as the last steps say. Dispatch goes on for those steps - `inst-destroy-in-handler`
+2. [x] - `p1` - As one gate operation, request a flush from every connector with a flush handler, using `cpt-frontx-telemetry-algo-connector-delivery-dispatch-signal`; if the client never started, dispatch is not open and no connector is called - `inst-destroy-flush`
+3. [x] - `p1` - Then request a shutdown from every connector with a shutdown handler, in the same way, as a gate operation of its own, so a page hide or a call a handler causes meanwhile adds no flush - `inst-destroy-shutdown`
+4. [x] - `p1` - Close dispatch - `inst-close-dispatch`
 5. [x] - `p1` - Remove the page-lifecycle listeners installed at start. Error capture removes its window listeners at this step too, as the error-capture feature specifies - `inst-remove-page-listeners`
 6. [x] - `p1` - **IF** a teardown hook threw - `inst-check-held-hook-error`
    1. [x] - `p1` - Let the hook's error reach the caller now, after these steps - `inst-hook-error-reaches-caller`
@@ -417,7 +418,7 @@ The requirement names three states: no telemetry, without a connector, and with 
 
 The handler depth, a count of the connector handler calls running on the stack, is kept apart from these states. A record made while the depth is above zero is dropped before enrichment, with a development notice, in any state.
 
-**States**: WAITING, OPEN, CLOSED
+**States**: WAITING, OPEN, HELD, CLOSED
 
 **Initial State**: WAITING
 
@@ -426,8 +427,10 @@ The handler depth, a count of the connector handler calls running on the stack, 
 2. [x] - `p1` - **FROM** WAITING **TO** OPEN **WHEN** start runs past the silent-start check - `inst-waiting-to-open`
 3. [x] - `p1` - **FROM** WAITING **TO** CLOSED **WHEN** destroy runs on a client whose dispatch never opened; no connector is ever called - `inst-waiting-to-closed`
 4. [x] - `p1` - **FROM** OPEN **TO** OPEN **WHEN** a record or a signal is dispatched; each connector call raises and then lowers the handler depth - `inst-open-dispatches`
-5. [x] - `p1` - **FROM** OPEN **TO** CLOSED **WHEN** destroy has requested a flush and then a shutdown from every connector; this may happen while a handler runs, and the dispatch loop that was running stops before the loop's next connector - `inst-open-to-closed`
-6. [x] - `p1` - **FROM** CLOSED **TO** CLOSED **WHEN** a record or a signal reaches dispatch; the record or the signal is dropped silently, and no connector is called - `inst-closed-drops-all`
+5. [x] - `p1` - **FROM** OPEN **TO** HELD **WHEN** a connector handler calls destroy during a gate operation. A loop that passes a record or a set identity stops before its next connector. A loop that passes a consent change, a cleared identity or a flush goes on over every connector, so no connector is asked to flush or shut down without having heard that consent or the identity ended - `inst-open-to-held`
+6. [x] - `p1` - **FROM** HELD **TO** OPEN **WHEN** that operation has ended and the connector steps of destroy begin - `inst-held-to-open`
+7. [x] - `p1` - **FROM** OPEN **TO** CLOSED **WHEN** destroy has requested a flush and then a shutdown from every connector - `inst-open-to-closed`
+8. [x] - `p1` - **FROM** CLOSED **TO** CLOSED **WHEN** a record or a signal reaches dispatch; the record or the signal is dropped silently, and no connector is called - `inst-closed-drops-all`
 
 ## 5. Definitions of Done
 
@@ -514,7 +517,7 @@ The consent gate's stage before dispatch **MUST** make one JSON-like deep copy o
 
 Connector dispatch **MUST** call each connector's handler for a record, for every record the consent gate's stage passes, synchronously and in the order the connectors were supplied, giving every connector the same frozen copy. Each call **MUST** be isolated: a thrown error is caught, and a returned promise gets a rejection handler and is never awaited. Dispatch **MUST** move on to the next connector whatever the previous one did, **MUST** check that dispatch is open before each connector call, and **MUST NOT** hold a record after the calls for that record return. The package **MUST NOT** batch, retry, transform or transport records for a connector, and **MUST NOT** name any analytics backend.
 
-**Verification**: Unit tests with one connector that throws on every call and one that rejects on every call assert zero application errors and every record reaching the other connectors. The isolation test, working through the pass-through stage, has one connector try to change a record and its nested data, and asserts that the next connector receives the record unchanged and that the collector's queued record is unchanged. A further test calls destroy from inside a connector's handler and asserts that the connectors after that connector do not receive that record.
+**Verification**: Unit tests with one connector that throws on every call and one that rejects on every call assert zero application errors and every record reaching the other connectors. The isolation test, working through the pass-through stage, has one connector try to change a record and its nested data, and asserts that the next connector receives the record unchanged and that the collector's queued record is unchanged. A further test calls destroy from inside a connector's handler and asserts that the connectors after that connector do not receive that record. Tests in `src/__tests__/consentCheckDeferral.test.ts` have the first connector destroy the client on a denial, a grant and a cleared identity and assert that the second one hears the change before its flush and shutdown, and on a set identity, which the second one does not get.
 
 **Implements**:
 - `cpt-frontx-telemetry-algo-connector-delivery-dispatch-record`
@@ -578,7 +581,7 @@ Dispatch **MUST** request a flush from every connector with a flush handler sync
 
 - [x] `p1` - **ID**: `cpt-frontx-telemetry-dod-connector-delivery-destroy`
 
-After the shipped teardown steps, destroy **MUST** request a flush and then a shutdown from every connector, then close dispatch, then remove the page-lifecycle listeners added at start, in that order, leaving the named point between closing dispatch and removing the listeners for the consent feature. These steps **MUST** run even when a teardown hook threw, and the hook's error **MUST** reach the caller only after these steps. This feature **MUST** change the shipped step `inst-teardown-events-last` so that, when no hook threw, a failed final send's error is also held until these steps have run and is then thrown. After destroy, dispatch **MUST** drop every record and signal silently.
+After the shipped teardown steps, destroy **MUST** request a flush and then a shutdown from every connector, then close dispatch, then remove the page-lifecycle listeners added at start, in that order, leaving the named point between closing dispatch and removing the listeners for the consent feature. These steps **MUST** run even when a teardown hook threw, and the hook's error **MUST** reach the caller only after these steps. This feature **MUST** change the shipped step `inst-teardown-events-last` so that, when no hook threw, a failed final send's error is also held until these steps have run and is then thrown. When a connector handler calls destroy during a gate operation, the connectors after that one **MUST NOT** get that record or set identity, **MUST** still hear a consent change or a cleared identity being passed, and these steps **MUST** run right after it, before control returns to the caller of the outermost operation. Each connector **MUST** be asked to flush once for each page-hide pass and once by destroy, and to shut down once, whatever its flush handler calls. After these steps, dispatch **MUST** drop every record and signal silently.
 
 **Verification**: A unit test with a teardown hook that throws asserts that every connector got a flush and then a shutdown, no page-lifecycle listener is left, and destroy still throws the hook's error. A unit test with a final send that throws and no failing hook asserts the same connector calls, and that destroy throws the send's error afterwards.
 
@@ -641,7 +644,7 @@ A declared event recorded in the shell **MUST** reach a test connector. A second
 
 ## 6. Acceptance Criteria
 
-- [x] A client built without connectors keeps the collector on and delivers as shipped; a client built with connectors has the collector off unless the application turns it on.
+- [x] A client built without connectors keeps the collector on and delivers as shipped; a client built with connectors has the collector off.
 - [x] With the collector switched on beside application connectors, the collector stays off, and a development build shows a notice saying the switch is ignored.
 - [x] With the collector as the only connector and the delivery flag off, records are enriched and drained, nothing is posted, accepts reports is true, and no no-connector notice is shown.
 - [x] In a production build with no application connector and the collector switched off, start registers no plugin, installs no listener and writes nothing to browser storage, and recording calls return at once.
@@ -658,7 +661,7 @@ A declared event recorded in the shell **MUST** reach a test connector. A second
 - [x] When the page becomes hidden and on pagehide, every connector with a flush handler gets a flush request before the event handler returns, and no shutdown follows; the listeners stay installed even when a start hook throws.
 - [x] A call to the flush-request entry from any component reaches every connector's flush handler.
 - [x] Destroy delivers the collector queue as shipped, then flushes and shuts down every connector, closes dispatch and removes the page-lifecycle listeners, even when a teardown hook or the final send threw; that error reaches the caller afterwards.
-- [x] A destroy called from inside a connector handler stops delivery of that record to the connectors after that one, and no connector is called again after destroy.
+- [x] A destroy called from inside a connector handler stops delivery of that record to the connectors after that one; the flush and the shutdown follow right after the gate operation that called the handler, and no connector is called again after them.
 - [x] A development build shows each enriched record as one grouped console entry and keeps the latest 1000 for tests, oldest dropped first.
 - [x] A production bundle of a sample consumer contains no inspector code, and the bundle's record-list call returns an empty list.
 - [x] A development build of that consumer with no application connector and the collector switched off shows the no-connector notice.
