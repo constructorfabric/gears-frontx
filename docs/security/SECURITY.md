@@ -377,7 +377,7 @@ The root `package.json` uses the `overrides` field to centralize version resolut
 | `lodash` | 4.18.1 | Utility library — pinned to patched version |
 | `ajv` | 8.18.0 | JSON Schema validator — pinned for `@fastify/ajv-compiler`, `fast-json-stringify`, `@modelcontextprotocol/sdk` |
 | `esbuild` | 0.25.12 | Build tool — pinned to prevent supply-chain tampering |
-| `js-yaml` | 4.3.2 | YAML parser — pinned to version without prototype pollution |
+| `js-yaml` | 4.3.3 | YAML parser — pinned to version without prototype pollution |
 | `picomatch` | 4.0.4 | Glob matcher — pinned to prevent ReDoS |
 | `brace-expansion` | 5.0.12 | Brace expansion — pinned to prevent ReDoS |
 | `fast-uri` | 3.1.7 | URI parser — pinned transitive version |
