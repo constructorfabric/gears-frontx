@@ -102,7 +102,8 @@ templates**:
 - Assemble a repository from multiple templates, resolving referenced presets
 - Declare each template's ownership boundaries; detect and prevent conflicting assembly before any file is written
 - Record each applied template's provenance independently
-- Upgrade each applied template independently, as a reviewable change set
+- Upgrade an applied template as a reviewable change set (in a repository with
+  several, only the first one recorded, for now)
 
 Package: `@gears-frontx/cli` — the `frontx` executable, which ships zero bundled
 templates.
@@ -198,8 +199,11 @@ template is registered, the AI tooling offers to register that repository as the
 default source of templates (see "AI Tooling").
 
 The CLI records each applied template's provenance under the project's
-`.frontx/` and can upgrade each independently. See [QUICK_START.md](QUICK_START.md)
-for the full command walkthrough and AI-tooling usage.
+`.frontx/`. In a repository with several applied templates, `frontx upgrade`
+currently upgrades only the first one recorded; choosing another is not supported
+yet ([#508](https://github.com/constructorfabric/gears-frontx/issues/508)). See
+[QUICK_START.md](QUICK_START.md) for the full command walkthrough and AI-tooling
+usage.
 
 ### The FrontX CLI
 
