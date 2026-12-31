@@ -30,6 +30,10 @@ export interface ConflictEntry {
   // Present ONLY when the conflict was detected within one owned region of a
   // `region-union` shared file rather than the whole file.
   regionKey?: string;
+  // Present ONLY when the conflict is one an earlier applied upgrade left
+  // unresolved, carried in the provenance record and offered again
+  // (inst-cmp-pending-reoffer), rather than one this diff found.
+  pending?: true;
 }
 
 export interface ChangeSet {

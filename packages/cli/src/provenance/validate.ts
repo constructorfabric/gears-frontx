@@ -1,5 +1,6 @@
 // @cpt-dod:cpt-frontx-dod-composed-provenance-provenance-at-scaffold:p1
 import { readOccupiedBoundary } from './occupied-boundary';
+import { readPendingConflicts } from './pending-conflicts';
 import type { ProvenanceRecord } from './types';
 
 // Guards the provenance SET shape (ADR-0005: one record per applied
@@ -43,8 +44,9 @@ export function describeNonArrayPayload(value: unknown): string {
 // The fields ADR-0005/the `ProvenanceRecord` contract (./types.ts) requires
 // on every record. `occupiedOwnershipBoundary` may be absent or the legacy
 // `.`, so it is checked separately through `readOccupiedBoundary`: a value
-// that is neither a boundary nor a legacy form makes the record invalid. Kept
-// out of this constant, which drives `describeInvalidRecord`'s "missing or has
+// that is neither a boundary nor a legacy form makes the record invalid.
+// `pendingConflicts` may be absent too, and is checked through
+// `readPendingConflicts` the same way. Both are kept out of this constant, which drives `describeInvalidRecord`'s "missing or has
 // a non-string" wording, which does not apply to that field.
 export const REQUIRED_PROVENANCE_RECORD_FIELDS = ['templateIdentity', 'scaffoldedFromVersion', 'sourceSpec'] as const;
 
@@ -52,7 +54,8 @@ export function isValidProvenanceRecord(value: unknown): value is ProvenanceReco
   return (
     isRecordShaped(value) &&
     REQUIRED_PROVENANCE_RECORD_FIELDS.every((field) => typeof value[field] === 'string') &&
-    readOccupiedBoundary(value).kind !== 'invalid'
+    readOccupiedBoundary(value).kind !== 'invalid' &&
+    readPendingConflicts(value).kind !== 'invalid'
   );
 }
 
@@ -69,6 +72,10 @@ export function describeInvalidRecord(value: unknown): string {
   }
   if (readOccupiedBoundary(value).kind === 'invalid') {
     parts.push('has an invalid "occupiedOwnershipBoundary" (not an ownership boundary and not the legacy ".")');
+  }
+  const pending = readPendingConflicts(value);
+  if (pending.kind === 'invalid') {
+    parts.push(`has an invalid "pendingConflicts" (${pending.message})`);
   }
   return parts.join(' and ');
 }

@@ -4,6 +4,7 @@ import { readManifestFromContent } from '../manifest/validate-contract';
 import { isSafeRelativePath } from '../paths/relative-path';
 import { isWithinDeclaredBoundaries } from '../scaffold/assembler';
 import { extractOwnedRegion } from '../scaffold/compose-shared-files';
+import { readPendingConflicts } from '../provenance/pending-conflicts';
 import { resolveTemplateAtVersion } from './resolve-template';
 import { verifyTemplateIdentity } from './verify-identity';
 import type { ContentItem, ReadContentItemsFn } from '../scaffold/types';
@@ -33,6 +34,8 @@ export type ComputeResult =
         // verify-identity.ts for why these are two distinguishable refusals.
         | 'identity-drift-between-versions'
         | 'record-identity-unrecognized'
+        // The record's pending conflicts are not a list of safe entries.
+        | 'invalid-provenance'
         | 'manifest-error';
       message: string;
     };
@@ -51,6 +54,16 @@ function ownershipForPath(
     return { mergeStrategy: 'exclusive', ownedRegions: [] };
   }
   return { mergeStrategy: sharedEntry.mergeStrategy, ownedRegions: sharedEntry.ownedRegions };
+}
+
+// Whether the project already holds what the target version wants at a path:
+// the same bytes, or no file where the target removes it. Such a path has
+// nothing to apply and nothing for the developer to resolve, so it is neither a
+// clean entry nor a conflict. The same test clears a pending conflict an
+// earlier upgrade left (inst-cmp-pending-resolved): taking the template's
+// content is how the developer resolves one.
+function alreadyAtTarget(localContent: string | null, targetContent: string | undefined): boolean {
+  return (localContent ?? undefined) === targetContent;
 }
 
 // @cpt-begin:cpt-frontx-algo-upgrade-changeset-compute:p1:inst-cmp-read-provenance
@@ -72,6 +85,18 @@ export async function computeChangeSet(
       message: 'No provenance record found in project — cannot compute upgrade.',
     };
   }
+  // A library caller's reader may hand over a record nobody validated; the
+  // pending entries name files this compute reads, so a malformed list is
+  // refused before anything is resolved or read.
+  const pendingRead = readPendingConflicts(provenance);
+  if (pendingRead.kind === 'invalid') {
+    return {
+      ok: false,
+      reason: 'invalid-provenance',
+      message: `Provenance record for "${provenance.templateIdentity}" is invalid: ${pendingRead.message}.`,
+    };
+  }
+  const pendingConflicts = pendingRead.kind === 'recorded' ? pendingRead.entries : [];
   // @cpt-end:cpt-frontx-algo-upgrade-changeset-compute:p1:inst-cmp-read-provenance
 
   const { templateIdentity, scaffoldedFromVersion, sourceSpec } = provenance;
@@ -241,6 +266,10 @@ export async function computeChangeSet(
           localFileContent !== null ? extractOwnedRegion(localFileContent, templateIdentity, regionKey) : undefined;
         // @cpt-end:cpt-frontx-algo-upgrade-changeset-compute:p1:inst-cmp-check-local-mod
 
+        // @cpt-begin:cpt-frontx-algo-upgrade-changeset-compute:p1:inst-cmp-skip-already-at-target
+        if (localRegion === targetRegion) continue;
+        // @cpt-end:cpt-frontx-algo-upgrade-changeset-compute:p1:inst-cmp-skip-already-at-target
+
         if (localFileContent !== null && localRegion !== baselineRegion) {
           // @cpt-begin:cpt-frontx-algo-upgrade-changeset-compute:p1:inst-cmp-if-conflict
           // @cpt-begin:cpt-frontx-algo-upgrade-changeset-compute:p1:inst-cmp-flag-conflict
@@ -271,6 +300,9 @@ export async function computeChangeSet(
       // @cpt-begin:cpt-frontx-algo-upgrade-changeset-compute:p1:inst-cmp-check-local-mod
       const localContent = await deps.readProjectFile(absolutePath);
       // @cpt-end:cpt-frontx-algo-upgrade-changeset-compute:p1:inst-cmp-check-local-mod
+      // @cpt-begin:cpt-frontx-algo-upgrade-changeset-compute:p1:inst-cmp-skip-already-at-target
+      if (alreadyAtTarget(localContent, targetContent)) continue;
+      // @cpt-end:cpt-frontx-algo-upgrade-changeset-compute:p1:inst-cmp-skip-already-at-target
       if (localContent !== null) {
         // @cpt-begin:cpt-frontx-algo-upgrade-changeset-compute:p1:inst-cmp-if-conflict
         // @cpt-begin:cpt-frontx-algo-upgrade-changeset-compute:p1:inst-cmp-flag-conflict
@@ -293,6 +325,9 @@ export async function computeChangeSet(
       // @cpt-begin:cpt-frontx-algo-upgrade-changeset-compute:p1:inst-cmp-check-local-mod
       const localContent = await deps.readProjectFile(absolutePath);
       // @cpt-end:cpt-frontx-algo-upgrade-changeset-compute:p1:inst-cmp-check-local-mod
+      // @cpt-begin:cpt-frontx-algo-upgrade-changeset-compute:p1:inst-cmp-skip-already-at-target
+      if (alreadyAtTarget(localContent, targetContent)) continue;
+      // @cpt-end:cpt-frontx-algo-upgrade-changeset-compute:p1:inst-cmp-skip-already-at-target
       if (localContent !== null && localContent !== baselineContent) {
         // @cpt-begin:cpt-frontx-algo-upgrade-changeset-compute:p1:inst-cmp-if-conflict
         // @cpt-begin:cpt-frontx-algo-upgrade-changeset-compute:p1:inst-cmp-flag-conflict
@@ -311,6 +346,9 @@ export async function computeChangeSet(
       // @cpt-begin:cpt-frontx-algo-upgrade-changeset-compute:p1:inst-cmp-check-local-mod
       const localContent = await deps.readProjectFile(absolutePath);
       // @cpt-end:cpt-frontx-algo-upgrade-changeset-compute:p1:inst-cmp-check-local-mod
+      // @cpt-begin:cpt-frontx-algo-upgrade-changeset-compute:p1:inst-cmp-skip-already-at-target
+      if (alreadyAtTarget(localContent, targetContent)) continue;
+      // @cpt-end:cpt-frontx-algo-upgrade-changeset-compute:p1:inst-cmp-skip-already-at-target
       if (localContent !== null && localContent !== baselineContent) {
         // @cpt-begin:cpt-frontx-algo-upgrade-changeset-compute:p1:inst-cmp-if-conflict
         // @cpt-begin:cpt-frontx-algo-upgrade-changeset-compute:p1:inst-cmp-flag-conflict
@@ -327,6 +365,76 @@ export async function computeChangeSet(
     }
   }
   // @cpt-end:cpt-frontx-algo-upgrade-changeset-compute:p1:inst-cmp-for-each-file
+
+  // @cpt-begin:cpt-frontx-algo-upgrade-changeset-compute:p1:inst-cmp-for-each-pending
+  // Conflicts the last applied upgrade left unresolved (#806). The record has
+  // moved to that upgrade's target, so the diff above no longer sees them
+  // unless this target changes the path again; each is offered again here
+  // until it is resolved or the template gives the ground up.
+  for (const pending of pendingConflicts) {
+    const { path: filePath, regionKey } = pending;
+    const samePlace = (entry: { path: string; regionKey?: string }) =>
+      entry.path === filePath && entry.regionKey === regionKey;
+
+    // @cpt-begin:cpt-frontx-algo-upgrade-changeset-compute:p1:inst-cmp-pending-superseded
+    // The diff already compares the project with this target at this place: a
+    // conflict there is the same conflict, against the newer content, and a
+    // clean entry means the file holds what the template last wrote, so the
+    // developer took it. A pending entry is never offered twice.
+    if (clean.some(samePlace) || conflicts.some(samePlace)) continue;
+    // @cpt-end:cpt-frontx-algo-upgrade-changeset-compute:p1:inst-cmp-pending-superseded
+
+    // @cpt-begin:cpt-frontx-algo-upgrade-changeset-compute:p1:inst-cmp-pending-released
+    // The target no longer owns this place: the path is outside its declared
+    // boundaries, or a region entry's path is no longer a region-union file
+    // owning that region (or a whole-file entry's path has become one). The
+    // file is the developer's from now on. A pre-manifest-identity record's
+    // region entries go too, for the reason inst-cmp-skip-region-union-legacy gives.
+    const { mergeStrategy, ownedRegions } = ownershipForPath(filePath, ownershipBoundary);
+    const regionOwned = regionKey !== undefined && mergeStrategy === 'region-union' && ownedRegions.includes(regionKey);
+    const wholeFileOwned = regionKey === undefined && mergeStrategy !== 'region-union';
+    if (
+      !withinBoundary({ path: filePath, content: '' }, ownershipBoundary) ||
+      !(regionOwned || wholeFileOwned) ||
+      (regionKey !== undefined && recordPredatesManifestIdentity)
+    ) {
+      continue;
+    }
+    // @cpt-end:cpt-frontx-algo-upgrade-changeset-compute:p1:inst-cmp-pending-released
+
+    const targetContent = targetFiles.get(filePath);
+    const localFileContent = await deps.readProjectFile(`${projectRoot}/${filePath}`);
+    const targetPart =
+      regionKey !== undefined && targetContent !== undefined
+        ? extractOwnedRegion(targetContent, templateIdentity, regionKey)
+        : regionKey !== undefined
+          ? undefined
+          : targetContent;
+    const localPart =
+      regionKey !== undefined && localFileContent !== null
+        ? extractOwnedRegion(localFileContent, templateIdentity, regionKey)
+        : regionKey !== undefined
+          ? undefined
+          : (localFileContent ?? undefined);
+
+    // @cpt-begin:cpt-frontx-algo-upgrade-changeset-compute:p1:inst-cmp-pending-resolved
+    // Resolved: the project holds the target's content here, or the developer
+    // removed the file or the region, which is theirs to decide.
+    if (localPart === targetPart || localPart === undefined || localFileContent === null) continue;
+    // @cpt-end:cpt-frontx-algo-upgrade-changeset-compute:p1:inst-cmp-pending-resolved
+
+    // @cpt-begin:cpt-frontx-algo-upgrade-changeset-compute:p1:inst-cmp-pending-reoffer
+    conflicts.push({
+      path: filePath,
+      templateKind: targetPart === undefined ? 'remove' : 'modify',
+      ...(targetPart !== undefined ? { templateContent: targetPart } : {}),
+      localContent: localFileContent,
+      ...(regionKey !== undefined ? { regionKey } : {}),
+      pending: true,
+    });
+    // @cpt-end:cpt-frontx-algo-upgrade-changeset-compute:p1:inst-cmp-pending-reoffer
+  }
+  // @cpt-end:cpt-frontx-algo-upgrade-changeset-compute:p1:inst-cmp-for-each-pending
 
   // @cpt-begin:cpt-frontx-algo-upgrade-changeset-compute:p1:inst-cmp-return-changeset
   return {
