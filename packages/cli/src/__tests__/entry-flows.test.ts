@@ -13,7 +13,7 @@ import { seedRepository } from '../commands/seed-repository';
 import { addTemplate } from '../commands/add-template';
 import type { InventoryEntry } from '../inventory/types';
 import { InventoryState } from '../inventory/types';
-import type { TemplateManifest } from '../manifest/types';
+import type { OwnershipBoundary, TemplateManifest } from '../manifest/types';
 import type { ContentItem, ReadContentItemsFn, ReadProjectFileFn, WriteFileFn } from '../scaffold/types';
 import type { ProvenanceRecord, ProvenanceWriteFn } from '../provenance/types';
 import type { ReadProvenanceRecordsFn } from '../scaffold/materialize';
@@ -458,6 +458,50 @@ describe('seedRepository — cpt-frontx-flow-cli-scaffolding-seed-repository', (
     }
     expect(files.size).toBe(0);
   });
+
+  it.each([
+    { root: 'sharer', ground: 'shared file src is a parent path of src/config/', contestants: ['sharer', 'owner'] },
+    { root: 'owner', ground: 'src/config/ lies under shared file src', contestants: ['owner', 'sharer'] },
+  ])('aborts BEFORE any file write when a shared file is a parent path of another subtree ($root first)', async ({ root, ground, contestants }) => {
+    const entries: Record<string, InventoryEntry> = {
+      sharer: makeEntry('sharer', [{ path: 'src', content: 'a file' }], {
+        ownershipBoundaries: { exclusiveSubtrees: [], sharedFiles: [{ path: 'src', mergeStrategy: 'exclusive', ownedRegions: [] }] },
+        referencedTemplates: root === 'sharer' ? [{ ref: 'owner' }] : [],
+      }),
+      owner: makeEntry('owner', [{ path: 'src/config/app.ts', content: 'app' }], {
+        ownershipBoundaries: { exclusiveSubtrees: ['src/config/'], sharedFiles: [] },
+        referencedTemplates: root === 'owner' ? [{ ref: 'sharer' }] : [],
+      }),
+    };
+    const { files, writeFileFn, provenanceWriteFn, readProjectFileFn } = makeFsFake();
+
+    const result = await seedRepository(root, '/target', (n) => entries[n], readContentFn, writeFileFn, provenanceWriteFn, targetAbsent, readProjectFileFn);
+
+    expect(result).toMatchObject({ ok: false, reason: 'conflict', conflicts: [{ ground, contestants }] });
+    expect(files.size).toBe(0);
+  });
+
+  it('aborts BEFORE any file write when two templates declare shared files that nest', async () => {
+    const entries: Record<string, InventoryEntry> = {
+      outer: makeEntry('outer', [{ path: 'src', content: 'a file' }], {
+        ownershipBoundaries: { exclusiveSubtrees: [], sharedFiles: [{ path: 'src', mergeStrategy: 'exclusive', ownedRegions: [] }] },
+        referencedTemplates: [{ ref: 'inner' }],
+      }),
+      inner: makeEntry('inner', [{ path: 'src/a.json', content: '{}' }], {
+        ownershipBoundaries: { exclusiveSubtrees: [], sharedFiles: [{ path: 'src/a.json', mergeStrategy: 'exclusive', ownedRegions: [] }] },
+      }),
+    };
+    const { files, writeFileFn, provenanceWriteFn, readProjectFileFn } = makeFsFake();
+
+    const result = await seedRepository('outer', '/target', (n) => entries[n], readContentFn, writeFileFn, provenanceWriteFn, targetAbsent, readProjectFileFn);
+
+    expect(result).toMatchObject({
+      ok: false,
+      reason: 'conflict',
+      conflicts: [{ ground: 'shared file src is a parent path of shared file src/a.json', contestants: ['outer', 'inner'] }],
+    });
+    expect(files.size).toBe(0);
+  });
 });
 
 describe('addTemplate — cpt-frontx-flow-cli-scaffolding-add-template', () => {
@@ -783,6 +827,43 @@ describe('addTemplate — cpt-frontx-flow-cli-scaffolding-add-template', () => {
     expect(files.has('/target/new/index.ts')).toBe(false);
   });
 
+  // inst-add-resolve-occupied: a record with no boundary falls back to the
+  // installed manifest, which reinstalling the same source-spec cannot change.
+  it.each([
+    { claim: 'new/', ok: true },
+    { claim: 'src/config/', ok: false },
+  ])('checks subtree $claim against an applied template whose installed manifest overlaps itself', async ({ claim, ok }) => {
+    const entries: Record<string, InventoryEntry> = {
+      newcomer: makeEntry('newcomer', [{ path: `${claim}x.ts`, content: 'x' }], {
+        ownershipBoundaries: { exclusiveSubtrees: [claim], sharedFiles: [] },
+      }),
+      applied: makeEntry('applied', [], { ownershipBoundaries: { exclusiveSubtrees: ['src/', 'src/lib/'], sharedFiles: [] } }),
+    };
+    const { files, writeFileFn, provenanceWriteFn, readProvenanceFn, readProjectFileFn, readTargetPathStateFn } = makeFsFake();
+    files.set(
+      '/target/.frontx/provenance.json',
+      JSON.stringify([{ templateIdentity: 'applied', scaffoldedFromVersion: '1.0.0', sourceSpec: 'github:acme/applied@v1.0.0' }]),
+    );
+
+    const result = await addTemplate(
+      'newcomer',
+      '/target',
+      (n) => entries[n],
+      async () => Object.values(entries),
+      readContentFn,
+      writeFileFn,
+      readProvenanceFn,
+      provenanceWriteFn,
+      readTargetPathStateFn,
+      readProjectFileFn,
+    );
+
+    expect(files.has(`/target/${claim}x.ts`)).toBe(ok);
+    expect(result).toMatchObject(
+      ok ? { ok } : { ok, reason: 'conflict', conflicts: [{ ground: 'src/config/ overlaps src/', contestants: ['newcomer', 'applied'] }] },
+    );
+  });
+
   // inst-add-check-occupied, inst-add-abort-occupied-unknown
   it('aborts when an applied template is installed but its manifest cannot be read', async () => {
     const newTemplate = makeEntry('new-template', [{ path: 'new/index.ts', content: 'new' }], {
@@ -872,6 +953,92 @@ describe('addTemplate — cpt-frontx-flow-cli-scaffolding-add-template', () => {
     if (result.ok) return;
     expect(result.reason).toBe('unresolved');
     expect(files.size).toBe(0);
+  });
+
+  // A record written before manifest validation refused `src//` as a shared-file
+  // path still carries it, and nothing the developer does to the installed
+  // manifest changes that record.
+  it('adds a template past a recorded shared-file path that addresses no file', async () => {
+    const entries: Record<string, InventoryEntry> = {
+      newcomer: makeEntry('newcomer', [{ path: 'src/x.ts', content: 'x' }], {
+        ownershipBoundaries: { exclusiveSubtrees: ['src'], sharedFiles: [] },
+      }),
+    };
+    const { files, writeFileFn, provenanceWriteFn, readProvenanceFn, readProjectFileFn, readTargetPathStateFn } = makeFsFake();
+    files.set(
+      '/target/.frontx/provenance.json',
+      JSON.stringify([
+        {
+          templateIdentity: 'legacy',
+          scaffoldedFromVersion: '1.0.0',
+          sourceSpec: 'github:acme/legacy@v1.0.0',
+          occupiedOwnershipBoundary: {
+            exclusiveSubtrees: ['legacy/'],
+            sharedFiles: [{ path: 'src//', mergeStrategy: 'exclusive', ownedRegions: [] }],
+          },
+        },
+      ]),
+    );
+
+    const result = await addTemplate(
+      'newcomer',
+      '/target',
+      (n) => entries[n],
+      async () => Object.values(entries),
+      readContentFn,
+      writeFileFn,
+      readProvenanceFn,
+      provenanceWriteFn,
+      readTargetPathStateFn,
+      readProjectFileFn,
+    );
+
+    expect(result.ok).toBe(true);
+    expect(files.get('/target/src/x.ts')).toBe('x');
+  });
+
+  it('aborts BEFORE any file write when a recorded shared file with an old spelling names a real file inside the new subtree', async () => {
+    const entries: Record<string, InventoryEntry> = {
+      newcomer: makeEntry('newcomer', [{ path: 'src/x.ts', content: 'x' }], {
+        ownershipBoundaries: { exclusiveSubtrees: ['src'], sharedFiles: [] },
+      }),
+    };
+    const { files, writeFileFn, provenanceWriteFn, readProvenanceFn, readProjectFileFn, readTargetPathStateFn } = makeFsFake();
+    files.set(
+      '/target/.frontx/provenance.json',
+      JSON.stringify([
+        {
+          templateIdentity: 'legacy',
+          scaffoldedFromVersion: '1.0.0',
+          sourceSpec: 'github:acme/legacy@v1.0.0',
+          occupiedOwnershipBoundary: {
+            exclusiveSubtrees: ['legacy/'],
+            sharedFiles: [{ path: 'src/foo:bar', mergeStrategy: 'exclusive', ownedRegions: [] }],
+          },
+        },
+      ]),
+    );
+
+    const result = await addTemplate(
+      'newcomer',
+      '/target',
+      (n) => entries[n],
+      async () => Object.values(entries),
+      readContentFn,
+      writeFileFn,
+      readProvenanceFn,
+      provenanceWriteFn,
+      readTargetPathStateFn,
+      readProjectFileFn,
+    );
+
+    expect(result).toMatchObject({
+      ok: false,
+      reason: 'conflict',
+      conflicts: [{ ground: 'src contains shared file src/foo:bar', contestants: ['newcomer', 'legacy'] }],
+    });
+    // Only the pre-existing provenance file is present; no new file was written.
+    expect([...files.keys()]).toEqual(['/target/.frontx/provenance.json']);
   });
 
   it('aborts BEFORE any file write when the new template intersects an already-applied boundary', async () => {
@@ -1072,13 +1239,6 @@ describe('addTemplate occupied-ground guard — cpt-frontx-dod-cli-scaffolding-a
     expect(files.get('/target/srcx.ts')).toBe('work this repository already had');
   });
 
-  // The sibling case above never reaches the subtree comparison: its incoming
-  // template declares no subtree, so `claimed.subtrees` is empty and the
-  // separator plays no part. Here BOTH claims declare `src`, which is what makes
-  // the trailing-separator normalization load-bearing — compared by bare prefix,
-  // `srcx.ts` would read as ground inside `src` that both sides declare, be
-  // exempted, and reach the conflict check, which reports the contested `src`
-  // subtree and never mentions the content standing on `srcx.ts`.
   // The companion to the sibling case below: there the two claims are spelled
   // the same and the PATH is outside, here the path is inside and the two
   // claims spell one directory two ways. Matching the claims by raw string
@@ -1162,11 +1322,9 @@ describe('addTemplate occupied-ground guard — cpt-frontx-dod-cli-scaffolding-a
     expect(files.get('/target/srcx.ts')).toBe('work this repository already had');
   });
 
-  // The conflict check compares declared claims for equality, so a path strictly
-  // inside ANOTHER template's recorded subtree passes it untouched. Exempting
-  // such a path from the guard as well would leave nothing between the incoming
-  // whole-file write and the content already there.
-  it('refuses a path nested inside another template\'s recorded subtree, which no check arbitrates', async () => {
+  // The recorded subtree accounts for the content, so the refusal is the conflict
+  // check's: moving or deleting the file would not settle which template owns it.
+  it('reports a path nested inside another template\'s recorded subtree as a conflict', async () => {
     const applied = makeEntry('subtree-owner', [], {
       ownershipBoundaries: { exclusiveSubtrees: ['src/'], sharedFiles: [] },
     });
@@ -1198,14 +1356,13 @@ describe('addTemplate occupied-ground guard — cpt-frontx-dod-cli-scaffolding-a
 
     expect(result.ok).toBe(false);
     if (result.ok) return;
-    expect(result.reason).toBe('target-holds-undeclared-content');
+    expect(result.reason).toBe('conflict');
+    if (result.reason !== 'conflict') return;
+    expect(result.conflicts.map((entry) => entry.ground)).toEqual(['src/config/ overlaps src/']);
     expect(files.get('/target/src/config/app.json')).toBe('work this repository already had');
   });
 
-  // The same hole in its other shape: the conflict check never compares a
-  // shared-file claim against a subtree claim at all, so a shared file declared
-  // under someone else's recorded subtree reaches materialization unarbitrated.
-  it('refuses a shared file declared under another template\'s recorded subtree', async () => {
+  it('reports a shared file declared under another template\'s recorded subtree as a conflict', async () => {
     const applied = makeEntry('subtree-owner', [], {
       ownershipBoundaries: { exclusiveSubtrees: ['src/'], sharedFiles: [] },
     });
@@ -1240,7 +1397,9 @@ describe('addTemplate occupied-ground guard — cpt-frontx-dod-cli-scaffolding-a
 
     expect(result.ok).toBe(false);
     if (result.ok) return;
-    expect(result.reason).toBe('target-holds-undeclared-content');
+    expect(result.reason).toBe('conflict');
+    if (result.reason !== 'conflict') return;
+    expect(result.conflicts.map((entry) => entry.ground)).toEqual(['shared file src/config.json lies inside src/']);
     expect(files.get('/target/src/config.json')).toBe('work this repository already had');
   });
 
@@ -1284,13 +1443,9 @@ describe('addTemplate occupied-ground guard — cpt-frontx-dod-cli-scaffolding-a
     expect(files.get('/target/src/index.ts')).toBe('written by the recorded template');
   });
 
-  // A path can be contributed by several templates at once, and the ground they
-  // declare is the union of their claims — the preset's root here declares only
-  // the shared file, and only the template it references declares the `src/`
-  // subtree the recorded claim also declares. Consulting the first contributor
-  // alone would leave the path unarbitrated and refuse it as unaccounted
-  // content, taking the contest away from the check that names the contestants.
-  it('unions the claims of every template contributing a path, so ground only the referenced template declares is still arbitrated', async () => {
+  // A path can be contributed by several templates at once; whichever of them
+  // contests the recorded claim, the conflict check names the contestants.
+  it('leaves a path several templates contribute, on ground a recorded claim holds, to the conflict check', async () => {
     const applied = makeEntry('subtree-owner', [], {
       ownershipBoundaries: { exclusiveSubtrees: ['src/'], sharedFiles: [] },
     });
@@ -1311,7 +1466,7 @@ describe('addTemplate occupied-ground guard — cpt-frontx-dod-cli-scaffolding-a
       {
         ownershipBoundaries: {
           exclusiveSubtrees: ['src/'],
-          sharedFiles: [{ path: 'src/shared.json', mergeStrategy: 'region-union', ownedRegions: ['branch'] }],
+          sharedFiles: [],
         },
       },
     );
@@ -1348,8 +1503,101 @@ describe('addTemplate occupied-ground guard — cpt-frontx-dod-cli-scaffolding-a
     expect(files.get('/target/src/shared.json')).toBe('written by the recorded template');
   });
 
+  // The probe leaves every path a recorded claim nests with to the conflict
+  // check, so that check must refuse each of them. The one pair it admits is two
+  // `region-union` claims on one path, which are composed rather than overwritten.
+  it('never overwrites existing content, whatever the recorded and incoming claims are', async () => {
+    const subtree = (path: string): OwnershipBoundary => ({ exclusiveSubtrees: [path], sharedFiles: [] });
+    const shared = (path: string): OwnershipBoundary => ({
+      exclusiveSubtrees: [],
+      sharedFiles: [{ path, mergeStrategy: 'exclusive', ownedRegions: [] }],
+    });
+    const recordedPaths = ['src', 'src/', 'src/lib', 'src/lib/', 'src/lib/a.json', 'src/a:b', 'src//', './src', 'src/./lib', 'docs'];
+    const incoming = [
+      { boundary: subtree('src'), path: 'src/lib/a.json' },
+      { boundary: subtree('src/lib/'), path: 'src/lib/a.json' },
+      { boundary: shared('src/lib/a.json'), path: 'src/lib/a.json' },
+      { boundary: shared('src'), path: 'src' },
+    ];
+
+    for (const recorded of recordedPaths.flatMap((path) => [subtree(path), shared(path)])) {
+      for (const { boundary, path } of incoming) {
+        const entries = { newcomer: makeEntry('newcomer', [{ path, content: 'template' }], { ownershipBoundaries: boundary }) };
+        const { files, writeFileFn, provenanceWriteFn, readProvenanceFn, readProjectFileFn, readTargetPathStateFn } = makeFsFake();
+        files.set(
+          '/target/.frontx/provenance.json',
+          JSON.stringify([
+            {
+              templateIdentity: 'applied',
+              scaffoldedFromVersion: '1.0.0',
+              sourceSpec: 'github:acme/applied@v1.0.0',
+              occupiedOwnershipBoundary: recorded,
+            },
+          ]),
+        );
+        files.set(`/target/${path}`, 'already here');
+
+        const result = await addTemplate(
+          'newcomer',
+          '/target',
+          (name: string) => (name === 'newcomer' ? entries.newcomer : undefined),
+          async () => Object.values(entries),
+          readContentFn,
+          writeFileFn,
+          readProvenanceFn,
+          provenanceWriteFn,
+          readTargetPathStateFn,
+          readProjectFileFn,
+        );
+
+        const pair = JSON.stringify({ recorded, boundary });
+        expect(result.ok, pair).toBe(false);
+        expect(files.get(`/target/${path}`), pair).toBe('already here');
+      }
+    }
+  });
+
+  it.each([
+    { recorded: 'src/config/', reason: 'conflict' },
+    // Matches no content path, so it accounts for nothing and the conflict check skips it.
+    { recorded: 'src/./config', reason: 'target-holds-undeclared-content' },
+  ])('refuses shared file src over content under a recorded subtree $recorded with reason $reason', async ({ recorded, reason }) => {
+    const sharer = makeEntry('sharer', [{ path: 'src', content: 'a file' }], {
+      ownershipBoundaries: { exclusiveSubtrees: [], sharedFiles: [{ path: 'src', mergeStrategy: 'exclusive', ownedRegions: [] }] },
+    });
+    const { files, writeFileFn, provenanceWriteFn, readProvenanceFn, readProjectFileFn, readTargetPathStateFn } = makeFsFake();
+    files.set(
+      '/target/.frontx/provenance.json',
+      JSON.stringify([
+        {
+          templateIdentity: 'applied',
+          scaffoldedFromVersion: '1.0.0',
+          sourceSpec: 'github:acme/applied@v1.0.0',
+          occupiedOwnershipBoundary: { exclusiveSubtrees: [recorded], sharedFiles: [] },
+        },
+      ]),
+    );
+    files.set('/target/src/config/app.json', 'written by the applied template');
+
+    const result = await addTemplate(
+      'sharer',
+      '/target',
+      () => sharer,
+      async () => [sharer],
+      readContentFn,
+      writeFileFn,
+      readProvenanceFn,
+      provenanceWriteFn,
+      readTargetPathStateFn,
+      readProjectFileFn,
+    );
+
+    expect(result).toMatchObject({ ok: false, reason });
+    expect(files.has('/target/src')).toBe(false);
+  });
+
   // The pre-flight probe deliberately runs ahead of the conflict check
-  // (instruction 7 before instruction 10). A target that both holds unaccounted
+  // and reports content no recorded claim accounts for. A target that both holds unaccounted
   // content and contests a declared boundary is therefore refused for the
   // content: that refusal names a path the developer can move, delete or record,
   // while the conflict report would name templates and leave the content that is

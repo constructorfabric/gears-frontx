@@ -81,7 +81,7 @@ export async function computeChangeSet(
   // the provenance record's source-spec — NEVER from the single-entry local
   // inventory, which retains only one version per entry and cannot supply an
   // older baseline once a newer version has replaced it there.
-  const baselineResolved = await resolveTemplateAtVersion(sourceSpec, scaffoldedFromVersion, deps.fetchFn);
+  const baselineResolved = await resolveTemplateAtVersion(sourceSpec, scaffoldedFromVersion, deps.fetchFn, 'published');
   if (!baselineResolved.ok) {
     return {
       ok: false,
@@ -147,7 +147,7 @@ export async function computeChangeSet(
   // carry the same name, so a reader keyed by name alone, such as the local
   // inventory's installed content path, returns one set of files for both
   // versions and the diff comes out empty (#700).
-  const baselineResult = readManifestFromContent(baselineEntry.content);
+  const baselineResult = readManifestFromContent(baselineEntry.content, 'published');
   const targetResult = readManifestFromContent(targetEntry.content);
 
   if (!baselineResult.ok || !targetResult.ok) {

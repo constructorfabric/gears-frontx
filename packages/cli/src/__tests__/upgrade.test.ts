@@ -322,6 +322,40 @@ describe('upgradeChangeSetReviewApproval (F14 change-set engine flow)', () => {
     expect(requestedVersions).toContain('2.0.0');
   });
 
+  // inst-cmp-resolve-baseline: the baseline is what the project was created
+  // from, so publishing a corrected version cannot change its manifest.
+  it.each<{ shape: string; version: string; boundary: OwnershipBoundary }>([
+    { shape: 'self-overlapping subtrees', version: '1.5.0', boundary: { exclusiveSubtrees: ['src/', 'src/config/'], sharedFiles: [] } },
+    { shape: 'an old subtree spelling', version: '1.5.1', boundary: { exclusiveSubtrees: ['src/', './docs'], sharedFiles: [] } },
+    {
+      shape: 'a shared file inside its own subtree, declared twice',
+      version: '1.5.2',
+      boundary: {
+        exclusiveSubtrees: ['src/'],
+        sharedFiles: [
+          { path: 'src/a.json', mergeStrategy: 'exclusive', ownedRegions: [] },
+          { path: 'src/a.json', mergeStrategy: 'exclusive', ownedRegions: [] },
+        ],
+      },
+    },
+  ])('upgrades a project whose baseline manifest declares $shape, and refuses that manifest as a target', async ({ version, boundary }) => {
+    registerVersion('my-template', version, [{ path: 'src/a.ts', content: 'old' }], boundary);
+    registerVersion('my-template', '2.5.0', [{ path: 'src/a.ts', content: 'new' }], { exclusiveSubtrees: ['src/'], sharedFiles: [] });
+    const deps = {
+      readProvenance: async () => ({ ...BASE_PROVENANCE, scaffoldedFromVersion: version }),
+      fetchFn,
+      readProjectFile: async () => 'old',
+      readContentItems,
+    };
+
+    const upgraded = await computeChangeSet(PROJ_ROOT, '2.5.0', deps);
+    expect(upgraded.ok).toBe(true);
+    if (!upgraded.ok) return;
+    expect(upgraded.changeSet.clean.map(({ kind, path }) => ({ kind, path }))).toEqual([{ kind: 'modify', path: 'src/a.ts' }]);
+
+    expect(await computeChangeSet(PROJ_ROOT, version, deps)).toMatchObject({ ok: false, reason: 'target-not-found' });
+  });
+
   // (i) region-union shared file: diff/apply touches ONLY this template's
   // own marker-delimited region, leaving a co-owning template's region
   // byte-for-byte untouched, both in the computed diff and after apply.
